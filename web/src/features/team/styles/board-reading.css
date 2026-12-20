@@ -17,7 +17,7 @@
   padding: 14px 16px;
 }
 .board-reading[data-preview="true"] { min-height: 100%; pointer-events: none; }
-.board-reading[data-preview="true"] :is(.studio-openui, .answer-files, .progress-diagram button, .answer-panel button, .answer-path-nav button, .answer-path-tools button) { pointer-events: auto; }
+.board-reading[data-preview="true"] :is(.studio-openui, .answer-flow, .answer-files, .progress-diagram button, .answer-panel button, .answer-path-nav button, .answer-path-tools button) { pointer-events: auto; }
 .board-reading[data-preview="true"] .markdown a.md-path-link {
   display: inline;
   padding: 0;

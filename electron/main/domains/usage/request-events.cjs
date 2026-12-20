@@ -279,21 +279,25 @@ function handleCompletedModelRequest(request, options = {}) {
   return { inserted, settled, attribution };
 }
 
-/** Only the separate redraw adapter enters here. Inline OpenUI is already
+const BOARD_PHASES = new Set(['sketch', 'check', 'compose', 'final', 'manual']);
+
+/** Only independent drawing requests enter here. Inline OpenUI is already
  * part of a metered model turn. Never collect its prompts or response text. */
-function recordBoardDiagramRequest({ answerId, redrawId, thread, conversationId, usage, outcome, stopReason, ...metrics }, options = {}) {
+function recordBoardDiagramRequest({ answerId, redrawId, phase, thread, conversationId, usage, outcome, stopReason, ...metrics }, options = {}) {
   const db = options.database || getStudioDatabase();
   if (db.getExtension(METRICS_EXTENSION_ID)?.enabled === false) return;
   const errors = {
     timeout: '图解请求超时',
     provider_error: '图解模型调用失败',
+    invalid_sketch: '绘图模型未返回有效的草图指令',
     invalid_openui: '模型返回的图解未通过校验',
   };
   const cancelled = outcome === 'cancelled';
   const failed = !cancelled && outcome !== 'applied' && stopReason !== 'length';
   const request = {
     ...metrics,
-    requestId: diagramRequestPrefix(answerId) + redrawId,
+    // Keep the answer prefix stable. An old untagged request has no known purpose.
+    requestId: diagramRequestPrefix(answerId) + (BOARD_PHASES.has(phase) ? phase + ':' : '') + redrawId,
     sourceKind: 'other',
     conversationId: conversationId || 'team-task-' + thread.id,
     board: { answerId, workspace: thread.workspace, title: thread.title },
@@ -359,6 +363,7 @@ function sanitizeTpsSample({ tps, durationMs, ttftMs, outputTokens }) {
 }
 
 function formatEventForRenderer(event, naming) {
+  const phase = event.sourceKind === 'diagram' ? event.requestId.split(':', 3)[2] : undefined;
   const cleanTps = sanitizeTpsSample({
     tps: event.tps,
     durationMs: event.durationMs,
@@ -404,6 +409,7 @@ function formatEventForRenderer(event, naming) {
     workspace: event.workspace,
     workspaceName: naming.workspaceName(event.workspace),
     sourceKind: event.sourceKind,
+    ...(BOARD_PHASES.has(phase) && { boardPhase: phase }),
     durableTaskId: event.durableTaskId,
     attempt: event.attempt,
     hasTrace: event.hasTrace,

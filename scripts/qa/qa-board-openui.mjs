@@ -6,6 +6,9 @@ import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createServer } from 'vite';
+import { checkBoardTables } from './fixtures/board-tables.mjs';
+import { checkBoardFlow } from './fixtures/board-flow.mjs';
+import { checkBoardMarks } from './fixtures/board-marks.mjs';
 import { checkProgress } from './fixtures/board-progress.mjs';
 import { checkBoardReview } from './fixtures/board-review.mjs';
 import { checkComponents, checkInsights, partialSearchExample, searchExample } from './fixtures/board-components.mjs';
@@ -49,7 +52,6 @@ try {
   page.on('console', line => { if (line.type() === 'error') console.error(line.text().slice(0, 300)); });
   await page.goto(server.resolvedUrls.local[0], { timeout: 60000, waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.show, {}, { timeout: 60000 });
-  await checkProgress(page, output, parseOpenUI(searchExample), parseOpenUI(partialSearchExample, { streaming: true }));
   const project = async (input, preview = true, pending = false) => {
     const scene = parseOpenUI(input, { streaming: pending });
     assert.ok(scene);
@@ -68,6 +70,10 @@ try {
     const clip = box ? { x: 0, y: 0, width: page.viewportSize().width, height: Math.min(page.viewportSize().height, Math.ceil(box.y + box.height + 20)) } : undefined;
     await page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled', clip });
   };
+  await checkBoardTables(page, parseOpenUI, shot);
+  await checkBoardFlow(page, parseOpenUI, shot);
+  await checkProgress(page, output, parseOpenUI(searchExample), parseOpenUI(partialSearchExample, { streaming: true }));
+  await checkBoardMarks(page, project, shot);
   const program = `root = Card([head, paths, follow])
 head = CardHeader("请求路由", "只有在线且缓存未命中时才会访问服务。")
 paths = BranchMap("请求如何处理？", [BranchItem("离线", "读取本地快照。"), BranchItem("命中缓存", "直接返回内容。"), BranchItem("未命中", "向服务端查询。")])
@@ -93,6 +99,22 @@ follow = FollowUpBlock([FollowUpItem("如何更新快照？"), FollowUpItem("服
   await shot('narrow');
   await parallel.click();
   await shot('branches-together-narrow');
+  await page.setViewportSize({ width: 1110, height: 790 });
+  await project(`root = Card([head, pair, samples, note])
+head = CardHeader("余弦看的是方向", "向量变长，夹角不变。看看数学和 AI 各自怎么用它。")
+pair = PairCompare("数学里的 cos θ", "AI 里的余弦相似度", [CompareRow("研究对象","直角三角形的锐角，或两条射线的夹角","两个非零向量，例如问题与文档的向量"),CompareRow("怎么算","直角三角形中，邻边长度除以斜边长度","点积除以两个向量的长度之积"),CompareRow("怎么读","夹角从 0° 增大到 180°，余弦从 1 降到 −1","1 表示同向，0 表示正交，−1 表示反向")])
+samples = Table([Col("向量 A", ["(1, 0)", "(1, 0)", "(1, 0)"]), Col("向量 B", ["(1, 1)", "(2, 2)", "(0, 1)"]), Col("夹角", ["45°", "45°", "90°"]), Col("余弦", ["≈ 0.707", "≈ 0.707", "0"])])
+note = Callout("info", "把第二个向量拉长一倍", "前两行的夹角相同，余弦也相同。第三行换了方向，余弦就变成了 0。")`);
+  assert.equal(await page.locator('.answer-compare .board-doodle').count(), 2);
+  assert.ok((await page.locator('.answer-compare .board-doodle').first().boundingBox()).height > 54);
+  const columnWidths = await page.locator('.answer-compare thead th').evaluateAll(els => els.map(e => e.offsetWidth));
+  assert.ok(columnWidths[1] < columnWidths[0] / 2, JSON.stringify(columnWidths));
+  await shot('components-cosine');
+  await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
+  await shot('components-cosine-dark');
+  await page.evaluate(() => document.documentElement.dataset.theme = 'light');
+  await page.setViewportSize({ width: 390, height: 760 });
+  await shot('compare-cosine-narrow');
   const pair = 'root = Card([PairCompare("方案一","方案二",[CompareRow("触发","点击","定时"),CompareRow("导出","ZIP","ZIP"),CompareRow("费用","未提供","未提供")])])';
   const compare = page.locator('.answer-compare');
   await project(pair, true, true);

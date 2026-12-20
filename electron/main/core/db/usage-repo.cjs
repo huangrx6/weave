@@ -531,12 +531,44 @@ class UsageRepo {
         LIMIT ?
       `).all(...params, safeLimit);
     const scope = '(e.conversation_public_id = ? OR e.conversation_id = ?)';
+    // A thread can change worktrees or fork between answers. Resolve even
+    // in-flight turns against their submission, never the current thread head.
+    const turn = answer && this.db.prepare(`
+      SELECT thread_id, created_at, json_extract(payload_json, '$.startedAt') AS start,
+             json_extract(payload_json, '$.durationMs') AS duration
+      FROM weave_team_thread_events WHERE id = ? AND kind = 'agent_turn'
+    `).get(answer);
     let rows = [];
-    if (cid && cleanTaskIds.length > 0) {
+    if (turn) {
+      const session = this.teamAnswerSessions(turn.thread_id, answer, { doneOnly: false }).get(answer);
+      if (session) {
+        // Include all generations around tool calls and steering, without the
+        // fuzzy margins used by transcript-only callers for adjacent turns.
+        const start = turn.start ?? turn.created_at;
+        let end = start + turn.duration;
+        if (turn.duration == null) {
+          // A parallel branch can start while this turn is still generating.
+          // Only a later submission in this same session bounds an open interval.
+          const next = this.db.prepare(`
+            SELECT COALESCE(json_extract(a.payload_json, '$.startedAt'), a.created_at) AS start
+            FROM weave_conversations c
+            JOIN weave_durable_submissions s ON s.conversation_id = CAST(c.id AS INTEGER)
+            JOIN weave_team_thread_events a ON a.id = s.request_id
+            WHERE c.public_id = ? AND a.thread_id = ? AND a.kind = 'agent_turn' AND a.created_at > ?
+            ORDER BY a.created_at LIMIT 1
+          `).get(session, turn.thread_id, turn.created_at);
+          end = next ? next.start - 1 : Date.now();
+        }
+        rows = select(
+          'e.conversation_public_id = ? AND e.started_at BETWEEN ? AND ? AND e.request_id NOT GLOB ?',
+          [session, start, end, DIAGRAM_REQUEST_PREFIX + '*'],
+        );
+      }
+    } else if (cid && cleanTaskIds.length > 0) {
       const placeholders = cleanTaskIds.map(() => '?').join(', ');
       rows = select(`${scope} AND e.durable_task_id IN (${placeholders})`, [cid, cid, ...cleanTaskIds]);
     }
-    if (cid && !rows.length && Number.isFinite(Number(fromAt)) && Number.isFinite(Number(toAt))) {
+    if (!turn && cid && !rows.length && Number.isFinite(Number(fromAt)) && Number.isFinite(Number(toAt))) {
       // A delayed redraw can overlap a different answer's time window.
       rows = select(`${scope} AND e.started_at BETWEEN ? AND ? AND e.request_id NOT GLOB ?`,
         [cid, cid, Number(fromAt) - 2_000, Number(toAt) + 5_000, DIAGRAM_REQUEST_PREFIX + '*']);

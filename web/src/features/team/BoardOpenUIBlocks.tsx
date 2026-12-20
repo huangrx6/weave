@@ -3,6 +3,7 @@ import { defineComponent, useIsStreaming, useTriggerAction, type ComponentRender
 import { ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, ChartLine, ChevronLeft, ChevronRight, Columns2, GitFork, Maximize2, PanelTop, Search } from 'lucide-react';
 import { z } from 'zod/v4';
 import { Markdown } from '../../shared/markdown/Markdown';
+import { InkMark, InkOutline } from './BoardMarks';
 import { orderedRows, type BoardColumn } from './board-table';
 import { BoardTrend } from './BoardTrend';
 import type { ChartSeries } from './board-trend';
@@ -59,7 +60,7 @@ export const BranchMap = defineComponent({
                 const next = (i + delta + branches.length) % branches.length;
                 select(next);
                 e.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
-              }}>{branch.label}</button>)}
+              }}>{i === index && <InkOutline shape="button" />}{branch.label}</button>)}
           </div>}
           <div id={id + '-detail'} className="answer-map-detail" aria-live="polite">
             {typeof active?.detail === 'string' && <Markdown>{active.detail}</Markdown>}
@@ -80,7 +81,7 @@ export function BoardFollowUps({ props }: ComponentRenderProps<FollowInput>) {
   if (!items.length) return null;
   return <div className="answer-follow" role="group" aria-label="继续追问">
     {items.map((text, i) => <button type="button" key={i} disabled={streaming} onClick={() => trigger(text)}
-      title="将追问填入输入框">{text}<ArrowUpRight aria-hidden="true" /></button>)}
+      title="将追问填入输入框"><InkOutline seed={38 + i} />{text}<ArrowUpRight aria-hidden="true" /></button>)}
   </div>;
 }
 
@@ -98,34 +99,38 @@ export function BoardTable({ props, renderNode }: ComponentRenderProps<TableInpu
   const pages = Math.ceil(rows.length / pageSize);
   const at = Math.min(page, Math.max(0, pages - 1));
   const start = at * pageSize;
-  return <section className="answer-table">
+  return <section className="answer-table" data-ink-main={columns.length <= 3 || undefined}>
     {columns.some(c => c.data.length > pageSize) && <label>
       <Search aria-hidden="true" /><input type="search" aria-label="筛选表格" placeholder="筛选表格" value={search}
         onChange={e => { setSearch(e.target.value); setPage(0); }} />
       <span>{rows.length} 行</span>
     </label>}
     <div className="answer-table-scroll">
-      <table>
-        <thead><tr>{columns.map((column, i) => {
-          const selected = sort?.column === i;
-          const Icon = !selected ? ArrowUpDown : sort.descending ? ArrowDown : ArrowUp;
-          const sortable = column.type !== 'action' && !column.data.some(v => v != null && typeof v === 'object');
-          return <th key={i} data-type={column.type}
-            aria-sort={selected ? sort.descending ? 'descending' : 'ascending' : undefined}>
-            {sortable ? <button type="button" title="升序、降序、恢复原序" onClick={() => {
-              setSort(selected && sort.descending ? undefined : { column: i, descending: selected });
-              setPage(0);
-            }}>{column.label}<Icon aria-hidden="true" /></button> : column.label}
-          </th>;
-        })}</tr></thead>
-        <tbody>{rows.slice(start, start + pageSize).map(row => <tr key={row}>
-          {columns.map((c, i) => {
-            const value = c.data[row];
-            return <td key={i} data-type={c.type}>{value == null ? '—'
-              : typeof value === 'object' ? renderNode(value) : String(value)}</td>;
-          })}
-        </tr>)}</tbody>
-      </table>
+      <div className="board-table-grid">
+        <InkOutline shape="table" seed={61} />
+        <table>
+          <thead><tr>{columns.map((column, i) => {
+            const selected = sort?.column === i;
+            const Icon = !selected ? ArrowUpDown : sort.descending ? ArrowDown : ArrowUp;
+            const sortable = column.type !== 'action' && !column.data.some(v => v != null && typeof v === 'object');
+            const label = <InkMark kind="highlight">{column.label}</InkMark>;
+            return <th key={i} scope="col" data-type={column.type}
+              aria-sort={selected ? sort.descending ? 'descending' : 'ascending' : undefined}>
+              {sortable ? <button type="button" title="升序、降序、恢复原序" onClick={() => {
+                setSort(selected && sort.descending ? undefined : { column: i, descending: selected });
+                setPage(0);
+              }}>{label}<Icon aria-hidden="true" /></button> : label}
+            </th>;
+          })}</tr></thead>
+          <tbody>{rows.slice(start, start + pageSize).map(row => <tr key={row}>
+            {columns.map((c, i) => {
+              const value = c.data[row];
+              return <td key={i} data-type={c.type}>{value == null ? '—'
+                : typeof value === 'object' ? renderNode(value) : String(value)}</td>;
+            })}
+          </tr>)}</tbody>
+        </table>
+      </div>
     </div>
     {!rows.length && search && <p role="status">没有匹配的行</p>}
     {pages > 1 && <footer>
@@ -185,8 +190,8 @@ export function ChartViews({ props, renderNode, children, chartType }: Component
     <div className="answer-chart-tools">
       {inspect && <span><ChartLine aria-hidden="true" />{[props.xLabel, props.yLabel].filter(Boolean).join(' · ') || '相邻变化'}</span>}
       <div role="group" aria-label="图表视图">
-        <button type="button" aria-pressed={!data} onClick={() => setData(false)}>图表</button>
-        <button type="button" aria-pressed={data} onClick={() => setData(true)}>数据</button>
+        <button type="button" aria-pressed={!data} onClick={() => setData(false)}>{!data && <InkOutline shape="button" />}图表</button>
+        <button type="button" aria-pressed={data} onClick={() => setData(true)}>{data && <InkOutline shape="button" />}数据</button>
       </div>
     </div>
     {data ? table : inspect ? <BoardTrend selection={selection} select={select} labels={labels} series={datasets}

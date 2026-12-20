@@ -458,6 +458,13 @@ test('openui section activates only for board turns or studio-openui profile and
   selectHarnessProfile({ id: 'studio-openui' });
   assert.match(await openui.render({ agent: { cwd: '', tools: [] } }, {}), /```openui/);
 
+  assert.equal(await openui.render({ agent: { cwd: '', tools: [] }, rolePrompt: { boardOpenUI: false } }, {}), undefined);
+
+  const preamble = extension.sections.find(s => s.key === 'preamble');
+  const solver = await preamble.render({ agent: { cwd: '', tools: [] }, rolePrompt: { boardOpenUI: false } }, {});
+  assert.match(solver, /separate artist/);
+  assert.doesNotMatch(solver, /CardHeader|ArchitectureFlow|```openui/);
+
   // Disabling openui section suppresses it even on board turns.
   saveHarnessProfile({
     profile: {

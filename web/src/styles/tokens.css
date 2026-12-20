@@ -86,6 +86,9 @@
   /* 设置页图标按钮的点击区更大，列表网格需要同尺寸列。 */
   --icon-button-lg: 32px;
   --icon-button-compact: 24px;
+  /* 插件的横向插画和方形图标共用同一个标题栏位置。 */
+  --plugin-art-width: 72px;
+  --plugin-art-height: 48px;
   /* Shared by the conversation and settings. A saved drag width is clamped
      to these bounds at the current window size. */
   --sidebar-min-width: 252px;
@@ -114,6 +117,27 @@
   /* 对话与设置共用正文列宽和左右留白，窄窗与分栏都在此收紧。 */
   --session-gutter: var(--page-padding);
   --header-height: 44px;
+  /* 单行标题栏与主窗对齐，多行按内容增高。读写型弹窗随可用视口扩展。 */
+  --dialog-header-height: var(--header-height);
+  --dialog-header-inset: 7px;
+  /* Size from the available window, never the number of results. Prefer 3:2.
+     Relax that ratio for narrow or short windows to keep controls reachable. */
+  --dialog-room-width: calc(100vw - var(--space-8));
+  --dialog-room-height: calc(100dvh - var(--space-8));
+  --dialog-rail-inset: 14px;
+  --dialog-ratio: 1.5;
+  --dialog-tall-limit: min(var(--dialog-room-height), max(580px, 88dvh));
+  --dialog-span: min(var(--dialog-room-width), max(800px, var(--dialog-tall-limit) * var(--dialog-ratio)));
+  --dialog-work-width: min(var(--dialog-span), clamp(960px, 80vw, 1320px));
+  --dialog-work-height: min(var(--dialog-tall-limit), max(520px, var(--dialog-work-width) / var(--dialog-ratio)));
+  --dialog-editor-width: min(var(--dialog-span), clamp(840px, 70vw, 1080px));
+  --dialog-editor-height: min(var(--dialog-tall-limit), max(500px, var(--dialog-editor-width) / var(--dialog-ratio)));
+  --dialog-picker-width: min(var(--dialog-room-width), clamp(684px, 50vw, 720px));
+  --dialog-picker-height: min(var(--dialog-room-height), max(400px, var(--dialog-picker-width) / var(--dialog-ratio)));
+  /* Short messages and forms grow only as far as their content. */
+  --dialog-confirm-width: min(430px, var(--dialog-room-width));
+  --dialog-form-width: min(600px, var(--dialog-room-width));
+  --dialog-form-height: min(800px, var(--dialog-tall-limit));
   --titlebar-filter: blur(1.5px);
   --toolbar-height: 36px;
   /* 自定义背景的运行时默认值；BackgroundLayer 会按用户偏好覆盖这三个变量。 */

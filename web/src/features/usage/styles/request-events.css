@@ -39,7 +39,7 @@
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
-.spatial-stage:has(> .studio-panel-outlet > .studio-panel-frame) .request-events-search {
+.spatial-stage:has(> .studio-panel-outlet > [data-mode]) .request-events-search {
   flex-grow: 1;
 }
 
@@ -109,6 +109,7 @@
 
 @container settings-preferences (width < 440px) {
   .request-events-toolbar-top .settings-page-header-actions { flex-basis: 100%; }
+  .request-events-search { flex-grow: 1; }
 }
 @container settings-preferences (width < 340px) {
   .request-events-filters { grid-template-columns: minmax(0, 1fr); }
@@ -223,7 +224,7 @@
 
 .req-popover-checks input {
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--control-fill);
 }
 
 .req-popover-footer {

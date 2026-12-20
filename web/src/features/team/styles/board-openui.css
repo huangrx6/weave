@@ -154,7 +154,7 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-.answer-follow button svg { color: var(--answer-accent); flex: none; width: 14px; height: 14px; }
+.answer-follow button svg.lucide { color: var(--answer-accent); flex: none; width: 14px; height: 14px; }
 .studio-openui :is(.answer-map-paths, .answer-follow) button:hover {
   border-color: var(--answer-line);
   color: var(--answer-accent);
@@ -179,7 +179,7 @@
 }
 .answer-table button { padding: 2px; margin: -2px; background: transparent; }
 .answer-table button:hover, .answer-table th[aria-sort] { color: var(--answer-accent); }
-.answer-table svg { width: 14px; height: 14px; flex: none; }
+.answer-table :is(button, label) svg { width: 14px; height: 14px; flex: none; }
 .answer-table label, .answer-table footer, .answer-table p[role=status] { display: flex; padding: 10px 14px; color: var(--muted); font: var(--font-label); }
 .answer-table label { border-bottom: 1px solid var(--divider); }
 .answer-table input { min-width: 0; flex: 1; background: transparent; color: var(--text); font: inherit; }
@@ -208,7 +208,7 @@
   :root:not([data-reduced-motion=true]) .studio-openui :is(.answer-follow, .answer-map-paths) button {
     transition: background 150ms, color 150ms, border-color 150ms, box-shadow 150ms;
   }
-  :root:not([data-reduced-motion=true]) .answer-follow button:hover svg { transform: translate(1px, -1px); }
+  :root:not([data-reduced-motion=true]) .answer-follow button:hover svg.lucide { transform: translate(1px, -1px); }
 }
 .answer-chart { min-width: 0; }
 .answer-chart-tools { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }

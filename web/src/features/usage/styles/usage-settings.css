@@ -19,7 +19,7 @@
 }
 .usage-settings .pi-select-trigger { width: 100%; font: var(--font-label); }
 .usage-include-removed { gap: var(--space-2); color: var(--muted); font: var(--font-body); cursor: pointer; }
-.usage-include-removed input { margin: 0; accent-color: var(--accent); flex: none; }
+.usage-include-removed input { margin: 0; accent-color: var(--control-fill); flex: none; }
 .usage-refresh { margin-inline-start: auto; color: var(--muted); font: var(--font-description); }
 .usage-project-filter, .usage-refresh { gap: var(--space-2); }
 

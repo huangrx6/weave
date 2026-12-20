@@ -10,6 +10,7 @@ import {
   formatModelHeading,
   formatModelSubline,
   formatSpeed,
+  formatTurnRequestRole,
 } from '../../web/src/features/usage/request-events-presentation.ts';
 
 test('compact token, latency, speed, and cache hit formatting match specification', () => {
@@ -71,6 +72,13 @@ test('model heading, adaptive subline, and diagnostics', () => {
   const redraw = { ...convEvent, sourceKind: 'diagram' };
   assert.equal(formatModelSubline(redraw, false), '画板图解 · 排查白屏');
   assert.equal(formatModelSubline(redraw, true), '画板图解');
+  assert.equal(formatTurnRequestRole(convEvent), '主对话');
+  assert.equal(formatTurnRequestRole(redraw), '画板图解');
+  assert.equal(formatTurnRequestRole({ ...redraw, boardPhase: 'sketch' }), '画板草图');
+  assert.equal(formatTurnRequestRole({ ...redraw, boardPhase: 'check' }), '画板试算');
+  assert.equal(formatTurnRequestRole({ ...redraw, boardPhase: 'compose' }), '画板编排');
+  assert.equal(formatTurnRequestRole({ ...redraw, boardPhase: 'final' }), '画板定稿');
+  assert.match(formatTurnRequestRole({ ...redraw, boardPhase: 'manual' }), /手动重绘/);
 
   const subagentRetry = { sourceKind: 'subagent', conversationTitle: '代码审查', attempt: 2 };
   assert.equal(formatModelSubline(subagentRetry, false), '子智能体 · 代码审查 · 重试 #2');

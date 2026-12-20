@@ -63,6 +63,61 @@ test('late board redraw stays on its answer and branch, bills once and never bor
   }
 });
 
+test('a board answer resolves its own live or finished submission across forks, tools and worktree changes', t => {
+  const { db, cleanup } = createTempDb();
+  t.after(cleanup);
+  const options = { database: db, broadcast: false, allCatalogs: [] };
+  const at = Date.now() - 120_000;
+  const workspace = '/tmp/turn-requests';
+  const thread = { id: 'board', workspace, title: 'Test' };
+  db.upsertWorkspace({ cwd: workspace });
+  db.db.prepare(`INSERT INTO weave_team_threads(id, seq_no, workspace, title, created_at, updated_at)
+    VALUES ('board', 1, ?, 'Test', ?, ?)`).run(workspace, at, at);
+  db.db.exec('CREATE TABLE weave_durable_submissions (conversation_id INTEGER, request_id TEXT, status TEXT)');
+  const insert = db.db.prepare(`INSERT INTO weave_team_thread_events
+    (id, thread_id, turn_no, kind, payload_json, created_at) VALUES (?, 'board', ?, 'agent_turn', ?, ?)`);
+  insert.run('first', 1, JSON.stringify({ startedAt: at, durationMs: 50 }), at + 1);
+  insert.run('second', 2, JSON.stringify({ startedAt: at + 60 }), at + 61);
+  insert.run('parallel', 3, '{}', at + 75);
+  insert.run('next', 4, '{}', at + 110_000);
+  insert.run('orphan', 5, '{}', at + 115_000);
+  const head = 'team-task-board-branch-first';
+  db.insertConversation({ id: '42', publicId: head, workspace, kind: 'durable' });
+  db.insertConversation({ id: '43', publicId: 'team-task-board-ctx-new', workspace, kind: 'durable' });
+  db.db.exec(`INSERT INTO weave_durable_submissions VALUES
+    (43, 'first', 'done'), (43, 'second', 'placed'), (42, 'parallel', 'done'), (43, 'next', 'done')`);
+  assert.equal(db.teamAnswerSessions(thread.id).has('second'), false, 'running answers cannot be resumed as complete');
+  const metrics = { providerId: 'test', modelId: 'same-model', status: 'done', durationMs: 1 };
+  function main(id, offset, conversationId = '43') {
+    handleCompletedModelRequest({ ...metrics, conversationId, requestId: id, taskId: id, at: at + offset,
+      finishedAt: at + offset + 1 }, options);
+  }
+  main('previous', -1);
+  main('first-main', 2);
+  main('wrong-branch', 100, '42');
+  main('pre-tool', 70);
+  main('post-tool', 95_000);
+  main('after', 110_001);
+  const diagram = (answerId, phase, offset) => recordBoardDiagramRequest({
+    ...metrics, thread, answerId, phase, redrawId: 'id-' + offset, outcome: 'applied',
+    at: at + offset, finishedAt: at + offset + 1,
+  }, options);
+  diagram('second', 'sketch', 63);
+  diagram('second', 'check', 74);
+  diagram('second', 'compose', 95001);
+  diagram('second', 'final', 115005);
+  diagram('first', 'manual', 88);
+  const list = boardEventId => listTurnRequests({ boardEventId, conversationId: head, fromAt: at, toAt: at + 120_000 }, options)
+    .items.map(item => item.boardPhase || item.requestId);
+  assert.deepEqual(list('first'), ['first-main', 'manual']);
+  assert.deepEqual(list('second'), ['sketch', 'pre-tool', 'check', 'post-tool', 'compose', 'final']);
+  assert.deepEqual(list('parallel'), ['wrong-branch']);
+  assert.deepEqual(list('next'), ['after']);
+  assert.deepEqual(list('orphan'), []);
+  assert.equal(listTurnRequests({ boardEventId: 'second' }, options).items.length, 6);
+  assert.equal(db.usageTotals({ workspace }).requests, 11, 'inspection never bills a second time');
+});
+
 test('request_events persists, correlates 1:1 with request traces, filters, paginates, and survives conversation deletion', () => {
   const { db, cleanup } = createTempDb();
   try {

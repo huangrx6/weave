@@ -91,6 +91,13 @@ try {
     set('pi:provider-models', () => ({ billingMode: 'auto', pricingMultiplier: 1, models: [] }));
   }, [plan, metered, failed, ...earlier]);
 
+  await checkRequests(page, process.argv.includes('--heading'));
+} finally {
+  await app?.close();
+  await rm(profile, { recursive: true, force: true });
+}
+
+async function checkRequests(page, headingOnly) {
   const drawer = page.locator('.req-detail-drawer');
   const pageTitle = page.locator('.request-events-toolbar-top h1');
   const barTitle = page.locator('.spatial-header .studio-panel-source-title');
@@ -160,8 +167,8 @@ try {
     await page.reload();
     await page.locator('.spatial-shell').waitFor();
     await page.locator('.launch-screen').waitFor({ state: 'hidden' });
-    await page.keyboard.press('ControlOrMeta+Backslash');
-    await page.locator('.spatial-drawer-links').getByText('系统设置', { exact: true }).click();
+    await page.getByRole('button', { name: '切换空间', exact: true }).click();
+    await page.locator('.studio-sidebar-space-menu').getByText('系统设置', { exact: true }).click();
     await press(page.locator('.settings-nav-row').filter({ hasText: '调用记录' }));
     await page.locator('.req-event-row').first().waitFor();
     const list = page.locator('.request-events-list');
@@ -172,7 +179,7 @@ try {
     assert.ok(listWidth >= 856 && listWidth <= 860);
     assert.ok((await list.locator('.req-event-row').first().boundingBox()).height <= 48);
     assert.match(await page.locator('.settings-nav-row.is-active').innerText(), /调用记录/);
-    await checkFilters(theme);
+    if (!headingOnly) await checkFilters(theme);
     const originalBounds = await list.boundingBox();
     await press(page.locator('.req-event-row').first());
     await drawer.waitFor();
@@ -232,6 +239,30 @@ try {
     await tech.locator('dl').waitFor({ state: 'hidden' });
     await tech.locator('summary').click();
     await tech.locator('dl').waitFor();
+  }
+  if (headingOnly) {
+    const heading = page.locator('.rw-detail-title');
+    async function verifyTitle(hasText) {
+      await heading.filter({ hasText }).waitFor();
+      const { title, label, size } = await heading.evaluate(el => ({
+        title: el.title, label: el.textContent, size: getComputedStyle(el).fontSize,
+      }));
+      assert.equal(title, label);
+      assert.equal(size, '13px');
+    }
+    for (const theme of ['light', 'dark']) {
+      await open(theme);
+      await verifyTitle(/DeepSeek/);
+      await capture('title-' + theme, page);
+      await page.locator('.req-event-row').nth(1).click();
+      await verifyTitle(/long name/);
+      await page.locator('.rw-actions [aria-label="铺满主区"]').click();
+      await page.waitForTimeout(400);
+      await verifyTitle(/long name/);
+      await capture('title-wide-' + theme, page);
+    }
+    console.log('Request headings passed in both themes, split and expanded.');
+    return;
   }
   await open('dark');
   await checkSplit();
@@ -405,7 +436,4 @@ try {
   await page.waitForTimeout(400);
   await capture('light-overview');
   console.log('Request list, press geometry, detail sizes, pricing, payload, pagination and navigation passed.');
-} finally {
-  await app?.close();
-  await rm(profile, { recursive: true, force: true });
 }

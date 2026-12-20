@@ -46,6 +46,7 @@ import {
   formatOutcome,
   formatPricingStatus,
   formatSourceKind,
+  formatTurnRequestRole,
   formatSpeed,
 } from './request-events-presentation';
 
@@ -465,6 +466,7 @@ export function RequestEventDetailBody({
               {event.costBreakdown?.referenceCostUsd != null && <TechnicalFact label="参考费用"
                 value={formatCurrencyAmount(event.costBreakdown.referenceCostUsd, 'USD', true)} />}
               <TechnicalFact label="请求来源" value={formatSourceKind(event.sourceKind)} />
+              {event.boardPhase && <TechnicalFact label="绘图用途" value={formatTurnRequestRole(event)} />}
               <TechnicalFact label="请求 ID" value={event.requestId} mono />
               {event.providerResponseId && <TechnicalFact label="上游 Response ID" value={event.providerResponseId} mono />}
               {event.durableTaskId && <TechnicalFact label="任务 / 重试" value={`#${event.durableTaskId} · attempt ${event.attempt}`} mono />}

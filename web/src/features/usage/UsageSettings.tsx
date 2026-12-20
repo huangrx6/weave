@@ -254,7 +254,7 @@ export function UsageSettings({ active, includeRemoved, onIncludeRemovedChange, 
   const empty = Boolean(snapshot && snapshot.allTime.totalTokens === 0 && snapshot.allTime.requests === 0);
   function refresh() { setSummaryRequest(value => value + 1); setMixRequest(value => value + 1); }
   return <div className="settings-preference-page usage-settings">
-    <SettingsPageHeader title="Token 使用量"
+    <SettingsPageHeader title="使用量"
       actions={(
         <div className="usage-project-filter" role="group" aria-label="用量统计范围">
           <Select label="按项目筛选使用量" leadingIcon={<Folder />} value={project} onChange={setProject}

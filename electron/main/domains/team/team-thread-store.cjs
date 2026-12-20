@@ -633,22 +633,8 @@ function getThreadEvent(eventId) {
   return mapEventRow(studio.db.prepare('SELECT * FROM weave_team_thread_events WHERE id = ?').get(eventId.trim()));
 }
 
-// The adapter uses the answer event's UUID as its Durable request id. Use
-// the by_request index to locate the originating session, including older
-// worktree sessions and forks. Never infer a source from the thread's head.
 function nativeAnswerSessions(threadId, answerEventId) {
-  const { db } = getStudioDatabase();
-  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'weave_durable_submissions'").get()) return new Map();
-  const base = 'team-task-' + threadId;
-  const params = [base, base + '-*'];
-  if (answerEventId) params.push(answerEventId);
-  const rows = db.prepare(`
-    SELECT c.public_id AS sessionId, s.request_id AS requestId
-    FROM weave_conversations c CROSS JOIN weave_durable_submissions s ON s.conversation_id = CAST(c.id AS INTEGER)
-    WHERE (c.public_id = ? OR c.public_id GLOB ?) AND s.status = 'done'
-      ${answerEventId ? 'AND s.request_id = ?' : ''}
-  `).all(...params);
-  return new Map(rows.map(row => [row.requestId, row.sessionId]));
+  return getStudioDatabase().teamAnswerSessions(threadId, answerEventId);
 }
 
 function nativeAnswerSession(threadId, answerEventId) {

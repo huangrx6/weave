@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { ChevronDown, RefreshCw, Settings2, Sparkles } from 'lucide-react';
+import { ChevronDown, Settings2 } from 'lucide-react';
 import { ActionMenu, type MenuPosition } from '../../shared/ui/ActionMenu';
 import { useToast } from '../../shared/ui/Toast';
 import { boardModelPatch, boardModelValue, useBoardModelOptions } from './BoardModelFields';
@@ -41,7 +41,6 @@ export function BoardDrawMenu({ position, id, scope = 'thread', hasDiagram, onRe
       ...(canDraw ? [{
         id: 'regenerate',
         label: hasDiagram ? '重新生成图解' : '生成可视化图解',
-        icon: hasDiagram ? RefreshCw : Sparkles,
         run: () => onRegenerate(),
       }] : []),
       ...(options ? options.map(({ value, label, description, disabled, provider }, index) => ({

@@ -351,6 +351,7 @@ test('P1 full-lifecycle timeout during slow redaction, sync cancel during pendin
   assert.equal(records().length, 4, 'one record for a whole stream');
   const success = records().find(item => item.providerResponseId === 'diagram-test');
   assert.equal(success.sourceKind, 'diagram');
+  assert.equal(success.boardPhase, 'manual');
   assert.equal(success.workspace, tempDir);
   assert.equal(success.displayName, 'fast');
   assert.equal(success.outcome, 'done');

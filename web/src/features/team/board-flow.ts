@@ -5,6 +5,7 @@ export interface FlowNodeInput {
   id: string;
   label: string;
   role?: string;
+  quote?: string;
   group?: string;
   tone?: FlowTone;
 }
@@ -29,6 +30,7 @@ export interface LaidOutFlowEdge extends FlowEdgeInput {
   path: string;
   labelX: number;
   labelY: number;
+  labelWidth: number;
 }
 
 export interface LaidOutFlowGroup {
@@ -48,19 +50,12 @@ export interface FlowLayoutResult {
   groups: LaidOutFlowGroup[];
 }
 
-const NODE_W_LR = 176;
-const NODE_W_TB = 192;
-const NODE_H_SINGLE = 46;
-const NODE_H_WITH_ROLE = 62;
-const LAYER_GAP_LR = 68;
-const LAYER_GAP_TB = 56;
-const SIBLING_GAP_LR = 20;
-const SIBLING_GAP_TB = 24;
-const PAD_X = 24;
-const PAD_Y = 24;
-const GROUP_PAD_X = 14;
-const GROUP_PAD_TOP = 28;
-const GROUP_PAD_BOTTOM = 14;
+export type FlowMetrics = {
+  available: number;
+  nodeHeights: Map<string, number>;
+  labelHeights: Map<number, number>;
+  forceDirection?: boolean;
+};
 
 /**
  * Deterministic layered layout for ArchitectureFlow.
@@ -70,6 +65,7 @@ export function layoutArchitectureFlow(
   rawNodes: FlowNodeInput[],
   rawEdges: FlowEdgeInput[],
   preferredDirection?: FlowDirection,
+  metrics?: FlowMetrics,
 ): FlowLayoutResult {
   const seen = new Set<string>();
   const nodes: FlowNodeInput[] = [];
@@ -83,6 +79,7 @@ export function layoutArchitectureFlow(
       label,
       role: typeof node.role === 'string' && node.role.trim() ? node.role.trim() : undefined,
       group: typeof node.group === 'string' && node.group.trim() ? node.group.trim() : undefined,
+      quote: node.quote,
       tone: node.tone || 'neutral',
     });
   }
@@ -176,180 +173,116 @@ export function layoutArchitectureFlow(
     layers.set(layer, list);
   }
   const sortedLayerKeys = [...layers.keys()].sort((a, b) => a - b);
-  const layerCount = sortedLayerKeys.length;
-  const maxPerLayer = Math.max(...sortedLayerKeys.map(k => layers.get(k)!.length));
-
-  const direction: FlowDirection = preferredDirection
-    || (layerCount <= 4 && maxPerLayer <= 4 ? 'LR' : 'TB');
-
-  const hasGroups = nodes.some(n => Boolean(n.group));
-  const extraTop = hasGroups ? 18 : 0;
-  const nodeWidth = direction === 'LR' ? NODE_W_LR : NODE_W_TB;
-
-  const nodeHeight = (n: FlowNodeInput) => (n.role ? NODE_H_WITH_ROLE : NODE_H_SINGLE);
-
-  const positioned = new Map<string, LaidOutFlowNode>();
-
-  if (direction === 'LR') {
-    // Compute max height across all layers so shorter layers center nicely
-    const layerHeights = sortedLayerKeys.map(k => {
-      const items = layers.get(k)!;
-      return items.reduce((sum, n, idx) => sum + nodeHeight(n) + (idx > 0 ? SIBLING_GAP_LR : 0), 0);
-    });
-    const maxColHeight = Math.max(...layerHeights, NODE_H_WITH_ROLE);
-
-    sortedLayerKeys.forEach((layerKey, colIdx) => {
-      const items = layers.get(layerKey)!;
-      const colHeight = layerHeights[colIdx];
-      let cursorY = PAD_Y + extraTop + Math.round((maxColHeight - colHeight) / 2);
-      const x = PAD_X + colIdx * (nodeWidth + LAYER_GAP_LR);
-      items.forEach((n, order) => {
-        const h = nodeHeight(n);
-        positioned.set(n.id, { ...n, x, y: cursorY, width: nodeWidth, height: h, layer: colIdx, order });
-        cursorY += h + SIBLING_GAP_LR;
-      });
-    });
-  } else {
-    const layerWidths = sortedLayerKeys.map(k => {
-      const items = layers.get(k)!;
-      return items.length * nodeWidth + Math.max(0, items.length - 1) * SIBLING_GAP_TB;
-    });
-    const maxRowWidth = Math.max(...layerWidths, nodeWidth);
-    let cursorY = PAD_Y + extraTop;
-
-    sortedLayerKeys.forEach((layerKey, rowIdx) => {
-      const items = layers.get(layerKey)!;
-      const rowWidth = layerWidths[rowIdx];
-      const startX = PAD_X + Math.round((maxRowWidth - rowWidth) / 2);
-      const rowHeight = Math.max(...items.map(nodeHeight));
-      items.forEach((n, order) => {
-        const h = nodeHeight(n);
-        const x = startX + order * (nodeWidth + SIBLING_GAP_TB);
-        const y = cursorY + Math.round((rowHeight - h) / 2);
-        positioned.set(n.id, { ...n, x, y, width: nodeWidth, height: h, layer: rowIdx, order });
-      });
-      cursorY += rowHeight + LAYER_GAP_TB;
-    });
-  }
-
-  const laidOutNodes = nodes.map(n => positioned.get(n.id)!);
-
-  // Build group bounding boxes when >= 2 nodes share a group, or when multiple distinct groups exist
-  const groupBuckets = new Map<string, LaidOutFlowNode[]>();
-  for (const n of laidOutNodes) {
-    if (!n.group) continue;
-    const list = groupBuckets.get(n.group) || [];
-    list.push(n);
-    groupBuckets.set(n.group, list);
-  }
-  const groups: LaidOutFlowGroup[] = [];
-  if (groupBuckets.size > 0) {
-    for (const [name, members] of groupBuckets.entries()) {
-      const minX = Math.min(...members.map(m => m.x)) - GROUP_PAD_X;
-      const minY = Math.min(...members.map(m => m.y)) - GROUP_PAD_TOP;
-      const maxX = Math.max(...members.map(m => m.x + m.width)) + GROUP_PAD_X;
-      const maxY = Math.max(...members.map(m => m.y + m.height)) + GROUP_PAD_BOTTOM;
-      groups.push({ name, x: minX, y: minY, width: maxX - minX, height: maxY - minY });
-    }
-  }
-
-  // Shift coordinates if any group box extends above/left of padding
-  const minAllX = Math.min(...laidOutNodes.map(n => n.x), ...groups.map(g => g.x));
-  const minAllY = Math.min(...laidOutNodes.map(n => n.y), ...groups.map(g => g.y));
-  const shiftX = minAllX < PAD_X ? PAD_X - minAllX : 0;
-  const shiftY = minAllY < PAD_Y ? PAD_Y - minAllY : 0;
-  if (shiftX || shiftY) {
-    for (const n of laidOutNodes) {
-      n.x += shiftX;
-      n.y += shiftY;
-    }
-    for (const g of groups) {
-      g.x += shiftX;
-      g.y += shiftY;
-    }
-  }
-
-  // Build smooth Bezier edges
-  const laidOutEdges: LaidOutFlowEdge[] = edges.map((edge, idx) => {
-    const src = positioned.get(edge.from)!;
-    const dst = positioned.get(edge.to)!;
-    const isBackward = direction === 'LR' ? dst.x <= src.x : dst.y <= src.y;
-
-    let sx: number;
-    let sy: number;
-    let tx: number;
-    let ty: number;
-    let path: string;
-    let labelX: number;
-    let labelY: number;
-
-    if (direction === 'LR') {
-      if (!isBackward) {
-        sx = src.x + src.width;
-        sy = src.y + src.height / 2;
-        tx = dst.x;
-        ty = dst.y + dst.height / 2;
-        const dx = Math.max(28, (tx - sx) * 0.48);
-        path = `M ${sx} ${sy} C ${sx + dx} ${sy}, ${tx - dx} ${ty}, ${tx} ${ty}`;
-        labelX = (sx + tx) / 2;
-        labelY = (sy + ty) / 2 - 8;
-      } else {
-        // Arc gently underneath for backward/feedback edges
-        sx = src.x + src.width / 2;
-        sy = src.y + src.height;
-        tx = dst.x + dst.width / 2;
-        ty = dst.y + dst.height;
-        const arch = Math.max(src.y + src.height, dst.y + dst.height) + 34;
-        path = `M ${sx} ${sy} C ${sx} ${arch}, ${tx} ${arch}, ${tx} ${ty}`;
-        labelX = (sx + tx) / 2;
-        labelY = arch - 4;
-      }
-    } else if (!isBackward) {
-      sx = src.x + src.width / 2;
-      sy = src.y + src.height;
-      tx = dst.x + dst.width / 2;
-      ty = dst.y;
-      const dy = Math.max(24, (ty - sy) * 0.5);
-      path = `M ${sx} ${sy} C ${sx} ${sy + dy}, ${tx} ${ty - dy}, ${tx} ${ty}`;
-      labelX = (sx + tx) / 2;
-      labelY = (sy + ty) / 2;
-    } else {
-      sx = src.x + src.width;
-      sy = src.y + src.height / 2;
-      tx = dst.x + dst.width;
-      ty = dst.y + dst.height / 2;
-      const archX = Math.max(src.x + src.width, dst.x + dst.width) + 38;
-      path = `M ${sx} ${sy} C ${archX} ${sy}, ${archX} ${ty}, ${tx} ${ty}`;
-      labelX = archX - 6;
-      labelY = (sy + ty) / 2;
-    }
-
-    return {
-      ...edge,
-      id: `${edge.from}->${edge.to}#${idx}`,
-      path,
-      labelX,
-      labelY,
-    };
+  const tiers = sortedLayerKeys.map(key => layers.get(key)!);
+  const pad = 10;
+  const gap = 18;
+  const available = Math.max(180, Math.floor(metrics?.available || 1040) - pad * 2);
+  const rank = new Map(tiers.flatMap((list, i) => list.map(n => [n.id, i] as const)));
+  const bands = tiers.map(() => [] as number[]);
+  const outside: number[] = [];
+  edges.forEach((edge, i) => {
+    const a = rank.get(edge.from)!;
+    if (rank.get(edge.to) === a + 1) bands[a].push(i);
+    else outside.push(i);
   });
 
-  const maxX = Math.max(
-    ...laidOutNodes.map(n => n.x + n.width),
-    ...groups.map(g => g.x + g.width),
-    ...laidOutEdges.map(e => e.labelX + 40),
-  );
-  const maxY = Math.max(
-    ...laidOutNodes.map(n => n.y + n.height),
-    ...groups.map(g => g.y + g.height),
-    ...laidOutEdges.map(e => e.labelY + 18),
-  );
-
+  // A label owns a slot BETWEEN tiers. Its wrapped height is measured by
+  // the browser with the same font and width used for the actual text.
+  const labelHeight = (i: number) => edges[i].label ? metrics?.labelHeights.get(i) || 22 : 0;
+  const lrGaps = bands.map(band => Math.max(44, ...band.map(i =>
+    edges[i].label ? Math.min(182, 64 + Array.from(edges[i].label!).length * 11) : 0)));
+  const connectors = lrGaps.slice(0, -1).reduce((a, b) => a + b, 0);
+  const fitsAcross = tiers.length * 180 + connectors <= available;
+  const lr = preferredDirection === 'TB' ? false
+    : (preferredDirection === 'LR' && (metrics?.forceDirection || !metrics)) || fitsAcross;
+  const direction = lr ? 'LR' : 'TB';
+  const backWidth = outside.length ? outside.length * 28 + (outside.some(i => edges[i].label) ? 132 : 0) : 0;
+  const bodyWidth = Math.max(160, available - backWidth);
+  const nodeWidth = lr ? Math.max(180, Math.min(238, Math.floor((available - connectors) / tiers.length))) : 0;
+  const sizes = tiers.map((tier, layer) => {
+    const width = lr ? nodeWidth : Math.max(tier.length === 2 ? 128 : 155, Math.min(tier.length === 1 ? 500 : 336,
+      Math.floor((bodyWidth - gap * (tier.length - 1)) / tier.length)));
+    const heights = tier.map(n => metrics?.nodeHeights.get(n.id) || (n.role ? 86 : 56));
+    const sum = heights.reduce((total, h) => total + h, 0) + gap * (tier.length - 1);
+    const labels = bands[layer];
+    const bandHeight = labels.reduce((total, i) => total + labelHeight(i) + 14, 0);
+    return {
+      width, heights, sum,
+      depth: lr ? width : Math.max(...heights),
+      breadth: lr ? Math.max(sum, bandHeight) : Math.max(tier.length * (width + gap) - gap, labels.length * 110),
+      clearance: lr ? lrGaps[layer] : Math.max(42, ...labels.map(i => labelHeight(i) + 34)),
+    };
+  });
+  const breadth = Math.max(...sizes.map(s => s.breadth));
+  const positioned = new Map<string, LaidOutFlowNode>();
+  const bandCenters: number[] = [];
+  let cursor = pad;
+  tiers.forEach((tier, layer) => {
+    const { width, heights, sum, depth, clearance } = sizes[layer];
+    const span = lr ? sum : (width + gap) * tier.length - gap;
+    let offset = pad + (breadth - span) / 2;
+    tier.forEach((node, order) => {
+      const height = heights[order];
+      const x = lr ? cursor : offset;
+      const y = lr ? offset : cursor + (depth - height) / 2;
+      positioned.set(node.id, { ...node, x, y, width, height, layer, order });
+      offset += (lr ? height : width) + gap;
+    });
+    cursor += depth;
+    bandCenters.push(cursor + clearance / 2);
+    if (layer < tiers.length - 1) cursor += clearance;
+  });
+  const laidOut = nodes.map(n => positioned.get(n.id)!);
+  // Group names travel inside each node. A spanning rectangle can otherwise
+  // enclose unrelated nodes or obscure labels when a group spans tiers.
+  const groups = laidOut.flatMap(n => n.group ? [{ name: n.group, x: n.x, y: n.y, width: n.width, height: n.height }] : []);
+  const cross = (n: LaidOutFlowNode) => lr ? n.y + n.height / 2 : n.x + n.width / 2;
+  const middle = (i: number) => (cross(positioned.get(edges[i].from)!) + cross(positioned.get(edges[i].to)!)) / 2;
+  const lanes = new Map<number, number>();
+  bands.forEach(band => {
+    band.sort((i, j) => middle(i) - middle(j));
+    let offset = pad + (breadth - band.reduce((acc, i) => acc + labelHeight(i) + 14, 0)) / 2;
+    band.forEach((i, j) => {
+      const size = labelHeight(i) + 14;
+      lanes.set(i, lr ? offset + size / 2 : pad + (j + .5) * breadth / band.length);
+      offset += size;
+    });
+  });
+  // Work in depth/breadth coordinates so horizontal and vertical flows use
+  // identical routing. Skips and feedback take an exterior lane.
+  const xy = (u: number, v: number) => (lr ? [u, v] : [v, u]).join(' ');
+  let outer = pad + breadth;
+  const routed = edges.map((edge, i) => {
+    const a = positioned.get(edge.from)!;
+    const b = positioned.get(edge.to)!;
+    const id = edge.from + '->' + edge.to + '#' + i;
+    let u: number, v: number, path: string, labelWidth: number;
+    if (lanes.has(i)) {
+      u = bandCenters[a.layer];
+      v = lanes.get(i)!;
+      labelWidth = lr ? sizes[a.layer].clearance - 16 : Math.min(310, Math.floor(breadth / bands[a.layer].length) - 12);
+      const start = lr ? a.x + a.width : a.y + a.height;
+      const end = lr ? b.x : b.y;
+      const left = (start + u) / 2, right = (end + u) / 2;
+      path = 'M ' + xy(start, cross(a)) + ' C ' + xy(left, cross(a)) + ' ' + xy(left, v) + ' ' + xy(u, v)
+        + ' C ' + xy(right, v) + ' ' + xy(right, cross(b)) + ' ' + xy(end - 3, cross(b));
+    } else {
+      const lane = lr ? labelHeight(i) + 24 : edge.label ? 158 : 28;
+      v = outer + lane / 2;
+      outer += lane;
+      const start = (lr ? a.x + a.width : a.y + a.height) + 9;
+      const end = (lr ? b.x : b.y) - 9;
+      u = (start + end) / 2;
+      labelWidth = lr ? Math.min(260, Math.max(100, cursor - 20)) : 136;
+      path = 'M ' + xy(start - 9, cross(a)) + ' L ' + xy(start, cross(a)) + ' L ' + xy(start, v)
+        + ' L ' + xy(end, v) + ' L ' + xy(end, cross(b)) + ' L ' + xy(end + 6, cross(b));
+    }
+    return { ...edge, id, path, labelX: lr ? u : v, labelY: lr ? v : u, labelWidth };
+  });
   return {
     direction,
-    width: Math.ceil(maxX + PAD_X),
-    height: Math.ceil(maxY + PAD_Y),
-    nodes: laidOutNodes,
-    edges: laidOutEdges,
-    groups,
+    width: Math.ceil((lr ? cursor : outer) + pad),
+    height: Math.ceil((lr ? outer : cursor) + pad),
+    nodes: laidOut, edges: routed, groups,
   };
 }

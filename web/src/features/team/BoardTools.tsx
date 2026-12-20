@@ -17,7 +17,7 @@ function Dialog({ title, close, children }: { title: string; close: () => void; 
   return createPortal(<dialog ref={dialogRef} className="board-modal" aria-label={title} onKeyDown={onKeyDown}
     onClick={e => { e.stopPropagation(); if (e.target === e.currentTarget) close(); }}
     onCancel={e => { e.preventDefault(); close(); }}>
-    <div><header><strong>{title}</strong><button aria-label="关闭" onClick={close}><X size={17} /></button></header>
+    <div><header><strong>{title}</strong><button className="icon-button" aria-label="关闭" onClick={close}><X size={17} /></button></header>
       {children}</div>
   </dialog>, document.body);
 }

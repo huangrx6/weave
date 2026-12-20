@@ -210,6 +210,7 @@ export type RequestEventItem = {
   workspace: string;
   workspaceName: string;
   sourceKind: RequestEventSourceKind;
+  boardPhase?: 'sketch' | 'check' | 'compose' | 'final' | 'manual';
   durableTaskId: string;
   attempt: number;
   hasTrace: boolean;

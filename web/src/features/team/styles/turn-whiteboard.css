@@ -172,7 +172,7 @@ textarea.wb-writing[data-kind="text"] { background: var(--wb-paper); }
   padding: 0;
   transition: background-color var(--transition-fast), color var(--transition-fast);
 }
-.wb-controls > button:enabled:hover { background: var(--surface-hover); color: var(--text); }
+.wb-controls > button:enabled:hover { color: var(--text); }
 .wb-controls > button:disabled { opacity: .32; cursor: default; }
 .wb-controls svg { width: 14px; height: 14px; }
 
@@ -183,8 +183,7 @@ textarea.wb-writing[data-kind="text"] { background: var(--wb-paper); }
   flex-direction: row;
 }
 .wb-view-dock > button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 .wb-view-dock.is-collapsed {
   padding: 2px;

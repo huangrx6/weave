@@ -4,7 +4,7 @@ import { CatalogModelDialog } from '../models/CatalogModelDialog';
 import { ModelPickerContext } from '../models/model-picker-context';
 import { ModelPickerDialog, ModelPickerTrigger } from '../models/ModelPickerDialog';
 import { errorText } from '../../shared/lib/error-text';
-import { modelChoice, type EngineModelCatalog, type ModelCatalog, type ThinkingLevel } from '../../types/model-types';
+import { displayedThinkingLevel, modelChoice, type EngineModelCatalog, type ModelCatalog, type ThinkingLevel } from '../../types/model-types';
 import type { TeamSettings } from '../../types/team';
 import { TeamEngineIcon } from './TeamEngineBadge';
 import { TeamBotAvatar } from './TeamBotAvatar';
@@ -49,7 +49,7 @@ export function ThreadModelPicker(props: Props) {
   const known = builtin ? (models.length ? models : directory?.models)?.find(m => m.id === model) : undefined;
   const caption = known?.name || model;
   const requested = requestedLevel(props.value, actor);
-  const effort = known ? modelChoice(known, requested).thinkingLevel : requested;
+  const effort = known ? displayedThinkingLevel(modelChoice(known, requested)) : requested;
   const label = builtin && props.locked && caption ? caption
     : configuredDefault ? `默认 · ${configuredDefault.label}`
       : (actor?.label || '默认引擎') + (caption ? ' · ' + caption : '');

@@ -1,3 +1,7 @@
+import { Paper } from './BoardNotebook';
+import { InkMark, InkOutline } from './BoardMarks';
+import { BoardDoodle } from './BoardDoodle';
+import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
 import { useState } from 'react';
 import { CodeBlock, MarkDownRenderer } from '@openuidev/react-ui';
 import { openuiChatLibrary } from '@openuidev/react-ui/genui-lib';
@@ -12,9 +16,13 @@ function Notice({ variant, title, description, plain }: NoticeProps & { plain?: 
   const tone = variant === 'danger' ? 'error'
     : variant && Object.hasOwn(noticeIcons, variant) ? variant : 'neutral';
   const Icon = noticeIcons[tone];
+  const sketch = useCanvasStyle() === 'sketch';
   if (!title && !description) return null;
-  return <aside className="answer-notice" data-tone={tone}>
-    {title && <strong><Icon aria-hidden="true" />{title}</strong>}
+  return <aside className="answer-notice" data-tone={tone}
+    data-ink-note={((title?.length || 0) + (description?.length || 0) <= 120) || undefined}>
+    <Paper taped={tone !== 'info'} />
+    {sketch && tone === 'info' && <BoardDoodle subject="idea" />}
+    {title && <strong><Icon aria-hidden="true" /><InkMark kind="underline">{title}</InkMark></strong>}
     {description && (plain ? <span>{description}</span> : <MarkDownRenderer textMarkdown={description} />)}
   </aside>;
 }
@@ -52,7 +60,7 @@ export function BoardCode({ props }: ComponentRenderProps<{ language?: string; c
     <header>
       <CodeXml aria-hidden="true" /><span>{language}</span>
       <button type="button" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
-        <WrapText aria-hidden="true" />自动换行
+        {wrap && <InkOutline shape="button" />}<WrapText aria-hidden="true" />自动换行
       </button>
     </header>
     <CodeBlock language={language} codeString={props.codeString} theme={syntax} />

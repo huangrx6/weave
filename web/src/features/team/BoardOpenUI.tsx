@@ -8,6 +8,7 @@ import { BoardFollowUps, BoardTable, BranchItem, BranchMap, ChartViews } from '.
 import { CheckItem, CheckReport, MetricChange, MetricCompare } from './BoardInsights';
 import { BoardCallout, BoardTextCallout, BoardCode } from './BoardOpenUIContent';
 import { ArchitectureFlow, FlowEdge, FlowNode, KpiItem, KpiStrip, Timeline, TimelineItem } from './BoardOpenUIVisuals';
+import { SectionTitle } from './BoardNotebook';
 import { AnswerHeadline, AnswerPanels } from './BoardAnswerPanels';
 import { CompareRow, PairCompare } from './BoardComparison';
 import { ChartPreview } from './BoardTrend';
@@ -53,7 +54,7 @@ const StandardSteps = Steps.component;
 function BoardHeader({ props }: ComponentRenderProps<{ title?: string; subtitle?: string }>) {
   if (!props.title && !props.subtitle) return null;
   return <AnswerHeadline>
-    {props.title && <h3>{props.title}</h3>}
+    {props.title && <h3><SectionTitle>{props.title}</SectionTitle></h3>}
     {props.subtitle && <p>{props.subtitle}</p>}
   </AnswerHeadline>;
 }

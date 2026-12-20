@@ -103,7 +103,6 @@
 }
 
 .team-member-delete-btn:hover:not(:disabled) {
-  background: var(--error-soft);
   color: var(--error);
 }
 

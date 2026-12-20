@@ -2,7 +2,20 @@ import { useState } from 'react';
 import { defineComponent, useIsStreaming, useTriggerAction } from '@openuidev/react-lang';
 import { ArrowLeftRight, Eye, EyeOff, MessageCirclePlus } from 'lucide-react';
 import { z } from 'zod/v4';
+import { InkMark } from './BoardMarks';
+import { BoardDoodle } from './BoardDoodle';
+import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
 import './styles/board-comparison.css';
+
+function ComparisonHeading({ title }: { title?: string }) {
+  const sketch = useCanvasStyle() === 'sketch';
+  const subject = /相似|向量|\bAI\b|similarity|embedding/i.test(title || '') ? 'vectors'
+    : /几何|数学|余弦|cos|角度/i.test(title || '') ? 'geometry' : null;
+  return <span>
+    {sketch && subject && <BoardDoodle subject={subject} />}
+    <span><InkMark kind="highlight">{title}</InkMark></span>
+  </span>;
+}
 
 export const CompareRow = defineComponent({
   name: 'CompareRow',
@@ -36,11 +49,12 @@ export const PairCompare = defineComponent({
 
     return <section className="answer-compare" data-swapped={swapped || undefined} aria-label="双栏对比">
       <table>
+        <colgroup><col /><col className="compare-criterion" /><col /></colgroup>
         <thead><tr>
-          <th scope="col"><span>{props[first]}</span></th>
+          <th scope="col"><ComparisonHeading title={props[first]} /></th>
           <th scope="col"><button type="button" aria-label="交换左右两栏" title="交换左右两栏"
             disabled={!comparable} onClick={() => swap(v => !v)}><ArrowLeftRight aria-hidden="true" /></button></th>
-          <th scope="col"><span>{props[second]}</span></th>
+          <th scope="col"><ComparisonHeading title={props[second]} /></th>
         </tr></thead>
         <tbody>{rows.map((row, i) => filtered && matches[i] ? null :
           <tr key={i} data-same={matches[i] || undefined}>

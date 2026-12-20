@@ -1,7 +1,8 @@
 /* 实时指标（会话统计）弹层：基于 Weave 语义令牌，固定头尾、正文可纵向滚动。 */
 
-:is(.studio-statusbar, .chat-header) .studio-status-details:has(.studio-metrics-panel) {
-  width: min(328px, calc(100% - var(--space-4)));
+:is(.studio-statusbar, .chat-header) .studio-status-details:has(.studio-metrics-panel),
+.studio-status-details.is-top-layer:has(.studio-metrics-panel) {
+  width: min(328px, calc(100vw - var(--space-4)));
 }
 
 .studio-metrics-panel {

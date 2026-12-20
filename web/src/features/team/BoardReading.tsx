@@ -1,5 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowRight, FileCode2, RotateCcw, ShieldAlert, StickyNote } from 'lucide-react';
+import { BoardSketch, type LiveSketch } from './BoardSketch';
+import { Paper } from './BoardNotebook';
+import { BoardInkPen } from './BoardInk';
+import { readableComposerReferences } from '../conversation/composer/references';
 import { BoardProgressDiagram } from './BoardProgressDiagram';
 import type { ProgressTodo } from './board-progress';
 import { resolveRoundProgressTodos } from './thread-todo';
@@ -13,17 +17,20 @@ import { WhiteboardBlock } from './WhiteboardBlock';
 import type { BoardCardActionEvent, BoardCardState } from './board-v2';
 import { stepDependencyLabel, type BoardModel, type BoardRound } from './board';
 import {
+  boardToolFiles,
   extractPublicFinalText,
   isReadingDiagramPending,
   latestReadingDiagram,
   readingEdits,
   readingToolLabel,
   readingTools,
-  splitOpenUIAnswer,
+  boardProse,
   type Delivery,
   type ReadingEdit,
 } from './board-reading';
 import './styles/board-reading.css';
+import './styles/board-notebook.css';
+import './styles/board-tables.css';
 
 type Jump = (id: string) => void;
 const label = (e: TeamThreadEvent) => e.kind === 'plan_proposal' ? '任务计划'
@@ -218,7 +225,7 @@ function EvolutionBar({ threadId, answerId, refreshKey }: { threadId: string; an
   );
 }
 
-export type BoardReview = Pick<BoardModel, 'gate' | 'steps'>;
+export type BoardReview = Pick<BoardModel, 'gate' | 'steps'> & { decision?: ReactNode };
 
 function ReviewPreview({ review: { gate, steps }, onReview }: { review: BoardReview; onReview: () => void }) {
   const plan = gate.kind === 'plan';
@@ -262,10 +269,13 @@ export function BoardReading({
   onSource,
   onOpenFile,
   onCardAction,
+  turnEvent, cwd,
   onRegenerate: _onRegenerate,
   regenerating = false,
 }: {
   threadId?: string;
+  turnEvent?: TeamThreadEvent;
+  cwd?: string;
   round: BoardRound;
   live: boolean;
   liveTodos?: ProgressTodo[];
@@ -304,7 +314,9 @@ export function BoardReading({
   const current = round.source || (live ? events.slice(0, -1).slice().reverse().find(e => e.content && e.payload.hasAnswer !== false)?.content : '');
   const answer = events.slice().reverse().find(e => e.content === current) || event;
   const displayText = !live && answer ? extractPublicFinalText(answer, current) : current;
-  const latestDiagram = latestReadingDiagram(answer);
+  // Do not pair a new artist with an earlier attempt's diagram while
+  // a retry has no visible text yet.
+  const latestDiagram = latestReadingDiagram(event?.payload.boardDirected || Number(event?.payload.readingVersion) >= 2 ? event : answer);
   const observing = regenerating || isReadingDiagramPending(answer);
   const revision = [
     round.turnId,
@@ -323,11 +335,15 @@ export function BoardReading({
   const drawingStatus = lastEdit?.stage === 'thinking' ? '绘图模型正在分析'
     : lastEdit?.stage === 'drawing' ? '正在绘制图块' : '正在生成图解';
   const pending = live || observing;
-  const prose = latestDiagram?.scene?.kind === 'openui' ? splitOpenUIAnswer(displayText || '', { streaming: live }).prose : displayText;
+  const prose = boardProse(displayText || '', live);
+  const drawing = event?.payload.boardSketch as LiveSketch | undefined;
+  // A legacy presentation or an explicit redraw already owns the whole
+  // scene. Never append it to a second title, intro and set of subjects.
+  const sketch = !plan && !delivered && !latestDiagram?.scene && !(drawing?.opening && (prose || latestTools.length || review)) ? drawing : undefined;
   const answerBlock = prose ? (
     <WhiteboardBlock id={'answer-' + (answer?.id || round.id)} className="reading-answer">
       <div className="reading-answer-body">
-        <MarkdownAnswer text={prose} preview={preview} executed={Boolean(latestTools.length || todos?.length)} />
+        <MarkdownAnswer text={prose} preview={preview} live={live} executed={Boolean(latestTools.length || todos?.length)} />
       </div>
     </WhiteboardBlock>
   ) : null;
@@ -343,75 +359,92 @@ export function BoardReading({
     <Brush revision={revision} />
     <span>{observing ? drawingStatus : '正在绘制图解'}{blockCount ? ' · ' + blockCount + ' 个图块' : ''}</span>
   </> : undefined;
+  const result = latestDiagram?.scene ? (
+    preview ? (
+      latestDiagram.scene.kind === 'openui' ? (
+        <div className="reading-openui-preview">
+          <OpenUIReading
+            turnId={round.turnId}
+            question={round.prompt}
+            image={image}
+            scene={latestDiagram.scene}
+            fallback={fallback}
+            preview
+            streaming={diagramStreaming}
+            tailBrush={observing && !live ? diagramBrush : undefined}
+            cardState={cardState}
+            onOpenFile={onOpenFile}
+            onCardAction={onCardAction}
+          />
+        </div>
+      ) : (
+        <div className="reading-diagram-preview">
+          <BoardHtmlCardFrame
+            card={latestDiagram.scene}
+            fitWidth={840}
+            live={live}
+            fallback={fallback}
+          />
+        </div>
+      )
+    ) : (
+      <section className="reading-diagram-stage" aria-label={latestDiagram.alt || '内容图解'}>
+        {latestDiagram.scene.kind === 'openui' ? (
+          <OpenUIReading
+            turnId={round.turnId}
+            question={round.prompt}
+            image={image}
+            scene={latestDiagram.scene}
+            fallback={fallback}
+            streaming={diagramStreaming}
+            tailBrush={diagramBrush}
+            cardState={cardState}
+            onOpenFile={onOpenFile}
+            onCardAction={onCardAction}
+          />
+        ) : (
+          <BoardHtmlCardFrame
+            card={latestDiagram.scene}
+            inlineReading
+            live={live}
+            fallback={fallback}
+          />
+        )}
+      </section>
+    )
+  ) : !plan && !delivered ? (
+    answerBlock || (round.status === 'failed' && typeof event?.payload?.error === 'string' && event.payload.error.trim()
+      ? <div className="reading-terminal-error" role="alert">{event.payload.error.trim()}</div>
+      : null)
+  ) : null;
   return <article className="board-reading" data-preview={preview} data-round={round.id} data-live={live || undefined}>
-    {review && onReview && <ReviewPreview review={review} onReview={onReview} />}
+    {preview && review?.decision ? review.decision : review && onReview && <ReviewPreview review={review} onReview={onReview} />}
     {delivered && <Result delivery={delivered.payload.delivery as Delivery} showFiles={Boolean(onSource)} />}
     {plan}
-    {!plan && !delivered && <BoardProgressDiagram key={event?.id}
+    {!plan && !delivered && (!sketch || latestTools.length > 0 || Boolean(todos?.length)) && <BoardProgressDiagram key={'progress-' + event?.id}
       todos={latestDiagram?.scene?.kind === 'openui' && latestDiagram.scene.hasTodos ? undefined : todos}
-      tools={latestTools} live={live}
+      tools={latestTools} live={live} showTrail={preview && live && !latestDiagram && !review}
       activityFile={observing && !latestDiagram ? undefined : activeTool?.file}
-      activity={review ? undefined : observing && !latestDiagram ? drawingStatus : latestDiagram && diagramBrush && !activeTool
+      activity={review || (live && prose && !activeTool && !latestDiagram) ? undefined : observing && !latestDiagram ? drawingStatus : latestDiagram && diagramBrush && !activeTool
         ? undefined : activity || (live ? '正在处理' : undefined)} />}
-    {latestDiagram?.scene ? (
-      preview ? (
-        latestDiagram.scene.kind === 'openui' ? (
-          <div className="reading-openui-preview">
-            <OpenUIReading
-              turnId={round.turnId}
-              question={round.prompt}
-              image={image}
-              scene={latestDiagram.scene}
-              fallback={fallback}
-              preview
-              streaming={diagramStreaming}
-              tailBrush={diagramBrush}
-              cardState={cardState}
-              onOpenFile={onOpenFile}
-              onCardAction={onCardAction}
-            />
-          </div>
-        ) : (
-          <div className="reading-diagram-preview">
-            <BoardHtmlCardFrame
-              card={latestDiagram.scene}
-              fitWidth={840}
-              live={live}
-              fallback={fallback}
-            />
-          </div>
-        )
-      ) : (
-        <section className="reading-diagram-stage" aria-label={latestDiagram.alt || '内容图解'}>
-          {latestDiagram.scene.kind === 'openui' ? (
-            <OpenUIReading
-              turnId={round.turnId}
-              question={round.prompt}
-              image={image}
-              scene={latestDiagram.scene}
-              fallback={fallback}
-              streaming={diagramStreaming}
-              tailBrush={diagramBrush}
-              cardState={cardState}
-              onOpenFile={onOpenFile}
-              onCardAction={onCardAction}
-            />
-          ) : (
-            <BoardHtmlCardFrame
-              card={latestDiagram.scene}
-              inlineReading
-              live={live}
-              fallback={fallback}
-            />
-          )}
-        </section>
-      )
-    ) : !live && !plan && !delivered ? (
-      answerBlock || (round.status === 'failed' && typeof event?.payload?.error === 'string' && event.payload.error.trim()
-        ? <div className="reading-terminal-error" role="alert">{event.payload.error.trim()}</div>
-        : null)
-    ) : null}
-    {!plan && !delivered && <BoardAnswerFiles changes={changes} tools={latestTools} preview={preview} snapshot={round.diff} />}
+    {sketch ? (
+      <BoardSketch key={event?.id} scene={sketch} live={live}
+        directed={!!event?.payload.boardDirected}
+        ask={onCardAction && (prompt => onCardAction({ action: 'branch', label: prompt, prompt }))}
+        completed={!live && round.status === 'answered'} status={phases[round.status] || '未完成'}
+        prompt={round.prompt} prose={prose}>
+        {result}
+      </BoardSketch>
+    ) : result}
+    {preview && live && latestDiagram?.scene?.kind === 'openui' && prose &&
+      <div className="ink-caption"><Markdown streaming>{prose.split(/\n\s*\n/).at(-1) || ''}</Markdown></div>}
+    {round.supplements?.map(note => <aside key={note.id} className="ink-supplement">
+      <Paper taped />
+      <strong>{note.queued ? '已排队 · 本轮后继续' : '你补充'}</strong>
+      <span>{readableComposerReferences(note.text)}</span>
+    </aside>)}
+    {preview && (diagramStreaming || sketch?.finishing) && !review && <BoardInkPen />}
+    {!plan && !delivered && <BoardAnswerFiles targets={boardToolFiles(turnEvent, cwd || '')} onOpenFile={onOpenFile} changes={changes} tools={latestTools} preview={preview} snapshot={round.diff} />}
 
     {!preview && threadId && answer?.id && !live && (
       <EvolutionBar threadId={threadId} answerId={answer.id} refreshKey={revision} />

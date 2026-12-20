@@ -505,7 +505,7 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
   const canDictate = Boolean(showDictation && dictation && !disabled && !submitting);
   const hasTypedText = Boolean(value.trim());
   const effectiveSendLabel = submitAriaLabel || '发送';
-  const showFusedVoice = !submitLabel && canDictate && (dictationBusy || (!hasTypedText && !submitting && !running));
+  const showFusedVoice = !submitLabel && canDictate && (dictationBusy || (!hasTypedText && !submitting && (!running || variant === 'board')));
   const stopTitle = runningLabel
     ? `暂停当前分支「${runningLabel.slice(0, 32)}」（不影响其他分支）`
     : '停止当前生成';
@@ -754,7 +754,7 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
         />
         {compactBoard && !expanded && (
           <div className="weave-composer-actions weave-composer-collapsed-actions">
-            {running && onStop ? (
+            {running && onStop && (
               <button
                 type="button"
                 className="weave-composer-stop"
@@ -768,7 +768,8 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
               >
                 <Square size={12} />
               </button>
-            ) : canDictate && !readyToSend ? (
+            )}
+            {canDictate && (!readyToSend || dictationBusy) ? (
               <button
                 type="button"
                 className={`weave-composer-voice-btn${dictationBusy ? ' is-recording' : ''}`}
@@ -779,7 +780,7 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
               >
                 {dictationBusy ? <MicOff size={15} /> : <Mic size={15} />}
               </button>
-            ) : (
+            ) : running && !readyToSend ? null : (
               <button
                 type="submit"
                 className="weave-composer-send"

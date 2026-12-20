@@ -45,13 +45,15 @@ function show(scene: OpenUIBoard, preview = false, streaming = false, attachment
 Object.assign(window, { show, actions });
 
 // Keep the same mounted reading while individual Durable snapshots arrive.
-function execution(payload: TeamThreadEvent['payload'], live: boolean, preview = true) {
+function execution(payload: TeamThreadEvent['payload'], live: boolean, preview = true, content = '') {
   const round = {
     id: 'motion', turnId: 'run', prompt: '校验检索逻辑', source: '', status: live ? 'working' : 'answered',
-    attempts: [publicAttempt({ id: 'run', createdAt: 1, kind: 'agent_turn', content: '', resolved: !live, payload } as TeamThreadEvent)],
+    attempts: [publicAttempt({ id: 'run', createdAt: 1, kind: 'agent_turn', content, resolved: !live, payload } as TeamThreadEvent)],
   } as BoardRound;
   root.render(<div className="spatial-shell" style={{ display: 'block', padding: 20, height: '100vh', overflow: 'auto' }}>
-    <BoardReading round={round} live={live} preview={preview} />
+    <BoardReading round={round} live={live} preview={preview}
+      turnEvent={{ id: 'run', payload } as TeamThreadEvent} cwd="/project"
+      onOpenFile={file => actions.push(file)} />
   </div>);
 }
 Object.assign(window, { execution });

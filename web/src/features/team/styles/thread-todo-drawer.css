@@ -467,7 +467,6 @@
 }
 
 .t2-todo-plan-delete:hover:not(:disabled) {
-  background: var(--error-soft);
   color: var(--error);
 }
 

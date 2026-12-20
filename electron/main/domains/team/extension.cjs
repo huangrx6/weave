@@ -17,28 +17,35 @@ const {
 const {
   emitTeamChange,
   postThreadEscalation,
+  activeTeamAnswer,
   proposeThreadPlan,
 } = require('./team-thread-orchestrator.cjs');
 const { listReviewAnnotations, saveReviewAnnotation } = require('./review-annotations.cjs');
 
-function resolveThreadForConversation(conversationId) {
+function resolveTeamContext(conversationId) {
   const studio = getStudioDatabase();
   const conv = studio.getConversation(String(conversationId));
   const candidates = [String(conversationId), conv?.publicId].filter(Boolean);
   for (const candidate of candidates) {
+    const active = activeTeamAnswer(candidate);
+    if (active) return { thread: getThread(active.threadId), answerEventId: active.answerEventId };
     const row = studio.db.prepare('SELECT id FROM weave_team_threads WHERE durable_conversation_id = ?').get(candidate);
-    if (row?.id) return getThread(row.id);
+    if (row?.id) return { thread: getThread(row.id) };
   }
   return null;
 }
 
+function resolveThreadForConversation(conversationId) {
+  return resolveTeamContext(conversationId)?.thread ?? null;
+}
+
 function requireThreadContext(api) {
-  const thread = resolveThreadForConversation(api.conversationId);
+  const { thread, answerEventId } = resolveTeamContext(api.conversationId) || {};
   if (!thread) {
     throw new Error('当前会话未绑定多智能体线程，无法调用团队协作工具');
   }
   const bot = thread.botPresetId ? getTeamBot(thread.botPresetId) : null;
-  return { thread, bot };
+  return { thread, bot, answerEventId };
 }
 
 function textResult(text, details = {}) {
@@ -214,11 +221,11 @@ function createStudioTeamExtension(durable) {
     }),
     replay: 'safe',
     async execute(args, api) {
-      const { thread } = requireThreadContext(api);
+      const { thread, answerEventId } = requireThreadContext(api);
       const ev = postThreadEscalation(thread.id, {
         question: args.question,
         options: args.options || [],
-      });
+      }, answerEventId);
       return textResult(`已向收件箱发起求助并挂起等待人工回复（ID: ${ev.id}）。`, { eventId: ev.id });
     },
   });

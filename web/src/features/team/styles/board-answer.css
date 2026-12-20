@@ -60,7 +60,7 @@
 .answer-panels[data-layout=compare] { gap: 30px; }
 .answer-panels[data-layout=compare] > :last-child { --ink: var(--success); border-color: color-mix(in srgb, var(--success) 32%, var(--divider)); }
 .answer-panels[data-layout=steps] { grid-template-columns: minmax(0, 1fr); gap: 22px; }
-.answer-panel h4 span { flex: none; border-radius: 50%; width: 21px; height: 21px; display: grid; place-items: center; background: var(--accent-soft); color: var(--ink); font: var(--font-label); }
+.answer-panel h4 .step-index { flex: none; border-radius: 50%; width: 21px; height: 21px; display: grid; place-items: center; background: var(--accent-soft); color: var(--ink); font: var(--font-label); }
 .answer-next { width: 16px; height: 16px; color: var(--muted); position: absolute; }
 .answer-panels[data-layout=compare] .answer-next { right: -24px; top: calc(50% - 8px); }
 .answer-panels[data-layout=steps] .answer-next { left: calc(50% - 8px); bottom: -20px; transform: rotate(90deg); }
@@ -93,25 +93,31 @@
 .answer-files header button { margin-left: auto; color: var(--spatial-accent, var(--accent)); }
 .answer-files nav { margin-top: 8px; }
 .answer-files nav button:hover { color: var(--spatial-accent, var(--accent)); }
-.answer-file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(96px, 100%), 1fr)); gap: 8px; margin-top: 10px; }
+.answer-file-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 4px 10px;
+  margin-top: 12px;
+}
 .answer-file-grid > * {
   display: flex;
-  position: relative;
   min-width: 0;
-  flex-direction: column;
-  justify-content: center;
   align-items: center;
-  gap: 7px;
-  padding: 10px 4px 6px;
+  gap: 8px;
+  padding: 8px;
+  text-align: left;
   border-radius: var(--radius-control);
-  font: var(--font-description);
+  font: var(--weight-regular) var(--text-item)/1.5 var(--font);
   color: var(--text-2);
 }
-.answer-file-grid button:hover { background: var(--surface-hover); color: var(--text); }
-.answer-file-grid svg.lucide { width: 28px; height: 28px; color: var(--muted); }
-.answer-file-grid svg.lucide-folder { color: var(--spatial-accent, var(--accent)); }
-.answer-file-grid span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.answer-file-grid small { position: absolute; top: 1px; left: 58%; padding: 1px 4px; background: var(--surface-subtle); border-radius: var(--radius-tag); font-size: var(--text-caption); }
+.answer-file-grid span { text-wrap: balance; }
+.answer-file-grid button { color: var(--wb-navy); cursor: pointer; }
+.answer-file-grid button:is(:hover,:focus-visible) { background: var(--board-wash); color: var(--wb-blue); }
+.answer-file-grid svg.lucide { width: 17px; height: 17px; color: var(--wb-blue); flex: none; }
+.answer-file-grid svg.lucide-folder { color: var(--wb-orange); }
+.answer-file-grid svg.lucide-arrow-up-right { width: 13px; opacity: .65; margin-left: auto; }
+.answer-file-grid span, .answer-files nav button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.answer-file-grid small { margin-left: auto; flex: none; font-size: var(--text-caption); }
 .answer-file-grid small[data-change=added] { color: var(--success); }
 .answer-file-grid small[data-change=modified] { color: var(--warning); }
 .answer-file-grid small[data-change=deleted] { color: var(--error); }
@@ -119,9 +125,6 @@
 .board-reading[data-preview=true] .answer-panel { padding: 10px 14px; }
 .board-reading[data-preview=true] .answer-panel h4 { margin-bottom: 6px; }
 .board-reading[data-preview=true] .answer-files { padding: 10px 14px; }
-.board-reading[data-preview=true] .answer-file-grid { margin-top: 4px; }
-.board-reading[data-preview=true] .answer-file-grid > * { gap: 4px; padding-block: 7px 0; }
-.board-reading[data-preview=true] .answer-file-grid svg.lucide { width: 23px; height: 23px; }
 .board-reading[data-preview=true] .answer-panel-text :is(p,li) { font-size: var(--text-body); line-height: 1.55; }
 
 .answer-panel[data-focused] { grid-column: 1 / -1; border-color: color-mix(in srgb, var(--ink) 42%, var(--divider)); }
@@ -148,23 +151,15 @@
 .answer-panel-text > * + * { margin-top: 10px; }
 .board-reading :is(button, input, a):focus-visible { outline: 1.5px solid var(--focus-color); outline-offset: -1.5px; }
 
-.answer-files:has(.answer-file-grid > div:only-child) {
-  display: flex;
-  align-items: center;
-  gap: 16px;
+:root:not([data-canvas-style=minimal]) .board-reading .answer-files {
+  box-shadow: none;
+  border: 0;
+  border-top: 1px dashed var(--board-rule);
+  background: none;
+  border-radius: 0;
+  padding: 18px 4px 4px;
+  & strong { font: var(--weight-semibold) var(--text-subtitle)/1.5 var(--wb-hand); color: var(--wb-navy); }
 }
-.answer-files:has(.answer-file-grid > div:only-child) header { flex: none; }
-.board-reading .answer-file-grid:has(> div:only-child) {
-  display: flex;
-  margin: 0;
-  min-width: 0;
-}
-.board-reading .answer-file-grid > div:only-child {
-  flex-direction: row;
-  padding: 0;
-  gap: 7px;
-}
-.board-reading .answer-file-grid > div:only-child svg.lucide { width: 16px; height: 16px; flex: none; }
 
 .answer-path-tools, .answer-path-tools > * {
   display: flex;

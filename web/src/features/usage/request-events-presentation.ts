@@ -212,6 +212,14 @@ export function formatSourceKind(kind: RequestEventSourceKind): string {
   return SOURCE_KIND_LABELS[kind] || '其他';
 }
 
+export function formatTurnRequestRole(event: Pick<RequestEventItem, 'sourceKind' | 'boardPhase'>): string {
+  if (event.sourceKind === 'conversation') return '主对话';
+  if (event.sourceKind === 'diagram' && event.boardPhase) {
+    return { sketch: '画板草图', check: '画板试算', compose: '画板编排', final: '画板定稿', manual: '画板图解 · 手动重绘' }[event.boardPhase];
+  }
+  return formatSourceKind(event.sourceKind);
+}
+
 export function formatPricingStatus(status: PricingStatus): string {
   return PRICING_STATUS_LABELS[status] || status;
 }

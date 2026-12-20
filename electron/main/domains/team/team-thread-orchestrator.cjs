@@ -24,6 +24,7 @@ const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { generateConversationTitleAsync, temporaryTitle } = require('../conversation/index.cjs');
 const { defaultModelRef, enabledRuntimeModel, getStudioModelsRuntime } = require('../models/index.cjs');
 const { truncateToolArguments } = require('./engines/adapters/process-utils.cjs');
+const { startLiveBoard } = require('./board-live-director.cjs');
 const { createStreamUpdates } = require('./team-stream-updates.cjs');
 const { executionTurn, expandRoleMentionsForExternalEngine, extractWorkspaceMentions, formatReferencedFilesBlock, normalizeReferencedFiles, prepareThreadMessage, turnNote } = require('./team-turn-context.cjs');
 const { attachEventImages, readEventImages } = require('./board-images.cjs');
@@ -849,11 +850,44 @@ async function createRaceGroup(workspace, { title, prompt, isolation = 'worktree
 function sendThreadMessage(threadId, input = {}) {
   const thread = getThread(threadId);
   if (!thread) throw new Error('线程不存在');
-  const active = latestActiveRun(thread.id);
-  const { event: userEvent, duplicate } = getStudioDatabase().transaction(
+  const target = input.steerAnswerEventId;
+  const runs = threadRuns(thread.id);
+  const active = target ? runs?.get(target) : latestActiveRun(thread.id);
+  if (target && active && !active.steer && runs.size > 1) {
+    throw new Error('这个分支暂时无法接收插话，请稍后再试');
+  }
+  const { event: userEvent, duplicate, draft } = getStudioDatabase().transaction(
     () => prepareThreadMessage(thread, input, active),
   );
-  if (duplicate) return { mode: 'dispatched', event: userEvent, thread };
+  if (duplicate) {
+    const mode = userEvent.payload.steeredIntoAnswerEventId ? 'steered'
+      : userEvent.payload.queuedAfterAnswerEventId ? 'queued_steer' : 'dispatched';
+    return { mode, event: userEvent, thread };
+  }
+  if (draft) {
+    if (active.submittingSteer) throw new Error('正在提交本轮补充，请稍后再试');
+    active.submittingSteer = true;
+    const files = draft.payload.referencedFiles;
+    const owner = getThreadEvent(target);
+    const admit = active.steer;
+    return Promise.resolve().then(() => admit({
+      text: [formatReferencedFilesBlock(files), draft.content].filter(Boolean).join('\n\n'),
+      requestId: 'steer-' + target + '-' + input.requestId,
+      mentions: extractWorkspaceMentions(draft.content, files),
+      images: input.images,
+    })).then(() => {
+      draft.turnNo = owner.turnNo;
+      draft.payload.steeredIntoAnswerEventId = target;
+      const event = appendThreadEvent(thread.id, draft);
+      active.board?.steer(readableThreadPrompt(draft.content));
+      if (Array.isArray(input.images) && input.images.length) {
+        const imageAssets = attachEventImages(event.id, input.images);
+        updateThreadEvent(event.id, { payload: { imageAssets } });
+      }
+      emitTeamChange({ workspace: thread.workspace, kind: 'thread', id: thread.id });
+      return { mode: 'steered', event, thread: getThread(thread.id) };
+    }).finally(() => { active.submittingSteer = false; });
+  }
   if (Array.isArray(input.images) && input.images.length > 0) {
     const imageAssets = attachEventImages(userEvent.id, input.images);
     if (imageAssets.length > 0) {
@@ -870,17 +904,6 @@ function sendThreadMessage(threadId, input = {}) {
     || Array.isArray(userEvent.payload?.contextAnswerIds),
   );
   if (active && thread.displayState === 'running' && !isIndependentBranch) {
-    // Direct Steering while running on the same active branch!
-    if (typeof active.steer === 'function') {
-      try {
-        active.steer(steerText);
-        updateThreadEvent(userEvent.id, { payload: { steeredIntoAnswerEventId: active.answerEventId } });
-        emitTeamChange({ workspace: thread.workspace, kind: 'thread', id: thread.id });
-        return { mode: 'steered', event: userEvent, thread: getThread(thread.id) };
-      } catch {
-        // Fall through to queued follow-up note.
-      }
-    }
     const queue = pendingSteers.get(thread.id) || [];
     queue.push(steerText);
     pendingSteers.set(thread.id, queue);
@@ -990,7 +1013,9 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
     content: '',
     payload: {
       ...turn.payload,
-      readingVersion: 1,
+      // From v2 on, solver text is never a UI program, even when the
+      // artist is disabled, unavailable or the run is interrupted.
+      readingVersion: 2,
       respondsToUser: turn.includeInput,
       streaming: true,
       startedAt,
@@ -1021,6 +1046,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
     let boardSeq = 0;
     const notifyReading = () => emitTeamChange({ workspace: thread.workspace, kind: 'thread', id: thread.id, meta: true });
     let streamPersister = null;
+    let liveSketch;
     let worktreeInfo = null;
     try {
       if (thread.botPresetId && !bot.roleId) throw new Error('智能体已不存在，请重新选择');
@@ -1060,6 +1086,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
         throw new Error('无法定位所选轮次的原始会话，已停止分支');
       }
 
+      let latestLive = extractTurnStateFromTranscript([]);
       let lastLiveText = '';
       let lastLiveKey = '';
       streamPersister = createStreamUpdates(STREAM_PERSIST_INTERVAL_MS, (live) => {
@@ -1069,6 +1096,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
           startedAt,
           engineId: bot.engineId,
           model: bot.engineModel,
+          ...(entry.board ? { boardDirected: true, boardArtist: entry.board.model, liveSketch: liveSketch || { opening: true, nodes: [], notes: [] } } : {}),
           thinking: live.thinking,
           toolCalls: live.toolCalls,
           steps: live.steps,
@@ -1103,7 +1131,10 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
         engineSessionId: turn.resetSession ? '' : (freshThread.engineSessionId || ''),
         resetSession: Boolean(turn.resetSession),
         ...(parentSessionId ? {
-          branchSource: { answerEventId: anchor, sessionId: parentSessionId, fork: turn.fork },
+          branchSource: {
+            answerEventId: anchor, sessionId: parentSessionId, fork: turn.fork,
+            finalSteerRequestId: getThreadEvent(anchor)?.payload.finalSteerRequestId,
+          },
         } : {}),
         fileAccess: planningOnly || (automatic && bot.roleKind === 'researcher') ? 'read-only' : automatic?.integration ? 'read-write' : undefined,
         requirePlanApproval: freshThread.kind === 'orchestrator' && !planning,
@@ -1112,6 +1143,18 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
       const mentions = extractWorkspaceMentions(turn.question?.content || mergedNote, turn.question?.payload?.referencedFiles);
       const userImages = turn.question ? readEventImages(turn.question.id) : [];
 
+      if (initial && !planningOnly && !automatic && !freshThread.parentThreadId && bot.engineId === 'pi-studio'
+          && !isTrivialGreeting(turn.question.content)) {
+        entry.board = startLiveBoard({
+          threadId: thread.id, answerId: placeholderEvent.id, question: readableThreadPrompt(turn.question.content),
+          signal: controller.signal,
+          publish(sketch) {
+            liveSketch = sketch;
+            streamPersister.schedule(latestLive);
+          },
+        });
+        if (entry.board) streamPersister.schedule(latestLive);
+      }
       const outcome = await runner({
         task: adapterTask,
         thread: freshThread,
@@ -1123,6 +1166,10 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
         userImages,
         signal: controller.signal,
         onTeamChange: emitTeamChange,
+        onSteerReady: (steer, sessionId) => {
+          entry.steer = steer;
+          entry.sessionId = sessionId;
+        },
         onPermissionRequest: async (permReq) => {
           const acp = typeof permReq?.onAllowAllTurn === 'function';
           const options = Array.isArray(permReq?.options) ? permReq.options : [];
@@ -1171,11 +1218,14 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
           if ((live.text || live.thinking || live.toolCalls.length || live.todos?.length) && (liveKey !== lastLiveKey || live.text !== lastLiveText)) {
             lastLiveText = live.text;
             lastLiveKey = liveKey;
+            latestLive = live;
+            entry.board?.observe(live.text, live.toolCalls);
             streamPersister.schedule(live);
           }
         },
       });
       if (outcome?.status === 'failed') throw new Error(outcome.summary || '智能体执行失败');
+      entry.board?.seal();
       streamPersister.flush();
       runSettled = true;
       streamPersister.cancel();
@@ -1197,6 +1247,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
         content: finalText,
         payload: {
           streaming: false,
+          ...(entry.board ? { boardDirected: true, boardArtist: entry.board.model, liveSketch: null, ...(liveSketch ? { boardSketch: liveSketch } : {}) } : {}),
           error: false,
           stopped,
           hasAnswer: Boolean(reply),
@@ -1205,6 +1256,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
           durationMs,
           engineId: bot.engineId,
           model: resolvedModel,
+          ...(outcome.finalSteerRequestId ? { finalSteerRequestId: outcome.finalSteerRequestId } : {}),
           thinking: extracted.thinking,
           toolCalls: extracted.toolCalls.length ? extracted.toolCalls : partial?.payload.toolCalls || [],
           steps: stopped && partial?.payload.steps?.length > extracted.steps.length ? partial.payload.steps : extracted.steps,
@@ -1271,14 +1323,14 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
       }
 
       const choice = parseJsonFence(finalText, 'pi-decision');
-      if (!controller.signal.aborted && !createdPlanEvent && typeof choice?.question === 'string'
+      if (!controller.signal.aborted && !createdPlanEvent && !entry.decisionReply && typeof choice?.question === 'string'
           && choice.question.trim() && Array.isArray(choice.options)
           && choice.options.every(item => typeof item === 'string')
           && !listThreadEvents(thread.id).some(ev => !ev.resolved && ['escalation', 'plan_proposal', 'permission_request'].includes(ev.kind))) {
         postThreadEscalation(thread.id, {
           question: choice.question.trim().slice(0, 2000),
           options: choice.options.slice(0, 6).map(option => option.slice(0, 200)),
-        });
+        }, placeholderEvent.id);
       }
       const afterEvents = listThreadEvents(thread.id);
       const hasOpenHumanBlocker = Boolean(createdPlanEvent)
@@ -1338,9 +1390,11 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
         return;
       }
 
-      if (stopped || controller.signal.aborted) cancelReading(thread.id, placeholderEvent.id);
-      else if (!dispatched && !hasOpenHumanBlocker && reply) {
-        observeReading(thread.id, placeholderEvent.id, 'final', notifyReading);
+      if (!stopped && !controller.signal.aborted && !dispatched && !hasOpenHumanBlocker && reply) {
+        void observeReading(thread.id, placeholderEvent.id, 'final', notifyReading, entry.board);
+      } else {
+        entry.board?.stop();
+        if (stopped || controller.signal.aborted) cancelReading(thread.id, placeholderEvent.id);
       }
 
       // Optional auto-verification if worktree-setup.json is trusted and has verifyCommand.
@@ -1351,8 +1405,14 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
         }
       }
 
-      // Check if user queued a steering message while running.
-      const followUps = !stillRunning ? (pendingSteers.get(thread.id)?.splice(0) || []) : [];
+      // An interactive tool can ask while its own model request is still
+      // settling. Resume its answer only after that request releases the run.
+      if (entry.decisionReply && !stopped && !controller.signal.aborted && !hasOpenHumanBlocker) {
+        dispatchThread(thread.id, entry.decisionReply);
+        return;
+      }
+      // Queued input must never implicitly answer a human gate.
+      const followUps = !stillRunning && !hasOpenHumanBlocker ? (pendingSteers.get(thread.id)?.splice(0) || []) : [];
       if (!controller.signal.aborted && followUps.length > 0) {
         dispatchThread(thread.id, { extraNote: followUps.join('\n\n'), trigger: 'manual_steer' });
         return;
@@ -1365,6 +1425,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
         });
       }
     } catch (error) {
+      entry.board?.stop();
       streamPersister?.flush();
       runSettled = true;
       streamPersister?.cancel();
@@ -1392,6 +1453,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
         content: completedTurn?.content || (controller.signal.aborted ? '执行已手动停止' : errMsg),
         payload: {
           streaming: false,
+          ...(entry.board ? { liveSketch: null, ...(liveSketch ? { boardSketch: liveSketch } : {}) } : {}),
           error: !controller.signal.aborted,
           hasAnswer: Boolean(completedTurn?.content),
           boardSeq: ++boardSeq,
@@ -1731,9 +1793,21 @@ function approveThreadPlan(threadId, eventId, { nodesOverride = null, autoAdvanc
   };
 }
 
-function postThreadEscalation(threadId, { question, options = [] } = {}) {
+// Bind a question to its issuing branch using only host execution context.
+function activeTeamAnswer(sessionId) {
+  for (const [threadId, runs] of activeExecutions) {
+    for (const entry of runs.values()) {
+      if (entry.sessionId === sessionId) return { threadId, answerEventId: entry.answerEventId };
+    }
+  }
+}
+
+function postThreadEscalation(threadId, { question, options = [] } = {}, answerEventId) {
   const thread = getThread(threadId);
   if (!thread) throw new Error('线程不存在');
+  const runs = threadRuns(threadId);
+  if (answerEventId && !runs?.has(answerEventId)) throw new Error('提问所属分支已经结束');
+  if (!answerEventId && runs?.size === 1) answerEventId = latestActiveRun(threadId).answerEventId;
   const cleanQuestion = String(question || '').trim();
   if (!cleanQuestion) throw new Error('提问内容不能为空');
   const cleanOptions = Array.isArray(options)
@@ -1742,7 +1816,7 @@ function postThreadEscalation(threadId, { question, options = [] } = {}) {
   const ev = appendThreadEvent(thread.id, {
     kind: 'escalation',
     content: cleanQuestion,
-    payload: { options: cleanOptions },
+    payload: { options: cleanOptions, answerEventId },
     resolved: false,
   });
   updateThread(thread.id, {
@@ -1768,15 +1842,28 @@ function replyThreadEscalation(threadId, eventId, { reply, resume = true } = {})
     resolved: true,
     payload: { reply: answer, repliedAt: Date.now() },
   });
-  appendThreadEvent(thread.id, {
+  const latest = latestTurnEvent(thread.id, 'agent_turn');
+  const owner = ev.payload?.answerEventId ? getThreadEvent(ev.payload.answerEventId) : latest;
+  const active = threadRuns(thread.id)?.get(owner?.id);
+  const branch = owner && (owner.id !== latest?.id || (threadRuns(thread.id)?.size || 0) > 1);
+  const message = appendThreadEvent(thread.id, {
     kind: 'user_message',
-    content: `[回复提问] ${answer}`,
-    payload: { parentAnswerEventId: latestTurnEvent(thread.id, 'agent_turn')?.id || null },
+    content: '[回复提问] ' + answer,
+    payload: {
+      parentAnswerEventId: owner?.id || null,
+      ...(branch ? { from: { roundId: owner.payload.userEventId || owner.id, answerEventId: owner.id } } : {}),
+    },
     resolved: true,
   });
   updateThread(thread.id, { lastError: '' });
   if (resume) {
-    dispatchThread(thread.id, { extraNote: `人类对阻塞问题的决策回复：${answer}`, trigger: 'escalation_reply' });
+    const next = { userEventId: message.id, extraNote: '人类对阻塞问题的决策回复：' + answer, trigger: 'escalation_reply' };
+    if (active) {
+      active.decisionReply = next;
+      updateThread(thread.id, { displayState: 'running', internalSubstate: 'working' });
+    } else {
+      dispatchThread(thread.id, next);
+    }
   }
   emitTeamChange({ workspace: thread.workspace, kind: 'thread', id: thread.id });
   return { event: updatedEvent, thread: getThread(thread.id) };
@@ -2003,6 +2090,9 @@ async function deleteThreadCascade(threadId) {
     cleanupThreadArtifacts(thread.workspace, thread.id);
   }
   const res = deleteThreadRows(thread.id);
+  if (res.deletedIds?.length) {
+    require('../../services/tool-window/index.cjs').forgetToolWindowOwners(res.deletedIds.map(id => 'thread:' + id));
+  }
   emitTeamChange({ workspace: thread.workspace, kind: 'thread', id: thread.id, meta: true, deleted: true });
   void pumpThreadQueue();
   return res;
@@ -2236,7 +2326,11 @@ function recoverTeamThreadsOnStartup() {
     for (const ev of streamingEvents) {
       updateThreadEvent(ev.id, {
         content: ev.content || '上次生成因应用重启而中断。',
-        payload: { streaming: false, interrupted: true, hasAnswer: Boolean(ev.content), continuation: 'blocked' },
+        payload: {
+          streaming: false, interrupted: true, hasAnswer: Boolean(ev.content), continuation: 'blocked',
+          liveSketch: null,
+          ...(ev.payload.liveSketch && !ev.payload.liveSketch.opening ? { boardSketch: ev.payload.liveSketch } : {}),
+        },
         resolved: true,
       });
     }
@@ -2328,6 +2422,7 @@ module.exports = {
   inspectRaceGroup,
   onTeamStateChanged,
   postThreadEscalation,
+  activeTeamAnswer,
   proposeThreadPlan,
   pumpThreadQueue,
   pauseInterruptedTeamRuns,

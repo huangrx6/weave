@@ -1,150 +1,63 @@
-/* 画板卡片执行进度条：紧凑单行摘要 + 结构化分类展开，告别冗长胶囊墙。 */
+/* Keep short summaries and their disclosure in one place, even on a wide board. */
 .progress-diagram {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--board-border, var(--divider));
-  border-radius: var(--radius-card);
-  background: var(--board-surface-subtle, var(--surface-subtle));
-  color: var(--text);
-  overflow: hidden;
+  align-items: flex-start;
+  min-width: 0;
+  color: var(--text-2);
 }
 
 .progress-root {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  padding: 6px 10px 6px 12px;
-  min-width: 0;
-}
-
-.progress-symbol {
   display: inline-flex;
+  gap: 8px;
   align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  flex: none;
-  border-radius: var(--radius-round);
-  background: var(--control-bg);
+  max-width: 100%;
+  min-height: 30px;
+  padding: 4px 6px;
   color: var(--muted);
+  background: transparent;
+  font: var(--font-label);
+  text-align: left;
+  border-radius: var(--radius-control);
+  font-variant-numeric: tabular-nums;
 }
 
-.progress-diagram[data-tone="running"] .progress-symbol {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.progress-diagram[data-tone="complete"] .progress-symbol {
-  background: var(--success-soft);
-  color: var(--success);
-}
-
-.progress-diagram[data-tone="issue"] .progress-symbol {
-  background: var(--error-soft);
-  color: var(--error);
-}
-
-.progress-diagram[data-tone="stopped"] .progress-symbol {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
+.progress-root:disabled { opacity: 1; }
+.progress-toggle { cursor: pointer; }
+.progress-toggle:is(:hover, :focus-visible) { background: var(--nav-hover-bg); color: var(--text); }
+.progress-disclosure { transition: transform var(--transition-fast); }
+.progress-toggle[aria-expanded=true] .progress-disclosure { transform: rotate(180deg); }
+.progress-symbol { display: inline-flex; align-items: center; justify-content: center; width: 16px; flex: none; }
+.progress-diagram[data-tone=running] .progress-symbol { color: var(--wb-blue); }
+.progress-diagram[data-tone=complete] .progress-symbol { color: var(--success); }
+.progress-diagram[data-tone=issue] .progress-symbol { color: var(--error); }
+.progress-diagram[data-tone=stopped] .progress-symbol { color: var(--warning); }
 
 .progress-heading {
-  flex: 1 1 auto;
   min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
-  overflow: hidden;
+  gap: 2px 10px;
+  overflow-wrap: anywhere;
 }
-
-.progress-title {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-  color: var(--text);
-}
-
-.progress-subtitle {
-  flex: 1 2 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-caption);
-  color: var(--muted);
-}
-
-.progress-badges {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.progress-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 7px;
-  border-radius: var(--radius-chip);
-  border: 1px solid var(--divider);
-  background: var(--board-surface, var(--surface));
-  color: var(--text-2);
-  font-size: var(--text-caption);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.progress-chip.is-danger {
-  border-color: var(--error-border);
-  background: var(--error-soft);
-  color: var(--error);
-}
-
-.progress-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 24px;
-  padding: 0 7px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--text-caption);
-  cursor: pointer;
-  transition: color var(--transition-fast), background var(--transition-fast);
-}
-
-.progress-toggle:hover {
-  color: var(--text);
-  background: var(--nav-hover-bg);
-}
-
-.progress-toggle > svg {
-  transition: transform var(--transition-fast);
-}
-
-.progress-diagram[data-expanded] .progress-toggle > svg {
-  transform: rotate(180deg);
-}
-
+.progress-title { color: var(--text-2); }
+.progress-diagram[data-live] .progress-title { color: var(--text); font-weight: var(--weight-medium); }
+.progress-subtitle { color: var(--muted); font: var(--font-description); }
+.progress-badges, .progress-chip { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.progress-chip { font: var(--font-description); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.progress-chip.is-danger { color: var(--error); }
 .progress-drawer {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: 10px;
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--divider);
-  background: var(--board-surface, var(--surface));
+  margin: 3px 0 4px 13px;
+  padding: 3px 0 3px 14px;
+  max-width: calc(100% - 13px);
+  border-left: 1px dashed var(--board-rule);
+  grid-template-columns: minmax(0, 1fr);
 }
-
+.progress-diagram:has(.progress-task-list) .progress-drawer { width: min(480px, calc(100% - 13px)); }
+.progress-diagram .ink-progress { width: calc(100% - 10px); }
 .progress-task-list {
   list-style: none;
   margin: 0;
@@ -188,47 +101,27 @@
   color: var(--faint);
 }
 
-.progress-section-label {
-  margin-bottom: 5px;
-  font-size: var(--text-caption);
-  font-weight: var(--weight-medium);
-  color: var(--error);
-}
-
-.progress-failures ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
+.progress-failures { color: var(--error); }
+.progress-failures ul { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .progress-failures li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  border-radius: var(--radius-control);
-  background: var(--error-soft);
-  color: var(--error);
-  font-size: var(--text-caption);
+  gap: 4px 6px;
+  font: var(--font-label);
 }
 
-.progress-failures li > svg { flex: none; }
 .progress-failures code {
+  color: var(--text-2);
   font-family: var(--mono);
   font-size: var(--text-code);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .progress-buckets {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 12px;
-  padding-top: 2px;
+  gap: 6px 18px;
 }
 
 .progress-bucket {
@@ -237,7 +130,7 @@
   gap: 5px;
   min-width: 0;
   max-width: 100%;
-  font-size: var(--text-caption);
+  font: var(--font-description);
   color: var(--text-2);
 }
 
@@ -254,12 +147,6 @@
 
 .progress-bucket-files {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   color: var(--muted);
-}
-
-.progress-bucket-warn {
-  color: var(--error);
 }

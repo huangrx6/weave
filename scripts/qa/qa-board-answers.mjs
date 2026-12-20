@@ -105,8 +105,8 @@ try {
     await page.locator('.spatial-shell').waitFor();
     await page.locator('.launch-screen').waitFor({ state: 'hidden' });
     if (!await page.locator('.spatial-folder-open').count()) {
-      await page.keyboard.press('ControlOrMeta+Backslash');
-      await page.locator('.spatial-drawer-links').getByText('项目空间', { exact: true }).click();
+      await page.getByRole('button', { name: '切换空间', exact: true }).click();
+      await page.locator('.studio-sidebar-space-menu').getByText('项目空间', { exact: true }).click();
     }
     await page.locator('.spatial-folder-open').filter({ hasText: 'Studio' }).click();
     await page.locator('.spatial-board-card').filter({ hasText: name }).click();
@@ -186,13 +186,13 @@ try {
   await open('执行进度', 'dark');
   const progress = page.locator('.turn-card .progress-diagram');
   const toggle = progress.locator('.progress-toggle');
-  await progress.getByText('1 失败', { exact: true }).waitFor();
+  await progress.getByText('1 次失败', { exact: true }).waitFor();
   await shot('active');
   await toggle.click();
   await progress.locator('.progress-task-list li[data-state=running]').waitFor();
   assert.equal(await progress.locator('.progress-task-list li[data-state=idle]').count(), 1);
   assert.equal(await progress.locator('.progress-failures li').count(), 1);
-  assert.match(await progress.locator('.progress-bucket-warn').innerText(), /1 次失败/);
+  assert.match(await progress.locator('.progress-buckets strong[title]').getAttribute('title'), /1 次失败/);
   assert.doesNotMatch(await progress.innerText(), /pnpm/);
   await shot('calls');
   // Use the real renderer subscription. A late packet must not extinguish the third checkmark.

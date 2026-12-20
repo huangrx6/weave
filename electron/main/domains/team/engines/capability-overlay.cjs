@@ -240,6 +240,7 @@ function buildSkillPromptBlock(skills) {
  */
 async function prepareCapabilityOverlay({
   task,
+  answerEventId,
   bot,
   executionCwd,
   isolated = true,
@@ -308,6 +309,7 @@ async function prepareCapabilityOverlay({
     try {
       const grant = await issueTaskMcpBridgeGrant({
         taskId: task.id,
+        answerEventId,
         botId: bot.id,
         onChange: onTeamChange,
       });

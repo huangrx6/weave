@@ -1,8 +1,7 @@
 'use strict';
 
-// Manual OpenUI diagram redraw & reading projection.
-// Automatic secondary Observer generation is disabled: the main model streams
-// official OpenUI Lang (@openuidev/react-ui) directly in a single pass.
+// Coordinate manual redraw, final artist commit and the public projection.
+// One writer per user event, with preview state kept out of durable history.
 const { createHash, randomUUID } = require('node:crypto');
 const { getTeamSettings } = require('./team-store.cjs');
 const { getThread, getThreadEvent, listThreadEvents, nativeAnswerSession, updateThreadEvent } = require('./team-thread-store.cjs');
@@ -155,7 +154,7 @@ function beginRedrawRequest(threadId, answerId, record, model) {
       finish(outcome, outputChars) {
         const durationMs = performance.now() - started;
         recordBoardDiagramRequest({
-          answerId, redrawId: record.id, thread, conversationId,
+          answerId, redrawId: record.id, phase: record.phase, thread, conversationId,
           providerId: ref?.provider || model.provider, modelId: ref?.modelId || model.id, api: model.api,
           at, finishedAt: at + durationMs, durationMs, ttftMs, outcome, outputChars, ...response,
         });
@@ -411,9 +410,50 @@ async function generateManualOpenUI(threadId, id, notify, { timeoutMs = OBSERVER
   }
 }
 
-// Automatic secondary Observer pass is disabled; main model streams OpenUI directly.
-function observeReading() {
-  return undefined;
+// The solver has already committed its answer. Previews are memory-only:
+ // cancellation, restart, deletion or a manual redraw must never commit half
+ // an annotation or undo a newer rendering.
+async function observeReading(threadId, id, phase, notify, director) {
+  if (!director || phase !== 'final') return;
+  let job, key, timeout;
+  try {
+    const current = state(threadId, id);
+    if (!current || current.event.payload?.stopped || current.event.payload?.error) return;
+    key = current.key;
+    if (jobs.get(key)?.phase === 'manual' || current.event.payload.readingLog?.length) return;
+    const answer = extractAnswerText(current.event);
+    if (!answer) return;
+    jobs.get(key)?.controller.abort('superseded');
+    const controller = new AbortController();
+    job = { id, phase, controller, draft: {
+      nodes: [], notes: [], ...current.event.payload.boardSketch, finishing: true,
+    } };
+    jobs.set(key, job);
+    notify();
+    const { signal } = controller;
+    timeout = setTimeout(() => controller.abort('timeout'), 45000);
+    const aborted = new Promise(resolve => signal.addEventListener('abort', () => resolve(null), { once: true }));
+    const finished = await Promise.race([aborted, director.finalize(answer, signal, draft => {
+      if (signal.aborted || jobs.get(key) !== job) return;
+      job.draft = draft;
+      notify();
+    })]);
+    if (!finished || signal.aborted || jobs.get(key) !== job) return;
+    const latest = getThreadEvent(id);
+    if (!latest?.resolved || latest.threadId !== threadId || latest.payload.readingLog?.length ||
+        latest.payload.stopped || latest.payload.error || extractAnswerText(latest) !== answer) return;
+    updateThreadEvent(id, { payload: { boardSketch: finished } });
+  } catch {
+    // A drawing failure leaves the original answer and the last saved sketch.
+  } finally {
+    // Also release the artist on early returns (deleted turn, manual redraw).
+    director.stop();
+    clearTimeout(timeout);
+    if (job && jobs.get(key) === job) {
+      jobs.delete(key);
+      notify();
+    }
+  }
 }
 
 async function generateReadingDiagramNow(threadId, id, notify, options) {
@@ -432,6 +472,9 @@ function projectReading(event) {
   const log = event.payload?.readingLog;
   const hasLegacySnapshots = Boolean(event.payload && Object.hasOwn(event.payload, 'readingSnapshots'));
   const job = event.threadId ? jobs.get(event.threadId + '/' + (event.payload?.userEventId || event.id)) : undefined;
+  if (job?.id === event.id && job?.draft && !job.controller.signal.aborted) {
+    event = { ...event, payload: { ...event.payload, boardSketch: job.draft } };
+  }
   const boardPresentation = projectBoardPresentation(event, job && event.id && job.id === event.id ? job.preview : null);
   if (!log?.length && !hasLegacySnapshots && boardPresentation === undefined) return event;
   const readingLog = log?.map(r => {
@@ -459,6 +502,7 @@ function projectReading(event) {
 }
 
 module.exports = {
+  beginRedrawRequest,
   compactReadingLog,
   observeReading,
   generateReadingDiagramNow,

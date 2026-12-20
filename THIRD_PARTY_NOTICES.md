@@ -4,7 +4,7 @@ Weave 以 MIT 许可证发布（见 [LICENSE](./LICENSE)）。安装包内含下
 它们各自保留原作者的版权与许可证。每个组件的完整许可文本随包内
 `node_modules/<组件>/LICENSE` 一同分发；本文件按许可证汇总全文，便于直接查阅。
 
-共 81 个运行时组件：MIT：60 个、Apache-2.0：10 个、ISC：5 个、BSD-3-Clause：3 个、BlueOak-1.0.0：1 个、Python-2.0：1 个、Unlicense：1 个。
+共 82 个运行时组件：MIT：61 个、Apache-2.0：10 个、ISC：5 个、BSD-3-Clause：3 个、BlueOak-1.0.0：1 个、Python-2.0：1 个、Unlicense：1 个。
 
 本文件由 `pnpm run release:notices` 按 `pnpm list --prod` 的依赖图生成，请勿手工编辑。
 
@@ -68,6 +68,7 @@ Weave 以 MIT 许可证发布（见 [LICENSE](./LICENSE)）。安装包内含下
 | `points-on-path` | 0.2.1 | MIT | LICENSE |
 | `quickjs-wasi` | 3.6.2 | MIT | LICENSE |
 | `require-from-string` | 2.0.2 | MIT | license |
+| `rough-notation` | 0.5.1 | MIT | LICENSE |
 | `roughjs` | 4.6.6 | MIT | LICENSE |
 | `safer-buffer` | 2.1.2 | MIT | LICENSE |
 | `sax` | 1.6.1 | BlueOak-1.0.0 | LICENSE.md |

@@ -163,23 +163,10 @@
 
 .tm-workspace-actions > .icon-button {
   width: var(--control);
-  border: 1px solid var(--border-strong);
 }
 
-.tm-workspace-actions > .icon-button:not(:disabled) {
-  background: var(--surface-raised);
-}
-
-.tm-workspace-actions > .icon-button:hover:not(:disabled),
 .tm-workspace-actions .pi-select-trigger:hover:not(:disabled) {
   background: var(--surface-hover);
-}
-
-.tm-workspace-actions > .icon-button:disabled {
-  border-color: var(--border);
-  background: var(--surface-raised);
-  color: var(--disabled-text);
-  opacity: 1;
 }
 
 /* Bento Ops Telemetry Strip */
@@ -889,16 +876,6 @@
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 
-.tm-char-action-btn:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-.tm-char-action-btn.is-danger:hover {
-  background: var(--error-soft);
-  color: var(--error);
-}
-
 .tm-char-actions .tm-template-origin {
   border: 0;
   background: transparent;
@@ -1241,5 +1218,5 @@
   width: 13px;
   height: 13px;
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--control-fill);
 }

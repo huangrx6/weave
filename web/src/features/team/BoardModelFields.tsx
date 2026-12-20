@@ -23,7 +23,7 @@ async function loadOptions(): Promise<BoardModelOption[]> {
   const models = catalog?.models.filter(m => !catalog.enabled.length || catalog.enabled.includes(m.id)) || [];
   return [
     { value: 'local', label: '不额外生成图解', description: '直接排版原文，不消耗额外模型额度' },
-    { value: '', label: '自动匹配模型', description: '默认复用当前对话所用的模型' },
+    { value: '', label: '自动匹配模型', description: '仅手动重绘时复用当前对话模型' },
     { value: 'title', label: '复用自动命名模型', description: title?.modelRef || '与「通用 → 自动命名」保持一致' },
     ...models.map(m => ({ value: m.id, label: m.name, provider: m.providerName, description: m.providerName + ' · ' + m.model })),
   ];
@@ -47,7 +47,7 @@ export function BoardModelFields({ settings, patch, disabled }: {
   const value = boardModelValue(settings);
   const options = useBoardModelOptions(value);
   return <PreferenceRow title="画板自动图解"
-    description="开启后，对话模型可随回答生成图解。手动重绘会另行调用所选模型。"
+    description="指定模型后，它会独立绘制草图、选择试算、编排回答并定稿。每轮最多额外请求 7 次。自动匹配仅用于手动重绘。"
     control={<Select label="图解模型" value={value} options={options || []} disabled={disabled || !options}
       onChange={next => patch(boardModelPatch(next))} />} />;
 }

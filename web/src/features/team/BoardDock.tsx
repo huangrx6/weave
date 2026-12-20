@@ -15,6 +15,8 @@ export type BoardDockProps = {
   busy: boolean;
   ready?: boolean;
   running?: boolean;
+  steering?: boolean;
+  chooseBranch?: boolean;
   runningCount?: number;
   runningLabel?: string;
   onStop?: () => Promise<void> | void;
@@ -32,6 +34,8 @@ export function BoardDock({
   busy,
   ready = true,
   running = false,
+  steering = false,
+  chooseBranch = false,
   runningCount = 0,
   runningLabel,
   onStop,
@@ -40,14 +44,12 @@ export function BoardDock({
   children,
   context,
 }: BoardDockProps) {
-  const collapsedPlaceholder = running
-    ? (runningCount > 1
-      ? `${runningCount} 个分支正在生成 · 点击切换分支继续提问…`
-      : '当前分支生成中 · 点击聚焦或切换分支继续提问…')
+  const collapsedPlaceholder = chooseBranch ? '点选分支后补充…' : steering
+    ? (runningCount > 1 ? '补充到所选分支…' : '补充到本轮…')
     : '补充要求或继续提问…';
 
-  const expandedPlaceholder = running
-    ? '补充要求，或在上方选择其他分支 / 纯净提问并行继续（@ 文件 · $ 技能/MCP/插件）…'
+  const expandedPlaceholder = steering
+    ? '补充到本轮…（Enter 发送，Shift + Enter 换行）'
     : '补充要求或继续提问（@ 文件 · $ 技能/MCP/插件 · Shift + Enter 换行）';
 
   return (
@@ -60,6 +62,7 @@ export function BoardDock({
       placeholder={expandedPlaceholder}
       collapsedPlaceholder={collapsedPlaceholder}
       ariaLabel="画板追问与指令"
+      submitAriaLabel={steering ? "发送补充" : "发送"}
       disabled={busy}
       canSubmit={ready}
       submitting={busy}

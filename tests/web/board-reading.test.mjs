@@ -2,11 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { projectRounds } from '../../web/src/features/team/board.ts';
 import {
+  boardToolFiles,
+  boardProse,
   extractPublicFinalText,
   formatDisambiguatedFilePills,
   isReadingDiagramPending,
   latestReadingDiagram,
   publicAttempt,
+  orderSketchRows,
   readingParts,
   readingSections,
   readingTools,
@@ -246,4 +249,80 @@ test('an accepted manual redraw supersedes the inline answer without replacing i
   assert.equal(latestReadingDiagram(event), pending);
   event.payload.boardPresentation = null;
   assert.equal(latestReadingDiagram(event), undefined);
+});
+
+test('live prose shows public text and never streams structural or decision fences', () => {
+  const intro = '正在核对传参。';
+  const program = '\n~~~openui\nroot = Card([head])\nhead = CardHeader("路径")\n~~~';
+  const decision = '\n```pi-decision\n{"question":"是否继续？","options":["继续","停止"]}\n```';
+  assert.equal(boardProse(intro, true), intro);
+  for (const suffix of ['\n~~~open', '\nroot = Ca', program.slice(0, 20), program, program + decision.slice(0, 24)]) {
+    assert.equal(boardProse(intro + suffix, true), intro);
+  }
+  assert.equal(boardProse(intro + program + decision, false), intro);
+  assert.equal(boardProse('~~~js\nconst x = 3\n~~~', false), '~~~js\nconst x = 3\n~~~');
+});
+
+test('in-flight supplements stay with their answer and queued text moves exactly once on dispatch', () => {
+  const user = (id, payload = {}) => ({ kind: 'user_message', id, content: id, payload });
+  const turn = (id, userEventId, resolved) => ({ kind: 'agent_turn', id, content: id, resolved, payload: { userEventId } });
+  const events = [
+    user('q'), turn('a', 'q', false), user('r'), turn('b', 'r', false),
+    user('extra', { steeredIntoAnswerEventId: 'a' }),
+    user('later', { queuedAfterAnswerEventId: 'b' }),
+  ];
+  const live = projectRounds(events);
+  assert.equal(live.length, 2);
+  assert.equal(live[0].initialPrompt, 'q');
+  assert.equal(live[0].prompt, 'q\nextra');
+  assert.deepEqual(live[0].supplements, [{ id: 'extra', text: 'extra', queued: false }]);
+  assert.deepEqual(live[1].supplements, [{ id: 'later', text: 'later', queued: true }]);
+  const done = projectRounds([...events, turn('c', 'later', true)]);
+  assert.equal(done.length, 3);
+  assert.equal(done[1].supplements, undefined);
+  assert.equal(done[2].prompt, 'later');
+});
+
+test('a settled board keeps the current attempt drawing, including interruptions but not stale streaming data', () => {
+  const scene = { nodes: [], notes: [], crossed: ['旧条件'] };
+  const live = { resolved: false, payload: { liveSketch: scene, thinking: 'PRIVATE' } };
+  assert.equal(publicAttempt(live).payload.boardSketch, scene);
+  assert.equal(publicAttempt({ ...live, resolved: true }).payload.boardSketch, undefined);
+  for (const status of [{}, { interrupted: true }, { stopped: true }, { error: true }]) {
+    const saved = publicAttempt({ resolved: true, payload: { ...status, boardSketch: scene, liveSketch: null } });
+    assert.equal(saved.payload.boardSketch, scene);
+    assert.equal(saved.payload.liveSketch, undefined);
+  }
+});
+
+test('only explicit complete orders in public prose move the existing data rows', () => {
+  const rows = ['甲', '乙', '丙'].map(id => ({ id, cells: [id, '1'] }));
+  const moved = orderSketchRows(rows, '**顺序：丙 → 甲 → 乙**，其余条件不变。');
+  assert.equal(moved[0], rows[2]);
+  assert.equal(moved[1], rows[0]);
+  assert.equal(moved[2], rows[1]);
+  for (const prose of ['乙→甲→', '乙→甲→乙', '乙→丙→丁', '不要乙→丙→甲', '```乙→丙→甲```', '方案 乙→丙→甲 或者 甲→乙→丙']) {
+    assert.equal(orderSketchRows(rows, prose), rows);
+  }
+  assert.equal(rows[0].id, '甲');
+});
+
+test('board previews use concrete paths of this attempt and keep raw arguments out of public activity', () => {
+  const toolCalls = ['/work/ui/index.ts', 'lib/index.ts', 'lib/index.ts', '/outside/x', '../other.ts', '*.ts', 'https://host/a', 'folder/my file.ts']
+    .map((path, id) => ({ id, name: 'read', summary: path, arguments: { path } }));
+  toolCalls[0].summary = 'truncated…';
+  toolCalls.push({ name: 'bash', summary: 'foo.ts' });
+  const event = { id: 'e', payload: { toolCalls } };
+  assert.deepEqual(boardToolFiles(event, '/work').map(x => x.label), ['ui/index.ts', 'lib/index.ts', 'my file.ts']);
+  assert.doesNotMatch(JSON.stringify(publicAttempt(event)), /\/work\/|arguments|truncated/);
+});
+
+test('v2 ignores stale solver programs while preserving an explicit artist redraw', () => {
+  const scene = { kind: 'openui', response: 'root = Card([CardHeader("流程")])' };
+  const old = { kind: 'diagram', phase: 'ready', scene, outcome: 'applied' };
+  const payload = { readingVersion: 2, boardPresentation: old, readingLog: [old] };
+  assert.equal(latestReadingDiagram(publicAttempt({ payload })), undefined);
+  const manual = { ...old, phase: 'manual' };
+  payload.readingLog.push(manual);
+  assert.equal(latestReadingDiagram(publicAttempt({ payload })), manual);
 });

@@ -202,16 +202,24 @@ function prepareThreadMessage(thread, input, active) {
     throw new Error('无效的画板选中内容');
   }
   const focus = input.focus?.trim() || undefined;
+  const target = input.steerAnswerEventId;
+  if (target !== undefined && (hasBoardDirective || typeof target !== 'string' || !target || !requestId)) {
+    throw new Error('请指定正在生成的分支和插话请求 ID');
+  }
   const previous = requestId && messageByRequest(thread.id, requestId);
   if (previous) {
     const data = previous.payload;
-    if (previous.content !== text || data.focus !== focus || JSON.stringify(data.from) !== JSON.stringify(from)
+    if ((data.steeredIntoAnswerEventId || data.queuedAfterAnswerEventId) !== target
+        || previous.content !== text || data.focus !== focus || JSON.stringify(data.from) !== JSON.stringify(from)
         || JSON.stringify(data.quoted) !== JSON.stringify(quoted)
         || JSON.stringify(data.contextAnswerIds) !== JSON.stringify(contextAnswerIds)
         || JSON.stringify(data.referencedFiles || []) !== JSON.stringify(referencedFiles)) {
       throw new Error('该请求 ID 已被其他消息使用');
     }
     return { event: previous, duplicate: true };
+  }
+  if (target && (!active || active.answerEventId !== target || active.controller.signal.aborted || thread.displayState !== 'running')) {
+    throw new Error('这一轮已暂停或结束，请确认后重新发送');
   }
   if (from || quoted) checkedSource(thread, from || quoted);
   if (hasBoardDirective) {
@@ -234,10 +242,11 @@ function prepareThreadMessage(thread, input, active) {
     ?? (contextAnswerIds !== undefined
       ? (contextAnswerIds.length > 0 ? contextAnswerIds.at(-1) : null)
       : (isReferenceableAnswer(last) ? last.id : last?.payload.parentAnswerEventId || null));
-  const event = appendThreadEvent(thread.id, {
+  const draft = {
     kind: 'user_message', content: text, resolved: true,
     payload: {
       parentAnswerEventId,
+      ...(target && !active.steer ? { queuedAfterAnswerEventId: target } : {}),
       requestId,
       from,
       quoted,
@@ -245,14 +254,21 @@ function prepareThreadMessage(thread, input, active) {
       ...(contextAnswerIds !== undefined ? { contextAnswerIds } : {}),
       ...(referencedFiles.length > 0 ? { referencedFiles } : {}),
     },
-  });
-  return { event, duplicate: false };
+  };
+  // Do not create an orphan question if admission fails (including a
+  // rejected permission check or a run that finished during submission).
+  if (target && active.steer) return { draft };
+  return { event: appendThreadEvent(thread.id, draft), duplicate: false };
 }
 
 // Derive associations from persisted inputs before creating the streaming
 // placeholder. This also works after waiting for capacity or retrying a run.
 function executionTurn(thread, { userEventId, concurrent = false } = {}) {
-  const question = userEventId ? getThreadEvent(userEventId) : latestTurnEvent(thread.id, 'user_message');
+  let question = userEventId ? getThreadEvent(userEventId) : latestTurnEvent(thread.id, 'user_message');
+  if (question?.payload.steeredIntoAnswerEventId) {
+    const owner = getThreadEvent(question.payload.steeredIntoAnswerEventId);
+    question = owner && owner.threadId === thread.id ? questionFor(owner) : undefined;
+  }
   const previous = latestTurnEvent(thread.id, 'agent_turn');
   const data = question?.payload || {};
   const newQuestion = Boolean(userEventId && question) || Boolean(question && (!previous || question.turnNo > previous.turnNo));
@@ -262,6 +278,7 @@ function executionTurn(thread, { userEventId, concurrent = false } = {}) {
   const inputs = newQuestion && !concurrent && !data.from && !data.quoted && !hasExplicitContext
     ? getStudioDatabase().db.prepare(`
         SELECT id FROM weave_team_thread_events WHERE thread_id = ? AND kind = 'user_message'
+          AND json_extract(payload_json, '$.steeredIntoAnswerEventId') IS NULL
           AND turn_no > ? ORDER BY turn_no ASC
       `).all(thread.id, previous?.turnNo || 0).map(row => row.id)
     : retry ? previous?.payload.userEventIds : undefined;

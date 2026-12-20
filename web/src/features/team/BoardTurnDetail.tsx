@@ -1,11 +1,32 @@
 import type { BoardChanges } from './BoardAnswerFiles';
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type WheelEvent as ReactWheelEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { FileCode2, History, Maximize2, Minimize2, X } from 'lucide-react';
 import { Markdown } from '../../shared/markdown/Markdown';
 import { Select } from '../../shared/ui/Select';
 import { HintButton } from '../../shared/ui/HintButton';
+import { JumpToLatestButton } from '../../shared/ui/JumpToLatestButton';
 import { useModalDialog } from '../../shared/ui/useModalDialog';
+import {
+  distanceFromBottom,
+  FOLLOW_BOTTOM_THRESHOLD,
+  isNearBottom,
+  isScrollbarPointerDown,
+  nestedScrollableConsumesWheel,
+  resolveLiveFollow,
+  shouldReleaseFollowOnWheel,
+} from '../conversation/transcript/chat-scroll';
 import { TurnWhiteboard } from './TurnWhiteboard';
 import { BoardReading, ReadingOriginals, type BoardReview } from './BoardReading';
 import type { ProgressTodo } from './board-progress';
@@ -87,13 +108,56 @@ export function BoardTurnDetail({
   const [view, setView] = useState<View>(initialView);
   const [fullscreen, setFullscreen] = useState(false);
   const id = useId();
+  const fullScrollRef = useRef<HTMLDivElement>(null);
+  const fullReadingRef = useRef<HTMLDivElement>(null);
+  const followingRef = useRef(live);
+  const lastScrollTopRef = useRef(0);
+  const pendingJumpRef = useRef(false);
+  const prevLiveRef = useRef(live);
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+
+  const syncJumpButton = useCallback((el: HTMLDivElement | null, isLive: boolean, following: boolean) => {
+    const next = Boolean(isLive && !following && el && distanceFromBottom(el) > FOLLOW_BOTTOM_THRESHOLD);
+    setShowJumpToLatest(prev => (prev === next ? prev : next));
+  }, []);
+
+  const setFollowing = useCallback((next: boolean) => {
+    followingRef.current = next;
+    syncJumpButton(fullScrollRef.current, live, next);
+  }, [live, syncJumpButton]);
+
+  const scrollFullToBottom = useCallback((smooth = false) => {
+    const el = fullScrollRef.current;
+    if (!el) return;
+    const targetTop = Math.max(0, el.scrollHeight - el.clientHeight);
+    if (!smooth && Math.abs(el.scrollTop - targetTop) <= 0.5) {
+      lastScrollTopRef.current = el.scrollTop;
+      return;
+    }
+    const reduced = document.documentElement.dataset.reducedMotion === 'true'
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (smooth && !reduced) {
+      el.scrollTo({ top: targetTop, behavior: 'smooth' });
+    } else {
+      el.scrollTop = targetTop;
+    }
+    lastScrollTopRef.current = el.scrollTop;
+  }, []);
+
   const jump = (eventId: string) => {
+    pendingJumpRef.current = true;
+    setFollowing(false);
     setView('full');
     requestAnimationFrame(() => {
+      pendingJumpRef.current = false;
       const dest = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('[data-original]') || [])
         .find(el => el.dataset.original === eventId);
       dest?.scrollIntoView({ block: 'start' });
       dest?.focus({ preventScroll: true });
+      if (fullScrollRef.current) {
+        lastScrollTopRef.current = fullScrollRef.current.scrollTop;
+        syncJumpButton(fullScrollRef.current, live, followingRef.current);
+      }
     });
   };
   const [records, setRecords] = useState<BoardDrawingRecord[]>([]);
@@ -122,6 +186,12 @@ export function BoardTurnDetail({
   const payload = turnEvent?.payload;
   const modelRaw = typeof payload?.model === 'string' ? payload.model.trim() : '';
   const modelLabel = modelRaw ? (modelRaw.split('/').pop() || modelRaw) : '';
+  const artist = typeof payload?.boardArtist === 'string' ? payload.boardArtist.split('/').at(-1) : '';
+  const diagramSource = latestReading?.phase === 'manual' ? '绘图模型 · 手动重绘'
+    : latestReading && latestReading === payload?.boardPresentation && !payload?.boardDirected
+      ? '旧版图解 · 主模型生成'
+      : !latestReading && payload?.boardDirected && artist && (payload.boardSketch || payload.liveSketch)
+        ? '绘图模型 · ' + artist : '';
   const durationLabel = formatTurnDuration(payload?.durationMs);
   const thinking = typeof payload?.thinking === 'string' ? payload.thinking : '';
   const rawToolCalls = Array.isArray(payload?.toolCalls) ? (payload.toolCalls as Array<{
@@ -161,6 +231,111 @@ export function BoardTurnDetail({
   const mentionedFiles = useMemo(() => formatDisambiguatedFilePills(extractedPaths), [extractedPaths]);
   const showEmptyStatus = !review && !answerText && !live && !hasTrace;
 
+  const streamSig = `${live ? 1 : 0}:${answerText.length}:${thinking.length}:${processSteps.length}:${toolCalls.map(t => `${t.id}:${t.status}:${t.output?.length ?? 0}`).join(',')}`;
+
+  // When a turn begins streaming while the modal is already open, resume auto-follow
+  // unless the user is scrolled up reading earlier content.
+  useEffect(() => {
+    const wasLive = prevLiveRef.current;
+    prevLiveRef.current = live;
+    if (live && !wasLive && !pendingJumpRef.current) {
+      const el = fullScrollRef.current;
+      if (!el || isNearBottom(el, FOLLOW_BOTTOM_THRESHOLD * 2)) {
+        followingRef.current = true;
+      }
+    }
+    if (!live) {
+      setShowJumpToLatest(false);
+    } else {
+      syncJumpButton(fullScrollRef.current, live, followingRef.current);
+    }
+  }, [live, syncJumpButton]);
+
+  // Keep the full transcript view pinned to the live streaming tail on content updates
+  // and when switching into the full view while streaming.
+  useLayoutEffect(() => {
+    if (view !== 'full' || !live || pendingJumpRef.current) return;
+    const el = fullScrollRef.current;
+    if (!el) return;
+    if (followingRef.current) {
+      scrollFullToBottom(false);
+    } else {
+      syncJumpButton(el, true, false);
+    }
+  }, [view, live, streamSig, fullscreen, scrollFullToBottom, syncJumpButton]);
+
+  // Observe layout reflows (Markdown blocks, thinking disclosure, code blocks, images)
+  // so auto-follow stays locked smoothly to the bottom at native frame rate.
+  useEffect(() => {
+    if (view !== 'full' || !live) return;
+    const inner = fullReadingRef.current;
+    if (!inner || typeof ResizeObserver === 'undefined') return;
+    let raf = 0;
+    const observer = new ResizeObserver(() => {
+      if (pendingJumpRef.current) return;
+      if (!followingRef.current) {
+        syncJumpButton(fullScrollRef.current, true, false);
+        return;
+      }
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (followingRef.current && !pendingJumpRef.current) {
+          scrollFullToBottom(false);
+        }
+      });
+    });
+    observer.observe(inner);
+    return () => {
+      observer.disconnect();
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [view, live, scrollFullToBottom, syncJumpButton]);
+
+  const handleFullWheel = useCallback((event: ReactWheelEvent<HTMLDivElement>) => {
+    if (!live || !followingRef.current) return;
+    const el = fullScrollRef.current;
+    if (!el) return;
+    const nested = nestedScrollableConsumesWheel(event.target, el, event.deltaY);
+    if (shouldReleaseFollowOnWheel({ deltaX: event.deltaX, deltaY: event.deltaY, nestedScrollable: nested })) {
+      setFollowing(false);
+    }
+  }, [live, setFollowing]);
+
+  const handleFullPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!live || !followingRef.current) return;
+    const el = fullScrollRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (isScrollbarPointerDown({
+      targetIsContainer: event.target === el,
+      clientX: event.clientX,
+      containerLeft: rect.left,
+      clientWidth: el.clientWidth,
+      offsetWidth: el.offsetWidth,
+    })) {
+      setFollowing(false);
+    }
+  }, [live, setFollowing]);
+
+  const handleFullScroll = useCallback(() => {
+    const el = fullScrollRef.current;
+    if (!el) return;
+    const prevTop = lastScrollTopRef.current;
+    lastScrollTopRef.current = el.scrollTop;
+    if (!live) return;
+    const nextFollowing = resolveLiveFollow(followingRef.current, prevTop, el);
+    if (nextFollowing !== followingRef.current) {
+      followingRef.current = nextFollowing;
+    }
+    syncJumpButton(el, true, followingRef.current);
+  }, [live, syncJumpButton]);
+
+  const jumpToFullBottom = useCallback(() => {
+    setFollowing(true);
+    scrollFullToBottom(true);
+  }, [scrollFullToBottom, setFollowing]);
+
   return createPortal(
     <dialog ref={dialogRef} className="board-modal board-detail-modal" aria-label={title}
       data-fullscreen={fullscreen || undefined}
@@ -171,6 +346,8 @@ export function BoardTurnDetail({
       <div className="board-detail-shell">
         <header className="board-detail-header">
           <strong className="board-detail-title" title={fullPrompt}>{title}</strong>
+          {view === 'diagram' && active && diagramSource && !drawingActive &&
+            <span className="board-detail-source" title={diagramSource}>{diagramSource}</span>}
           {drawingActive && (
             <span className="turn-status-badge" data-tone="running" role="status" aria-live="polite">
               <span className="turn-status-dot is-pulse" aria-hidden="true" />
@@ -227,7 +404,7 @@ export function BoardTurnDetail({
             generating={drawingActive}
             onRegenerate={!live && !drawingActive ? onRegenerate : undefined}
           >
-            <BoardReading
+            <BoardReading turnEvent={turnEvent} cwd={cwd}
               changes={changes && { files: changes.files, open: path => { close(); changes.open(path); } }}
               threadId={threadId}
               images={images}
@@ -269,8 +446,16 @@ export function BoardTurnDetail({
           </div>}
         </div>
         <div hidden={view !== 'full'} role="tabpanel" id={id + 'full-panel'} aria-labelledby={id + 'full'}
-          className="board-detail-body" data-view="full">
-          <div className="board-detail-reading">
+          className="board-detail-full-stage">
+          <div
+            ref={fullScrollRef}
+            className="board-detail-body"
+            data-view="full"
+            onWheel={handleFullWheel}
+            onPointerDown={handleFullPointerDown}
+            onScroll={handleFullScroll}
+          >
+            <div ref={fullReadingRef} className="board-detail-reading">
             <section className="board-detail-prompt" aria-label="提问内容">
               <span className="board-detail-section-label">提问</span>
               <p>{fullPrompt}</p>
@@ -334,7 +519,11 @@ export function BoardTurnDetail({
                 </div>
               </section>
             )}
+            </div>
           </div>
+          {showJumpToLatest && (
+            <JumpToLatestButton label="回到底部" onClick={jumpToFullBottom} />
+          )}
         </div>
       </div>
     </dialog>,

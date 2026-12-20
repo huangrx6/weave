@@ -269,6 +269,7 @@ export type BoardFileRef = {
 };
 export type BoardImageInput = { dataUrl: string; alt?: string };
 export type TeamThreadMessage = {
+  steerAnswerEventId?: string;
   content: string;
   requestId?: string;
   focus?: string;

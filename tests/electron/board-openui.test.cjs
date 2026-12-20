@@ -93,7 +93,7 @@ test('legacy custom Board(...) programs are rejected so old history degrades to 
   assert.equal(projected.payload.boardPresentation, undefined);
 });
 
-test('projectReading exposes live and settled official OpenUI directly from main answer', () => {
+test('only legacy answers can project their own live and settled OpenUI', () => {
   const liveEvent = {
     id: 'ans-live',
     threadId: 'thr-1',
@@ -115,6 +115,13 @@ test('projectReading exposes live and settled official OpenUI directly from main
   const settledProj = projectReading(settledEvent);
   assert.equal(settledProj.payload.boardPresentation.outcome, 'applied');
   assert.equal(settledProj.payload.boardPresentation.scene.kind, 'openui');
+  for (const event of [liveEvent, settledEvent]) {
+    for (const mode of [{ boardDirected: true }, { readingVersion: 2 }]) {
+      const projected = projectReading({ ...event, payload: { ...event.payload, ...mode } });
+      assert.equal(projected.payload.boardPresentation, undefined);
+      assert.equal(projected.content, event.content);
+    }
+  }
 });
 
 test('oversized payloads are rejected with size reason', () => {

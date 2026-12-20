@@ -11,7 +11,9 @@ import { chromium } from 'playwright-core';
 
 if (!process.argv.includes('--real')) throw new Error('Explicit --real and Weave development server required');
 const model = 'opencode-go/deepseek-v4.1-flash';
-const output = path.resolve('.qa/board-deepseek');
+const sketch = process.argv.includes('--sketch');
+const drawing = sketch ? 'opencode-go/hy4-flash' : model;
+const output = path.resolve(sketch ? '.qa/board-duet' : '.qa/board-deepseek');
 await mkdir(output, { recursive: true });
 const profile = await mkdtemp(path.join(output, 'profile-'));
 const cwd = path.join(profile, 'Atlas');
@@ -33,12 +35,18 @@ try {
   }
   assert.equal(copy('weave_model_providers', "id='opencode-go' AND enabled=1"), 1);
   assert.equal(copy('weave_model_catalog', "provider_id='opencode-go' AND model_id='deepseek-v4.1-flash' AND enabled=1"), 1);
+  if (sketch) {
+    const config = db.prepare(`SELECT json_extract(value,'$.boardModelRef') AS model,
+      json_extract(value,'$.boardAutoDraw') AS enabled FROM dev.weave_settings WHERE key='studio.teamSettings.v1'`).get();
+    assert.ok(config?.enabled && config.model === drawing, 'Check the configured drawing model before running paid QA');
+    assert.equal(copy('weave_model_catalog', "provider_id='opencode-go' AND model_id='hy4-flash' AND enabled=1"), 1);
+  }
   assert.ok(copy('weave_credentials', "provider_id='opencode-go' AND json_extract(value,'$.format')='safeStorage-v1'"));
   copy('weave_secret_values', "name='OPENCODE_GO_API_KEY' AND json_extract(value,'$.format')='safeStorage-v1'");
   db.exec('DETACH DATABASE dev');
   studio.upsertWorkspace({ cwd, name: 'Atlas' });
   studio.setSetting('studio.models.defaultModelRef', model);
-  studio.setSetting('studio.teamSettings.v1', { boardAutoDraw: true, boardModelRef: model });
+  studio.setSetting('studio.teamSettings.v1', { boardAutoDraw: true, boardModelRef: drawing });
   closeStudioDatabase();
   // Playwright's Electron loader forces a mock keychain. Launch the development
   // binary normally and connect only to its ephemeral loopback port.
@@ -61,9 +69,15 @@ try {
   page.setDefaultTimeout(20000);
   await page.locator('.spatial-shell').waitFor();
   const call = (method, ...args) => page.evaluate(([key, args]) => window.piApi[key](...args), [method, args]);
-  assert.equal((await call('teamSettings')).boardModelRef, model);
+  assert.equal((await call('teamSettings')).boardModelRef, drawing);
   const errors = [];
   page.on('pageerror', error => errors.push(error.name));
+  if (sketch) {
+    const { recordLiveBoard } = process.argv.includes('--cos')
+      ? await import('./fixtures/board-cos-recording.mjs')
+      : await import('./fixtures/board-live-recording.mjs');
+    await recordLiveBoard({ app, page, call, output, cwd, model, drawing });
+  }
   const shot = async name => {
     await page.mouse.move(0, 0);
     await wait(350);
@@ -82,7 +96,7 @@ try {
     ['execution', '缓存检查', '请用 todo 工具跟踪 3 项任务并逐项更新状态，先读取 routing.txt 了解路由规则，再单独读取 checks.txt 检查测试覆盖，最后总结差距。每做完一项再进入下一项，最后用图解给出结论、已覆盖路径、未测风险和下一步。只使用 todo 和 read 工具。'],
     ['plain', '简短问答', '只回答一句话，1+2 是多少？'],
   ];
-  for (const [id, title, text] of cases) {
+  for (const [id, title, text] of sketch ? [] : cases) {
     if (process.argv.includes('--only') && !process.argv.includes(id)) continue;
     const thread = await call('teamThreadCreate', cwd, { model, title, engineId: 'pi-studio',
       isolation: 'workspace', prompt: text + ' 不联网、不修改文件、不委派。' });
@@ -96,8 +110,8 @@ try {
       await page.locator('.spatial-shell').waitFor();
       await page.locator('.launch-screen').waitFor({ state: 'hidden' });
       if (!await page.locator('.spatial-folder-open').count()) {
-        await page.keyboard.press('ControlOrMeta+Backslash');
-        await page.locator('.spatial-drawer-links').getByText('项目空间', { exact: true }).click();
+        await page.getByRole('button', { name: '切换空间', exact: true }).click();
+        await page.locator('.studio-sidebar-space-menu').getByText('项目空间', { exact: true }).click();
       }
       await page.locator('.spatial-folder-open').filter({ hasText: 'Atlas' }).click();
       await page.locator('.spatial-board-card').filter({ hasText: title }).first().click();
@@ -107,7 +121,7 @@ try {
       await wait(350);
       const detail = await call('teamThreadGet', thread.id);
       turn = detail.events.filter(e => e.kind === 'agent_turn').at(-1);
-      if (turn?.payload.boardPresentation?.outcome === 'pending') streamed = true;
+      if (turn?.payload.liveSketch || turn?.payload.boardSketch?.finishing) streamed = true;
       if (id === 'execution') {
         // Only the synthetic todo in this disposable conversation, once per call.
         const todo = page.locator('.confirm-native-dialog').filter({
@@ -124,28 +138,21 @@ try {
           await page.screenshot({ path: path.join(output, 'execution-' + phases.length + '.png'), scale: 'css' });
         }
       }
-      if (turn?.resolved || detail.thread.internalSubstate === 'awaiting_permission') break;
+      if ((turn?.resolved && !turn.payload.boardSketch?.finishing) || detail.thread.internalSubstate === 'awaiting_permission') break;
     }
     assert.ok(turn?.resolved, id + ' did not finish');
     assert.ok(!turn.payload.error && turn.content, id + ' failed');
-    const scene = turn.payload.boardPresentation?.scene;
-    const names = [...new Set([...String(scene?.response || '').matchAll(/\b([A-Z]\w+)\(/g)].map(m => m[1]))];
-    console.log(id, model, { streamed, seconds: Math.round((Date.now() - start) / 1000), names });
-    if (id === 'plain') assert.equal(scene, undefined);
-    else {
-      assert.equal(scene?.kind, 'openui', id);
+    assert.doesNotMatch(turn.content, /```openui|root\s*=\s*Card\(/i);
+    assert.equal(turn.payload.boardPresentation?.scene, undefined);
+    const scene = turn.payload.boardSketch;
+    console.log(id, model, { streamed, seconds: Math.round((Date.now() - start) / 1000), layout: scene?.layout });
+    if (id !== 'plain') {
+      assert.ok(scene?.finalized && scene.conclusion?.quote, id + ' missing sourced final drawing');
       await writeFile(path.join(output, id + '.json'), JSON.stringify(scene));
     }
     if (id === 'execution') {
-      await page.locator('.turn-card .studio-openui[aria-busy=false]').waitFor();
+      await page.locator('.turn-card .sketch-conclusion').waitFor();
       await shot('execution-result');
-      const title = page.locator('.turn-card .answer-heading').first();
-      if (await title.count()) {
-        const rect = await title.boundingBox();
-        const view = await page.locator('.turn-card .turn-content-scroll').first().boundingBox();
-        assert.ok(rect && view && rect.y >= view.y - 1 && rect.y + rect.height <= view.y + view.height,
-          'after live follow, the final headline should be visible inside the node');
-      }
       console.log('Observed progress snapshots', phases.length, 'tasks', turn.payload.todos?.length, 'tools', turn.payload.toolCalls?.length);
       assert.ok(phases.length, 'No progress was visible');
     }
@@ -155,15 +162,15 @@ try {
       await page.locator('.spatial-shell').waitFor();
       await page.locator('.launch-screen').waitFor({ state: 'hidden' });
       if (!await page.locator('.spatial-folder-open').count()) {
-        await page.keyboard.press('ControlOrMeta+Backslash');
-        await page.locator('.spatial-drawer-links').getByText('项目空间', { exact: true }).click();
+        await page.getByRole('button', { name: '切换空间', exact: true }).click();
+        await page.locator('.studio-sidebar-space-menu').getByText('项目空间', { exact: true }).click();
       }
       await page.locator('.spatial-folder-open').filter({ hasText: 'Atlas' }).click();
       await page.locator('.spatial-board-card').first().click();
       const card = page.locator('.turn-card').first();
-      const paths = card.locator('.answer-map-paths button');
-      await paths.last().click();
-      assert.equal(await paths.last().getAttribute('aria-pressed'), 'true');
+      const point = card.locator('.sketch-point').first();
+      await point.locator('summary').click();
+      await point.locator('.sketch-cite').waitFor();
       await shot('node');
       await page.locator('.board-controls [aria-label="图解设置"]').click();
       const menu = page.locator('.board-draw-menu');
@@ -174,18 +181,16 @@ try {
       await page.keyboard.press('Escape');
       await card.locator('.turn-heading').click();
       const modal = page.locator('.board-detail-modal');
-      await modal.locator('.answer-map-paths button').nth(1).click();
+      await modal.locator('.sketch-conclusion').waitFor();
       await modal.getByRole('button', { name: '全屏', exact: true }).click();
       await shot('fullscreen');
-      const link = modal.locator('.answer-follow button').first();
-      const label = await link.innerText();
-      await link.click();
+      await page.keyboard.press('Escape');
+      if (await modal.isVisible()) await page.keyboard.press('Escape');
       await modal.waitFor({ state: 'detached' });
-      await page.waitForFunction(label => document.querySelector('.weave-composer-editor')?.textContent?.includes(label), label);
-      assert.equal(await page.locator('.turn-card').count(), 1);
-      await shot('draft');
       const scope = { conversationId: 'thread:' + thread.id, sourceKind: 'diagram' };
-      assert.equal((await call('usageRequestEvents', scope)).items.length, 0, 'inline OpenUI is not a separate model call');
+      const initialCalls = (await call('usageRequestEvents', scope)).items;
+      assert.ok(initialCalls.every(item => ['sketch', 'check', 'compose', 'final'].includes(item.boardPhase)),
+        'only automatic artist calls should precede manual redraw');
       const manual = await call('teamBoardDraw', thread.id, { answerEventId: turn.id });
       assert.ok(manual.ok, [manual.reason, manual.detail].join(" "));
       const updated = (await call('teamThreadGet', thread.id)).events.find(e => e.id === turn.id);
@@ -195,17 +200,19 @@ try {
       assert.equal(updated.content, turn.content);
       await shot('redraw');
       const logged = (await call('usageRequestEvents', scope)).items;
-      assert.equal(logged.length, 1);
-      const [redraw] = logged;
+      const redraws = logged.filter(item => item.boardPhase === 'manual');
+      assert.equal(redraws.length, 1);
+      const [redraw] = redraws;
       assert.equal(redraw.outcome, 'done');
       assert.equal(redraw.providerId + '/' + redraw.modelId, model);
       assert.ok(redraw.inputTokens + redraw.cacheReadTokens > 0 && redraw.outputTokens > 0);
       assert.equal(redraw.hasTrace, false);
       const global = await call('usageRequestEvents', { sourceKind: 'diagram' });
       assert.equal(global.items[0]?.requestId, redraw.requestId);
-      const perTurn = await call('usageTurnRequests', { conversationId: redraw.conversationPublicId,
-        boardEventId: turn.id, fromAt: 1, toAt: 2 });
-      assert.deepEqual(perTurn.items.map(item => item.requestId), [redraw.requestId]);
+      const perTurn = await call('usageTurnRequests', { boardEventId: turn.id });
+      assert.ok(perTurn.items.some(item => item.sourceKind === 'conversation'));
+      assert.deepEqual(perTurn.items.filter(item => item.sourceKind === 'diagram').map(item => item.requestId).sort(),
+        logged.map(item => item.requestId).sort());
       await card.locator('.turn-heading').click({ button: 'right' });
       await page.getByRole('menuitem', { name: '调用记录' }).click();
       const drawer = page.locator('.t2-turn-requests-drawer');
@@ -225,10 +232,10 @@ try {
       await page.getByRole('button', { name: '按来源筛选' }).click();
       await page.getByRole('option', { name: '画板图解' }).click();
       await page.getByRole('button', { name: '更多筛选条件' }).click();
-      await page.waitForFunction(() => {
+      await page.waitForFunction(count => {
         const rows = document.querySelectorAll('.request-events-list [role=listitem]');
-        return rows.length === 1 && rows[0].textContent.includes('画板图解');
-      });
+        return rows.length === count && [...rows].every(row => row.textContent.includes('画板图解'));
+      }, logged.length);
       await shot('redraw-global');
       console.log('Verified redraw in global, thread and turn records', {
         input: redraw.inputTokens, cacheRead: redraw.cacheReadTokens, output: redraw.outputTokens,

@@ -2,7 +2,7 @@ import type { BoardChanges } from './BoardAnswerFiles';
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Activity, BookOpenText, Copy, GitFork, Layers, Maximize2, MessageCircleQuestion,
+  Activity, ArrowDown, BookOpenText, Copy, GitFork, Layers, Maximize2, MessageCircleQuestion,
   Paperclip, PencilLine, Play, Quote, Settings2, Sparkles, Square, Trash2,
 } from 'lucide-react';
 import { BoardReading, type BoardReview } from './BoardReading';
@@ -351,6 +351,7 @@ export function BoardTurn({
   const surface = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedToBottomRef = useRef(true);
+  const [readingBack, setReadingBack] = useState(false);
   const ready = canDrawRound(round);
   const referenceable = canReferenceRound(round);
   const source = useDeferredValue(round.source);
@@ -441,14 +442,13 @@ export function BoardTurn({
   const isGenerating = round.drawing?.drawingStatus === 'generating';
   const readingPending = isReadingDiagramPending(round.attempts?.at(-1));
   const drawingBusy = regenerating || isGenerating || imagePending || readingPending;
-  const busy = live || drawingBusy;
+  const sketch = round.attempts?.at(-1)?.payload.boardSketch as { finishing?: boolean } | undefined;
+  const busy = live || drawingBusy || !!sketch?.finishing;
   const showReading = !!review || !frame || preferOpenUI;
   const reviewId = review?.gate.eventId;
-  const readingStreamKey = showReading
-    ? `${round.source.length}:${latestReading?.scene?.kind === 'openui' ? latestReading.scene.response.length : 0}`
-    : '';
   useEffect(() => {
     pinnedToBottomRef.current = true;
+    setReadingBack(false);
   }, [round.turnId]);
   const previouslyBusy = useRef(false);
   useLayoutEffect(() => {
@@ -462,6 +462,10 @@ export function BoardTurn({
     // Finish on the conclusion, without moving the canvas or a reader who
     // scrolled back. The diagram can sit under a scaled graph transform.
     const el = scrollRef.current;
+    if (el?.querySelector('.sketch-conclusion')) {
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
     const result = el?.querySelector<HTMLElement>('.reading-openui-preview, .reading-answer');
     if (!el || !result || !el.scrollTop) return;
     const box = el.getBoundingClientRect();
@@ -469,17 +473,19 @@ export function BoardTurn({
     const delta = (result.getBoundingClientRect().top - box.top) * el.offsetHeight / box.height;
     if (delta < 10) el.scrollTop += delta - 10;
   }, [busy, showReading, reviewId]);
-  useEffect(() => {
-    if (reviewId || !showReading || !busy || !pinnedToBottomRef.current) return;
+  useLayoutEffect(() => {
+    if (reviewId || !showReading || !busy) return;
     const el = scrollRef.current;
-    if (!el) return;
-    const raf = window.requestAnimationFrame(() => {
-      if (scrollRef.current && pinnedToBottomRef.current) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-      }
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [showReading, busy, readingStreamKey, reviewId]);
+    const page = el?.firstElementChild;
+    if (!el || !page) return;
+    const follow = () => {
+      if (pinnedToBottomRef.current) el.scrollTop = el.scrollHeight;
+    };
+    follow();
+    const resize = new ResizeObserver(follow);
+    resize.observe(page);
+    return () => resize.disconnect();
+  }, [showReading, busy, reviewId, round.turnId]);
   const allAssets = useMemo(() => {
     const list = [...(round.userImages || []), ...(round.drawing?.assets || [])];
     const seen = new Set<string>();
@@ -602,7 +608,12 @@ export function BoardTurn({
             </button>
           )}
           {attentionLabel && (
-            <button type="button" className="turn-status-badge is-clickable" data-tone="warning" onClick={() => setExpanded(true)}>
+            <button type="button" className="turn-status-badge is-clickable" data-tone="warning" onClick={() => {
+              if (review?.decision && scrollRef.current) {
+                scrollRef.current.scrollTop = 0;
+                scrollRef.current.querySelector<HTMLElement>('.ink-decision button, .ink-decision input')?.focus({ preventScroll: true });
+              } else setExpanded(true);
+            }}>
               <span className="turn-status-dot" aria-hidden="true" />
               <span>{attentionLabel}</span>
             </button>
@@ -611,20 +622,27 @@ export function BoardTurn({
       )}
     </header>
     <div className="turn-content" data-streaming={busy || undefined}>
-      <svg className="turn-content-frame" aria-hidden="true">
+      {!showReading && <svg className="turn-content-frame" aria-hidden="true">
         <rect className="turn-content-frame-rect" x="0.75" y="0.75" rx="8" ry="8" />
-      </svg>
+      </svg>}
+      {showReading && busy && !review && readingBack && <button type="button" className="ink-latest" onClick={() => {
+        pinnedToBottomRef.current = true;
+        setReadingBack(false);
+        if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      }}><ArrowDown size={14} />回到最新</button>}
       {showReading ? (
         <div
           ref={scrollRef}
           className="turn-content-scroll"
           data-scroll=""
+          style={{ overflowAnchor: 'none' }}
           onScroll={e => {
             const el = e.currentTarget;
-            pinnedToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 48;
+            pinnedToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 28;
+            setReadingBack(!pinnedToBottomRef.current);
           }}
         >
-          <BoardReading changes={changes} round={round} images={images} live={live} liveTodos={liveTodos} preview plan={planPreview}
+          <BoardReading turnEvent={turnEvent} cwd={cwd} changes={changes} round={round} images={images} live={live} liveTodos={liveTodos} preview plan={planPreview}
             review={review} onReview={() => setExpanded(true)}
             onSource={onSource} onOpenFile={onOpenFile} onCardAction={onCardAction} regenerating={regenerating}
             onRegenerate={round.turnId ? () => void regenerateDiagram() : undefined} cardState={round.drawing?.cardState} />

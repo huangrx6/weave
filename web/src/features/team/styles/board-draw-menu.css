@@ -40,7 +40,8 @@
 }
 
 .action-menu.board-draw-menu {
-  width: 288px;
+  min-width: 220px;
+  max-width: min(300px, calc(100vw - 16px));
   scroll-padding-top: 54px;
   background: var(--dialog-surface);
 }

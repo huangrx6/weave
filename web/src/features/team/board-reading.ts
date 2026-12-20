@@ -105,10 +105,20 @@ function hasRenderedOpenUIContent(scene?: ReadingScene): boolean {
   return /^\s*root\s*=\s*(?:Card|Stack)\s*\(/m.test(source);
 }
 
+// Only receive the public answer channel. Suppress control fences even
+// when the model has sent only a prefix of the opening fence.
+export function boardProse(text: string, streaming: boolean): string {
+  const visible = splitOpenUIAnswer(text, { streaming }).prose
+    .replace(/(?:^|\n)[ \t]*(`{3,}|~{3,})[ \t]*(?:pi-(?:decision|dag|result)|openui(?:-lang)?)\b[^\n]*\n?[\s\S]*?(?:\n[ \t]*\1[ \t]*(?=\n|$)|$)/gi, '');
+  if (!streaming) return visible.trim();
+  return visible.replace(/(?:^|\n)[ \t]*(?:[`~]{1,}[ \t]*[\w-]*|root\s*=\s*\w*)[ \t]*$/i, '').trim();
+}
+
 export function latestReadingDiagram(event?: TeamThreadEvent): ReadingEdit | undefined {
   if (event?.payload?.boardPresentation === null) return undefined;
   const presentation = event?.payload?.boardPresentation as ReadingEdit | undefined;
-  const original = presentation?.scene?.kind === 'openui' && hasRenderedOpenUIContent(presentation.scene)
+  const artistOnly = event?.payload?.boardDirected || Number(event?.payload?.readingVersion) >= 2;
+  const original = (!artistOnly || presentation?.phase === 'manual') && presentation?.scene?.kind === 'openui' && hasRenderedOpenUIContent(presentation.scene)
     ? presentation : undefined;
   if (original?.outcome === 'pending') return original;
   // A successful manual redraw replaces the inline diagram for this answer.
@@ -116,6 +126,7 @@ export function latestReadingDiagram(event?: TeamThreadEvent): ReadingEdit | und
   const edits = readingEdits(event);
   for (let i = edits.length - 1; i >= 0; i--) {
     const edit = edits[i];
+    if (artistOnly && edit.phase !== 'manual') continue;
     if (original && (edit.phase !== 'manual' || edit.outcome !== 'applied')) continue;
     if (
       edit.kind === 'diagram'
@@ -202,6 +213,31 @@ export function formatDisambiguatedFilePills(paths: readonly string[]): Array<{ 
     }
     return { path, label: path };
   });
+}
+
+// Resolve from the original file tool call only at the point of interaction.
+// publicAttempt deliberately contains no directories, arguments or commands.
+export function boardToolFiles(event: TeamThreadEvent | undefined, cwd: string) {
+  const payload = event?.payload;
+  const steps = Array.isArray(payload?.steps) ? payload.steps.filter(s => s?.kind === 'tool') : [];
+  const tools = steps.length ? steps : Array.isArray(payload?.toolCalls) ? payload.toolCalls : [];
+  const paths: string[] = [];
+  const root = cwd.replace(/\\/g, '/').replace(/\/+$/, '');
+  const windows = /^[a-z]:/i.test(root);
+  for (const tool of tools) {
+    if (!tool || !['read', 'edit', 'write', 'patch'].includes(tool.name)) continue;
+    const args = tool.arguments;
+    const raw = args?.path ?? args?.filePath ?? args?.file_path ??
+      (typeof tool.summary === 'string' && tool.summary.length < 140 ? tool.summary : '');
+    if (typeof raw !== 'string' || raw.length >= (tool.name === 'read' ? 1500 : 400)
+      || /[\u0000-\u001f*?<>|]|…$|\.{3}$/.test(raw)) continue;
+    let path = raw.trim().replace(/\\/g, '/');
+    const inside = windows ? path.toLowerCase().startsWith(root.toLowerCase() + '/') : path.startsWith(root + '/');
+    if (root && inside) path = path.slice(root.length + 1);
+    if (!path || /^(?:\/|~|[a-z][\w+.-]*:)|(?:^|\/)\.\.(?:\/|$)|\/$/i.test(path)) continue;
+    paths.push(path.replace(/^\.\//, ''));
+  }
+  return formatDisambiguatedFilePills(paths);
 }
 
 // Split only at whole lines. Large cells and long unbroken lines remain native HTML,
@@ -300,9 +336,26 @@ export function readingParts(event: TeamThreadEvent, raw: string, preview = fals
   return parts;
 }
 
+// Follow a complete, unambiguous ordering written in the answer. A partial
+// stream, a code sample or competing alternatives must not reshuffle the data.
+export function orderSketchRows<T extends { cells: string[] }>(rows: T[], prose: string): T[] {
+  if (rows.length < 2 || !prose) return rows;
+  const labels = rows.map(row => row.cells[0]);
+  if (new Set(labels).size !== rows.length || labels.some(s => !s || /^\d+$/.test(s))) return rows;
+  const lead = prose.slice(0, 512).split(/\n\s*\n/)[0];
+  if (/[`~]|(?:不是|不要|排除|错误|原本|原先|不选|避免)/.test(lead)) return rows;
+  const parts = lead.replaceAll('**', '').split(/\s*(?:→|->|⟶|⇒)\s*/u);
+  if (parts.length !== rows.length) return rows;
+  parts[0] = parts[0].split(/[\s：:,，。；、（(]/).at(-1)!;
+  parts[parts.length - 1] = parts.at(-1)!.split(/[\s：:,，。；、）).!！]/)[0];
+  if (new Set(parts).size !== rows.length || !parts.every(item => labels.includes(item))) return rows;
+  return parts.map(item => rows[labels.indexOf(item)]);
+}
+
 // Keep commands, raw tool output and internal traces out of the display model.
 export function publicAttempt(event: TeamThreadEvent): TeamThreadEvent {
   const p = event.payload || {};
+  const boardSketch = event.resolved ? p.boardSketch : p.liveSketch;
   let finalContent: string | undefined;
   if (event.resolved && Array.isArray(p.steps) && p.steps.length > 0) {
     const trailing: string[] = [];
@@ -323,6 +376,9 @@ export function publicAttempt(event: TeamThreadEvent): TeamThreadEvent {
   }
   return { ...event, payload: {
     stopped: p.stopped, interrupted: p.interrupted, error: p.error, hasAnswer: p.hasAnswer,
+    ...(boardSketch ? { boardSketch } : {}),
+    ...(p.readingVersion ? { readingVersion: p.readingVersion } : {}),
+    ...(p.boardDirected ? { boardDirected: true } : {}),
     // Preserve explicit null as well: undo must not revive a stale program.
     ...(p.boardPresentation !== undefined ? { boardPresentation: p.boardPresentation } : {}),
     ...(p.readingCardState ? { readingCardState: p.readingCardState } : {}),
@@ -478,8 +534,9 @@ export function readingTools(events: TeamThreadEvent[]): ReadingToolActivity[] {
     const tools = steps.length ? steps : Array.isArray(event.payload?.toolCalls) ? event.payload?.toolCalls : [];
     for (const tool of tools) {
       const name = tool.name === 'bash' ? 'command' : /^(read|write|edit|patch|todo|find|ls|grep|subagent)$/.test(tool.name) ? tool.name : 'other';
-      const file = /^(read|write|edit|patch)$/.test(name) && typeof tool.summary === 'string' && !/[\n\r;&|<>]/.test(tool.summary)
-        ? tool.summary.split(/[/\\]/).at(-1)?.slice(0, 64) : undefined;
+      const raw = tool.arguments?.path ?? tool.arguments?.filePath ?? tool.arguments?.file_path ?? tool.summary;
+      const file = /^(read|write|edit|patch)$/.test(name) && typeof raw === 'string' && !/[\n\r;&|<>]/.test(raw)
+        ? raw.split(/[/\\]/).at(-1) : undefined;
       const detail = name === 'command' && typeof tool.summary === 'string'
         ? classifyBashActivity(tool.summary)
         : undefined;

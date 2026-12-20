@@ -62,13 +62,17 @@ export function BoardDrawingPen({ scene }: { scene?: BoardCanvasScene }) {
   }, [elements]);
 
   return <span className="turn-drawing-pen" aria-hidden="true" ref={pen}>
-    <svg width="36" height="36" viewBox="0 0 36 36">
+    <PencilGlyph />
+  </span>;
+}
+
+export function PencilGlyph() {
+  return <svg width="36" height="36" viewBox="0 0 36 36">
       <path d="M3 33 6 22 24 4Q27 1 30 4L32 6Q35 9 32 12L14 30Z" stroke="var(--surface)" strokeWidth="3" fill="var(--accent)" strokeLinejoin="round" />
       <path d="m6 22 8 8-11 3z" fill="var(--surface)" stroke="var(--accent)" strokeLinejoin="round" />
       <path d="m5 28 3 3-5 2z" fill="var(--accent)" />
       <path d="m22 7 7 7M10 22l11-11" stroke="var(--surface)" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  </span>;
+    </svg>;
 }
 
 export function EmptyDrawing({ busy, label }: { busy: boolean; label: string }) {

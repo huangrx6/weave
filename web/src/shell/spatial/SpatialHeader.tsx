@@ -1,12 +1,36 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { usePanelNavigation } from '../../shared/ui/PanelDock';
-import { ChevronLeft, ChevronRight, FileCode2, Inbox, LayoutDashboard, MessageSquare, Terminal } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileCode2, Inbox, LayoutDashboard, MessageSquare, PanelRight, Terminal } from 'lucide-react';
 import type { SwitchMode } from './SpatialQuickDrawer';
 import type { SidebarHistoryControls } from './StudioSidebar';
 import { WindowBrand } from '../../shared/ui/WindowBrand';
 import type { TeamThread } from '../../types/team';
 import type { BoardRoute, SpatialLocation, SpatialRoute } from './spatial-types';
+
+type SpatialHeaderSlots = {
+  left: HTMLElement | null;
+  right: HTMLElement | null;
+  setLeft: (node: HTMLElement | null) => void;
+  setRight: (node: HTMLElement | null) => void;
+};
+
+const SpatialHeaderSlotsContext = createContext<SpatialHeaderSlots | null>(null);
+
+export function SpatialHeaderSlotsProvider({ children }: { children: ReactNode }) {
+  const [left, setLeft] = useState<HTMLElement | null>(null);
+  const [right, setRight] = useState<HTMLElement | null>(null);
+  const value = useMemo(() => ({ left, right, setLeft, setRight }), [left, right]);
+  return (
+    <SpatialHeaderSlotsContext.Provider value={value}>
+      {children}
+    </SpatialHeaderSlotsContext.Provider>
+  );
+}
+
+export function useSpatialHeaderSlots() {
+  return useContext(SpatialHeaderSlotsContext);
+}
 
 type SpatialHeaderProps = {
   route: SpatialLocation;
@@ -14,16 +38,19 @@ type SpatialHeaderProps = {
   projectName?: string;
   needsYouCount: number;
   switcher: SwitchMode | null;
-  shortcuts: Record<string, string>;
   onSwitch: (mode: SwitchMode) => void;
   onBackToProjects: () => void;
   needsYouActive: boolean;
   onToggleNeedsYou: () => void;
+  workbenchOpen?: boolean;
+  workbenchShortcut?: string;
+  onToggleWorkbench?: () => void;
   board?: TeamThread;
   showBrand?: boolean;
   collapsedSidebar?: boolean;
   history?: SidebarHistoryControls;
   actions?: ReactNode;
+  globalActions?: ReactNode;
 };
 
 const views = [
@@ -34,29 +61,49 @@ const views = [
 ] as const;
 
 export function SpatialHeader({ route, sourceTitle, projectName, needsYouCount, switcher,
-  onSwitch, onBackToProjects, needsYouActive, onToggleNeedsYou, board, showBrand = true, collapsedSidebar = false, history, actions }: SpatialHeaderProps) {
+  onSwitch, onBackToProjects, needsYouActive, onToggleNeedsYou, workbenchOpen = false, workbenchShortcut, onToggleWorkbench,
+  board, showBrand = true, collapsedSidebar = false, history, actions, globalActions }: SpatialHeaderProps) {
   const { sourceActions } = usePanelNavigation();
-  const tools = (
-    <div className="spatial-header-right">
-      {actions}
-      <button
-        type="button"
-        className={'window-nav-btn spatial-inbox-btn' + (needsYouCount ? ' is-attention' : '')}
-        aria-expanded={needsYouActive}
-        onClick={onToggleNeedsYou}
-        title={needsYouCount ? `待处理事项（${needsYouCount}）` : '待处理事项'}
-        aria-label={needsYouCount ? `待处理事项 ${needsYouCount}` : '待处理事项'}
-      >
-        <Inbox size={16} aria-hidden="true" />
-        {needsYouCount > 0 && <b aria-hidden="true">{needsYouCount}</b>}
-      </button>
-    </div>
-  );
+  const headerSlots = useSpatialHeaderSlots();
   const inBoard = route.level === 'board';
   const inProject = route.level === 'project' || inBoard;
+  const workbenchAction = workbenchOpen ? '收起右侧面板' : '展开右侧面板';
+  const workbenchTitle = workbenchShortcut ? `${workbenchAction} ${workbenchShortcut}` : workbenchAction;
+  const tools = (
+    <div className="spatial-header-right">
+      {inBoard && headerSlots && <div className="spatial-header-slot is-right" ref={headerSlots.setRight} />}
+      {actions && <div className="spatial-header-page-actions">{actions}</div>}
+      <div className="spatial-header-global">
+        {globalActions}
+        <button
+          type="button"
+          className={'window-nav-btn spatial-inbox-btn' + (needsYouCount ? ' is-attention' : '')}
+          aria-expanded={needsYouActive}
+          onClick={onToggleNeedsYou}
+          title={needsYouCount ? `待处理事项（${needsYouCount}）` : '待处理事项'}
+          aria-label={needsYouCount ? `待处理事项 ${needsYouCount}` : '待处理事项'}
+        >
+          <Inbox size={16} aria-hidden="true" />
+          {needsYouCount > 0 && <b aria-hidden="true">{needsYouCount}</b>}
+        </button>
+        {onToggleWorkbench && (
+          <button
+            type="button"
+            className="window-nav-btn spatial-workbench-btn"
+            aria-expanded={workbenchOpen}
+            onClick={onToggleWorkbench}
+            title={workbenchTitle}
+            aria-label={workbenchAction}
+          >
+            <PanelRight size={16} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
   const project = 'cwd' in route ? projectName || route.cwd.split(/[/\\]/).filter(Boolean).pop() || route.cwd : '';
   return (
-    <header className="spatial-header">
+    <header className="spatial-header" data-collapsed-sidebar={collapsedSidebar ? 'true' : undefined}>
       <nav className="spatial-header-left" aria-label="空间导航">
         {showBrand && history && (
           <div className="spatial-header-history">
@@ -123,6 +170,7 @@ export function SpatialHeader({ route, sourceTitle, projectName, needsYouCount, 
                 >
                   <span>{board ? board.title : '画板'}</span>
                 </button>
+                {headerSlots && <div className="spatial-header-slot is-left" ref={headerSlots.setLeft} />}
               </>
             )}
           </>

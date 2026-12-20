@@ -267,7 +267,7 @@ function executeTeamBridgeTool(toolName, args = {}, grant) {
     postThreadEscalation(thread.id, {
       question: args.question,
       options: args.options || [],
-    });
+    }, grant.answerEventId);
     notify({ workspace: thread.workspace, kind: 'thread', id: thread.id });
     return '已向待处理收件箱发起求助并挂起等待人工回复。';
   }
@@ -455,10 +455,10 @@ function resolveStdioBridgeScript() {
   return raw;
 }
 
-async function issueTaskMcpBridgeGrant({ taskId, botId = '', onChange } = {}) {
+async function issueTaskMcpBridgeGrant({ taskId, botId = '', onChange, answerEventId } = {}) {
   const url = await ensureTeamMcpBridgeServer();
   const token = crypto.randomBytes(24).toString('hex');
-  tokenGrants.set(token, { taskId, botId, onChange });
+  tokenGrants.set(token, { taskId, botId, onChange, answerEventId });
   const stdioScript = resolveStdioBridgeScript();
   return {
     url,

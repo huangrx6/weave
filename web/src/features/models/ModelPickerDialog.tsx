@@ -71,7 +71,7 @@ export function ModelPickerDialog({ title, navigation, navScrollTop, heading, so
     onClick={e => { if (e.target === e.currentTarget && !saving) onClose(); }}>
     <div>
       <header><strong>{title}</strong>
-        <button type="button" disabled={saving} aria-label="关闭" onClick={onClose}><X size={16} /></button>
+        <button type="button" className="icon-button" disabled={saving} aria-label="关闭" onClick={onClose}><X size={16} /></button>
       </header>
       <div className="thread-picker-body" data-locked={!navigation}>
         {navigation && (

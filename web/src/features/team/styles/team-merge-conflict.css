@@ -10,7 +10,9 @@ dialog.tmc-modal {
   display: flex; align-items: center; gap: var(--space-2);
 }
 .tmc-header, .tmc-footer, .tmc-pane-head, .tmc-hunk-bar { justify-content: space-between; }
-.tmc-header, .tmc-footer { padding: var(--space-3) var(--space-5); }
+.tmc-header { min-height: var(--dialog-header-height); padding: var(--dialog-header-inset) var(--space-4); flex: none; }
+.tmc-title-group p { font: var(--font-description); }
+.tmc-footer { padding: var(--space-3) var(--space-5); }
 .tmc-header-left, .tmc-title-group, .tmc-pane-label { min-width: 0; }
 .tmc-header-right, .tmc-footer-right, .tmc-file-tab { flex: none; }
 .tmc-title-group h2 { font: var(--font-subtitle); margin: 0; }

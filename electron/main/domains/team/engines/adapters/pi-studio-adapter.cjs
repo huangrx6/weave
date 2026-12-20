@@ -3,7 +3,6 @@
 const { getStudioDatabase } = require('../../../../core/studio-db.cjs');
 const { createStreamUpdates } = require('../../team-stream-updates.cjs');
 const { executionThinking } = require('../../../subagents/index.cjs');
-const { getTeamSettings } = require('../../team-store.cjs');
 const { updateThread } = require('../../team-thread-store.cjs');
 
 /** Map<botId, Set<{ sessionId: string, cwd: string }>> for live mid-turn permission updates. */
@@ -80,7 +79,7 @@ function normalizeAssistantBlocks(content) {
  * Native Weave (Pi Durable) engine adapter.
  * Reuses Studio's Durable Harness, live event watch streaming, conversation persistence, and provider cleanup.
  */
-async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, mentions, userImages, signal, onTranscriptUpdate }) {
+async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, mentions, userImages, signal, onTranscriptUpdate, onSteerReady }) {
   const {
     configureConversation,
     createConversation,
@@ -110,7 +109,7 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
   const source = task.branchSource;
   if (source && (source.fork || source.sessionId !== sessionPublicId || row?.workspace !== worktreeInfo.cwd)) {
     sessionPublicId = `team-task-${task.id}-branch-${run.id}`;
-    row = await forkManagedAnswer(source.sessionId, source.answerEventId, {
+    row = await forkManagedAnswer(source.sessionId, source.finalSteerRequestId || source.answerEventId, {
       publicId: sessionPublicId, cwd: worktreeInfo.cwd, signal,
     });
     signal.throwIfAborted();
@@ -169,6 +168,9 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
   const committedBlocks = [];
   const committedTurns = [];
   const toolProgress = new Map();
+  const admissions = [];
+  let pendingSteers = 0;
+  let finalSteerRequestId;
   const updates = createStreamUpdates(50, () => {
     const committedToolIds = new Set(
       committedBlocks.filter((block) => block.type === 'toolCall').map((block) => block.id),
@@ -183,7 +185,10 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
         liveTail.push(block);
       }
     }
-    const content = [...committedBlocks, ...liveTail];
+    // The in-flight request can't contain a newly queued constraint. Keep
+    // reporting its tool activity but don't present its reply as the new answer.
+    const blocks = [...committedBlocks, ...liveTail];
+    const content = pendingSteers ? blocks.filter(b => b.type !== 'text') : blocks;
     onTranscriptUpdate?.([
       { role: 'user', content: [{ type: 'text', text: prompt }] },
       { role: 'assistant', content },
@@ -230,6 +235,14 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
         }
         if (event.type === 'transcript.appended') {
           for (const result of event.payload?.messages || []) {
+            if (result.role === 'user' && pendingSteers) {
+              pendingSteers--;
+              latestLiveBlocks = [];
+              const history = committedBlocks.filter(b => b.type !== 'text');
+              committedBlocks.splice(0, committedBlocks.length, ...history);
+              updates.schedule();
+              continue;
+            }
             if (result.role === 'assistant') {
               commitAssistantMessage(result);
               continue;
@@ -299,7 +312,8 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
     const previous = await storage.submissionByRequest(conversation.id, run.id, context);
     if (!previous || !['done', 'unanswered'].includes(previous.status)) signal.throwIfAborted();
 
-    const boardOpenUI = !isEphemeral && Boolean(getTeamSettings().boardAutoDraw);
+    // The solver never owns the board program, including after a steering submission.
+    const boardOpenUI = false;
     const submissionId = previous?.id ?? Number((await submitConversation({
       id: sessionPublicId,
       text: prompt,
@@ -313,7 +327,35 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
     if (!settled || !['done', 'unanswered'].includes(settled.status)) {
       const submission = await harness.submission(submissionId, context);
       if (!submission) throw new Error('找不到本次任务的 Durable 执行记录');
-      settled = await submission.wait(waiting);
+      if (!isEphemeral) onSteerReady?.(({ text, requestId, images, mentions }) => {
+        pendingSteers++;
+        const admission = submitConversation({
+          id: sessionPublicId, text, requestId, images, mentions, whenBusy: 'steer',
+        }, {
+          signal, executionRoleId: bot.roleId || '', fileAccess: task.fileAccess,
+          boardOpenUI, requireRunning: true,
+        });
+        admissions.push(admission.catch(() => {
+          pendingSteers = Math.max(0, pendingSteers - 1);
+          return null;
+        }));
+        return admission;
+      }, sessionPublicId);
+      try {
+        settled = await submission.wait(waiting);
+        // An input admitted after a tool-free generation can have a distinct
+        // receipt. Follow every admitted steer, including arrivals during wait.
+        for (const admission of admissions) {
+          const accepted = await admission;
+          if (!accepted) continue;
+          const steer = await harness.submission(Number(accepted.submissionId), context);
+          if (!steer) throw new Error('找不到本轮补充的执行记录');
+          settled = await steer.wait(waiting);
+          finalSteerRequestId = accepted.requestId;
+        }
+      } finally {
+        onSteerReady?.(null);
+      }
     }
 
     if (settled.status !== 'done') {
@@ -368,7 +410,9 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
       combinedBlocks.push(...normalizeAssistantBlocks(msg.content));
     }
     const finalBlocks = assembleFinalTranscriptBlocks({
-      committedTurns,
+      // Only the latest receipt answers the amended question. The full
+      // transcript remains in Durable and earlier tool evidence stays visible.
+      committedTurns: finalSteerRequestId ? [] : committedTurns,
       combinedBlocks,
       latestLiveBlocks,
       toolProgress,
@@ -386,6 +430,7 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
     return {
       status: 'completed',
       summary: text || '任务已完成',
+      ...(finalSteerRequestId ? { finalSteerRequestId } : {}),
       // The chosen default can change before a historical answer is redrawn.
       modelRef: answer?.provider && answer?.model ? answer.provider + '/' + answer.model : modelRef,
       tokens,

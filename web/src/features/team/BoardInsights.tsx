@@ -44,7 +44,7 @@ export const CheckReport = defineComponent({
     })).filter(group => group.count);
     const filter = statuses.length > 1 && statuses.some(s => s.status === selection) ? selection : undefined;
     if (!items.length) return null;
-    return <section className="answer-insight answer-checks" aria-label={props.title || '验证结果'}>
+    return <section className="answer-insight answer-checks" data-ink-main="" aria-label={props.title || '验证结果'}>
       <header>
         <h4><ClipboardCheck aria-hidden="true" />{props.title || '验证结果'}</h4>
         <div role="group" aria-label="筛选验证状态">

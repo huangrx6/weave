@@ -1,3 +1,6 @@
+import { InkOutline } from './BoardMarks';
+import { NotebookChoice, SectionTitle } from './BoardNotebook';
+import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
 import { Brush } from './BoardReading';
 import { activitySummary, formatDisambiguatedFilePills } from './board-reading';
@@ -155,6 +158,7 @@ export function BoardView({
   onResolvePermission,
   onSendFeedback,
 }: BoardViewProps) {
+  const notebook = useCanvasStyle() === 'sketch';
   const [struckIds, setStruckIds] = useState<Set<string>>(() => new Set());
   const [stickyNotes, setStickyNotes] = useState<Record<string, string>>({});
   const [editingStickyId, setEditingStickyId] = useState<string | null>(null);
@@ -188,16 +192,21 @@ export function BoardView({
   ];
   const round = rounds.at(-1)!;
   const selected = rounds.find(r => r.id === choice?.id) || round;
-  const origin = target ? rounds.find(r => r.id === target.roundId && r.turnId === target.answerEventId) : round;
   const live = detail.thread.displayState === 'running' && !gate.active;
   const isRoundLive = (r?: BoardRound) => Boolean(live && r && RUNNING_ROUND_STATUSES.has(r.status));
   const runningRounds = useMemo(
     () => (live ? rounds.filter(r => RUNNING_ROUND_STATUSES.has(r.status)) : []),
     [live, rounds],
   );
-  const activeRunningRound = isRoundLive(selected) ? selected : runningRounds.at(-1);
+  const ambiguous = runningRounds.length > 1 && !target && customContextIds === null
+    && (!choice || !isRoundLive(selected));
+  const activeRunningRound = ambiguous ? undefined : isRoundLive(selected) ? selected : runningRounds.at(-1);
+  const steering = !target && customContextIds === null && activeRunningRound?.turnId ? activeRunningRound : undefined;
+  const origin = target ? rounds.find(r => r.id === target.roundId && r.turnId === target.answerEventId) : steering ?? round;
   const changed = diff?.changedFiles ?? board.checks.changedFiles;
   const pending = board.decisions.find(d => d.id === gate.eventId);
+  const ownerId = pending && detail.events.find(e => e.id === pending.id)?.payload.answerEventId;
+  const decisionOwner = rounds.find(r => ownerId && r.turnId === ownerId) ?? round;
   const source = () => onOpenChat(round.turnId || round.id);
   const steps = board.steps;
   const taskOwner = rounds.find(r => r.id === board.taskRoundId) ?? round;
@@ -217,7 +226,7 @@ export function BoardView({
     includedRoundIds && completedRounds.length > 0 && (effectiveCustomIds !== null || includedRoundIds.size < completedRounds.length),
   );
   const overContextLimit = (effectiveCustomIds?.length ?? 0) > MAX_CUSTOM_CONTEXT_TURNS;
-  const blocked = Boolean((target || effectiveCustomIds !== null) && (
+  const blocked = Boolean(ambiguous || pending || (target || effectiveCustomIds !== null) && (
     detail.thread.displayState === 'pending'
     || (gate.active && gate.kind !== 'error')
     || (target && (!origin || !canReferenceRound(origin)))
@@ -272,6 +281,7 @@ export function BoardView({
       message.from = { roundId, answerEventId };
       if (target.focus) message.focus = target.focus;
     }
+    if (steering) message.steerAnswerEventId = steering.turnId;
     const key = JSON.stringify(message);
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() };
     sending.current = true;
@@ -279,8 +289,10 @@ export function BoardView({
       const id = await onSendFeedback({ ...message, requestId: request.current.id });
       if (!id) return false;
       request.current = undefined;
-      setFocus({ id });
-      setChoice(undefined);
+      if (!steering) {
+        setFocus({ id });
+        setChoice(undefined);
+      }
       cancel();
       return true;
     } finally { sending.current = false; }
@@ -368,22 +380,32 @@ export function BoardView({
     {hasAnnotations && gate.kind !== 'plan' && <button className="spatial-secondary-btn" disabled={busy || !!editingStickyId}
       onClick={() => void onSendFeedback({ content: '请根据我的画板批注调整执行：\n' + buildAnnotationFeedback() })}>发送批注</button>}
   </>;
+  const decision = pending && <section className="board-decision decision-gate-card ink-decision" data-kind="escalation"
+    aria-label="需要你决定">
+    <header><span><SectionTitle>需要你决定</SectionTitle></span><strong>{pending.question}</strong></header>
+    {pending.options.length > 0 && <div className="ink-options" role="group" aria-label="可选方案">
+      {pending.options.map((option, index) => <button key={option} type="button" disabled={busy}
+        aria-pressed={option === reply} onClick={() => setSelection({ id: pending.id, reply: option })}>
+        <InkOutline seed={index + 35} />
+        {notebook ? <NotebookChoice index={index} selected={option === reply} />
+          : <span aria-hidden="true">{option === reply ? <Check size={16} /> : String.fromCharCode(65 + index)}</span>}
+        {option}
+      </button>)}
+    </div>}
+    <footer>
+      <input aria-label="你的决定" disabled={busy} placeholder={pending.options.length ? '也可以写下你的方案…' : '写下你的决定…'}
+        value={reply} onChange={e => setSelection({ id: pending.id, reply: e.target.value })} />
+      <button type="button" className="spatial-primary-btn" disabled={busy || !reply.trim()}
+        onClick={() => void onDecide(pending.id, reply.trim())}><InkOutline shape="button" />确认并继续</button>
+    </footer>
+  </section>;
   const decisionPanel = <>
     {previous && <section className="board-decision turn-previous">
       <div className="board-kicker"><Check />已回复</div>
       <span className="board-copy" data-scroll>{previous.question}</span>
       <p className="board-copy" data-scroll>{previous.reply}</p>
     </section>}
-    {pending ? <section className="board-decision decision-gate-card" data-kind="escalation">
-      <strong>{pending.question}</strong>
-      <div className="turn-options">{pending.options.map(option => <div key={option} className="board-option">
-        <button aria-pressed={option === reply} onClick={() => setSelection({ id: pending.id, reply: option })}>
-          <GitFork />{option}</button>
-      </div>)}</div>
-          <input aria-label="你的决定" placeholder="点选方案或输入你的决定" value={reply}
-            onChange={e => setSelection({ id: pending.id, reply: e.target.value })} />
-          <button className="spatial-primary-btn" disabled={busy || !reply.trim()} onClick={() => void onDecide(pending.id, reply.trim())}>确认并继续</button>
-    </section> : gate.active && <section className="decision-gate-card" data-kind={gate.kind}>
+    {pending ? decision : gate.active && <section className="decision-gate-card" data-kind={gate.kind}>
           <div className="decision-gate-copy">
             <div className="board-kicker"><ShieldAlert size={16} />{gate.title}</div>
             <p className="board-copy" data-scroll>{error ? summarizeBoardError(gate.detail) : gate.detail}</p>
@@ -453,7 +475,7 @@ export function BoardView({
           at: Date.now(),
         },
       });
-      if (pending && r.id === round.id) {
+      if (pending && r.id === decisionOwner.id) {
         setSelection({ id: pending.id, reply: ev.value });
         toast.info(`已选中「${ev.label}」，请确认并继续`);
         return;
@@ -539,7 +561,8 @@ export function BoardView({
 
   const items: GraphItem[] = rounds.map(r => {
     const current = r.id === round.id;
-    const title = readableComposerReferences(r.prompt || board.intent.prompt || board.intent.title);
+    const gateOwner = gate.kind === 'plan' ? r === taskOwner : r === decisionOwner;
+    const title = readableComposerReferences(r.initialPrompt || r.prompt || board.intent.prompt || board.intent.title);
     const revision = selectionRevision(r);
     const ownsTasks = r === taskOwner && steps.length > 0;
     const historicalPlan = !ownsTasks && r.planEventId && detail.events.find(e => e.id === r.planEventId);
@@ -550,14 +573,14 @@ export function BoardView({
       ? detail.events.find(e => e.id === r.turnId)
       : undefined;
     const isRoundAbnormal = r.status === 'failed' || r.status === 'interrupted' || r.status === 'stopped';
-    const roundAttentionLabel = !roundLive && gate.active && gate.kind !== 'error' && (gate.kind === 'plan' ? r === taskOwner : current)
+    const roundAttentionLabel = !roundLive && gate.active && gate.kind !== 'error' && gateOwner
       ? (gate.kind === 'permission' ? '待授权' : gate.kind === 'plan' ? '计划待审' : '待回复')
       : undefined;
     const roundRetryTarget = r.id !== 'initial' && r.id !== r.attempts?.[0]?.id
       ? { userEventId: r.id, answerEventId: r.turnId }
       : { answerEventId: r.turnId };
     return { id: r.id, parents: r.parentId ? [r.parentId] : [], title,
-      body: <BoardTurn key={r.id} threadId={detail.thread.id} cwd={detail.thread.workspace} round={r} live={roundLive}
+      body: <BoardTurn key={r.id} threadId={detail.thread.id} cwd={detail.runtimeLocation?.cwd || detail.thread.workspace} round={r} live={roundLive}
         liveTodos={roundLive ? liveTodos : undefined}
         changes={current && diff?.threadId === detail.thread.id && diff.files.length ? { files: diff.files, open: onOpenDiff } : undefined}
         turnEvent={turnEvent}
@@ -591,8 +614,8 @@ export function BoardView({
             setCustomContextIds(prev => (prev ? prev.filter(id => !deletedSet.has(id)) : prev));
           };
         })()}
-        needsAttention={gate.active && (gate.kind === 'plan' ? r === taskOwner : current)}
-        review={roundAttentionLabel ? { gate, steps: gate.kind === 'plan' ? steps : [] } : undefined}
+        needsAttention={gate.active && gateOwner}
+        review={roundAttentionLabel ? { gate, decision, steps: gate.kind === 'plan' ? steps : [] } : undefined}
         planPreview={ownsTasks ? planPreview : undefined}
         blueprint={ownsTasks || historicalSteps.length > 0}
         selectedId={choice?.id === r.id && choice.revision === revision ? choice.elementId : undefined}
@@ -636,7 +659,7 @@ export function BoardView({
         {ownsTasks && taskPanel}
         {historicalSteps.length > 0 && <ol className="turn-history-plan" data-scroll>{historicalSteps.map(s =>
           <li key={s.key}>{s.title}</li>)}</ol>}
-        {(gate.kind === 'plan' ? r === taskOwner : current) && decisionPanel}
+        {gateOwner && decisionPanel}
       </BoardTurn> };
   });
 
@@ -676,6 +699,8 @@ export function BoardView({
       busy={busy}
       ready={!blocked && !staleFocus && !overContextLimit} onSend={send}
       running={Boolean(activeRunningRound)}
+      steering={Boolean(steering)}
+      chooseBranch={ambiguous}
       runningCount={runningRounds.length}
       runningLabel={activeRunningRound ? readableComposerReferences(activeRunningRound.prompt || board.intent.title) : board.intent.title}
       onStop={activeRunningRound && onStop ? () => onStop(activeRunningRound.turnId) : undefined}
@@ -685,7 +710,7 @@ export function BoardView({
           <span className="turn-origin-zero">纯净新提问（不包含任何历史问答）</span>
         ) : (
           <button type="button" disabled={!origin} onClick={() => origin && setFocus({ id: origin.id })}
-            title={readableComposerReferences(origin?.prompt || board.intent.title)}><GitFork />{target ? '从此继续' : isRoundLive(origin) ? '插话当前分支' : '接着问'}
+            title={readableComposerReferences(origin?.prompt || board.intent.title)}><GitFork />{target ? '从此继续' : steering ? '插话当前分支' : '接着问'}
             <span>{origin ? readableComposerReferences(origin.prompt || board.intent.title).replace(/\s+/g, ' ').trim() : '来源已失效'}</span></button>
         )}
         <BoardContextPicker
@@ -700,7 +725,7 @@ export function BoardView({
         {target?.focus && <button type="button" title="移除图元" onClick={() => setTarget({ ...target, focus: undefined })}>
           <span>{staleFocus ? '图解已更新，请移除旧选择' : target.focus}</span><X /></button>}
         {overContextLimit && <span role="alert">自选最多 {MAX_CUSTOM_CONTEXT_TURNS} 轮，请调整上下文</span>}
-        {blocked && <span>请等待队列或确认结束</span>}
+        {blocked && <span>{pending ? '请在画板上确认方案' : ambiguous ? '先点选要补充的分支' : '请等待队列或确认结束'}</span>}
         {(target || effectiveCustomIds !== null) && <button aria-label="重置上下文与分支" title="恢复默认跟随最新轮" type="button" onClick={cancel}><X /></button>}
       </div>}>
       <BoardDrawToggle disabled={busy} />

@@ -639,12 +639,12 @@ async function admitConversation(row, conversation, runtime, originalText, input
   const projectedGoal = Boolean(row.goal);
   // Only privileged main-process callers can select an execution role.
   const baseRole = options.executionRoleId ? executionRole(options.executionRoleId, row.workspace, options.fileAccess) : null;
-  const role = options.boardOpenUI
+  const role = options.boardOpenUI !== undefined
     ? {
         ...(baseRole || {}),
         rolePrompt: {
           ...(baseRole?.rolePrompt || {}),
-          boardOpenUI: true,
+          boardOpenUI: options.boardOpenUI,
         },
       }
     : baseRole;
@@ -698,6 +698,9 @@ async function admitConversation(row, conversation, runtime, originalText, input
     content,
     requestId,
     whenBusy,
+    // Team steers belong to a specific running answer. A late input may
+    // never start a separate, untracked run in this conversation.
+    ...(options.requireRunning ? { whenIdle: 'reject' } : {}),
     entry: {
       kind: 'studio.user',
       data: {

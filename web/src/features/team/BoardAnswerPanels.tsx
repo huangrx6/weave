@@ -1,3 +1,6 @@
+import { Paper, SectionTitle } from './BoardNotebook';
+import { InkMark, InkOutline, SketchBadge } from './BoardMarks';
+import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, CircleAlert, Files, FlaskConical, Layers3, List, Maximize2, Minimize2, Waypoints } from 'lucide-react';
 import { Markdown } from '../../shared/markdown/Markdown';
@@ -57,6 +60,7 @@ function StepPath({ panels, current, select, id }: {
 
 export function AnswerPanels({ panels, sequence = false }: { panels: Panel[]; sequence?: boolean }) {
   const id = useId();
+  const sketch = useCanvasStyle() === 'sketch';
   const [focus, setFocus] = useState<number>();
   const [allSteps, showAllSteps] = useState(true);
   const long = sequence && panels.length > 4;
@@ -67,8 +71,9 @@ export function AnswerPanels({ panels, sequence = false }: { panels: Panel[]; se
   const showPath = sequence && focused !== undefined;
   return <>
     {long && <div className="answer-path-tools">
-      <span><Waypoints aria-hidden="true" />{showPath ? `第 ${focused + 1} / ${panels.length} 步` : `${panels.length} 个步骤`}</span>
+      <span><SectionTitle><Waypoints aria-hidden="true" />{showPath ? `第 ${focused + 1} / ${panels.length} 步` : `${panels.length} 个步骤`}</SectionTitle></span>
       <button type="button" aria-expanded={!showPath} onClick={() => showAllSteps(showPath)}>
+        <InkOutline seed={27} shape="button" />
         {showPath ? <List aria-hidden="true" /> : <Waypoints aria-hidden="true" />}{showPath ? '展开全部' : '逐步查看'}
       </button>
     </div>}
@@ -81,7 +86,10 @@ export function AnswerPanels({ panels, sequence = false }: { panels: Panel[]; se
         const Expand = focused === i ? Minimize2 : Maximize2;
         return <section className="answer-panel" id={id + i} data-tone={tone} key={i} data-focused={focused === i || undefined}
           hidden={focused !== undefined && focused !== i}>
-          <h4>{sequence ? <span>{i + 1}</span> : <Icon aria-hidden="true" />}{title}
+          {!sequence && <Paper />}
+          <h4>{sequence ? (sketch ? <SketchBadge number={i + 1} /> : <span className="step-index">{i + 1}</span>)
+            : <Icon aria-hidden="true" />}
+            <span className="panel-title"><InkMark kind="highlight">{title}</InkMark></span>
             {panels.length > 1 && !(long && showPath) && <button type="button" className="answer-focus" aria-pressed={focused === i}
               aria-label={(focused === i ? '显示全部 · ' : '单独查看 · ') + title}
               title={focused === i ? '显示全部' : '单独查看'}
@@ -91,16 +99,20 @@ export function AnswerPanels({ panels, sequence = false }: { panels: Panel[]; se
               }}><Expand aria-hidden="true" /></button>}
           </h4>
           <div className="answer-panel-text">{body}</div>
-          {focused === undefined && (sequence || comparison) && i < panels.length - 1 && <ArrowRight className="answer-next" aria-hidden="true" />}
+          {focused === undefined && (sequence || comparison) && i < panels.length - 1 && (
+            sequence && sketch ? <svg className="step-trail" aria-hidden="true" viewBox="0 0 24 60" preserveAspectRatio="none">
+              <path d="M13 2 Q5 24 12 55 M5 48 L12 56 L18 47" />
+            </svg> : <ArrowRight className="answer-next" aria-hidden="true" />
+          )}
         </section>;
       })}
     </div>
   </>;
 }
 
-export function MarkdownAnswer({ text, preview, executed }: { text: string; preview: boolean; executed?: boolean }) {
+export function MarkdownAnswer({ text, preview, executed, live = false }: { text: string; preview: boolean; executed?: boolean; live?: boolean }) {
   const layout = useMemo(() => answerLayout(text), [text]);
-  const render = (value: string) => <Markdown codeChrome={!preview} streaming={false}>{value}</Markdown>;
+  const render = (value: string) => <Markdown codeChrome={!preview} streaming={live}>{value}</Markdown>;
   if (!layout) {
     const body = <div className="reading-paragraph">{render(text)}</div>;
     return executed && text.length <= 280 && !text.includes('\n')

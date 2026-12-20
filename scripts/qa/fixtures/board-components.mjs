@@ -15,7 +15,7 @@ const code = `root = Card([InlineHeader("读取离线快照","找不到缓存时
 
 export async function checkComponents(page, project, shot) {
   for (const [name, program] of Object.entries({ notes, choices, code })) {
-    await page.setViewportSize({ width: 816, height: name === 'notes' ? 580 : name === 'code' ? 340 : 458 });
+    await page.setViewportSize({ width: 816, height: name === 'notes' ? 760 : name === 'code' ? 540 : 530 });
     await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
     await project(program);
     if (name === 'choices') {
@@ -43,6 +43,9 @@ export async function checkComponents(page, project, shot) {
       for (const value of ['系统学习', '练习', '限定两章']) assert.ok(draft?.includes(value), draft);
     }
     if (name === 'code') {
+      const copy = await page.locator('.answer-code .openui-code-block-copy-button').boundingBox();
+      const wrap = await page.locator('.answer-code header button').boundingBox();
+      assert.ok(copy.x >= wrap.x + wrap.width && Math.abs(copy.y - wrap.y) < 6, JSON.stringify({ copy, wrap }));
       const box = page.locator('.answer-code .openui-code-block-syntax-highlighter');
       const toggle = page.getByRole('button', { name: '自动换行' });
       assert.ok(await box.evaluate(el => el.scrollWidth <= el.clientWidth + 1));

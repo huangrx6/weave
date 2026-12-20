@@ -27,7 +27,7 @@
 :root {
   color-scheme: light;
   /* 色样保留原色，前景和实心按钮分别适配当前表面。 */
-  --scheme-ocean: #4785ff;
+  --scheme-ocean: #2f6eff;
   --scheme-teal: #16b8c4;
   --scheme-jade: #24b881;
   --scheme-gold: #ff9f32;
@@ -54,7 +54,8 @@
   --button-tint-border: color-mix(in srgb, var(--theme-accent) 24%, var(--surface-raised));
   --button-tint-border-hover: color-mix(in srgb, var(--theme-accent) 42%, var(--surface-raised));
   --accent-border: var(--control-accent);
-  --control-fill: color-mix(in srgb, var(--control-accent) 93%, var(--paper-white));
+  /* 开关、勾选、单选与所有图形控件统一消费 --control-accent，避免混白漂浅导致与主按钮色阶脱节。 */
+  --control-fill: var(--control-accent);
   --selection: color-mix(in srgb, var(--theme-accent) 30%, var(--surface));
 
   /* 存储分类和 Harness 图标使用的独立色。 */
@@ -66,6 +67,10 @@
   --surface-inspector: #fbfbfa;
   --surface-raised: #f7f7f5;
   --surface-floating: #ffffff;
+  --surface-popover: #ffffff;
+  --popover-border: rgb(55 53 47 / 8%);
+  --popover-shadow-main: rgb(15 15 15 / 7%);
+  --popover-shadow-edge: rgb(15 15 15 / 3%);
   --surface-section: #f7f7f5;
   --surface-inset: #f4f4f1;
   --field-bg: #f7f7f5;
@@ -104,11 +109,11 @@
   --add: #1f8a4c;
   --del: #c0392b;
 
-  /* 画板图解专用表面阶梯：亮色通透白卡配淡灰底，深色清朗冷灰层级 */
-  --board-canvas: #f5f7fa;
+  /* 画板图解专用表面阶梯：画布底色对齐外层画板（亮色纯白、暗色中性深黑） */
+  --board-canvas: var(--surface-canvas);
   --board-surface: #ffffff;
   --board-surface-elevated: #ffffff;
-  --board-surface-subtle: #f3f5f8;
+  --board-surface-subtle: #f7f7f5;
   --board-border: rgb(15 23 42 / 9%);
   --board-border-strong: rgb(15 23 42 / 16%);
   --board-shadow: 0 1px 2px rgb(15 23 42 / 4%), 0 4px 12px rgb(15 23 42 / 3%);
@@ -351,14 +356,25 @@
   --sketch-canvas-bg: var(--studio-background);
   --sketch-dot-color: rgb(0 0 0 / 9%);
   --wb-paper: #ffffff;
+  --flow-neutral: #6559a5;
+  --flow-copy: #414d60;
+  --notebook-tape: rgb(245 195 74 / 54%);
+  --notebook-label: #fff1ae;
+  --notebook-mint: #e5f7ed;
+  --notebook-fold: #fff2bd;
+  --wb-navy: #232c43;
+  --wb-orange: #d85824;
+  --wb-apricot: #ff9753;
+  --wb-peach: #ffe2c4;
   --wb-ink: #1e1e1e;
   --wb-blue: #1971c2;
   --wb-red: #e03131;
   --wb-green: #2f9e44;
   --wb-gold: #f08c00;
   --wb-marker: #fff3bf;
+  --step-done-paper: #c9f1dd;
   --wb-tape: #e9ecef;
-  --wb-dot: #d6dae2;
+  --wb-dot: #d8d8d4;
   --sketch-ink: #262629;
   --sketch-ink-muted: #9898a0;
   --sketch-card-bg: #ffffff;
@@ -384,9 +400,11 @@
   color-scheme: dark;
   --theme-accent: var(--accent-dark);
   --button-border: var(--control-accent);
-  --button-tint: color-mix(in srgb, var(--theme-accent) 10%, var(--surface-raised));
-  --button-tint-hover: color-mix(in srgb, var(--theme-accent) 15%, var(--surface-raised));
-  --button-tint-pressed: color-mix(in srgb, var(--theme-accent) 19%, var(--surface-raised));
+  --button-tint: color-mix(in srgb, var(--action-fill) 13%, var(--surface-raised));
+  --button-tint-hover: color-mix(in srgb, var(--action-fill) 19%, var(--surface-raised));
+  --button-tint-pressed: color-mix(in srgb, var(--action-fill) 24%, var(--surface-raised));
+  --button-tint-border: color-mix(in srgb, var(--control-accent) 34%, var(--surface-raised));
+  --button-tint-border-hover: color-mix(in srgb, var(--control-accent) 52%, var(--surface-raised));
   --on-accent: #101114;
   --accent-border: var(--theme-accent);
 
@@ -396,6 +414,10 @@
   --surface-inspector: #181818;
   --surface-raised: #1f1f1f;
   --surface-floating: #181818;
+  --surface-popover: #222222;
+  --popover-border: rgb(255 255 255 / 8%);
+  --popover-shadow-main: rgb(0 0 0 / 26%);
+  --popover-shadow-edge: rgb(0 0 0 / 10%);
   --surface-section: #1f1f1f;
   --surface-inset: #1a1a1a;
   --composer-surface: #242424;
@@ -422,18 +444,18 @@
   --segment-track-bg: #202020;
   --segment-active-bg: #2f2f2f;
   --segment-active-shadow: inset 0 1px 0 rgb(255 255 255 / 8%), 0 1px 2px rgb(0 0 0 / 32%);
-  --accent-soft: color-mix(in srgb, var(--theme-accent) 16%, var(--surface-canvas));
-  --accent-soft-border: color-mix(in srgb, var(--theme-accent) 30%, var(--divider));
-  --accent-tint: color-mix(in srgb, var(--accent) 8%, transparent);
+  --accent-soft: color-mix(in srgb, var(--control-accent) 18%, var(--surface-canvas));
+  --accent-soft-border: color-mix(in srgb, var(--control-accent) 36%, var(--divider));
+  --accent-tint: color-mix(in srgb, var(--control-accent) 10%, transparent);
   --tint-neutral: var(--surface-subtle);
   --add: #6fcf97;
   --del: #eb7070;
 
-  /* 画板图解专用表面阶梯：深色清朗冷灰，避免暗沉发灰 */
-  --board-canvas: #13151a;
-  --board-surface: #1b1e25;
-  --board-surface-elevated: #222630;
-  --board-surface-subtle: #161920;
+  /* 画板图解专用表面阶梯：暗色画布对齐外层画板（中性深黑），卡片沿用中性石墨阶梯 */
+  --board-canvas: var(--surface-canvas);
+  --board-surface: var(--surface-raised);
+  --board-surface-elevated: #262626;
+  --board-surface-subtle: #1c1c1c;
   --board-border: rgb(255 255 255 / 9%);
   --board-border-strong: rgb(255 255 255 / 16%);
   --board-shadow: 0 1px 3px rgb(0 0 0 / 24%), 0 6px 18px rgb(0 0 0 / 18%);
@@ -475,8 +497,8 @@
   --info: #9ebfe2;
   --info-soft: #1b2630;
   --info-border: #384f65;
-  --badge-ocean: #7db4ff;
-  --badge-ocean-soft: #17253a;
+  --badge-ocean: #4f8cff;
+  --badge-ocean-soft: #16233e;
   --badge-teal: #5eead4;
   --badge-teal-soft: #142a2a;
   --badge-emerald: #6ee7a8;
@@ -516,23 +538,34 @@
   --studio-muted: var(--text-2);
   --sketch-canvas-bg: var(--studio-background);
   --sketch-dot-color: rgb(255 255 255 / 7%);
-  --wb-paper: #16171b;
-  --wb-ink: #f1f3f5;
-  --wb-blue: #74c0fc;
-  --wb-red: #ff8787;
-  --wb-green: #69db7c;
-  --wb-gold: #ffd43b;
-  --wb-marker: #4a3f1a;
+  --wb-paper: #191e27;
+  --flow-neutral: #c0b6ff;
+  --flow-copy: #c8d5e7;
+  --notebook-tape: rgb(160 192 255 / 38%);
+  --notebook-label: #364766;
+  --notebook-mint: #203d38;
+  --notebook-fold: #454660;
+  --wb-navy: #e3edff;
+  --wb-orange: #ffb38c;
+  --wb-apricot: #ffb993;
+  --wb-peach: #593d37;
+  --wb-ink: #edf2fa;
+  --wb-blue: #90c7ff;
+  --wb-red: #ff99a9;
+  --wb-green: #7fe0c1;
+  --wb-gold: #ffd294;
+  --wb-marker: #334c66;
+  --step-done-paper: #20473c;
   --wb-tape: #343844;
-  --wb-dot: #2f333e;
+  --wb-dot: #414858;
   --sketch-ink: #c8c8cf;
   --sketch-ink-muted: #5e5e66;
   --sketch-card-bg: #1b1b1d;
   --sketch-adopt-bg: #14261c;
   --sketch-adopt-border: #4ea874;
-  --sketch-sticky-bg: #2d2515;
-  --sketch-sticky-border: #b88a35;
-  --sketch-sticky-text: #f3d796;
+  --sketch-sticky-bg: #2d2c43;
+  --sketch-sticky-border: #bfaafd;
+  --sketch-sticky-text: #e5dcff;
   --sketch-gate-bg: #261f14;
   --sketch-gate-border: #c28e34;
   --badge-slate: #cbd5e1;
@@ -646,10 +679,10 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
 /* 色样、深浅主题的文字色、控件填色和按钮底色一起继承给主题预览。 */
 :root {
   --theme-swatch: var(--scheme-ocean);
-  --accent-light: #2759b9;
-  --accent-dark: #72a5fa;
-  --control-accent: #4881e1;
-  --action-fill: #3b6ed3;
+  --accent-light: #1b54d9;
+  --accent-dark: #5e98ff;
+  --control-accent: #3673f8;
+  --action-fill: #2e6aef;
 }
 :root[data-palette="teal"] {
   --theme-swatch: var(--scheme-teal);
@@ -803,7 +836,7 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
   --shadow-control: none;
   --shadow-thumb: none;
   --shadow-float: 0 1px 2px var(--shadow-color);
-  --shadow-popover: 0 10px 28px var(--shadow-deep), 0 2px 6px var(--shadow-color);
+  --shadow-popover: 0 6px 18px var(--popover-shadow-main), 0 1px 4px var(--popover-shadow-edge);
   --shadow-dialog: 0 18px 46px var(--shadow-deep), 0 4px 12px var(--shadow-color);
   --shadow-drawer: -12px 0 40px var(--shadow-color);
   --loading-gradient: linear-gradient(90deg, var(--transparent), var(--loading), var(--transparent));
@@ -1424,4 +1457,19 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
   --library-print: #fffaf2;
   --library-rule: color-mix(in srgb, var(--library-ink) 18%, transparent);
   --library-wash: color-mix(in srgb, var(--accent) 5%, var(--surface-raised));
+}
+
+/* Flow colors follow the node's ink, including in dark mode. */
+.answer-flow-node {
+  --flow-tint: color-mix(in srgb, var(--node-tone) 7%, var(--wb-paper));
+  --flow-active: color-mix(in srgb, var(--node-tone) 15%, var(--wb-paper));
+}
+:root {
+  --board-rule: color-mix(in srgb, var(--sketch-ink) 45%, var(--wb-paper));
+  --board-wash: color-mix(in srgb, var(--wb-blue) 8%, var(--wb-paper));
+  --notebook-edge: color-mix(in srgb, var(--wb-navy) 68%, var(--wb-paper));
+  --board-table-rule: color-mix(in srgb, var(--wb-navy) 16%, var(--wb-paper));
+  --board-table-mint: color-mix(in srgb, var(--badge-teal) 12%, var(--wb-paper));
+  --board-table-blue: color-mix(in srgb, var(--wb-blue) 11%, var(--wb-paper));
+  --board-grid-dot: color-mix(in srgb, var(--wb-dot) 54%, transparent);
 }

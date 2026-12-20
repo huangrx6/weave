@@ -240,9 +240,13 @@ function createStudioHarnessExtension(durable) {
   return durable.defineExtension({
     name: 'studio-harness',
     sections: [
-      durable.section('preamble', (input) => (
-        renderSection(input, 'preamble', () => PREAMBLE)
-      )),
+      durable.section('preamble', (input) => {
+        const preamble = renderSection(input, 'preamble', () => PREAMBLE);
+        // Old branches can contain entire board programs in the history.
+        if (input?.rolePrompt?.boardOpenUI !== false) return preamble;
+        return [preamble, 'Solve the task and give a complete, self-contained answer in ordinary prose or Markdown. A separate artist handles the board. Do not continue or emit board UI programs, drawing instructions or layout nodes from earlier turns. Preserve requested code and required tool protocols.']
+          .filter(Boolean).join('\n\n');
+      }),
       durable.section('studio-tools', (input) => (
         renderSection(input, 'tools', (profile) => toolGuidance(input, profile))
       )),
@@ -259,6 +263,7 @@ function createStudioHarnessExtension(durable) {
         renderSection(input, 'cwd', (_profile, value) => cwdText(value.agent?.cwd))
       )),
       durable.section('openui', (input) => {
+        if (input?.rolePrompt?.boardOpenUI === false) return undefined;
         const cwd = input?.env?.cwd || input?.agent?.cwd;
         const profile = input?.rolePrompt?.harness || profileFor(cwd);
         if (input?.rolePrompt?.boardOpenUI !== true && profile?.id !== 'studio-openui') return undefined;

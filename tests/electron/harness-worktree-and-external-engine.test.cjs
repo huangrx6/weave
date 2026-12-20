@@ -26,7 +26,6 @@ const { getTeamSettings, saveTeamSettings } = require('../../electron/main/domai
 const {
   applyEngineSettingsToBot,
   resolveExternalEngineHarnessBlock,
-  resolveExternalEngineOpenUIBlock,
 } = require('../../electron/main/domains/team/engines/index.cjs');
 
 function withIsolatedStudio(fn) {
@@ -154,22 +153,8 @@ test('external CLI engine Harness injection is strictly opt-in via harnessProfil
     });
     assert.equal(resolveExternalEngineHarnessBlock(profile.id), '');
 
-    // External engine OpenUI prompt respects boardAutoDraw and openui section switch.
-    const openuiBlock = resolveExternalEngineOpenUIBlock('', workspaceDir, '');
-    assert.match(openuiBlock, /```openui/);
-    assert.equal(resolveExternalEngineOpenUIBlock('', workspaceDir, '```openui\nroot = Card([])\n```'), '');
-
-    saveTeamSettings({ boardAutoDraw: false });
-    assert.equal(resolveExternalEngineOpenUIBlock('', workspaceDir, ''), '');
+    // Board settings no longer add a presentation language to external prompts.
     saveTeamSettings({ boardAutoDraw: true });
-
-    saveHarnessProfile({
-      cwd: workspaceDir,
-      profile: {
-        ...profile,
-        sections: { ...profile.sections, openui: false },
-      },
-    });
-    assert.equal(resolveExternalEngineOpenUIBlock(profile.id, workspaceDir, ''), '');
+    assert.doesNotMatch(resolveExternalEngineHarnessBlock(profile.id), /openui/i);
   });
 });

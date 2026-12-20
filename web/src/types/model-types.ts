@@ -118,6 +118,13 @@ export function modelChoice(model: ModelOption | undefined, requested: ThinkingL
   };
 }
 
+/** 触发器按钮上展示的实际思考档位：模型支持思考时始终展示实际生效档位（含跟随默认时的 Max 等）。 */
+export function displayedThinkingLevel(
+  selection: Pick<ModelSelection, 'thinkingLevels' | 'effectiveThinkingLevel'>,
+): ConcreteThinkingLevel | undefined {
+  return selection.thinkingLevels.length > 1 ? selection.effectiveThinkingLevel : undefined;
+}
+
 /** `piApi.models()` 的返回值：完整目录 + 启用列表 + 当前选择。 */
 export type ModelCatalog = {
   /** 主进程已知的全部模型。 */

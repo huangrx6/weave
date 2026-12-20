@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
-  ArrowUpRight,
   ChevronLeft,
   ChevronRight,
   RefreshCw,
@@ -42,7 +41,6 @@ export function ThreadRequestEventsDrawer({
   threadId,
   threadTitle,
   onClose,
-  onOpenSettings,
 }: {
   threadId: string;
   threadTitle?: string;
@@ -135,62 +133,27 @@ export function ThreadRequestEventsDrawer({
   return (
     <SideDrawer
       layout="list" closeLabel="关闭调用记录" title={selectedEvent ? formatModelHeading(selectedEvent) : '调用记录'}
-      heading={({ requestClose }) => <>
-       {selectedEvent ? (
-         <div className="req-thread-title-group">
-           <button
-             type="button"
-             className="req-thread-back" aria-label="返回本次线程调用列表"
-             onClick={() => setSelectedRequestId(null)}
-             title="返回本次线程调用列表（Esc）"
-           >
-             <ArrowLeft aria-hidden="true" />
-             <span>列表</span>
-           </button>
-           <strong className="req-thread-heading" title={formatModelHeading(selectedEvent)}>
-             {formatModelHeading(selectedEvent)}
-           </strong>
-           {selectedOutcome && (
-             <span className={`req-outcome-pill is-${selectedOutcome.tone}`}>
-               <i aria-hidden="true" />{selectedOutcome.label}
-             </span>
-           )}
-         </div>
-       ) : (
-         <div className="req-thread-title-group">
-           <Activity className="req-thread-icon" aria-hidden="true" />
-           <strong className="req-thread-heading">调用记录</strong>
-           {totalCount > 0 && (
-             <span className="req-thread-count">{totalCount}</span>
-           )}
-         </div>
-       )}
-
-       <div className="req-thread-controls">
-         {!selectedEvent && (
-           <button
-             type="button"
-             className="icon-button"
-             title="刷新调用记录"
-             aria-label="刷新调用记录"
-             onClick={() => setReloadNonce((n) => n + 1)}
-           >
-             <RefreshCw aria-hidden="true" />
-           </button>
-         )}
-         {onOpenSettings && (
-           <button
-             type="button"
-             className="icon-button"
-             title="在系统设置中打开完整调用记录"
-             aria-label="在系统设置中打开完整调用记录"
-             onClick={() => requestClose(() => onOpenSettings())}
-           >
-             <ArrowUpRight aria-hidden="true" />
-           </button>
-         )}
-       </div>
-      </>}
+      heading={selectedEvent ? (
+        <div className="req-thread-title-group">
+          <button
+            type="button"
+            className="req-thread-back" aria-label="返回本次线程调用列表"
+            onClick={() => setSelectedRequestId(null)}
+            title="返回本次线程调用列表（Esc）"
+          >
+            <ArrowLeft aria-hidden="true" />
+            <span>列表</span>
+          </button>
+          <strong className="req-thread-heading" title={formatModelHeading(selectedEvent)}>
+            {formatModelHeading(selectedEvent)}
+          </strong>
+          {selectedOutcome && (
+            <span className={`req-outcome-pill is-${selectedOutcome.tone}`}>
+              <i aria-hidden="true" />{selectedOutcome.label}
+            </span>
+          )}
+        </div>
+      ) : undefined}
       label="线程调用记录"
       icon={Activity}
       itemKey={conversationScope}
@@ -268,6 +231,15 @@ export function ThreadRequestEventsDrawer({
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                className="icon-button req-thread-refresh"
+                title="刷新调用记录"
+                aria-label="刷新调用记录"
+                onClick={() => setReloadNonce((n) => n + 1)}
+              >
+                <RefreshCw aria-hidden="true" />
+              </button>
             </div>
 
             {pendingNewCount > 0 && (

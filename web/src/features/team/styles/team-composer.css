@@ -198,8 +198,6 @@
 }
 
 .weave-composer-chip-remove:hover {
-  background: var(--error-soft);
-  border-color: var(--error);
   color: var(--error);
 }
 
@@ -245,7 +243,6 @@
 }
 
 .weave-composer-file-remove:hover {
-  background: var(--surface-hover);
   color: var(--text);
 }
 
@@ -300,7 +297,6 @@
   color: var(--muted);
   opacity: .76;
 }
-
 
 .weave-composer--board .weave-composer-editor[data-empty="true"]::before {
   max-width: 100%;
@@ -387,7 +383,6 @@
   color: var(--muted);
 }
 
-.weave-composer .weave-composer-tool-btn:hover:not(:disabled),
 .weave-composer-tools .thread-model-trigger:hover:not(:disabled),
 .weave-composer-actions .thread-model-trigger:hover:not(:disabled),
 .weave-composer-tools > .pi-select > .pi-select-trigger:hover:not(:disabled),
@@ -396,22 +391,12 @@
   color: var(--text);
 }
 
-.weave-composer .weave-composer-tool-btn.is-active {
-  color: var(--accent);
-}
-
-.weave-composer .weave-composer-tool-btn.is-open,
 .weave-composer-tools .thread-model-trigger[aria-expanded="true"],
 .weave-composer-actions .thread-model-trigger[aria-expanded="true"],
 .weave-composer-tools > .pi-select > .pi-select-trigger.is-open,
 .weave-composer-actions > .pi-select > .pi-select-trigger.is-open {
   background: var(--accent-soft);
   color: var(--accent);
-}
-
-.weave-composer .weave-composer-tool-btn:disabled {
-  opacity: .46;
-  cursor: not-allowed;
 }
 
 .weave-composer-badge {
@@ -438,24 +423,13 @@
   min-width: 30px;
   min-height: 30px;
   padding: 0;
-  border: 1px solid var(--divider);
+  border: 1px solid transparent;
   border-radius: var(--radius-round);
-  background: var(--surface-subtle);
-  color: var(--text-2);
   cursor: pointer;
   flex: none;
-  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, opacity var(--motion-press);
-}
-
-.weave-composer .weave-composer-voice-btn:hover:not(:disabled) {
-  background: var(--surface-hover);
-  border-color: var(--border);
-  color: var(--text);
 }
 
 .weave-composer .weave-composer-voice-btn.is-recording {
-  border-color: var(--error);
-  background: var(--error-soft);
   color: var(--error);
 }
 

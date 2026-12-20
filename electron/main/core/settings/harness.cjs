@@ -63,7 +63,7 @@ const HARNESS_SECTIONS = Object.freeze([
   {
     id: 'openui',
     label: '交互画板（OpenUI）',
-    description: '团队画板开启自动绘图时，按需指示主模型在回答中单次流式输出官方 OpenUI Lang 画板。',
+    description: '仅用于显式选择 OpenUI 配置的独立会话。线程画板由单独的绘图模型编排。',
   },
   {
     id: 'addendum',

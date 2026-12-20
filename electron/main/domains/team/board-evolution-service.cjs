@@ -108,13 +108,16 @@ function projectBoardPresentation(event, preview) {
         scene: preview.scene,
         kind: 'diagram',
         outcome: 'pending',
-        phase: 'live',
+        phase: 'manual',
         ids: [event.id],
         model: preview.model || '',
         at: Date.now(),
         alt: preview.scene.alt,
       };
     }
+    // Legacy and explicitly redrawn programs remain readable. The automatic
+    // board has its own artist even if an older branch mentions UI syntax.
+    if (event.payload?.readingVersion >= 2 || event.payload?.boardDirected) return undefined;
     const text = extractAnswerText(event);
     if (!text) return undefined;
     const streaming = Boolean(event.payload?.streaming || !event.resolved);

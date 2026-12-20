@@ -1,3 +1,5 @@
+import { ThreadIdentity } from './ThreadIdentity';
+import { useThreadReferences } from './thread-references';
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
 import { PageLoading } from '../../shared/ui/PageLoading';
 import { isLocalBrowserUrl } from '../browser/browser-target';
@@ -15,8 +17,6 @@ import {
   FileDiff,
   FileText,
   Folder,
-  FolderGit2,
-  GitBranch,
   GitFork,
   GitMerge,
   GitPullRequest,
@@ -50,7 +50,10 @@ import {
   useState,
   type WheelEvent as ReactWheelEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type { SettingsTab } from '../../shell/layout/app-shell-config';
+import { useSpatialHeaderSlots } from '../../shell/spatial/SpatialHeader';
+import { usePanelNavigation } from '../../shared/ui/PanelDock';
 import type {
   BoardAsset,
   BoardFileRef,
@@ -87,7 +90,7 @@ import { branchLineageForEvent, summarizeThreadHeaderState } from './board';
 import { BoardDrawToggle } from './BoardDrawToggle';
 import { TeamRichComposer, type TeamComposerSubmitPayload, type TeamRichComposerHandle } from './TeamRichComposer';
 import { MessageActions } from '../conversation/transcript/MessageActions';
-import { TeamTurnRequestsDrawer, type TeamTurnRequestTarget } from './TeamTurnRequestsDialog';
+import { TeamTurnRequestsDrawer, turnRequestTarget, type TeamTurnRequestTarget } from './TeamTurnRequestsDialog';
 import { ThreadRequestEventsDrawer } from '../usage/ThreadRequestEventsDrawer';
 import { TeamBotAvatar } from './TeamBotAvatar';
 import { ENGINE_META, TeamEngineIcon } from './TeamEngineBadge';
@@ -305,12 +308,13 @@ export function TeamThreadCanvas({
   threadId: string;
   activeTab?: TeamThreadTab;
   fileTrigger?: ReactNode;
-  onOpenFile?: (path: string) => void;
+  onOpenFile?: (path: string, cwd?: string) => void;
   onOpenSettings?: (page?: SettingsTab) => void;
   onNavigate: (route: TeamRoute) => void;
 }) {
   const toast = useToast();
   const confirmation = useActionConfirmation();
+  const headerSlots = useSpatialHeaderSlots();
 
   const [detail, setDetail] = useState<TeamThreadDetail | null>(null);
   const [parentThread, setParentThread] = useState<TeamThread | null>(null);
@@ -322,6 +326,19 @@ export function TeamThreadCanvas({
   const [selectedDiffFile, setSelectedDiffFile] = useState('');
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [todoOpen, setTodoOpen] = useState(false);
+  const { open: workbenchOpen, activeLabel: activePanelLabel, activate: activatePanelTab } = usePanelNavigation();
+  const todoTabActive = workbenchOpen && todoOpen && activePanelLabel === '任务清单';
+  const inspectorTabActive = workbenchOpen && inspectorOpen && activePanelLabel === '线程检查器';
+  const toggleTodoTab = useCallback(() => {
+    if (!todoOpen) setTodoOpen(true);
+    else if (!todoTabActive) activatePanelTab('任务清单');
+    else setTodoOpen(false);
+  }, [activatePanelTab, todoOpen, todoTabActive]);
+  const toggleInspectorTab = useCallback(() => {
+    if (!inspectorOpen) setInspectorOpen(true);
+    else if (!inspectorTabActive) activatePanelTab('线程检查器');
+    else setInspectorOpen(false);
+  }, [activatePanelTab, inspectorOpen, inspectorTabActive]);
   const [workersOpen, setWorkersOpen] = useState(false);
   const [deliveryMenuOpen, setDeliveryMenuOpen] = useState(false);
   const [overflowOpen, setOverflowOpen] = useState(false);
@@ -329,6 +346,7 @@ export function TeamThreadCanvas({
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
   const [inputText, setInputText] = useState('');
+  useThreadReferences(threadId, setInputText);
   const [sending, setSending] = useState(false);
   const [busyAction, setBusyAction] = useState('');
   const [reviewProgress, setReviewProgress] = useState<TeamReviewProgress | null>(null);
@@ -571,6 +589,8 @@ export function TeamThreadCanvas({
     if (!deliveryMenuOpen && !overflowOpen && !workersOpen) return;
     const onEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing || document.querySelector('dialog[open]')) return;
+      if (event.defaultPrevented) return;
+      event.preventDefault();
       if (deliveryMenuOpen || overflowOpen) {
         (deliveryMenuOpen ? deliveryRef : overflowRef).current?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus();
         setDeliveryMenuOpen(false);
@@ -591,10 +611,10 @@ export function TeamThreadCanvas({
       }
     };
     window.addEventListener('pointerdown', onDown);
-    window.addEventListener('keydown', onEscape);
+    document.addEventListener('keydown', onEscape);
     return () => {
       window.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('keydown', onEscape);
+      document.removeEventListener('keydown', onEscape);
     };
   }, [deliveryMenuOpen, overflowOpen, workersOpen]);
 
@@ -1165,7 +1185,7 @@ export function TeamThreadCanvas({
       fallbackLabel: fallbackThreadLabel || undefined,
     });
   }, [detail, hasDiffChanges, fallbackThreadLabel]);
-  const threadLabel = headerState?.label || fallbackThreadLabel;
+  const threadLabel = headerState?.label || fallbackThreadLabel || '待处理';
 
   function focusHeaderTarget() {
     if (!headerState?.clickable) return;
@@ -1492,16 +1512,17 @@ export function TeamThreadCanvas({
                 )}
               </div>
             ) : answer.trim() ? (() => {
-              const openuiSplit = splitOpenUIAnswer(answer, { streaming });
+              const openuiSplit = payload.boardDirected || Number(payload.readingVersion) >= 2
+                ? undefined : splitOpenUIAnswer(answer, { streaming });
               const roundFocusId = (typeof payload.userEventId === 'string' && payload.userEventId) || ev.id;
               return (
               <>
-                {(!openuiSplit.hasOpenUI || openuiSplit.prose) && (
+                {(!openuiSplit?.hasOpenUI || openuiSplit.prose) && (
                   <div className="t2-msg-markdown">
-                    <Markdown streaming={streaming}>{openuiSplit.hasOpenUI ? openuiSplit.prose : answer}</Markdown>
+                    <Markdown streaming={streaming}>{openuiSplit?.hasOpenUI ? openuiSplit.prose : answer}</Markdown>
                   </div>
                 )}
-                {openuiSplit.hasOpenUI && (
+                {openuiSplit?.hasOpenUI && (
                   <div className="t2-openui-card" data-streaming={streaming && !openuiSplit.closed ? 'true' : undefined}>
                     <div className="t2-openui-card-row">
                       <span className="t2-openui-card-icon" aria-hidden="true">
@@ -1531,11 +1552,6 @@ export function TeamThreadCanvas({
                   </div>
                 )}
                 {!streaming && ev.resolved !== false && thread && (() => {
-                  const startedAt = typeof payload.startedAt === 'number' ? payload.startedAt : undefined;
-                  const durationMs = typeof payload.durationMs === 'number' ? payload.durationMs : undefined;
-                  const tokens = typeof payload.tokens === 'number' ? payload.tokens : undefined;
-                  const costUsd = typeof payload.costUsd === 'number' ? payload.costUsd : undefined;
-                  const toAt = startedAt && durationMs ? startedAt + durationMs : ev.createdAt;
                   const traceOpen = ev.id in traceOpenMap ? traceOpenMap[ev.id] : false;
                   return (
                     <MessageActions text={answer} time={ev.createdAt} label="复制回答">
@@ -1564,17 +1580,7 @@ export function TeamThreadCanvas({
                         className="message-action"
                         aria-label="查看本轮网络与模型调用"
                         title="查看本轮网络请求、模型耗时与报文轨迹"
-                        onClick={() => setRequestTarget({
-                          eventId: ev.id,
-                          conversationId: thread.durableConversationId || '',
-                          engineId: typeof payload.engineId === 'string' ? payload.engineId : thread.engineId,
-                          model: typeof payload.model === 'string' ? payload.model : thread.model,
-                          fromAt: startedAt ?? ev.createdAt,
-                          toAt,
-                          durationMs,
-                          tokens,
-                          costUsd,
-                        })}
+                        onClick={() => setRequestTarget(turnRequestTarget(ev, thread))}
                       >
                         <Activity aria-hidden="true" />
                       </button>
@@ -1950,357 +1956,283 @@ export function TeamThreadCanvas({
       {modelPickerControl}
     </div>
   ) : modelPickerControl;
-  return (
-    <div className="t2-thread-page">
-      <header className="t2-thread-header">
-        <div className="t2-thread-header-left">
-          {parentThread && (
-            <button
-              type="button"
-              className="t2-breadcrumb-btn"
-              title={`返回父线程：${parentThread.title}`}
-              onClick={returnToParent}
-            >
-              <ArrowLeft size={13} />
-              <span>{parentThread.title}</span>
-            </button>
-          )}
+  const headerLeft = (
+    <>
+      {parentThread && (
+        <button
+          type="button"
+          className="t2-breadcrumb-btn"
+          title={`返回父线程：${parentThread.title}`}
+          onClick={returnToParent}
+        >
+          <ArrowLeft size={13} />
+          <span>{parentThread.title}</span>
+        </button>
+      )}
 
-          {renaming ? (
-            <input
-              className="t2-title-input"
-              value={renameDraft}
-              autoFocus
-              onChange={(e) => setRenameDraft(e.target.value)}
-              onCompositionStart={() => { renameComposingRef.current = true; }}
-              onCompositionEnd={() => { renameComposingRef.current = false; }}
-              onBlur={() => void handleCommitRename()}
-              onKeyDown={(e) => {
-                if (renameComposingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void handleCommitRename();
-                } else if (e.key === 'Escape') {
-                  setRenaming(false);
-                }
-              }}
-            />
-          ) : (
-            <div className="t2-thread-identity">
-              <span
-                className="t2-seq t2-seq-rename"
-                title="双击重命名线程"
-                onDoubleClick={() => {
-                  setRenameDraft(thread.title);
-                  setRenaming(true);
-                }}
+      {renaming ? (
+        <input
+          className="t2-title-input"
+          value={renameDraft}
+          autoFocus
+          onChange={(e) => setRenameDraft(e.target.value)}
+          onCompositionStart={() => { renameComposingRef.current = true; }}
+          onCompositionEnd={() => { renameComposingRef.current = false; }}
+          onBlur={() => void handleCommitRename()}
+          onKeyDown={(e) => {
+            if (renameComposingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void handleCommitRename();
+            } else if (e.key === 'Escape') {
+              setRenaming(false);
+            }
+          }}
+        />
+      ) : (
+        <ThreadIdentity key={thread.id} thread={thread} location={detail?.runtimeLocation}
+          state={headerState} label={threadLabel} onFocus={focusHeaderTarget}
+          onRename={() => {
+            setRenameDraft(thread.title);
+            setRenaming(true);
+          }} />
+      )}
+    </>
+  );
+
+  const headerRight = (
+    <>
+      {activeTab === 'diff' && thread.kind !== 'race_group' && hasDiffChanges && (
+        <>
+          <button
+            type="button"
+            className={`t2-icon-btn t2-corner-btn${thread.verifyStatus === 'passed' ? ' is-passed' : thread.verifyStatus === 'failed' ? ' is-failed' : ''}`}
+            disabled={Boolean(busyAction)}
+            aria-label={busyAction === 'verify' ? '正在验证' : '运行验证'}
+            title={busyAction === 'verify'
+              ? '正在运行验证命令…'
+              : thread.verifyStatus === 'passed'
+                ? '验证已通过（点击重新验证）'
+                : thread.verifyStatus === 'failed'
+                  ? '验证未通过（点击重新验证）'
+                  : '在当前线程环境运行验证命令'}
+            onClick={() => void handleVerify()}
+          >
+            {busyAction === 'verify' ? (
+              <LoadingIndicator size={14} />
+            ) : thread.verifyStatus === 'passed' ? (
+              <CheckCircle2 size={14} />
+            ) : thread.verifyStatus === 'failed' ? (
+              <XCircle size={14} />
+            ) : (
+              <Play size={14} />
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={`t2-icon-btn t2-corner-btn${busyAction === 'review' ? ' is-busy' : ''}`}
+            disabled={Boolean(busyAction) || isRunning}
+            aria-label={busyAction === 'review' ? '正在 AI 审查' : 'AI 审查'}
+            title={busyAction === 'review' ? (reviewProgress?.detail || '正在进行 AI 代码初审…') : 'AI 代码初审'}
+            onClick={() => void handleAutoReview()}
+          >
+            {busyAction === 'review' ? (
+              <LoadingIndicator size={14} />
+            ) : (
+              <Sparkles size={14} />
+            )}
+          </button>
+
+          {thread.displayState !== 'settled' && (
+            <div className="t2-delivery-wrap" ref={deliveryRef}>
+              <button
+                type="button"
+                className="t2-icon-btn t2-corner-btn"
+                aria-label="交付变更"
+                aria-expanded={deliveryMenuOpen}
+                title={busyAction === 'deliver' ? '正在交付变更…' : '交付变更'}
+                disabled={Boolean(busyAction) || isRunning}
+                onClick={() => setDeliveryMenuOpen((v) => !v)}
               >
-                #{thread.seqNo}
-              </span>
-              {headerState?.clickable ? (
-                <button
-                  type="button"
-                  className="t2-thread-status-pill is-clickable"
-                  data-tone={headerState.tone}
-                  title={headerState.hint || threadLabel || undefined}
-                  onClick={focusHeaderTarget}
-                >
-                  {headerState.tone === 'running' ? <LiveIndicatorGlyph /> : <span className="t2-status-pill-dot" aria-hidden="true" />}
-                  <span>{threadLabel}</span>
-                </button>
-              ) : (
-                <span
-                  className="t2-thread-status-pill"
-                  data-tone={headerState?.tone || 'pending'}
-                  title={threadLabel || undefined}
-                  onDoubleClick={() => {
-                    setRenameDraft(thread.title);
-                    setRenaming(true);
-                  }}
-                >
-                  {headerState?.tone === 'running' ? <LiveIndicatorGlyph /> : <span className="t2-status-pill-dot" aria-hidden="true" />}
-                  <span>{threadLabel}</span>
-                </span>
+                {busyAction === 'deliver' ? (
+                  <LoadingIndicator size={14} />
+                ) : (
+                  <GitMerge size={14} />
+                )}
+              </button>
+              {deliveryMenuOpen && (
+                <div className="t2-popover t2-delivery-popover" role="menu" aria-label="交付方式">
+                  {([
+                    { mode: 'merge', Icon: GitMerge },
+                    { mode: 'apply', Icon: FileDiff },
+                    { mode: 'pr', Icon: GitPullRequest },
+                  ] as const).map(({ mode, Icon }) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="menuitem"
+                      className="t2-pop-item"
+                      onClick={() => void handleDeliver(mode)}
+                    >
+                      <Icon size={13} aria-hidden="true" />
+                      <span>{DELIVERY_LABEL[mode]}</span>
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
           )}
+          <span className="t2-header-sep" aria-hidden="true" />
+        </>
+      )}
 
-          {(() => {
-            const loc = detail?.runtimeLocation;
-            const kind = loc?.kind || (thread.branchName ? 'worktree' : null);
-            if (!kind) return null;
-            if (kind === 'worktree_pending') {
-              const base = loc?.baseBranch || thread.baseBranch || '';
-              const label = base ? `基于 ${base}` : '下轮自动创建';
-              return (
-                <span
-                  className="t2-branch-pill is-pending"
-                  title={base
-                    ? `当前无活动工作树，下轮发言将基于主分支 ${base} 自动新建独立工作树（不改动主工作区）\n主目录：${loc?.cwd || cwd}`
-                    : `当前无活动工作树，下轮发言将自动新建独立工作树`}
-                >
-                  <FolderGit2 size={11} />
-                  <span className="t2-branch-pill-prefix">待建工作树</span>
-                  <span className="t2-branch-pill-sep" aria-hidden="true">·</span>
-                  <span className="t2-branch-pill-name">{label}</span>
-                </span>
-              );
-            }
-            const branchText = loc?.branch || thread.branchName || '';
-            if (!branchText) return null;
-            const isWorktree = kind === 'worktree';
-            const prefix = isWorktree ? '线程工作树' : '主工作区';
-            const pathHint = loc?.cwd ? `\n目录：${loc.cwd}` : '';
-            return (
+      {children.length > 0 && thread.kind !== 'race_group' && (
+        <button
+          type="button"
+          className={`t2-icon-btn t2-corner-btn${workersOpen ? ' is-active' : ''}${hasRunningWorker ? ' is-running' : ''}`}
+          title={`子线程协作（${completedWorkers}/${children.length}）`}
+          aria-label={`子线程协作（${completedWorkers}/${children.length}）`}
+          aria-expanded={workersOpen}
+          aria-controls="thread-workers-float"
+          onClick={() => setWorkersOpen((v) => !v)}
+        >
+          <Workflow size={14} />
+          <span className="t2-corner-badge" aria-hidden="true">
+            {children.length}
+          </span>
+        </button>
+      )}
+
+      <button
+        type="button"
+        className="t2-icon-btn t2-corner-btn"
+        title={threadTodo.badge.title}
+        aria-label="任务清单"
+        aria-expanded={todoTabActive}
+        aria-controls="thread-todo-drawer"
+        onClick={toggleTodoTab}
+      >
+        <SquareCheck size={14} />
+      </button>
+
+      <button
+        type="button"
+        className="t2-icon-btn t2-corner-btn"
+        title={blackboard.length > 0 ? `线程检查器（共享黑板 ${blackboard.length} 项）` : '打开/收起线程检查器'}
+        aria-label="检查器" aria-expanded={inspectorTabActive} aria-controls="thread-inspector"
+        onClick={toggleInspectorTab}
+      >
+        <GitPullRequest size={14} />
+        {blackboard.length > 0 && (
+          <span className="t2-corner-badge" aria-hidden="true">
+            {blackboard.length}
+          </span>
+        )}
+      </button>
+
+      {fileTrigger}
+      <div className="t2-popover-anchor" ref={overflowRef}>
+        <button
+          type="button"
+          className="t2-icon-btn"
+          aria-label="更多线程操作" aria-expanded={overflowOpen}
+          onClick={() => setOverflowOpen((v) => !v)}
+        >
+          <MoreHorizontal size={14} />
+        </button>
+        {overflowOpen && (
+          <div className="t2-popover t2-overflow-popover">
+            <button
+              type="button"
+              className="t2-pop-item"
+              onClick={() => {
+                setOverflowOpen(false);
+                setRenameDraft(thread.title);
+                setRenaming(true);
+              }}
+            >
+              <Pencil size={13} />
+              <span>重命名</span>
+            </button>
+            <button
+              type="button"
+              className="t2-pop-item"
+              disabled={Boolean(busyAction)}
+              onClick={() => void handleAutoTitle()}
+            >
+              {busyAction === 'auto-title' ? <LoadingIndicator size={13} /> : <Sparkles size={13} />}
+              <span>AI 生成名称</span>
+            </button>
+            <button
+              type="button"
+              className="t2-pop-item"
+              onClick={() => {
+                setOverflowOpen(false);
+                if (requestEventsOpen) activatePanelTab('线程调用记录');
+                else setRequestEventsOpen(true);
+              }}
+            >
+              <Activity size={13} />
+              <span>调用记录</span>
+            </button>
+            {isRunning && (
+              <button type="button" className="t2-pop-item" onClick={() => { setOverflowOpen(false); void handleStop(); }}>
+                <Square size={13} />
+                <span>停止运行</span>
+              </button>
+            )}
+            {thread.branchName && (
               <button
                 type="button"
-                className="t2-branch-pill is-clickable"
-                title={`${prefix} · ${branchText}${pathHint}\n点击复制分支名`}
+                className="t2-pop-item"
                 onClick={() => {
-                  void copyTeamText(branchText).then((ok) => {
-                    if (ok) toast.info(`已复制分支 ${branchText}`);
+                  setOverflowOpen(false);
+                  void copyTeamText(thread.branchName).then((ok) => {
+                    if (ok) toast.info(`已复制分支 ${thread.branchName}`);
                   });
                 }}
               >
-                {isWorktree ? <FolderGit2 size={11} /> : <GitBranch size={11} />}
-                <span className="t2-branch-pill-prefix">{prefix}</span>
-                <span className="t2-branch-pill-sep" aria-hidden="true">·</span>
-                <span className="t2-branch-pill-name">{branchText}</span>
+                <Copy size={13} />
+                <span>复制分支名</span>
               </button>
-            );
-          })()}
-        </div>
-
-        {/* Right: Diff-only actions (Verify / AI Review / Delivery), Workers, Inspector, Files, Overflow */}
-        <div className="t2-thread-header-right">
-          {activeTab === 'diff' && thread.kind !== 'race_group' && hasDiffChanges && (
-            <>
-              <button
-                type="button"
-                className={`t2-icon-btn t2-corner-btn${thread.verifyStatus === 'passed' ? ' is-passed' : thread.verifyStatus === 'failed' ? ' is-failed' : ''}`}
-                disabled={Boolean(busyAction)}
-                aria-label={busyAction === 'verify' ? '正在验证' : '运行验证'}
-                title={busyAction === 'verify'
-                  ? '正在运行验证命令…'
-                  : thread.verifyStatus === 'passed'
-                    ? '验证已通过（点击重新验证）'
-                    : thread.verifyStatus === 'failed'
-                      ? '验证未通过（点击重新验证）'
-                      : '在当前线程环境运行验证命令'}
-                onClick={() => void handleVerify()}
-              >
-                {busyAction === 'verify' ? (
-                  <LoadingIndicator size={14} />
-                ) : thread.verifyStatus === 'passed' ? (
-                  <CheckCircle2 size={14} />
-                ) : thread.verifyStatus === 'failed' ? (
-                  <XCircle size={14} />
-                ) : (
-                  <Play size={14} />
-                )}
-              </button>
-
-              <button
-                type="button"
-                className={`t2-icon-btn t2-corner-btn${busyAction === 'review' ? ' is-busy' : ''}`}
-                disabled={Boolean(busyAction) || isRunning}
-                aria-label={busyAction === 'review' ? '正在 AI 审查' : 'AI 审查'}
-                title={busyAction === 'review' ? (reviewProgress?.detail || '正在进行 AI 代码初审…') : 'AI 代码初审'}
-                onClick={() => void handleAutoReview()}
-              >
-                {busyAction === 'review' ? (
-                  <LoadingIndicator size={14} />
-                ) : (
-                  <Sparkles size={14} />
-                )}
-              </button>
-
-              {thread.displayState !== 'settled' && (
-                <div className="t2-delivery-wrap" ref={deliveryRef}>
-                  <button
-                    type="button"
-                    className={`t2-icon-btn t2-corner-btn is-deliver${deliveryMenuOpen ? ' is-active' : ''}`}
-                    aria-label="交付变更"
-                    aria-expanded={deliveryMenuOpen}
-                    title={busyAction === 'deliver' ? '正在交付变更…' : '交付变更'}
-                    disabled={Boolean(busyAction) || isRunning}
-                    onClick={() => setDeliveryMenuOpen((v) => !v)}
-                  >
-                    {busyAction === 'deliver' ? (
-                      <LoadingIndicator size={14} />
-                    ) : (
-                      <GitMerge size={14} />
-                    )}
-                  </button>
-                  {deliveryMenuOpen && (
-                    <div className="t2-popover t2-delivery-popover" role="menu" aria-label="交付方式">
-                      {([
-                        { mode: 'merge', Icon: GitMerge },
-                        { mode: 'apply', Icon: FileDiff },
-                        { mode: 'pr', Icon: GitPullRequest },
-                      ] as const).map(({ mode, Icon }) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          role="menuitem"
-                          className="t2-pop-item"
-                          onClick={() => void handleDeliver(mode)}
-                        >
-                          <Icon size={13} aria-hidden="true" />
-                          <span>{DELIVERY_LABEL[mode]}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-              <span className="t2-header-sep" aria-hidden="true" />
-            </>
-          )}
-
-          {children.length > 0 && thread.kind !== 'race_group' && (
-            <button
-              type="button"
-              className={`t2-icon-btn t2-corner-btn${workersOpen ? ' is-active' : ''}${hasRunningWorker ? ' is-running' : ''}`}
-              title={`子线程协作（${completedWorkers}/${children.length}）`}
-              aria-label={`子线程协作（${completedWorkers}/${children.length}）`}
-              aria-expanded={workersOpen}
-              aria-controls="thread-workers-float"
-              onClick={() => setWorkersOpen((v) => !v)}
-            >
-              <Workflow size={14} />
-              <span className="t2-corner-badge" aria-hidden="true">
-                {children.length}
-              </span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            className="t2-icon-btn t2-corner-btn"
-            title={threadTodo.badge.title}
-            aria-label="任务清单"
-            aria-expanded={todoOpen}
-            aria-controls="thread-todo-drawer"
-            onClick={() => {
-              setTodoOpen((v) => {
-                const next = !v;
-                if (next) setInspectorOpen(false);
-                return next;
-              });
-            }}
-          >
-            <SquareCheck size={14} />
-          </button>
-
-          <button
-            type="button"
-            className="t2-icon-btn t2-corner-btn"
-            title={blackboard.length > 0 ? `线程检查器（共享黑板 ${blackboard.length} 项）` : '打开/收起线程检查器'}
-            aria-label="检查器" aria-expanded={inspectorOpen} aria-controls="thread-inspector"
-            onClick={() => {
-              setInspectorOpen((v) => {
-                const next = !v;
-                if (next) setTodoOpen(false);
-                return next;
-              });
-            }}
-          >
-            <PanelRight size={14} />
-            {blackboard.length > 0 && (
-              <span className="t2-corner-badge" aria-hidden="true">
-                {blackboard.length}
-              </span>
             )}
-          </button>
-
-          {fileTrigger}
-          <div className="t2-popover-anchor" ref={overflowRef}>
-            <button
-              type="button"
-              className="t2-icon-btn"
-              aria-label="更多线程操作" aria-expanded={overflowOpen}
-              onClick={() => setOverflowOpen((v) => !v)}
-            >
-              <MoreHorizontal size={14} />
-            </button>
-            {overflowOpen && (
-              <div className="t2-popover t2-overflow-popover">
-                <button
-                  type="button"
-                  className="t2-pop-item"
-                  onClick={() => {
-                    setOverflowOpen(false);
-                    setRenameDraft(thread.title);
-                    setRenaming(true);
-                  }}
-                >
-                  <Pencil size={13} />
-                  <span>重命名</span>
-                </button>
-                <button
-                  type="button"
-                  className="t2-pop-item"
-                  disabled={Boolean(busyAction)}
-                  onClick={() => void handleAutoTitle()}
-                >
-                  {busyAction === 'auto-title' ? <LoadingIndicator size={13} /> : <Sparkles size={13} />}
-                  <span>AI 生成名称</span>
-                </button>
-                <button
-                  type="button"
-                  className="t2-pop-item"
-                  onClick={() => {
-                    setOverflowOpen(false);
-                    setRequestEventsOpen(true);
-                  }}
-                >
-                  <Activity size={13} />
-                  <span>调用记录</span>
-                </button>
-                {isRunning && (
-                  <button type="button" className="t2-pop-item" onClick={() => { setOverflowOpen(false); void handleStop(); }}>
-                    <Square size={13} />
-                    <span>停止运行</span>
-                  </button>
-                )}
-                {thread.branchName && (
-                  <button
-                    type="button"
-                    className="t2-pop-item"
-                    onClick={() => {
-                      setOverflowOpen(false);
-                      void copyTeamText(thread.branchName).then((ok) => {
-                        if (ok) toast.info(`已复制分支 ${thread.branchName}`);
-                      });
-                    }}
-                  >
-                    <Copy size={13} />
-                    <span>复制分支名</span>
-                  </button>
-                )}
-                {thread.worktreeId && (
-                  <button type="button" className="t2-pop-item" onClick={() => void handleDiscardWorktree()}>
-                    <Undo2 size={13} />
-                    <span>放弃 Worktree 改动</span>
-                  </button>
-                )}
-                {thread.displayState !== 'settled' && (
-                  <button type="button" className="t2-pop-item" onClick={() => void handleArchive()}>
-                    <Archive size={13} />
-                    <span>归档线程</span>
-                  </button>
-                )}
-                <div className="t2-pop-divider" />
-                <button type="button" className="t2-pop-item is-danger" onClick={() => void handleDelete()}>
-                  <Trash2 size={13} />
-                  <span>删除线程</span>
-                </button>
-              </div>
+            {thread.worktreeId && (
+              <button type="button" className="t2-pop-item" onClick={() => void handleDiscardWorktree()}>
+                <Undo2 size={13} />
+                <span>放弃 Worktree 改动</span>
+              </button>
             )}
+            {thread.displayState !== 'settled' && (
+              <button type="button" className="t2-pop-item" onClick={() => void handleArchive()}>
+                <Archive size={13} />
+                <span>归档线程</span>
+              </button>
+            )}
+            <div className="t2-pop-divider" />
+            <button type="button" className="t2-pop-item is-danger" onClick={() => void handleDelete()}>
+              <Trash2 size={13} />
+              <span>删除线程</span>
+            </button>
           </div>
-        </div>
-      </header>
+        )}
+      </div>
+    </>
+  );
+
+  return (
+    <div className="t2-thread-page">
+      {headerSlots ? (
+        <>
+          {headerSlots.left && createPortal(headerLeft, headerSlots.left)}
+          {headerSlots.right && createPortal(headerRight, headerSlots.right)}
+        </>
+      ) : (
+        <header className="t2-thread-header">
+          <div className="t2-thread-header-left">{headerLeft}</div>
+          <div className="t2-thread-header-right">{headerRight}</div>
+        </header>
+      )}
 
       {/* Main Content + Optional Right Inspector */}
       <div className="t2-thread-body" data-view={activeTab}>
@@ -2384,7 +2316,7 @@ export function TeamThreadCanvas({
                 busy={!!busyAction || sending}
                 liveTodos={liveBoardTodos}
                 diff={diff}
-                onOpenFile={onOpenFile}
+                onOpenFile={onOpenFile && (path => onOpenFile(path, detail.runtimeLocation?.cwd))}
                 onOpenDiff={path => { setSelectedDiffFile(path ?? ''); switchTab('diff'); }}
                 onOpenChat={(eventId) => {
                   pendingChatTurn.current = eventId || '';
@@ -2392,25 +2324,7 @@ export function TeamThreadCanvas({
                   setChatBranchTargetId(eventId || '');
                   switchTab('chat');
                 }}
-                onInspectRequests={(ev) => {
-                  const p = ev.payload || {};
-                  const startedAt = typeof p.startedAt === 'number' && Number.isFinite(p.startedAt) ? p.startedAt : undefined;
-                  const durationMs = typeof p.durationMs === 'number' && Number.isFinite(p.durationMs) ? p.durationMs : undefined;
-                  const toAt = startedAt && durationMs ? startedAt + durationMs : ev.createdAt + (durationMs || 60_000);
-                  const tokens = typeof p.tokens === 'number' && Number.isFinite(p.tokens) ? p.tokens : undefined;
-                  const costUsd = typeof p.costUsd === 'number' && Number.isFinite(p.costUsd) ? p.costUsd : undefined;
-                  setRequestTarget({
-                    eventId: ev.id,
-                    conversationId: thread.durableConversationId || '',
-                    engineId: typeof p.engineId === 'string' ? p.engineId : thread.engineId,
-                    model: typeof p.model === 'string' ? p.model : thread.model,
-                    fromAt: startedAt ?? ev.createdAt,
-                    toAt,
-                    durationMs,
-                    tokens,
-                    costUsd,
-                  });
-                }}
+                onInspectRequests={ev => setRequestTarget(turnRequestTarget(ev, thread))}
                 onDecide={handleReplyEscalation}
                 onOpenChildThread={childId => openChildThread(childId, 'board')}
                 onApprovePlan={handleApprovePlan}
@@ -2651,6 +2565,7 @@ export function TeamThreadCanvas({
       )}
 
       <TeamTurnRequestsDrawer
+        key={requestTarget?.eventId}
         target={requestTarget}
         onClose={() => setRequestTarget(null)}
       />

@@ -95,14 +95,8 @@
   flex-shrink: 0;
 }
 
-.t2-icon-btn:hover {
-  background: var(--surface-subtle);
-  color: var(--text);
-}
-
 .t2-icon-btn.is-recording {
   color: var(--error);
-  background: var(--error-soft);
 }
 
 .t2-link-btn {
@@ -270,37 +264,6 @@
   font-family: var(--mono);
   font-size: var(--text-description);
   overflow: hidden;
-}
-
-.t2-branch-pill-prefix {
-  flex: none;
-  font-family: var(--font);
-  color: var(--faint);
-}
-
-.t2-branch-pill-sep {
-  flex: none;
-  color: var(--faint);
-}
-
-.t2-branch-pill-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.t2-branch-pill.is-pending {
-  color: var(--faint);
-}
-
-.t2-branch-pill.is-clickable {
-  cursor: pointer;
-}
-
-.t2-branch-pill.is-clickable:hover {
-  color: var(--text);
-  border-color: var(--accent);
 }
 
 .t2-mono-tag {
@@ -785,8 +748,8 @@
   text-align: left;
 }
 
-.t2-ctx-menu button:hover {
-  background: var(--surface-subtle);
+.t2-ctx-menu button:enabled:hover {
+  background: var(--surface-hover);
 }
 
 .t2-ctx-menu button.is-danger {
@@ -1263,10 +1226,11 @@
   cursor: pointer;
 }
 
-.t2-ctrl-btn:hover,
-.t2-ctrl-btn.is-open {
-  border-color: var(--accent);
-  background: var(--surface-subtle);
+.t2-ctrl-btn:enabled:hover { background: var(--nav-hover-bg); }
+.t2-ctrl-btn:enabled:active { background: var(--nav-selected-bg); }
+.t2-ctrl-btn.is-open:enabled {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .t2-ctrl-avatar {
@@ -1573,18 +1537,6 @@
   overflow: hidden;
 }
 
-.t2-thread-identity {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.t2-seq-rename {
-  cursor: text;
-  user-select: none;
-}
-
 .t2-thread-status-pill {
   display: inline-flex;
   align-items: center;
@@ -1602,13 +1554,36 @@
   flex-shrink: 0;
 }
 
-.t2-thread-status-pill.is-clickable {
-  cursor: pointer;
-  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+/* Keep the status target distinct from its disclosure on multi-branch boards. */
+.t2-thread-identity.t2-thread-status-pill {
+  flex: none;
+  height: 24px;
+  padding: 0;
+  gap: 0;
+  font-size: var(--text-caption);
 }
-
-.t2-thread-status-pill.is-clickable:hover {
-  filter: brightness(1.04);
+.t2-thread-identity > button {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  padding: 0 7px;
+  height: 100%;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.t2-thread-identity > button + button { padding: 0 6px 0 3px; }
+.t2-thread-identity > button:is(:hover, :focus-visible, [aria-expanded=true]) { background: var(--nav-hover-bg); }
+.t2-identity-menu.action-menu {
+  width: min(310px, calc(100vw - 16px));
+  max-width: none;
+}
+.t2-identity-menu .action-menu-desc {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: var(--leading-normal);
 }
 
 .t2-status-pill-dot {
@@ -1689,16 +1664,6 @@
   color: var(--error);
 }
 
-.t2-corner-btn.is-deliver {
-  color: var(--accent);
-}
-
-.t2-corner-btn.is-deliver:hover:not(:disabled),
-.t2-corner-btn.is-deliver.is-active {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
 .t2-header-sep {
   width: 1px;
   height: 14px;
@@ -1709,13 +1674,6 @@
 
 .t2-corner-btn {
   position: relative;
-  width: 30px;
-  height: 30px;
-}
-
-.t2-corner-btn.is-active {
-  color: var(--spatial-accent);
-  background: var(--accent-soft);
 }
 
 .t2-corner-badge {
@@ -1739,11 +1697,6 @@
   pointer-events: none;
   transform: scale(0.88);
   transform-origin: top right;
-}
-
-.t2-corner-btn.is-active .t2-corner-badge {
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 
 .t2-corner-btn.is-running .t2-corner-badge {
@@ -2609,8 +2562,6 @@
 /* ---------- Per-Thread Diff View ---------- */
 .t2-icon-btn.is-busy {
   color: var(--accent);
-  background: var(--accent-soft);
-  border-color: var(--accent-soft-border);
 }
 
 .t2-diff-shell {
@@ -2700,7 +2651,6 @@
 }
 
 .t2-diff-review-close:hover {
-  background: var(--surface-hover);
   color: var(--text);
 }
 
@@ -3363,30 +3313,10 @@
   color: var(--muted);
 }
 
-/* Task status and actions belong to the content pane. View switching lives in the title bar. */
-.spatial-body .t2-thread-page, .spatial-body .t2-thread-header { background: var(--spatial-paper); }
-.spatial-body .t2-thread-header {
-  height: 48px;
-  padding-inline: var(--space-5) var(--space-3);
-  gap: 12px;
-  border: 0;
-}
-.spatial-body .t2-thread-header .t2-sb-dot { width: 6px; margin-right: 0; flex: none; }
-.spatial-body .t2-thread-header .t2-sb-dot.is-running { width: auto; min-width: 14px; }
-.spatial-body .t2-thread-header .t2-sb-dot.is-running > i { background: var(--accent); }
-.spatial-body .t2-thread-header-left .t2-branch-pill { max-width: min(360px, 36cqw); background: transparent; border: none; }
-.spatial-body .t2-thread-header-left .t2-branch-pill-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.spatial-body .t2-thread-header-left .t2-branch-pill svg { flex: none; }
-.spatial-body .t2-thread-header-left { gap: 8px; overflow: hidden; }
-.spatial-body .t2-thread-title { min-width: 0; color: var(--muted); font-size: var(--spatial-label); font-weight: var(--weight-medium); }
-.spatial-body .t2-thread-header-right { flex: none; gap: 4px; }
-.spatial-body .t2-thread-header-right > .t2-btn { color: var(--muted); background: none; border-color: transparent; }
-.spatial-body .t2-thread-header-right > .t2-btn:hover:enabled { color: var(--text); background: var(--surface-hover); }
+/* Board status and actions portal into the unified SpatialHeader; keep only content-pane surfaces here. */
+.spatial-body .t2-thread-page { background: var(--spatial-paper); }
 .spatial-body .t2-thread-body { position: relative; background: var(--spatial-paper); min-height: 0; }
 .spatial-body .t2-thread-body[data-view="board"] { border-radius: var(--radius-card); overflow: hidden; }
-.spatial-body .t2-thread-header-right .t2-btn.is-active { color: var(--spatial-accent); background: var(--accent-soft); }
-.spatial-body .t2-thread-header-right > button:not(.t2-icon-btn) { height: 28px; padding-inline: 10px; font-size: var(--spatial-label); }
-.spatial-body .t2-thread-header-right > .t2-icon-btn { width: 30px; height: 30px; padding: 0; }
 .spatial-body .t2-chat-feed { padding: 26px var(--page-padding) 18px; gap: 22px; scrollbar-gutter: stable both-edges; }
 .t2-chat-feed-inner > * { flex-shrink: 0; overflow-wrap: anywhere; }
 .spatial-body .t2-msg-user-bubble { background: var(--accent-soft); border: 0; padding: 10px 14px; }
@@ -3410,13 +3340,7 @@
 .spatial-body .t2-terminal-wrap { background: var(--transparent); }
 .t2-quick-chips .t2-chip[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
 .spatial-body .t2-diff-empty > svg.lucide { width: var(--icon-xl); height: var(--icon-xl); }
-@container spatial-body (width < 840px) {
-  .t2-thread-header-left .t2-branch-pill { display: none; }
-  .spatial-body .t2-thread-header { padding-inline: 10px; gap: 8px; }
-}
 @container spatial-body (width < 700px) {
-  .spatial-body .t2-thread-header-right > .t2-btn span { display: none; }
-  .spatial-body .t2-thread-header-right > button { padding-inline: 6px; }
   .spatial-body .t2-breadcrumb-btn { max-width: 68px; }
 }
 

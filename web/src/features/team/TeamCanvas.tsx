@@ -25,7 +25,7 @@ export function TeamCanvas({
 }: {
   route: TeamRoute;
   fileTrigger?: ReactNode;
-  onOpenFile?: (path: string) => void;
+  onOpenFile?: (path: string, cwd?: string) => void;
   onNavigate: (route: TeamRoute) => void;
   workspaces: PiWorkspace[];
   loadingProjects?: boolean;

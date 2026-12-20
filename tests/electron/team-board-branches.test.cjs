@@ -1,63 +1,10 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+const { closeStudioDatabase } = require('../../electron/main/core/studio-db.cjs');
 const test = require('node:test');
-const { getStudioDatabase, closeStudioDatabase } = require('../../electron/main/core/studio-db.cjs');
-const { openDurableStorage } = require('../../electron/main/runtime/durable-storage.cjs');
-
-function fixture() {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-board-branch-'));
-  const previous = { PI_STUDIO_USER_DATA: process.env.PI_STUDIO_USER_DATA, PI_STUDIO_DB: process.env.PI_STUDIO_DB };
-  const filename = path.join(cwd, 'studio.sqlite');
-  process.env.PI_STUDIO_USER_DATA = cwd;
-  process.env.PI_STUDIO_DB = filename;
-  const db = getStudioDatabase();
-  db.upsertWorkspace({ cwd });
-  const cleanup = async () => {
-    closeStudioDatabase();
-    for (const [name, value] of Object.entries(previous)) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-    fs.rmSync(cwd, { recursive: true, force: true });
-  };
-  return { cwd, db, filename, cleanup };
-}
+const { fixture, nativeBoard } = require('./helpers/team-board-runtime.cjs');
 
 test('native board branching forks the selected settled answer and keeps the old path intact', { timeout: 20000 }, async t => {
-  const { cwd, db, filename, cleanup } = fixture();
-  const providerId = 'opencode-go';
-  const modelId = 'deepseek-v4.1-flash';
-  const api = 'openai-completions';
-  db.upsertProvider({ id: providerId, name: 'OpenCode Go', baseUrl: 'https://provider.invalid/v1', api, enabled: true });
-  db.upsertModel({ providerId, modelId, name: modelId, api, reasoning: true, enabled: true, source: 'custom' });
-  const { getStudioModelsRuntime, closeStudioModelsRuntime } = require('../../electron/main/domains/models/studio-models.cjs');
-  const { models } = await getStudioModelsRuntime();
-  const durable = await import('@earendil-works/pi-durable');
-  const { BACKGROUND_CONTEXT: context } = await import('@earendil-works/chord/context');
-  const registry = durable.createRegistry();
-  registry.install(require('../../electron/main/domains/coding/long-task/index.cjs').createLongTaskExtension(durable));
-  const storage = await openDurableStorage(filename, { prefix: 'weave_durable_' });
-  const harness = await durable.Harness.open(storage, { models, registry }, context);
-  harness.resume();
-  const source = require('../../electron/main/runtime/durable-runtime.cjs');
-  t.mock.method(source, 'getDurableRuntime', async () => ({ durable, context, storage, harness }));
-  t.mock.method(source, 'reconcileRuntimeForWorkspace', async () => {});
-  t.mock.method(require('../../electron/main/domains/tools/tool-selection.cjs'), 'runtimeSelection', async () => ({ extensions: [], tools: [] }));
-  require('../../electron/main/core/app-settings.cjs').saveConversationTitleSettings({ enabled: false });
-  const chat = require('../../electron/main/runtime/conversations.cjs');
-  const team = require('../../electron/main/domains/team/index.cjs');
-  t.after(async () => {
-    team.setSubagentActiveCounterForTest(null);
-    await team.shutdownTeamOrchestrator();
-    await chat.closeConversationWatches();
-    await harness.close(context);
-    await storage.close();
-    closeStudioModelsRuntime();
-    await cleanup();
-  });
-
+  const { cwd, db, models, team, chat, context, harness, providerId, modelId } = await nativeBoard(t);
   const requests = [];
   const fetch = async (url, init) => {
     const { messages } = await new Request(url, init).json();
@@ -350,7 +297,9 @@ test('queued steering retains every user event on its single answer and never st
   });
   const { id } = await team.createAndStartThread(cwd, { engineId: 'codex', isolation: 'workspace', prompt: 'first' });
   const [initial, running] = team.listThreadEvents(id);
-  const one = team.sendThreadMessage(id, { content: 'steer A' });
+  const one = team.sendThreadMessage(id, { content: 'steer A', requestId: 'fallback', steerAnswerEventId: running.id });
+  assert.equal(one.mode, 'queued_steer');
+  assert.equal(one.event.payload.queuedAfterAnswerEventId, running.id);
   const two = team.sendThreadMessage(id, { content: 'steer B' });
   release.resolve();
   await team.waitForTeamExecutionsForTest();
@@ -370,6 +319,7 @@ test('independent board branches run concurrently and stopping one branch never 
   const team = require('../../electron/main/domains/team/index.cjs');
   const gates = new Map();
   const seenPrompts = [];
+  const extras = [];
   t.after(async () => {
     for (const g of gates.values()) g.resolve();
     team.setThreadExecutorForTest(null);
@@ -377,7 +327,7 @@ test('independent board branches run concurrently and stopping one branch never 
     await cleanup();
   });
 
-  team.setThreadExecutorForTest(async ({ prompt, signal }) => {
+  team.setThreadExecutorForTest(async ({ prompt, signal, onSteerReady }) => {
     seenPrompts.push(prompt);
     const label = prompt.includes('BRANCH_X') ? 'X' : prompt.includes('BRANCH_Y') ? 'Y' : 'ROOT';
     if (label === 'ROOT') {
@@ -385,6 +335,7 @@ test('independent board branches run concurrently and stopping one branch never 
     }
     const gate = Promise.withResolvers();
     gates.set(label, gate);
+    if (label === 'X') onSteerReady(({ text }) => extras.push([label, text]));
     const onAbort = () => gate.resolve();
     signal.addEventListener('abort', onAbort, { once: true });
     await gate.promise;
@@ -422,6 +373,13 @@ test('independent board branches run concurrently and stopping one branch never 
   const turnX = turnsDuring.find(e => e.payload.parentAnswerEventId === rootA.id && e.payload.streaming);
   const turnY = turnsDuring.find(e => e.payload.parentAnswerEventId === null && e.payload.streaming);
   assert.ok(turnX && turnY && turnX.id !== turnY.id);
+
+  await team.sendThreadMessage(id, { content: 'for X', requestId: 'x-extra', steerAnswerEventId: turnX.id });
+  assert.deepEqual(extras, [['X', 'for X']]);
+  assert.throws(() => team.sendThreadMessage(id, {
+    content: 'for Y', requestId: 'y-extra', steerAnswerEventId: turnY.id,
+  }), /暂时无法接收插话/);
+  assert.ok(!team.listThreadEvents(id).some(event => event.content === 'for Y'));
 
   // Stop ONLY Branch X; Branch Y must stay running!
   await team.stopThread(id, { answerEventId: turnX.id });
@@ -630,4 +588,39 @@ test('stopped and failed nodes remain citable in context and replay their execut
   assert.match(prompts[1], /visibility\.py/);
   assert.match(prompts[1], /AssertionError: tenant mismatch/);
   assert.match(prompts[1], /刚刚停在哪个测试失败上了/);
+});
+
+test('a human choice during the last tool call resumes only after the issuing run settles', async t => {
+  const { cwd, cleanup } = fixture();
+  const team = require('../../electron/main/domains/team/index.cjs');
+  const asked = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const prompts = [];
+  t.after(async () => {
+    release.resolve();
+    team.setThreadExecutorForTest(null);
+    await team.shutdownTeamOrchestrator();
+    await cleanup();
+  });
+  team.setThreadExecutorForTest(async ({ prompt, thread, run }) => {
+    prompts.push(prompt);
+    if (prompts.length === 1) {
+      asked.resolve(team.postThreadEscalation(thread.id, { question: '哪条路径？', options: ['A', 'B'] }, run.id));
+      await release.promise;
+    }
+    return { status: 'completed', summary: 'REPLY' };
+  });
+  const { id } = await team.createAndStartThread(cwd, { engineId: 'codex', isolation: 'workspace', prompt: 'check' });
+  const gate = await asked.promise;
+  const running = team.listThreadEvents(id).find(e => e.kind === 'agent_turn');
+  assert.equal(gate.payload.answerEventId, running.id);
+  team.replyThreadEscalation(id, gate.id, { reply: '明确选择 B' });
+  assert.equal(prompts.length, 1);
+  assert.throws(() => team.replyThreadEscalation(id, gate.id, { reply: 'A' }), /未找到/);
+  release.resolve();
+  await team.waitForTeamExecutionsForTest();
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /明确选择 B/);
+  const next = team.listThreadEvents(id).filter(e => e.kind === 'agent_turn').at(-1);
+  assert.equal(next.payload.parentAnswerEventId, running.id);
 });

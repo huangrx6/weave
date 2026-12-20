@@ -80,6 +80,8 @@ export type BoardModel = {
 };
 
 export type BoardRound = {
+  initialPrompt?: string;
+  supplements?: { id: string; text: string; queued: boolean }[];
   attempts?: TeamThreadDetail['events'];
   evidence?: TeamThreadDetail['events'];
   id: string;
@@ -258,11 +260,15 @@ export function projectRounds(events: TeamThreadDetail['events']) {
   const byQuestion = new Map<string, BoardRound>();
   const byAnswer = new Map<string, BoardRound>();
   const grouped = new Map<string, string>();
+  const answered = new Set<string>();
   const inputs = new Map<string, string[]>();
   for (const ev of events) {
     const p = ev.payload;
-    if (ev.kind !== 'agent_turn' || typeof p?.userEventId !== 'string' || !Array.isArray(p.userEventIds)) continue;
-    for (const id of p.userEventIds) if (typeof id === 'string') grouped.set(id, p.userEventId);
+    if (ev.kind !== 'agent_turn' || typeof p?.userEventId !== 'string') continue;
+    answered.add(p.userEventId);
+    if (Array.isArray(p.userEventIds)) for (const id of p.userEventIds) {
+      if (typeof id === 'string') grouped.set(id, p.userEventId);
+    }
   }
   let previous: BoardRound | undefined;
   const seen = new Set<string>();
@@ -272,9 +278,21 @@ export function projectRounds(events: TeamThreadDetail['events']) {
     if (event.id) seen.add(event.id);
     const data = event.payload || {};
     if (event.kind === 'user_message') {
-      if (typeof data.steeredIntoAnswerEventId === 'string') {
-        const target = byAnswer.get(data.steeredIntoAnswerEventId);
-        if (target) { target.prompt += '\n' + event.content; continue; }
+      const queued = typeof data.queuedAfterAnswerEventId === 'string';
+      const owner = queued ? data.queuedAfterAnswerEventId : data.steeredIntoAnswerEventId;
+      const target = typeof owner === 'string' ? byAnswer.get(owner) : undefined;
+      // Once an engine starts its queued follow-up, its normal question
+      // takes over. Only true steering remains on the original answer.
+      if (target && (!queued || (!answered.has(event.id) && !grouped.has(event.id)
+          && target.attempts?.at(-1)?.resolved === false))) {
+        (target.supplements ??= []).push({ id: event.id, text: event.content, queued });
+        if (!queued) {
+          target.initialPrompt ??= target.prompt;
+          target.prompt += '\n' + event.content;
+          const images = readBoardImageAssets(data.imageAssets, event.id);
+          if (images) (target.userImages ??= []).push(...images);
+        }
+        continue;
       }
       const key = grouped.get(event.id) || event.id;
       const prompts = inputs.get(key) || [];

@@ -349,7 +349,7 @@ test('leader and relay preserve literal card syntax as public text without inter
   const replies = readBoardDrawings(listThreadEvents(parent.id)).filter(e => e.kind === 'agent_turn');
   const expected = ['计划', '验收'].map(title => title + '\n:::card title="进度"\n<h2>' + title + '</h2>\n:::endcard');
   assert.deepEqual(replies.map(e => e.content), expected);
-  assert.ok(replies.every(e => e.payload.readingVersion === 1 && !e.payload.boardDrawing));
+  assert.ok(replies.every(e => e.payload.readingVersion === 2 && !e.payload.boardDrawing));
   assert.ok(live.some(patch => patch.content === expected[1] && patch.payload.boardSeq > 0));
   assert.equal(studio.db.prepare("SELECT count(*) AS n FROM weave_team_thread_events WHERE payload_json LIKE '%shellHtml%'").get().n, 0);
 });

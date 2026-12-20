@@ -3,6 +3,7 @@ import { Activity, AlertCircle, CheckCircle2, Clock, RefreshCw } from 'lucide-re
 import { SideDrawer } from '../../shared/ui/SideDrawer';
 import { LoadingState } from '../../shared/ui/LoadingState';
 import { errorText } from '../../shared/lib/error-text';
+import type { TeamThread, TeamThreadEvent } from '../../types/team';
 import type { RequestEventItem, UsageCurrency } from '../../types/usage-types';
 import { RequestEventDetailBody } from '../usage/RequestEventDetailDrawer';
 import {
@@ -11,20 +12,31 @@ import {
   formatExactTokens,
   formatLatency,
   formatModelHeading,
-  formatSourceKind,
+  formatTurnRequestRole,
 } from '../usage/request-events-presentation';
 
 export type TeamTurnRequestTarget = {
   eventId: string;
-  conversationId: string;
+  threadId: string;
   engineId?: string;
   model?: string;
-  fromAt?: number;
-  toAt?: number;
   durationMs?: number;
   tokens?: number;
   costUsd?: number;
 };
+
+export function turnRequestTarget(event: TeamThreadEvent, thread: TeamThread): TeamTurnRequestTarget {
+  const { engineId, model, durationMs, tokens, costUsd } = event.payload;
+  return {
+    eventId: event.id,
+    threadId: event.threadId,
+    engineId: typeof engineId === 'string' ? engineId : thread.engineId,
+    model: typeof model === 'string' ? model : thread.model,
+    durationMs: typeof durationMs === 'number' ? durationMs : undefined,
+    tokens: typeof tokens === 'number' ? tokens : undefined,
+    costUsd: typeof costUsd === 'number' ? costUsd : undefined,
+  };
+}
 
 export function TeamTurnRequestsDrawer({
   target,
@@ -43,35 +55,29 @@ export function TeamTurnRequestsDrawer({
 
   useEffect(() => {
     if (!target?.eventId) return;
+    const base = 'team-task-' + target.threadId;
     return window.piApi.onRequestEventRecorded(notice => {
-      if (notice.boardEventId === target.eventId) setReloadNonce(n => n + 1);
+      // The notification only invalidates this view. The main process resolves
+      // the exact submission, including when a fork started after we opened.
+      const relevant = notice.boardEventId ? notice.boardEventId === target.eventId
+        : notice.conversationPublicId === base || notice.conversationPublicId.startsWith(base + '-');
+      if (relevant) setReloadNonce(n => n + 1);
     });
   }, [target]);
 
   useEffect(() => {
     if (!target) return;
     setError('');
-    setItems([]);
-    if (!target.conversationId && !target.eventId) {
-      setLoading(false);
-      return;
-    }
     let active = true;
     setLoading(true);
     void window.piApi
-      .usageTurnRequests({
-        conversationId: target.conversationId,
-        boardEventId: target.eventId,
-        fromAt: target.fromAt ? Math.max(0, target.fromAt - 5_000) : undefined,
-        toAt: target.toAt ? target.toAt + 10_000 : undefined,
-      })
+      .usageTurnRequests({ boardEventId: target.eventId })
       .then((res) => {
         if (!active) return;
         const list = Array.isArray(res?.items) ? res.items : [];
         setItems(list);
         setCurrency(res?.displayCurrency || 'USD');
         setRate(res?.usdToCnyRate || 7.2);
-        setSelectedId(id => list.some(item => item.requestId === id) ? id : list[0]?.requestId || '');
       })
       .catch((cause) => {
         if (active) setError(errorText(cause));
@@ -84,26 +90,31 @@ export function TeamTurnRequestsDrawer({
 
   if (!target) return null;
 
-  const selected = items.find((item) => item.requestId === selectedId) || items[0] || null;
+  const main = items.filter(item => item.sourceKind === 'conversation');
+  const diagrams = items.filter(item => item.sourceKind === 'diagram');
+  const selected = items.find(item => item.requestId === selectedId) || main[0] || items[0];
 
   const hasList = items.length > 1;
+  const summary = [
+    `共 ${items.length} 次`,
+    main.length ? `主对话 ${main.length}` : target.engineId === 'pi-studio' ? '主对话暂无记录' : '',
+    diagrams.length ? `画板 ${diagrams.length}` : '',
+  ].filter(Boolean).join(' · ');
   const subbar = (
     <div className="t2-turn-req-subbar">
-      <span>{items.length === 1 && selected?.sourceKind === 'diagram'
-        ? <><span>{formatSourceKind(selected.sourceKind)}</span> · {formatModelHeading(selected)}</>
-        : items.length > 0 ? `共 ${items.length} 次模型请求` : (target.model || target.engineId || '本轮请求记录')}</span>
-      {(target.conversationId || target.eventId) && (
-        <button
-          type="button"
-          className="t2-turn-req-refresh"
-          title="刷新本轮请求记录"
-          aria-label="刷新本轮请求记录"
-          onClick={() => setReloadNonce((n) => n + 1)}
-        >
-          <RefreshCw size={13} />
-          <span>刷新</span>
-        </button>
-      )}
+      <span>{hasList ? summary : selected
+        ? <>{formatTurnRequestRole(selected)} · {formatModelHeading(selected)}</>
+        : (target.model || target.engineId || '本轮请求记录')}</span>
+      <button
+        type="button"
+        className="t2-turn-req-refresh"
+        title="刷新本轮请求记录"
+        aria-label="刷新本轮请求记录"
+        onClick={() => setReloadNonce((n) => n + 1)}
+      >
+        <RefreshCw size={13} />
+        <span>刷新</span>
+      </button>
     </div>
   );
 
@@ -116,7 +127,7 @@ export function TeamTurnRequestsDrawer({
     >
       {!hasList && subbar}
       <div className="t2-turn-req-body">
-        {loading ? (
+        {loading && !items.length ? (
           <div className="t2-turn-req-state">
             <LoadingState variant="section">正在加载本轮请求轨迹…</LoadingState>
           </div>
@@ -130,7 +141,7 @@ export function TeamTurnRequestsDrawer({
             <Activity size={20} aria-hidden="true" />
             <strong>暂无可展开的模型 HTTP 请求记录</strong>
             <p>
-              {target.conversationId
+              {target.engineId === 'pi-studio'
                 ? '该轮可能尚未产生持久化请求事件，或已在日志设置中关闭请求采集。'
                 : '外部 CLI 引擎由本地进程直接发起网络调用，主进程不拦截其原始 HTTP 报文。'}
             </p>
@@ -165,9 +176,9 @@ export function TeamTurnRequestsDrawer({
                           {ok ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
                         </span>
                         <span className="t2-turn-req-main">
-                          <strong>#{idx + 1} · {item.sourceKind === 'diagram' && formatSourceKind(item.sourceKind) + ' · '}{formatModelHeading(item)}</strong>
+                          <strong>#{idx + 1} · {formatTurnRequestRole(item)} · {formatModelHeading(item)}</strong>
                           <small>
-                            {formatEventTime(item.finishedAt)} · {formatLatency(item.durationMs)} · {formatExactTokens(totalTokens)} tok
+                            {formatEventTime(item.startedAt)} · {formatLatency(item.durationMs)} · {formatExactTokens(totalTokens)} tok
                             {item.costUsd > 0 ? ` · ${formatEventCost(item, currency, rate).label}` : ''}
                           </small>
                         </span>
