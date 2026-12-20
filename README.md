@@ -25,7 +25,7 @@
 
 1. 下载适合 Apple 芯片 Mac 或 Windows x64 的[安装包](https://github.com/huangrx6/weave/releases/latest)。旧版本可能仍使用 Pi Studio 文件名。
 2. 在系统设置中连接模型，打开本地项目，确认当前分支、执行者和工具权限。
-3. 试试「只读梳理这个项目，从入口追到数据层，列出关键文件和测试命令」。在画板上查看进展，在对话中核对依据。
+3. 试试「只读梳理这个项目，从入口追到数据层，列出关键文件和测试命令」。在画板上展开执行记录，核对改动的文件和失败的命令。点击节点可切换到对话原文。
 4. 从一个节点继续探索不同方案。需要并行修改时选用独立的 Git 工作树，交付前对照代码变更和测试结果。
 
 ![从同一问题展开两条方案分支](./website/assets/screens/compare-light.png)
@@ -49,17 +49,19 @@
 
 旧存储版本使用 `~/.pi-studio/` 与 `~/.pi-studio-dev/`。以下说明适用于已启用新存储的开发版本。升级前建议退出应用并备份，以运行版本显示的实际目录为准。
 
-- **本地优先存储**：Weave 将数据库和托管文件保存在 `~/.weave/`，开发模式默认隔离到 `~/.weave-dev/`。首次升级会迁移对应环境的旧目录，并在升级表结构前将数据库快照保存到 `backups/sqlite/`。应用不读取或修改旧版 `~/.pi` 目录。项目级资源仍存放于工作区的 `.pi-studio/`。
+- **本地优先存储**：Weave 将数据库和托管文件保存在 `~/.weave/`，开发模式默认隔离到 `~/.weave-dev/`。首次升级会迁移对应环境的旧目录，并在升级表结构前将数据库快照保存到 `backups/sqlite/`。应用不读取或修改旧版 `~/.pi` 目录。项目级资源位于工作区的 `.weave/`，开发模式使用 `.weave-dev/`。
 - **数据库说明**：`weave.sqlite` 中应用表统一以 `weave_` 开头。可在 `weave_schema_comments` 中按 `table_name` 和 `column_name` 查询中文说明 `comment`。字段名为空字符串的记录对应整张表。
 
 插件清单、扩展清单和 SDK 命令保留 `pi-studio` 协议名称。已有扩展无需因品牌更名重命名文件。参见[扩展开发手册](https://huangrx6.github.io/weave/plugin-dev.html)和[示例扩展](./examples/extensions/agent-starter)。
 
 ## 本地开发
 
+两个长期分支各有用途。[`dev`](https://github.com/huangrx6/weave/tree/dev) 用于日常开发和联调，[`main`](https://github.com/huangrx6/weave/tree/main) 保留已集成的代码。合入前可[对比两个分支](https://github.com/huangrx6/weave/compare/main...dev)。要复现某个安装包的行为，请以 [Releases](https://github.com/huangrx6/weave/releases) 中对应的标签为准。
+
 使用 Node.js 22.19.0 或更高版本，以及 [package.json](./package.json) 指定的 pnpm 版本。
 
 ```sh
-git clone https://github.com/huangrx6/weave.git
+git clone --branch dev https://github.com/huangrx6/weave.git
 cd weave
 pnpm install --frozen-lockfile
 pnpm run dev
@@ -74,5 +76,7 @@ pnpm run build
 git diff --check
 pnpm run qa:website
 ```
+
+官网和手册直接维护在 [website/](./website/)。修改后运行 `pnpm run qa:website`。改动进入 `main` 后，[Website Pages](./.github/workflows/pages.yml) 部署该目录。桌面安装包与[官方插件市场](https://github.com/huangrx6/weave-plugins)各自发布。
 
 [MIT 许可证](./LICENSE) · [第三方开源声明](./THIRD_PARTY_NOTICES.md)
