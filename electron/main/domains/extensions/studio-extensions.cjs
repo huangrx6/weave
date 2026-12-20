@@ -770,13 +770,12 @@ function revealExtensionPanel(row, panelId, durableConversationId) {
   const db = getStudioDatabase();
   const current = db.getExtension(row.id);
   if (!current?.enabled || !current.trusted
-    || !current.manifest.contributes.panels.some(panel => (panel.slot === 'tool.view' || panel.slot === 'status.detail')
+    || !current.manifest.contributes.panels.some(panel => (panel.slot === 'tool.view' || panel.slot === 'session.detail')
       && contributionId(current, current.scope, panel.id) === id)) return;
-  const conversation = db.getConversation(String(durableConversationId));
-  if (!conversation || conversation.archived) return;
-  const sessionId = String(conversation.publicId || conversation.id);
-  for (const target of require('electron').webContents?.getAllWebContents() ?? []) {
-    if (!target.isDestroyed()) target.send('pi:extension-panel-requested', { sessionId, panelId: id });
+  const owner = require('../../core/conversation-owner.cjs').conversationOwner(durableConversationId);
+  const target = require('../../core/state.cjs').getWindow()?.webContents;
+  if (owner && target && !target.isDestroyed()) {
+    target.send('pi:extension-panel-requested', { ownerKey: owner.key, sessionId: owner.sessionId, panelId: id, fromTool: true });
   }
 }
 
@@ -1794,7 +1793,7 @@ function extensionUiSnapshot() {
         ...(panel.icon ? { icon: panel.icon } : {}),
         ...(panel.color ? { color: panel.color } : {}),
         ...(plugin ? { ownerPluginId: plugin.id } : {}),
-        ...(iconDataUrl && (panel.slot === 'tool.view' || panel.slot === 'status.detail') ? { iconDataUrl } : {}),
+        ...(iconDataUrl && (panel.slot === 'tool.view' || panel.slot === 'tool.widget' || panel.slot === 'session.detail') ? { iconDataUrl } : {}),
         ...(panel.view ? {
           view: {
             url: extensionViewUrl(row.id, panel.view.entry),
@@ -1861,7 +1860,7 @@ function normalizeCommandResult(value, row) {
   const settingsPage = text(value.settingsPage, 32);
   const hasPanel = (id) => hasPermission(row.manifest.permissions || [], 'ui.panels')
     && (row.manifest.contributes?.panels || []).some(panel =>
-      (panel.slot === 'tool.view' || panel.slot === 'status.detail') && contributionId(row, row.scope, panel.id) === id);
+      (panel.slot === 'tool.view' || panel.slot === 'session.detail') && contributionId(row, row.scope, panel.id) === id);
   if (message) result.message = message;
   if (promptText) result.promptText = promptText;
   if (value.submit === true) result.submit = true;

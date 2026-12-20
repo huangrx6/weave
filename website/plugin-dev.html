@@ -82,7 +82,7 @@
                 <tbody>
                   <tr><td><strong>Skill（技能）</strong></td><td><code>SKILL.md</code></td><td>只需要教 AI 一套流程规范或 SOP（零代码，纯 Markdown）。</td></tr>
                   <tr><td><strong>MCP 服务器</strong></td><td>配置项 / 外部服务</td><td>只想把已有外部服务/数据库包装成标准工具给 AI 调用，不需要桌面界面。</td></tr>
-                  <tr><td><strong>Extension（扩展）</strong></td><td><code>pi-studio.extension.json</code></td><td>需要注册 AI 工具、斜杠命令、状态栏挂件、声明式面板或独立 HTML 沙箱界面（<code>pi-ext://</code>）。</td></tr>
+                  <tr><td><strong>Extension（扩展）</strong></td><td><code>pi-studio.extension.json</code></td><td>需要注册 AI 工具、斜杠命令、工具菜单挂件、声明式面板或独立 HTML 沙箱界面（<code>pi-ext://</code>）。</td></tr>
                   <tr><td><strong>Plugin（插件包）★ 推荐</strong></td><td><code>pi-studio.plugin.json</code></td><td>要打包成完整产品给用户一键安装（如官方任务看板 / 知识库：1 个 Extension + 配套 Skill + 图标）。</td></tr>
                 </tbody>
               </table>
@@ -208,7 +208,7 @@
                   <tr><td><code>agent.sections</code></td><td>向系统提示注入自定义上下文段落</td><td>注入动态业务环境说明</td></tr>
                   <tr><td><code>agent.hooks</code></td><td>挂载 Durable 生命周期钩子</td><td>回合前后观测、策略校验</td></tr>
                   <tr><td><code>agent.tasks</code></td><td>参与或管理 Durable 后台任务</td><td>长耗时任务编排</td></tr>
-                  <tr><td><code>ui.panels</code></td><td>注册 <code>tool.view</code> / <code>status.detail</code> / <code>status.chip</code> 等界面面板</td><td>一切有界面的扩展</td></tr>
+                  <tr><td><code>ui.panels</code></td><td>注册 <code>tool.view</code> / <code>session.detail</code> / <code>tool.widget</code> 等界面面板</td><td>一切有界面的扩展</td></tr>
                   <tr><td><code>ui.data</code></td><td>注册实时数据源 <code>dataSources</code>（支持 <code>read</code> / <code>subscribe</code> / <code>invoke</code>）</td><td>实时仪表盘、沙箱 HTML 视图的数据后端</td></tr>
                   <tr><td><code>ui.commands</code></td><td>注册斜杠命令或快捷动作（<code>contributes.commands</code>）</td><td>在输入框敲 <code>/taskboard</code> 一键打开面板</td></tr>
                   <tr><td><code>ui.settings</code></td><td>在扩展详情页渲染自定义表单设置（<code>contributes.settings</code>）</td><td>允许用户配置 API 地址、刷新间隔等</td></tr>
@@ -407,15 +407,21 @@ window.parent.postMessage({ protocol: PROTOCOL, type: 'view:ready' }, '*');</cod
   "view": {
     "entry": "ui/index.html",
     "sourceId": "board-data",
-    "scope": "global"
+    "scope": "global",
+    "controlCenter": "app"
   }
 }</code></pre>
             </div>
             <ul>
               <li><code>entry</code>：必须位于扩展包 <code>ui/</code> 目录内（如 <code>ui/index.html</code>），由只读协议 <code>pi-ext://view/&lt;scope&gt;/&lt;manifestId&gt;/...</code> 加载，固定启用 <code>iframe sandbox="allow-scripts allow-downloads"</code> 与严格 CSP。</li>
               <li><code>sourceId</code>：同一扩展 <code>contributes.dataSources</code> 中声明的数据源 ID（需同时具备 <code>ui.panels</code> 与 <code>ui.data</code> 权限），声明了 <code>view</code> 的面板不要再写 <code>content</code>。</li>
-              <li><code>scope</code>：<code>"session"</code>（默认，随工作区和当前会话自动重置切换）或 <code>"global"</code>（跨所有工作区与会话共享一份状态，如全局任务看板）。</li>
+              <li><code>scope</code> 默认是 <code>"session"</code>，跟随工作区和当前会话。全局任务看板等应用使用 <code>"global"</code>，不依赖当前对话。</li>
+              <li>只有全局沙箱视图可以声明 <code>controlCenter</code>。防休眠等服务用 <code>session.detail</code> 配合 <code>"inline"</code>，在控制中心右侧直接操作。完整应用用 <code>tool.view</code> 配合 <code>"app"</code>，右侧显示预览，在共享悬浮窗中编辑。省略该字段的全局应用仍可直接启动。</li>
+              <li>线程和临时对话的右侧「＋」按面板 ID 列出已启用的 <code>tool.view</code>。全局应用可从两处打开，会话视图仅在有对应会话时显示。<code>session.detail</code>、<code>tool.widget</code> 和内嵌服务不占用标签页。</li>
+              <li>为应用提供简短标题、图标和稳定的面板 ID。用户可从当前对话的「继续使用」找回已关闭的应用，仍在内存中的视图会被复用。插件应自行保存文档，不能依赖视图一直存活。AI 调用 <code>revealPanel</code> 时，只有正在查看的所属对话可展开视图。</li>
             </ul>
+            <p>当 <code>context.viewParams?.surface === "control-center"</code> 时，应用数据源读取和订阅应返回精简预览，例如 <code>{ viewData: { heading: "最近任务", items: [{ id: "task-1", title: "整理文档" }] } }</code>。其他请求沿用应用自身的数据格式。</p>
+            <p>预览最多显示 12 条。每项使用 1 至 256 字符的稳定标识，避免放入路径和凭据。点击后，沙箱地址的 <code>#weave-item=</code> 后附加编码后的标识。插件应在用户可访问的记录中查找该项，记录失效时提供返回入口。</p>
 
             <h3>2. <code>pi-studio:ext-view:v1</code> 双向 <code>postMessage</code> 消息全表</h3>
             <p>所有消息都必须携带 <code>protocol: "pi-studio:ext-view:v1"</code>，且校验 <code>event.source === window.parent</code>：</p>
@@ -432,7 +438,7 @@ window.parent.postMessage({ protocol: PROTOCOL, type: 'view:ready' }, '*');</cod
                   <tr><td><strong>视图 → 宿主</strong></td><td><code>view:notify</code></td><td><code>{ message (≤500字), tone?: "info"|"success"|"warning"|"error" }</code> — 弹出 Weave 统一 Toast 提示。</td></tr>
                   <tr><td><strong>视图 → 宿主</strong></td><td><code>view:sendPrompt</code></td><td><code>{ prompt (≤32000字), submit?: boolean }</code> — 把文案填入当前会话输入框（<code>submit: true</code> 直接发送）。</td></tr>
                   <tr><td><strong>视图 → 宿主</strong></td><td><code>view:openTemporaryChat</code></td><td><code>{ prompt?, autoSubmit?, title? (≤60字) }</code> — 新开一个临时对话并带入上下文（如知识库「带入临时聊天」）。</td></tr>
-                  <tr><td><strong>视图 → 宿主</strong></td><td><code>view:resize</code> / <code>view:close</code> / <code>view:retry</code></td><td>紧凑状态栏弹窗汇报内容高度（上限 <code>560px</code>）、按 <code>Esc</code> 关闭弹窗、或手动请求重试订阅。</td></tr>
+                  <tr><td><strong>视图 → 宿主</strong></td><td><code>view:resize</code> / <code>view:close</code> / <code>view:retry</code></td><td>紧凑详情弹窗汇报内容高度（上限 <code>560px</code>）、按 <code>Esc</code> 关闭弹窗、或手动请求重试订阅。</td></tr>
                 </tbody>
               </table>
             </div>
@@ -483,7 +489,7 @@ export const tools = {
           <header class="section-heading">
             <span class="section-kicker">07 / Declarative JSON UI</span>
             <h2 id="declarative-ui-title">🧱 声明式 JSON UI（零 HTML 也能做仪表盘）</h2>
-            <p>如果只需要展示指标卡片、表格、进度条、状态列表或底部状态栏小胶囊，直接返回 JSON Block 即可，Weave 全权负责排版、主题、无障碍与窄屏适配。</p>
+            <p>如果只需要展示指标卡片、表格、进度条、状态列表或工具菜单摘要，直接返回 JSON Block 即可，Weave 全权负责排版、主题、无障碍与窄屏适配。</p>
           </header>
           <div class="doc-copy">
             <div class="table-wrap">
@@ -499,7 +505,7 @@ export const tools = {
             </div>
             <p>
               <strong>五种槽位（<code>slot</code> / <code>slots</code>）</strong>：
-              <code>tool.view</code>（右侧/独立工具面板）、<code>status.detail</code>（状态栏详情弹层）、<code>status.chip</code>（底部状态栏胶囊，必须配 <code>details</code>）、<code>composer.above</code> / <code>composer.below</code>（输入框上下方单行摘要，每项最多 2 个 block）。
+              <code>tool.view</code>（应用视图）、<code>session.detail</code>（会话详情）、<code>tool.widget</code>（工具菜单摘要，关联 <code>details</code>）、<code>composer.above</code> / <code>composer.below</code>（输入框上下方单行摘要，每项最多 2 个 block）。
               整棵声明式树总计最多 <strong>64 个 block</strong>、嵌套最多 <strong>5 层</strong>。
             </p>
           </div>

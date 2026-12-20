@@ -504,7 +504,7 @@ test('removed UI slots are rejected for every scope', () => {
   }
 });
 
-test('status.chip points at its own detail panel and accepts a visibility window', () => {
+test('tool.widget points at its own detail panel and accepts a visibility window', () => {
   const normalized = normalizeManifest(manifest({
     permissions: ['ui.panels'],
     contributes: {
@@ -518,7 +518,7 @@ test('status.chip points at its own detail panel and accepts a visibility window
         {
           id: 'chip',
           title: '摘要',
-          slot: 'status.chip',
+          slot: 'tool.widget',
           icon: 'activity',
           color: 'info',
           details: 'detail',
@@ -537,18 +537,18 @@ test('status.chip points at its own detail panel and accepts a visibility window
 
   const [detail, chip, footer] = normalized.contributes.panels;
   assert.equal(detail.slot, 'tool.view');
-  assert.equal(chip.slot, 'status.chip');
+  assert.equal(chip.slot, 'tool.widget');
   assert.equal(chip.details, 'detail');
   assert.equal(chip.icon, 'activity');
   assert.equal(chip.color, 'info');
   assert.throws(() => normalizeManifest(manifest({
     permissions: ['ui.panels'], contributes: { panels: [{
-      id: 'chip-bad-color', title: '状态', slot: 'status.chip', color: '#ffcc00', details: 'detail', content: [{ kind: 'text', text: 'x' }],
+      id: 'chip-bad-color', title: '状态', slot: 'tool.widget', color: '#ffcc00', details: 'detail', content: [{ kind: 'text', text: 'x' }],
     }, {
       id: 'detail', title: '详情', slot: 'tool.view', content: [{ kind: 'text', text: 'd' }],
     }] },
   }), '/tmp/demo', 'user'), /color/);
-  assert.equal(chip.visibility, undefined, 'chip defaults to always visible');
+  assert.equal(chip.visibility, undefined, 'widget defaults to always visible');
   assert.equal(footer.visibility, 'while-active');
 
   // details 必须指向同一份 manifest 里的详情面板
@@ -558,25 +558,25 @@ test('status.chip points at its own detail panel and accepts a visibility window
       panels: [{
         id: 'chip',
         title: '摘要',
-        slot: 'status.chip',
+        slot: 'tool.widget',
         details: 'missing-detail',
         content: [{ kind: 'text', text: 'x' }],
       }],
     },
   }), '/tmp/demo', 'user'), /details 必须指向本扩展的详情视图/);
 
-  // chip 只收单行摘要，最多两块
+  // tool.widget 只收单行摘要，最多两块
   assert.throws(() => normalizeManifest(manifest({
     permissions: ['ui.panels'],
     contributes: {
       panels: [{
         id: 'chip',
         title: '摘要',
-        slot: 'status.chip',
+        slot: 'tool.widget',
         content: [{ kind: 'list', items: [{ text: '第一项' }] }],
       }],
     },
-  }), '/tmp/demo', 'user'), /status\.chip 不支持/);
+  }), '/tmp/demo', 'user'), /tool\.widget 不支持/);
 
   assert.throws(() => normalizeManifest(manifest({
     permissions: ['ui.panels'],
@@ -584,7 +584,7 @@ test('status.chip points at its own detail panel and accepts a visibility window
       panels: [{
         id: 'chip',
         title: '摘要',
-        slot: 'status.chip',
+        slot: 'tool.widget',
         content: [
           { kind: 'text', text: '一' },
           { kind: 'text', text: '二' },
@@ -592,9 +592,9 @@ test('status.chip points at its own detail panel and accepts a visibility window
         ],
       }],
     },
-  }), '/tmp/demo', 'user'), /status\.chip 最多声明两个单行摘要 block/);
+  }), '/tmp/demo', 'user'), /tool\.widget 最多声明两个单行摘要 block/);
 
-  // visibility 只适用于摘要
+  // visibility 只适用于工具小组件或会话摘要
   assert.throws(() => normalizeManifest(manifest({
     permissions: ['ui.panels'],
     contributes: {
@@ -606,7 +606,7 @@ test('status.chip points at its own detail panel and accepts a visibility window
         content: [{ kind: 'text', text: 'x' }],
       }],
     },
-  }), '/tmp/demo', 'user'), /只有状态栏或输入框摘要可以声明 visibility/);
+  }), '/tmp/demo', 'user'), /只有工具小组件或会话摘要可以声明 visibility/);
 
   assert.throws(() => normalizeManifest(manifest({
     permissions: ['ui.panels'],
@@ -1732,7 +1732,7 @@ test('child conversations open through the Durable harness without a Studio row 
   assert.equal(calls.length, 1);
 });
 
-test('extension views open in the tool window or the status details popover', () => {
+test('extension views open in Tools Space or the session details popover', () => {
   function panels(items) {
     return normalizeManifest(manifest({
       id: 'view-positions', permissions: ['ui.panels'], contributes: { panels: items },
@@ -1740,8 +1740,8 @@ test('extension views open in the tool window or the status details popover', ()
   }
   assert.deepEqual(panels([
     { id: 'app', title: 'App', slot: 'tool.view' },
-    { id: 'usage', title: 'Usage', slot: 'status.detail' },
-  ]).map(item => item.slot), ['tool.view', 'status.detail']);
+    { id: 'usage', title: 'Usage', slot: 'session.detail' },
+  ]).map(item => item.slot), ['tool.view', 'session.detail']);
   assert.throws(() => panels([{ id: 'app', title: 'App', slot: 'panel.side' }]), /未知 slot/);
   assert.throws(() => panels([{ id: 'app', title: 'App', slot: 'tool.view', surface: 'inspector' }]), /surface/);
 });

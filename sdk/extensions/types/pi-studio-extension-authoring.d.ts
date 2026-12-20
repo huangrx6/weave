@@ -212,8 +212,8 @@ export type PiStudioExtensionContent =
       fallback?: PiStudioExtensionContent[];
     };
 
-export type PiStudioExtensionSummarySlot = 'session.header' | 'status.chip' | 'composer.above' | 'composer.below';
-export type PiStudioExtensionUiSlot = PiStudioExtensionSummarySlot | 'tool.view' | 'status.detail';
+export type PiStudioExtensionSummarySlot = 'session.header' | 'tool.widget' | 'composer.above' | 'composer.below';
+export type PiStudioExtensionUiSlot = PiStudioExtensionSummarySlot | 'tool.view' | 'session.detail';
 
 export type PiStudioExtensionCommandPlacement =
   | 'composer'
@@ -249,7 +249,7 @@ export type PiStudioExtensionPanelContribution = {
   details?: string;
   visibility?: 'always' | 'while-active';
   /** A sandboxed custom view served from this extension's `ui/` directory via `pi-ext://`. */
-  view?: { entry: string; sourceId: string; scope?: 'session' | 'global' };
+  view?: { entry: string; sourceId: string; scope?: 'session' | 'global'; controlCenter?: 'inline' | 'app' };
 } & ({ slot: PiStudioExtensionUiSlot; slots?: never } | { slot?: never; slots: PiStudioExtensionSummarySlot[] });
 
 export interface PiStudioExtensionSettingContribution {
@@ -403,8 +403,19 @@ export interface PiStudioExtensionDataViewContext {
   readonly durableSessionId?: string;
   readonly webContentsId: number;
   readonly signal: AbortSignal;
-  /** Optional JSON-safe query parameters sent by a sandboxed `panel.view` iframe. */
+  /** JSON query parameters from a view or the host's { surface: 'control-center' } preview. */
   readonly viewParams?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Return { viewData: preview } from read and subscribe for controlCenter: 'app'.
+ * Each id is opaque (1–256 characters). The sandbox receives it via #weave-item.
+ * Never include credentials, absolute paths, markup or commands.
+ */
+export interface PiStudioControlCenterPreview {
+  heading: string;
+  summary?: string;
+  items: Array<{ id: string; title: string; detail?: string }>;
 }
 
 export interface PiStudioExtensionDataViewValue {

@@ -97,7 +97,7 @@ const statusItem = object({
   status,
 }, ['id', 'label']);
 
-const summarySlots = ['session.header', 'status.chip', 'composer.above', 'composer.below'];
+const summarySlots = ['session.header', 'tool.widget', 'composer.above', 'composer.below'];
 const contributors = {
   tools: array(object({
     name: {
@@ -121,7 +121,7 @@ const contributors = {
     id,
     title: text(120, 1),
     description: text(1200),
-    slot: { enum: [...summarySlots, 'tool.view', 'status.detail'] },
+    slot: { enum: [...summarySlots, 'tool.view', 'session.detail'] },
     slots: { ...array({ enum: summarySlots }, summarySlots.length, 1), uniqueItems: true },
     icon: { $ref: '#/$defs/icon' },
     size: { enum: ['compact', 'regular'] },
@@ -132,13 +132,19 @@ const contributors = {
     visibility: { enum: ['always', 'while-active'] },
     view: object({
       entry: text(200, 1),
+      controlCenter: { enum: ['app', 'inline'] },
       sourceId: { $ref: '#/$defs/contributionRef' },
       scope: { enum: ['session', 'global'] },
     }, ['entry', 'sourceId']),
   }, ['id', 'title'], {
     oneOf: [{ required: ['slot'] }, { required: ['slots'] }],
+    allOf: ['app', 'inline'].map(controlCenter => ({
+      if: { required: ['view'], properties: { view: { required: ['controlCenter'], properties: { controlCenter: { const: controlCenter } } } } },
+      then: { properties: { slot: { const: controlCenter === 'app' ? 'tool.view' : 'session.detail' },
+        view: { required: ['scope'], properties: { scope: { const: 'global' } } } } },
+    })),
     if: { required: ['view'] },
-    then: { required: ['slot'], properties: { slot: { enum: ['tool.view', 'status.detail'] }, content: { maxItems: 0 } } },
+    then: { required: ['slot'], properties: { slot: { enum: ['tool.view', 'session.detail'] }, content: { maxItems: 0 } } },
   }), 256),
   settings: array(object({
     id,

@@ -27,7 +27,7 @@
       },
       {
         "id": "scripts-chip", "title": "项目脚本", "description": "打开此工作区的脚本清单。",
-        "slot": "status.chip", "size": "compact", "priority": 20, "icon": "terminal", "details": "script-list",
+        "slot": "tool.widget", "size": "compact", "priority": 20, "icon": "terminal", "details": "script-list",
         "content": [{ "kind": "dataView", "sourceId": "user:pi-project-scripts/summary", "fallback": [{ "kind": "text", "text": "正在读取项目脚本" }] }]
       }
     ]

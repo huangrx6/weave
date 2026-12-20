@@ -48,8 +48,8 @@ const MANIFEST_KEYS = new Set([
   'runtime',
   'contributes',
 ]);
-const SUMMARY_SLOTS = new Set(['session.header', 'status.chip', 'composer.above', 'composer.below']);
-const DETAIL_SLOTS = new Set(['tool.view', 'status.detail']);
+const SUMMARY_SLOTS = new Set(['session.header', 'tool.widget', 'composer.above', 'composer.below']);
+const DETAIL_SLOTS = new Set(['tool.view', 'session.detail']);
 const UI_SLOTS = new Set([...SUMMARY_SLOTS, ...DETAIL_SLOTS]);
 const UI_VISIBILITIES = new Set(['always', 'while-active']);
 const PANEL_COLORS = new Set(['neutral', 'accent', 'info', 'success', 'warning', 'error']);
@@ -573,8 +573,13 @@ function normalizeManifest(raw, source, scope, { appVersion } = {}) {
       ...(action ? { action } : {}),
     };
   });
+  // Read legacy packages without rewriting any bytes covered by their integrity manifest.
+  const panelSlot = raw => {
+    const slot = text(raw, 64);
+    return slot === 'status.chip' ? 'tool.widget' : slot === 'status.detail' ? 'session.detail' : slot;
+  };
   const detailPanelIds = new Set(requestedPanels
-    .filter((panel) => DETAIL_SLOTS.has(panel?.slot) && typeof panel.id === 'string')
+    .filter((panel) => DETAIL_SLOTS.has(panelSlot(panel?.slot)) && typeof panel.id === 'string')
     .map((panel) => panel.id));
   const panels = requestedPanels.map((item, index) => {
     assertAllowedKeys(
@@ -600,7 +605,7 @@ function normalizeManifest(raw, source, scope, { appVersion } = {}) {
     }
     const slots = [];
     for (const rawSlot of declaredSlots) {
-      const value = text(rawSlot, 64);
+      const value = panelSlot(rawSlot);
       if (!UI_SLOTS.has(value)) throw contributionError('panels', index, `未知 slot：${value || '(empty)'}`);
       if (item.slots !== undefined && !SUMMARY_SLOTS.has(value)) {
         throw contributionError('panels', index, 'slots 仅用于声明摘要可显示的位置');
@@ -624,13 +629,13 @@ function normalizeManifest(raw, source, scope, { appVersion } = {}) {
     let view;
     if (item.view !== undefined) {
       if (!DETAIL_SLOTS.has(slot) || content.length || !hasPermission(permissions, 'ui.data')) {
-        throw contributionError('panels', index, 'view 需要 tool.view 或 status.detail 和 ui.data，且不能与 content 混用');
+        throw contributionError('panels', index, 'view 需要 tool.view 或 session.detail 和 ui.data，且不能与 content 混用');
       }
       const declaration = item.view;
       if (!declaration || typeof declaration !== 'object' || Array.isArray(declaration)) {
         throw contributionError('panels', index, 'view 必须是对象');
       }
-      assertAllowedKeys(declaration, new Set(['entry', 'sourceId', 'scope']), `panels[${index}].view`);
+      assertAllowedKeys(declaration, new Set(['entry', 'sourceId', 'scope', 'controlCenter']), `panels[${index}].view`);
       const entry = normalizeViewEntry(declaration.entry);
       const sourceId = contributionReference(declaration.sourceId, owner);
       if (!sourceId) throw contributionError('panels', index, 'view.sourceId 无效');
@@ -638,7 +643,11 @@ function normalizeManifest(raw, source, scope, { appVersion } = {}) {
       if (viewScope === 'global' && scope === 'project') {
         throw contributionError('panels', index, '全局视图面板需要用户级安装');
       }
-      view = { view: { entry, sourceId, scope: viewScope } };
+      const { controlCenter } = declaration;
+      if (controlCenter !== undefined && (viewScope !== 'global' || controlCenter !== (slot === 'tool.view' ? 'app' : 'inline'))) {
+        throw contributionError('panels', index, 'controlCenter 仅支持全局 tool.view (app) 或 session.detail (inline)');
+      }
+      view = { view: { entry, sourceId, scope: viewScope, ...(controlCenter ? { controlCenter } : {}) } };
     }
     const details = optionalStrictText(item?.details, 64, COMMAND_PATTERN, `panels[${index}].details`);
     if (details && !detailPanelIds.has(details)) {
@@ -649,10 +658,10 @@ function normalizeManifest(raw, source, scope, { appVersion } = {}) {
     }
     const isSummary = SUMMARY_SLOTS.has(slot);
     if (details && !isSummary) {
-      throw contributionError('panels', index, '只有状态栏或输入框摘要可以声明 details');
+      throw contributionError('panels', index, '只有工具小组件或会话摘要可以声明 details');
     }
     if (item.visibility !== undefined && !isSummary) {
-      throw contributionError('panels', index, '只有状态栏或输入框摘要可以声明 visibility');
+      throw contributionError('panels', index, '只有工具小组件或会话摘要可以声明 visibility');
     }
     const visibility = item.visibility === 'while-active' ? 'while-active' : 'always';
     if (isSummary) {
@@ -664,17 +673,14 @@ function normalizeManifest(raw, source, scope, { appVersion } = {}) {
         throw contributionError(
           'panels',
           index,
-          `${slot} 不支持 ${unsupported.kind}；完整内容请使用独立工具视图或状态详情`,
+          `${slot} 不支持 ${unsupported.kind}；完整内容请使用 tool.view 或 session.detail`,
         );
       }
     }
-    if ((slots.includes('status.chip') || slots.includes('session.header')) && !details && content.length === 0) {
-      throw contributionError('panels', index, `${slot} 必须用 details 指向本扩展的详情视图`);
+    if ((slots.includes('tool.widget') || slots.includes('session.header')) && !details && content.length === 0) {
+      throw contributionError('panels', index, `${slot} 必须声明内容或用 details 指向本扩展的详情视图`);
     }
-    if (slots.includes('status.chip') && !details) {
-      throw contributionError('panels', index, 'status.chip 必须用 details 指向本扩展的详情视图');
-    }
-    if (isSummary && !slots.includes('status.chip') && !(slots.includes('session.header') && details) && content.length === 0) {
+    if (isSummary && !slots.includes('tool.widget') && !(slots.includes('session.header') && details) && content.length === 0) {
       throw contributionError('panels', index, `${slot} 必须声明至少一个摘要 block`);
     }
     return {

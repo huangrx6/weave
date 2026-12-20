@@ -246,11 +246,11 @@
               "slot": {
                 "enum": [
                   "session.header",
-                  "status.chip",
+                  "tool.widget",
                   "composer.above",
                   "composer.below",
                   "tool.view",
-                  "status.detail"
+                  "session.detail"
                 ]
               },
               "slots": {
@@ -260,7 +260,7 @@
                 "items": {
                   "enum": [
                     "session.header",
-                    "status.chip",
+                    "tool.widget",
                     "composer.above",
                     "composer.below"
                   ]
@@ -320,6 +320,12 @@
                     "minLength": 1,
                     "maxLength": 200
                   },
+                  "controlCenter": {
+                    "enum": [
+                      "app",
+                      "inline"
+                    ]
+                  },
                   "sourceId": {
                     "$ref": "#/$defs/contributionRef"
                   },
@@ -344,6 +350,80 @@
                 ]
               }
             ],
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "view"
+                  ],
+                  "properties": {
+                    "view": {
+                      "required": [
+                        "controlCenter"
+                      ],
+                      "properties": {
+                        "controlCenter": {
+                          "const": "app"
+                        }
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "slot": {
+                      "const": "tool.view"
+                    },
+                    "view": {
+                      "required": [
+                        "scope"
+                      ],
+                      "properties": {
+                        "scope": {
+                          "const": "global"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "view"
+                  ],
+                  "properties": {
+                    "view": {
+                      "required": [
+                        "controlCenter"
+                      ],
+                      "properties": {
+                        "controlCenter": {
+                          "const": "inline"
+                        }
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "slot": {
+                      "const": "session.detail"
+                    },
+                    "view": {
+                      "required": [
+                        "scope"
+                      ],
+                      "properties": {
+                        "scope": {
+                          "const": "global"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ],
             "if": {
               "required": [
                 "view"
@@ -357,7 +437,7 @@
                 "slot": {
                   "enum": [
                     "tool.view",
-                    "status.detail"
+                    "session.detail"
                   ]
                 },
                 "content": {
