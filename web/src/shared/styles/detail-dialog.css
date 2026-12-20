@@ -1,11 +1,12 @@
 .detail-dialog > .detail-header {
   flex: none;
   align-items: center;
-  min-height: var(--header-height);
-  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  min-height: var(--dialog-header-height);
+  padding: var(--dialog-header-inset) var(--space-3) var(--dialog-header-inset) var(--space-4);
 }
 
 .detail-dialog .detail-heading { align-items: center; gap: var(--space-2); min-height: 0; }
+.detail-dialog .detail-heading .detail-icon { width: var(--icon-button); height: var(--icon-button); }
 .detail-dialog .detail-heading h2 {
   margin: 0;
   font-size: var(--text-subtitle);

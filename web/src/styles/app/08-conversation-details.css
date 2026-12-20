@@ -328,7 +328,6 @@ Markdown 在这里被重新调大行高，标题改用衬线展示字体。 */
 .ref-skill-body { margin: 6px 0 0; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-soft); }
 .ref-skill-body > pre { max-height: 240px; margin: 0; padding: 0 10px 10px; overflow: auto; color: var(--muted); font: var(--text-code)/var(--leading-body) var(--mono); white-space: pre-wrap; }
 .composer-attach-button { display: grid; place-items: center; width: 30px; height: var(--control-sm); flex: none; border-radius: var(--radius-control); color: var(--muted); }
-.composer-attach-button:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
 .composer-attach-button svg { width: var(--icon-md); height: var(--icon-md); }
 
 /* Retry status must never look like a completed run. */

@@ -38,7 +38,7 @@
   font-size: var(--text-code);
   cursor: pointer;
 }
-.activity-code-copy:hover { background: var(--surface-hover); color: var(--text-1); }
+.activity-code-copy:hover { color: var(--text-1); }
 .activity-code-copy.is-copied { color: var(--success); }
 .activity-code-copy svg { width: var(--icon-xs); height: var(--icon-xs); }
 .activity-diff-head-meta {

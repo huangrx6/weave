@@ -189,26 +189,22 @@ export function RemoteHostsCanvas({
     {
       id: 'terminal',
       label: '打开命令行终端',
-      icon: TerminalIcon,
       run: () => { void openSshTerminal(menu.host); },
     },
     {
       id: 'probe',
       label: '测试连接与环境',
-      icon: RefreshCw,
       disabled: probingIds.has(menu.host.id),
       run: () => { void probeHost(menu.host); },
     },
     {
       id: 'edit',
       label: '编辑主机',
-      icon: Pencil,
       run: () => setEditorState({ open: true, host: menu.host }),
     },
     {
       id: 'delete',
       label: '删除主机',
-      icon: Trash2,
       destructive: true,
       dividerBefore: true,
       run: () => { void handleDelete(menu.host); },

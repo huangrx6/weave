@@ -46,9 +46,9 @@ export function useConversationExtensions({
     return [...byExtension.values()];
   }, [orderedItems]);
 
-  const panels = surface.items.filter(item => item.slot === 'tool.view' || item.slot === 'status.detail');
+  const panels = surface.items.filter(item => item.slot === 'tool.view' || item.slot === 'session.detail');
   const toolPanels = panels.filter(item => item.slot === 'tool.view');
-  const statusPanels = panels.filter(item => item.slot === 'status.detail');
+  const statusPanels = panels.filter(item => item.slot === 'session.detail');
   const positions = useMemo(() => conversationExtensionPositions(
     surface.items, extensionPlacements, sessionId, turnActive,
   ), [surface.items, extensionPlacements, sessionId, turnActive]);

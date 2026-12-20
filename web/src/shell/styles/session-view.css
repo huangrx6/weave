@@ -45,10 +45,6 @@
   width: var(--icon-sm);
   height: var(--icon-sm);
 }
-.session-view-head .session-view-back:is(:hover, :focus-visible) {
-  background: var(--surface-hover);
-  color: var(--text-1);
-}
 .session-view-actions {
   display: inline-flex;
   align-items: center;

@@ -204,7 +204,7 @@ function createNotificationDispatcher({
     if (event.category === 'test' || event.category === 'disk-space' || event.category === 'browser-tabs') {
       return false;
     }
-    // 浮动工作区终端属于独立子窗口：用户正在终端内输入时直接抑制，不依赖主窗口是否聚焦
+    // 嵌入式终端有独立的焦点状态：用户正在终端内输入时直接抑制，不依赖主窗口是否聚焦
     if (event.category === 'terminal-bell' && event.terminalFocused === true) {
       return true;
     }

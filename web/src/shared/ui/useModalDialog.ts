@@ -13,6 +13,19 @@ export function useModalDialog() {
     const dialog = dialogRef.current!;
     const previous = document.activeElement as HTMLElement | null;
     dialog.showModal();
+    // Chromium's showModal() auto-focuses the first focusable descendant when nothing sets
+    // autofocus, which is usually the header close (×) button and draws a spurious focus ring.
+    // Move initial focus to the dialog container itself unless an editable field or explicit
+    // [autofocus] element claimed it; callers like SettingsDialog and ConfirmShell still apply
+    // their own initial focus right afterward, while Esc/Tab trapping and focus restoration work.
+    const landed = document.activeElement as HTMLElement | null;
+    const keepInitialFocus = Boolean(
+      landed && dialog.contains(landed) && landed.matches('[autofocus], input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]), textarea, select, [contenteditable="true"]'),
+    );
+    if (!keepInitialFocus) {
+      if (!dialog.hasAttribute('tabindex')) dialog.tabIndex = -1;
+      dialog.focus({ preventScroll: true });
+    }
     return () => {
       delete dialog.dataset.modalClosing;
       const active = document.activeElement;

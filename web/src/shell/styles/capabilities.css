@@ -114,7 +114,7 @@
   color: var(--text);
 }
 .spatial-subnav button[aria-current] svg.lucide, .spatial-settings-nav .settings-nav-row.is-active svg.lucide {
-  color: var(--focus-color);
+  color: var(--control-accent);
 }
 .studio-sidebar :is(.spatial-subnav button, .settings-nav-row) span { text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .studio-sidebar .spatial-subnav svg { flex: none; }

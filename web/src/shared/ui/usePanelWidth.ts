@@ -5,11 +5,15 @@ const STORAGE_KEY = 'studio.detail.md';
 let preference: number | null | undefined;
 let pendingSave: number | undefined;
 
-function readWidth() {
+export function getStoredPanelWidth() {
   if (preference !== undefined) return preference;
   try {
     return normalizePanelWidth(JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'));
   } catch { return null; }
+}
+
+function readWidth() {
+  return getStoredPanelWidth();
 }
 
 export function usePanelWidth(workspace: HTMLElement | null | undefined, railOpen?: boolean) {

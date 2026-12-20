@@ -1,12 +1,8 @@
-dialog.settings-dialog {
-  max-height: min(86dvh, 860px);
-}
-dialog.settings-dialog[data-form-layout="wide"] { width: 860px; }
-dialog.settings-dialog[data-size="wide"] { width: 800px; }
+dialog.settings-dialog[data-size="wide"] { width: var(--dialog-editor-width); }
 dialog.settings-dialog > form {
   display: flex;
   flex-direction: column;
-  max-height: min(86dvh, 860px);
+  max-height: calc(var(--dialog-form-height) - 2px);
   overflow: hidden;
 }
 dialog.settings-dialog .dialog-body {
@@ -27,13 +23,15 @@ dialog.settings-dialog .dialog-body:has(> fieldset > .sidebar-confirm-name:only-
 
 dialog.settings-dialog .dialog-header {
   flex: none;
-  align-items: flex-start;
+  min-height: var(--dialog-header-height);
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-5);
+  padding: var(--dialog-header-inset) var(--space-4);
   border-bottom: 1px solid var(--divider);
   background: var(--dialog-surface);
 }
+dialog.settings-dialog .dialog-header:has(p) { align-items: flex-start; }
 dialog.settings-dialog .dialog-header > div { min-width: 0; }
 dialog.settings-dialog .dialog-title-row { min-width: 0; min-height: var(--icon-button); align-items: center; }
 dialog.settings-dialog .dialog-header h2 {
@@ -94,9 +92,9 @@ dialog.settings-dialog .dialog-footer {
 /* Rich editors open as a spacious, single-scroll floating sheet over the workspace
    instead of a full-screen edge-to-edge takeover with heavy sticky bars. */
 dialog.settings-dialog[data-layout="page"] {
-  width: min(860px, calc(100vw - 48px));
-  max-width: calc(100vw - 48px);
-  max-height: min(88dvh, 920px);
+  width: var(--dialog-editor-width);
+  height: var(--dialog-editor-height);
+  max-height: var(--dialog-room-height);
   margin: auto;
   padding: 0;
   border: 1px solid var(--studio-panel-border);
@@ -106,7 +104,8 @@ dialog.settings-dialog[data-layout="page"] {
 }
 dialog.settings-dialog[data-layout="page"] > form {
   width: 100%;
-  max-height: min(88dvh, 920px);
+  height: 100%;
+  max-height: none;
   border: 0;
   box-shadow: none;
   border-radius: 0;
@@ -114,10 +113,7 @@ dialog.settings-dialog[data-layout="page"] > form {
   background: transparent;
 }
 dialog.settings-dialog[data-layout="page"] :is(.dialog-header, .dialog-body, .dialog-footer) {
-  padding-inline: var(--space-6);
-}
-dialog.settings-dialog[data-layout="page"] .dialog-header {
-  padding-block: var(--space-2);
+  padding-inline: clamp(14px, 2vw, var(--space-6));
 }
 dialog.settings-dialog[data-layout="page"] .dialog-body {
   padding-top: var(--space-4);

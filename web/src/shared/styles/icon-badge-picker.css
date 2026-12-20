@@ -378,7 +378,6 @@
 }
 
 .ibp-search-clear:hover {
-  background: var(--surface-hover);
   color: var(--text);
 }
 

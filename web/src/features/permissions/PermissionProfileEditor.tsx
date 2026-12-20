@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Check, ChevronUp, Copy, RotateCcw } from 'lucide-react';
+import { Check, ChevronUp } from 'lucide-react';
 import { ActionMenu } from '../../shared/ui/ActionMenu';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { InfoHint } from '../../shared/ui/InfoHint';
@@ -176,9 +176,9 @@ export function PermissionProfileEditor({
           className="harness-actions-menu"
           onClose={() => setMenuAnchor(null)}
           items={[
-            { label: '复制为新方案', icon: Copy, disabled: dirty, run: () => onCopy(initial) },
-            ...(initial.builtin ? [{ label: '恢复系统默认', icon: RotateCcw, run: () => void handleReset(dismiss) }] : []),
-            ...(!initial.builtin ? [{ label: '删除方案', destructive: true, run: () => void handleDelete(dismiss) }] : []),
+            { label: '复制为新方案', disabled: dirty, run: () => onCopy(initial) },
+            ...(initial.builtin ? [{ label: '恢复系统默认', run: () => void handleReset(dismiss) }] : []),
+            ...(!initial.builtin ? [{ label: '删除方案', destructive: true, dividerBefore: true, run: () => void handleDelete(dismiss) }] : []),
           ]}
         />}
       </>)}

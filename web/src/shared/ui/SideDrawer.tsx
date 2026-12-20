@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, Maximize, Minimize, PanelRight, X, type LucideIcon } from 'lucide-react';
+import { ChevronRight, Maximize, Minimize, X, type LucideIcon } from 'lucide-react';
 import { isComposingKey, restoreDismissedFocus } from '../lib/keyboard-navigation';
 import { MIN_PANEL_WIDTH } from './panel-width';
 import { usePanelWidth } from './usePanelWidth';
@@ -71,16 +71,14 @@ export function SideDrawer({
     }
   }, []);
 
-  const dismiss = useCallback((replaced = false) => {
-    if (!replaced) return requestClose();
-    if (busy.current) return;
-    const check = latest.current.beforeClose?.();
-    if (check instanceof Promise) {
-      void check.then(accepted => { if (accepted) latest.current.onClose(); });
-    } else if (check !== false) latest.current.onClose();
-  }, [requestClose]);
-
-  const { host, active, source, railOpen, setSourceActions } = usePanelEntry(label, visible && parentDialog === null, itemKey, dismiss);
+  const { host, bodyHost, active, fullscreen: dockFullscreen, source, railOpen, setSourceActions } = usePanelEntry(
+    label,
+    visible && parentDialog === null,
+    itemKey,
+    requestClose,
+    { title, icon: Icon, closeDisabled, canClose: beforeClose, commitClose: onClose },
+  );
+  const dockedInWorkbench = parentDialog === null && Boolean(bodyHost);
   const owner = parentDialog || host || document.body;
   const workspace = parentDialog || host?.parentElement;
   useLayoutEffect(() => {
@@ -92,7 +90,8 @@ export function SideDrawer({
   }, [host, parentDialog]);
   const width = usePanelWidth(workspace, railOpen);
   const shown = parentDialog !== undefined && visible && (!!parentDialog || active);
-  const expanded = fullscreen || width.compact || !workspace;
+  const effectiveFullscreen = dockedInWorkbench ? dockFullscreen : fullscreen;
+  const expanded = effectiveFullscreen || width.compact || !workspace;
   const mode = !expanded ? 'split' : showSource && workspace ? 'source' : 'detail';
   const resizable = !expanded && width.panelMaxWidth > MIN_PANEL_WIDTH;
   const sourceTitle = parentDialog?.querySelector('h2')?.textContent || source || '工作区';
@@ -114,9 +113,9 @@ export function SideDrawer({
     if (!shown) return;
     if (showSource && !expanded) setShowSource(false);
     if (!changed) return;
-    if (mode === 'source') return switchPage(false);
+    if (mode === 'source' && !dockedInWorkbench) return switchPage(false);
     return revealContent(panel.current?.querySelector('[data-panel-content], [role="tabpanel"], .detail-body, .panel-body-scroll') ?? panel.current);
-  }, [selection, expanded, mode, showSource, shown, switchPage]);
+  }, [selection, expanded, mode, showSource, shown, switchPage, dockedInWorkbench]);
 
   useLayoutEffect(() => {
     const base = marker.current?.closest<HTMLElement>('.spatial-base');
@@ -132,13 +131,13 @@ export function SideDrawer({
   useLayoutEffect(() => {
     if (!shown) return;
     const previous = document.activeElement;
-    if (previous instanceof HTMLElement && previous !== document.body && !frameRef.current?.contains(previous)) {
+    if (previous instanceof HTMLElement && previous !== document.body && !frameRef.current?.contains(previous) && !panel.current?.contains(previous)) {
       origin.current = previous;
     }
     const trigger = origin.current;
     const row = trigger?.closest<HTMLElement>('.resource-item, .plugin-package-card, [data-panel-row]');
     row?.setAttribute('data-panel-trigger', '');
-    const frame = frameRef.current;
+    const frame = frameRef.current || panel.current;
     panel.current?.focus({ preventScroll: true });
     return () => {
       row?.removeAttribute('data-panel-trigger');
@@ -165,19 +164,57 @@ export function SideDrawer({
       if (event.key !== 'Escape' || event.defaultPrevented || isComposingKey(event)) return;
       if (document.querySelector('[popover]:popover-open:not([role="tooltip"]), [role="menu"], [data-status-popover="open"]')) return;
       if ((Array.from(document.querySelectorAll('dialog:modal')).at(-1) ?? null) !== (parentDialog ?? null)) return;
+      if (dockedInWorkbench) {
+        if (latest.current.beforeEscape?.()) {
+          event.preventDefault();
+          return;
+        }
+        return;
+      }
       event.preventDefault();
       if (parentDialog) event.stopPropagation();
       if (fullscreen && !width.compact) return toggleSize();
       if (latest.current.beforeEscape?.()) return;
       requestClose();
     };
-    window.addEventListener('keydown', escape, !!parentDialog);
-    return () => window.removeEventListener('keydown', escape, !!parentDialog);
-  }, [shown, fullscreen, width.compact, requestClose, toggleSize, parentDialog]);
+    // Let the active editor consume Escape before the workbench's window listener.
+    document.addEventListener('keydown', escape, !!parentDialog);
+    return () => document.removeEventListener('keydown', escape, !!parentDialog);
+  }, [shown, fullscreen, width.compact, requestClose, toggleSize, parentDialog, dockedInWorkbench]);
 
   const panelStyle = { '--panel-width': width.panelWidth + 'px' } as CSSProperties;
   const toggle = expanded ? '退出全屏视图' : '放大面板';
   const controls = { requestClose, expanded };
+
+  if (dockedInWorkbench && bodyHost) {
+    return <>
+      <span hidden ref={marker} />
+      {parentDialog !== undefined && visible && createPortal(
+        <aside
+          id={id}
+          role="tabpanel"
+          tabIndex={-1}
+          hidden={!active}
+          {...(!active && { inert: '' })}
+          className={('pi-side-drawer is-workbench-tab ' + className).trim()}
+          data-page={expanded || undefined}
+          data-expanded={expanded || undefined}
+          data-layout={layout}
+          aria-label={label}
+          ref={panel}
+        >
+          {heading && (
+            <div className="studio-panel-subhead">
+              {typeof heading === 'function' ? heading(controls) : heading}
+            </div>
+          )}
+          {typeof children === 'function' ? children(controls) : children}
+        </aside>,
+        bodyHost,
+      )}
+    </>;
+  }
+
   return <>
     <span hidden ref={marker} />
     {shown && createPortal(
@@ -212,7 +249,7 @@ export function SideDrawer({
               )}
               <button type="button" className="window-nav-btn" title={closeLabel} aria-label={closeLabel}
                 disabled={closeDisabled} onClick={() => requestClose()}>
-                {expanded ? <X aria-hidden="true" /> : <PanelRight aria-hidden="true" />}
+                <X aria-hidden="true" />
               </button>
             </div>
           </header>

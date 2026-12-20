@@ -1,3 +1,5 @@
+const { readPluginArtwork } = require('./plugin-icon.cjs');
+const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const fs = require('node:fs');
 const { dialog, ipcMain } = require('electron');
 const { DEFAULT_CWD } = require('../../core/state.cjs');
@@ -100,6 +102,12 @@ function registerPluginsIpc() {
     };
   });
 
+  // Avoid sending large images with every settings or application snapshot.
+  ipcMain.handle('pi:plugin-artwork', (event, id) => {
+    assertPluginInstallSender(event);
+    if (typeof id !== 'string' || !id) return '';
+    return readPluginArtwork(getStudioDatabase().getPlugin(id)?.installPath);
+  });
   ipcMain.handle('pi:plugins-list', async () => listInstalledPlugins());
 
   ipcMain.handle('pi:plugin-market', async (_event, payload = {}) => pluginMarketSnapshot(payload || {}));

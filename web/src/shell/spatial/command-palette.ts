@@ -31,9 +31,9 @@ export type PaletteItem = {
   keywords?: readonly string[];
   current?: boolean;
   featured?: boolean;
-  featuredLimitGroup?: 'continue' | 'context' | 'actions' | 'boards' | 'projects' | 'spaces';
-  featuredOrder?: number;
   searchOnly?: boolean;
+  recent?: boolean;
+  inProject?: boolean;
   boardState?: TeamThreadDisplayState;
   iconKey: string;
   select: () => void;
@@ -78,8 +78,6 @@ export type PaletteActionEntry = {
   iconKey: string;
   current?: boolean;
   featured?: boolean;
-  featuredLimitGroup?: 'continue' | 'context' | 'actions' | 'spaces';
-  featuredOrder?: number;
   select: () => void;
 };
 
@@ -88,7 +86,7 @@ export type BuildPaletteInput = {
   workspaces: readonly PiWorkspace[];
   threads: readonly TeamThread[];
   substateLabels?: Record<string, string>;
-  continueItems?: readonly PaletteActionEntry[];
+  recentBoardId?: string;
   contextActions?: readonly PaletteActionEntry[];
   globalActions?: readonly PaletteActionEntry[];
   spaceEntries?: readonly PaletteActionEntry[];
@@ -97,15 +95,6 @@ export type BuildPaletteInput = {
   settings?: readonly PaletteSettingsEntry[];
   onOpenBoard: (cwd: string, threadId: string) => void;
   onOpenProject: (cwd: string) => void;
-};
-
-const FEATURED_GROUP_LIMITS: Record<NonNullable<PaletteItem['featuredLimitGroup']>, number> = {
-  continue: 2,
-  context: 4,
-  actions: 6,
-  boards: 5,
-  projects: 5,
-  spaces: 5,
 };
 
 const SCOPE_BASE_ORDER: Record<ConcretePaletteScope, number> = {
@@ -122,7 +111,7 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
     workspaces,
     threads,
     substateLabels = {},
-    continueItems = [],
+    recentBoardId,
     contextActions = [],
     globalActions = [],
     spaceEntries = [],
@@ -146,23 +135,11 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
     boardStats.set(t.workspace, stat);
   }
 
-  for (const entry of continueItems) {
-    items.push({
-      ...entry,
-      scope: 'actions',
-      featured: entry.featured ?? true,
-      featuredLimitGroup: entry.featuredLimitGroup ?? 'continue',
-      featuredOrder: entry.featuredOrder ?? 10,
-    });
-  }
-
   for (const entry of contextActions) {
     items.push({
       ...entry,
       scope: 'actions',
       featured: entry.featured ?? true,
-      featuredLimitGroup: entry.featuredLimitGroup ?? 'context',
-      featuredOrder: entry.featuredOrder ?? 20,
     });
   }
 
@@ -170,8 +147,6 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
     items.push({
       ...entry,
       scope: 'actions',
-      featuredLimitGroup: entry.featuredLimitGroup ?? 'actions',
-      featuredOrder: entry.featuredOrder ?? 30,
     });
   }
 
@@ -182,20 +157,21 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
     const statusLabel = substateLabels[t.internalSubstate] || boardLabels[state];
     const wsName = wsNameMap.get(t.workspace) || shortPath(t.workspace);
     const isChild = Boolean(t.parentThreadId);
+    const recent = recentBoardId === t.id;
     const isActive = !isChild && state !== 'settled';
     items.push({
       id: `board:${t.id}`,
       scope: 'boards',
-      group: isActive ? '活跃画板' : '已归档画板',
+      group: isChild ? '子画板' : isActive ? '活跃画板' : '已完成画板',
       title: t.title,
       subtitle: wsName,
       badge: statusLabel,
       badgeTone: state,
       seqNo: t.seqNo,
       current: isCurrent,
-      featured: isActive,
-      featuredLimitGroup: 'boards',
-      featuredOrder: 40,
+      featured: isActive || recent,
+      recent,
+      inProject: 'cwd' in route && route.cwd === t.workspace,
       searchOnly: isChild,
       boardState: state,
       iconKey: 'board',
@@ -209,6 +185,7 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
         statusLabel,
         '画板',
         'board',
+        ...(recent ? ['继续', '最近', 'resume', 'recent'] : []),
       ].filter(Boolean),
       select: () => onOpenBoard(t.workspace, t.id),
     });
@@ -240,8 +217,6 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
       badgeTone,
       current: isCurrent,
       featured: true,
-      featuredLimitGroup: 'projects',
-      featuredOrder: 50,
       iconKey: 'project',
       keywords: [ws.cwd, parentHint, '项目', '工作区', 'project', 'workspace'].filter(Boolean),
       select: () => onOpenProject(ws.cwd),
@@ -252,8 +227,6 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
     items.push({
       ...entry,
       scope: 'spaces',
-      featuredLimitGroup: entry.featuredLimitGroup ?? 'spaces',
-      featuredOrder: entry.featuredOrder ?? 60,
     });
   }
 
@@ -271,7 +244,7 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
     });
   }
 
-  for (const draft of scratchDrafts.slice(0, 12)) {
+  for (const draft of scratchDrafts) {
     const title = draft.title?.trim() || '未命名草稿';
     items.push({
       id: `scratch:${draft.id}`,
@@ -323,7 +296,7 @@ function scoreItem(item: PaletteItem, tokens: readonly string[]): number {
     else if (title.includes(token)) tokenScore = Math.max(tokenScore, 64);
 
     if (seq && (seq === token || String(item.seqNo) === token)) {
-      tokenScore = Math.max(tokenScore, 84);
+      tokenScore = Math.max(tokenScore, seq === token ? 160 : 84);
     }
 
     if (subtitle.startsWith(token)) tokenScore = Math.max(tokenScore, 44);
@@ -347,6 +320,7 @@ function scoreItem(item: PaletteItem, tokens: readonly string[]): number {
     else if (title.includes(fullQuery)) score += 20;
   }
 
+  if (item.inProject) score += 4;
   if (item.featured) score += 6;
   if (item.boardState === 'needs_you') score += 8;
   else if (item.boardState === 'running') score += 5;
@@ -365,23 +339,15 @@ export function filterCommandPaletteItems(
     if (scope !== 'all') {
       return items.filter(item => item.scope === scope && !item.searchOnly);
     }
-    const counts: Record<string, number> = {};
-    const picked: PaletteItem[] = [];
-    const sortedFeatured = items
-      .filter(item => item.featured && !item.searchOnly)
-      .sort((a, b) => (a.featuredOrder ?? 99) - (b.featuredOrder ?? 99));
-
-    for (const item of sortedFeatured) {
-      const bucket = item.featuredLimitGroup;
-      if (bucket) {
-        const limit = FEATURED_GROUP_LIMITS[bucket];
-        const used = counts[bucket] ?? 0;
-        if (used >= limit) continue;
-        counts[bucket] = used + 1;
-      }
-      picked.push(item);
-    }
-    return picked;
+    // Keep a single page of suggestions. Every other target stays available by scope or search.
+    const available = items.filter(item => item.featured && !item.current && !item.searchOnly);
+    const boards = available.filter(item => item.scope === 'boards')
+      .sort((a, b) => Number(!!b.inProject) - Number(!!a.inProject) || Number(!!b.recent) - Number(!!a.recent))
+      .slice(0, 3);
+    const work = [...boards, ...available.filter(item => item.scope === 'projects')].slice(0, 4);
+    const actions = available.filter(item => item.scope === 'actions');
+    const shortcuts = work.length ? actions : [...actions, ...available.filter(item => item.scope === 'spaces')];
+    return [...work, ...shortcuts.slice(0, work.length ? 3 : 6)];
   }
 
   const scored: { item: PaletteItem; score: number; index: number }[] = [];
@@ -399,89 +365,6 @@ export function filterCommandPaletteItems(
   });
 
   return scored.map(entry => entry.item);
-}
-
-export function countPaletteScopes(
-  items: readonly PaletteItem[],
-  query: string,
-): Record<PaletteScope, number> {
-  const tokens = tokenizePaletteQuery(query);
-  const counts: Record<PaletteScope, number> = {
-    all: 0,
-    boards: 0,
-    projects: 0,
-    actions: 0,
-    spaces: 0,
-    settings: 0,
-  };
-
-  if (tokens.length === 0) {
-    for (const item of items) {
-      if (item.searchOnly) continue;
-      counts[item.scope] += 1;
-      counts.all += 1;
-    }
-    return counts;
-  }
-
-  for (const item of items) {
-    if (scoreItem(item, tokens) >= 0) {
-      counts[item.scope] += 1;
-      counts.all += 1;
-    }
-  }
-  return counts;
-}
-
-export type PaletteGroup = {
-  label: string;
-  items: { item: PaletteItem; flatIndex: number }[];
-};
-
-/** Preserve flat keyboard order while grouping adjacent or matching-category items cleanly. */
-export function groupPaletteResults(items: readonly PaletteItem[], preserveOrder: boolean): {
-  groups: PaletteGroup[];
-  flat: PaletteItem[];
-} {
-  if (preserveOrder) {
-    const groups: PaletteGroup[] = [];
-    const byLabel = new Map<string, PaletteItem[]>();
-    for (const item of items) {
-      const list = byLabel.get(item.group) ?? [];
-      if (list.length === 0) byLabel.set(item.group, list);
-      list.push(item);
-    }
-    const flat: PaletteItem[] = [];
-    for (const [label, list] of byLabel) {
-      const entries = list.map(item => {
-        const flatIndex = flat.length;
-        flat.push(item);
-        return { item, flatIndex };
-      });
-      groups.push({ label, items: entries });
-    }
-    return { groups, flat };
-  }
-
-  // Search mode: keep relevance order inside scope buckets so top hit stays first.
-  const groups: PaletteGroup[] = [];
-  const byLabel = new Map<string, PaletteItem[]>();
-  for (const item of items) {
-    const label = item.group.startsWith('系统设置 ·') ? '系统设置' : item.group.startsWith('能力中心 ·') ? '能力中心' : item.group;
-    const list = byLabel.get(label) ?? [];
-    if (list.length === 0) byLabel.set(label, list);
-    list.push(item);
-  }
-  const flat: PaletteItem[] = [];
-  for (const [label, list] of byLabel) {
-    const entries = list.map(item => {
-      const flatIndex = flat.length;
-      flat.push(item);
-      return { item, flatIndex };
-    });
-    groups.push({ label, items: entries });
-  }
-  return { groups, flat };
 }
 
 export type HighlightSegment = { text: string; match: boolean };

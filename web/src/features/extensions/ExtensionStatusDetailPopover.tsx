@@ -1,10 +1,8 @@
 /**
- * 统一的扩展状态详情弹层。
- *
- * 会话顶栏（`session.header`，向下右对齐展开）与底部状态栏（`status.chip`，向上左对齐展开）
- * 共用同一套焦点恢复、外点关闭与内置/声明式/沙箱视图分发逻辑，避免两处重复维护特判。
+ * 统一的扩展详情弹层（如底栏的实时指标）。
  */
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { StudioMetricsPanel } from '../usage/StudioMetricsPanel';
 import { restoreDismissedFocus } from '../../shared/lib/keyboard-navigation';
 import { PopoverSurface, resolveContentCanvasBounds } from '../../shared/ui/PopoverSurface';
@@ -20,9 +18,12 @@ import {
   type ExtensionViewWorkspace,
   type OpenTemporaryChatOptions,
 } from './ExtensionViewPanel';
+import './styles/extension-detail-popover.css';
 
 export type ExtensionStatusDetailPopoverProps = {
   placement: 'header' | 'statusbar';
+  topLayer?: boolean;
+  anchorRef?: RefObject<HTMLElement | null>;
   panel?: ExtensionUiItem;
   context: ExtensionSummaryContext;
   workspaces: ExtensionViewWorkspace[];
@@ -36,13 +37,15 @@ export type ExtensionStatusDetailPopoverProps = {
 function detailTitle(panel?: ExtensionUiItem, sessionId?: string): string {
   if (!panel) return '';
   if (panel.extensionId === 'builtin:studio-metrics') {
-    return sessionId?.startsWith('thread:') ? '线程统计' : '会话统计';
+    return sessionId?.startsWith('thread:') ? '线程指标' : '会话统计';
   }
   return panel.title || '';
 }
 
 export function ExtensionStatusDetailPopover({
   placement,
+  topLayer = false,
+  anchorRef,
   panel: current,
   context,
   workspaces,
@@ -66,15 +69,54 @@ export function ExtensionStatusDetailPopover({
     if (!panelId || !surface.current) return;
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const popover = surface.current;
-    const container = popover.closest(placement === 'header' ? 'header' : 'footer');
+    const container = topLayer
+      ? null
+      : popover.closest(placement === 'header' ? 'header' : 'footer');
+    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(panelId)
+      : panelId.replace(/"/g, '\\"');
     const findTrigger = () => {
+      if (topLayer) {
+        const matched = document.querySelector<HTMLElement>(`[data-extension-detail="${escaped}"]`);
+        if (matched && matched.getBoundingClientRect().width > 0) return matched;
+        if (anchorRef?.current && anchorRef.current.isConnected) return anchorRef.current;
+        if (returnFocus.current && returnFocus.current.isConnected) return returnFocus.current;
+        return null;
+      }
       if (returnFocus.current && container?.contains(returnFocus.current)) return returnFocus.current;
       if (!container) return null;
-      const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(panelId) : panelId.replace(/"/g, '\\"');
       return container.querySelector<HTMLElement>(`[data-extension-detail="${escaped}"]`);
     };
     const alignWithTrigger = () => {
       const trigger = findTrigger();
+      if (topLayer) {
+        const inset = 12;
+        const gap = 8;
+        const rect = trigger?.getBoundingClientRect();
+        const popoverWidth = popover.offsetWidth || 340;
+        if (placement === 'statusbar' || trigger?.closest('.studio-status-bar')) {
+          const leftAnchor = rect?.left ?? inset;
+          const left = Math.max(inset, Math.min(leftAnchor, window.innerWidth - popoverWidth - inset));
+          const bottom = rect ? Math.max(inset, window.innerHeight - rect.top + gap) : inset;
+          const availableHeight = rect ? Math.floor(rect.top - gap - inset) : window.innerHeight - inset * 2;
+          popover.style.left = `${left}px`;
+          popover.style.right = 'auto';
+          popover.style.top = 'auto';
+          popover.style.bottom = `${bottom}px`;
+          popover.style.maxHeight = `${Math.max(180, Math.min(560, availableHeight))}px`;
+          return;
+        }
+        const top = rect ? Math.round(rect.bottom + gap) : 48;
+        const rightOffset = rect ? Math.max(inset, window.innerWidth - rect.right) : inset;
+        const maxRight = Math.max(inset, window.innerWidth - popoverWidth - inset);
+        const availableHeight = Math.floor(window.innerHeight - top - inset);
+        popover.style.top = `${top}px`;
+        popover.style.bottom = 'auto';
+        popover.style.left = 'auto';
+        popover.style.right = `${Math.min(rightOffset, maxRight)}px`;
+        popover.style.maxHeight = `${Math.max(180, Math.min(560, availableHeight))}px`;
+        return;
+      }
       if (!container || !trigger || !container.contains(trigger)) return;
       const containerRect = container.getBoundingClientRect();
       const triggerRect = trigger.getBoundingClientRect();
@@ -115,19 +157,26 @@ export function ExtensionStatusDetailPopover({
       document.removeEventListener('focusin', dismiss);
       document.removeEventListener('keydown', escape);
     };
-  }, [panelId, placement, onClose, surface]);
+  }, [panelId, placement, topLayer, anchorRef, onClose, surface]);
 
   if (!panel) return null;
 
   const panelTitle = detailTitle(panel, context.sessionId);
+  const surfaceClassName = [
+    'studio-status-details',
+    placement === 'header' ? 'is-header-popover' : '',
+    placement === 'statusbar' ? 'is-status-popover' : '',
+    topLayer ? 'is-top-layer' : '',
+  ].filter(Boolean).join(' ');
 
-  return (
+  const popoverNode = (
     <PopoverSurface
       ref={surface}
+      topLayer={topLayer}
       role="dialog"
       aria-label={panelTitle}
       tabIndex={-1}
-      className={placement === 'header' ? 'studio-status-details is-header-popover' : 'studio-status-details'}
+      className={surfaceClassName}
       data-status-popover={phase}
       data-size={panel.size}
       heading={<><ExtensionStatusIcon item={panel} />{panelTitle}</>}
@@ -158,7 +207,7 @@ export function ExtensionStatusDetailPopover({
         <div className="studio-status-details-body">
           <ExtensionSlot
             {...context}
-            slot="status.detail"
+            slot="session.detail"
             selectedItemId={panel.id}
             presentation="page"
             showHeading={false}
@@ -168,4 +217,13 @@ export function ExtensionStatusDetailPopover({
       )}
     </PopoverSurface>
   );
+
+  if (topLayer && typeof document !== 'undefined') {
+    const portalTarget = anchorRef?.current?.closest('.spatial-shell')
+      ?? document.querySelector('.spatial-shell')
+      ?? document.body;
+    return createPortal(popoverNode, portalTarget);
+  }
+
+  return popoverNode;
 }

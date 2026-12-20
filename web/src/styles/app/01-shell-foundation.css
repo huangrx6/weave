@@ -157,7 +157,7 @@ isolation 建立独立层叠上下文。按钮、输入框和图标尺寸统一�
   background: var(--surface-chrome);
 }
 
-.icon-button { display: inline-grid; place-items: center; width: var(--icon-button); height: var(--icon-button); flex: none; padding: 0; border-radius: var(--radius-control); color: var(--icon); transition: background-color var(--transition-fast), color var(--transition-fast), opacity var(--motion-press); }
+.icon-button { display: inline-grid; place-items: center; width: var(--icon-button); height: var(--icon-button); flex: none; padding: 0; border-radius: var(--radius-control); color: var(--icon); transition: color var(--transition-fast), opacity var(--motion-press); }
 .icon-button > svg { transition: scale var(--motion-press); }
 .icon-button:enabled:active > svg { scale: .97; }
 /* 图标按钮的图标一律 sm：不再让各面板自己把盒子改成 24/29/32 或把图标改成 13/15。 */
@@ -180,9 +180,6 @@ isolation 建立独立层叠上下文。按钮、输入框和图标尺寸统一�
   width: 15px;
   height: 15px;
 }
-.icon-button:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
-.icon-button.is-active { color: var(--accent); background: var(--accent-soft); }
-.icon-button:disabled { color: var(--disabled-text); background: transparent; }
 .icon-button:focus-visible { outline: 1.5px solid var(--focus-color); outline-offset: -1.5px; }
 .text-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; padding: 2px 6px; border-radius: var(--radius-tag); color: var(--muted); font-size: inherit; line-height: 1.3; white-space: nowrap; transition: background var(--transition), color var(--transition); }
 .text-button:hover:not(:disabled) { background: var(--surface-soft); color: var(--text); }

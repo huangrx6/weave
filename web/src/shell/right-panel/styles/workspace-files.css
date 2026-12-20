@@ -36,7 +36,6 @@
 .explorer-search-row { display: flex; gap: var(--space-2); height: var(--control); }
 .explorer-search-row > .explorer-filter-toggle {
   width: var(--control); height: 100%;
-  background: var(--surface-soft); border: 1px solid var(--border);
 }
 .explorer-search {
   flex: 1; display: flex; align-items: center; gap: 5px; padding-inline: 8px 4px; min-width: 0;
@@ -52,7 +51,7 @@
 .explorer-flags button { display: grid; place-items: center; width: 23px; height: 23px; color: var(--muted); border-radius: var(--radius-tag); }
 .explorer-flags svg { width: var(--icon-sm); height: var(--icon-sm); }
 .explorer-flags button:hover { background: var(--surface-hover); color: var(--text); }
-.explorer-flags button[aria-pressed=true], .explorer-filter-toggle:is([aria-expanded=true], [data-filtered]) { background: var(--accent-soft); color: var(--accent); }
+.explorer-flags button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
 .explorer-filters { display: grid; gap: var(--space-1); padding-top: var(--space-2); }
 .explorer-filters label { display: flex; align-items: center; gap: var(--space-2); color: var(--muted); font-size: var(--text-caption); }
 .explorer-filters input { min-width: 0; flex: 1; height: 28px; font-size: var(--text-label); }
@@ -89,7 +88,7 @@
 .explorer-hit mark { background: var(--accent-soft); color: var(--text); box-shadow: inset 0 -1px var(--accent); }
 .explorer-hit mark:empty { display: inline-block; height: 1em; border-inline-start: 1px solid var(--accent); }
 
-.detail-dialog.comparison-file-picker { width: min(440px, 92vw); height: min(460px, 80vh); }
+.detail-dialog.comparison-file-picker { width: var(--dialog-picker-width); height: var(--dialog-picker-height); }
 .comparison-file-picker .detail-heading > div { min-width: 0; }
 .comparison-file-picker .detail-heading p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .comparison-file-search { flex: none; height: var(--control); }

@@ -306,7 +306,6 @@
 }
 
 .model-picker-quota-refresh:hover:not(:disabled) {
-  background: var(--surface-hover);
   color: var(--text);
 }
 

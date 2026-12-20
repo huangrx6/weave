@@ -820,7 +820,6 @@
 .model-stage-head-actions svg { width: var(--icon-sm); height: var(--icon-sm); flex: none; }
 .model-stage-head-actions .icon-button { color: var(--muted); }
 .model-stage-head-actions .icon-button:hover:not(:disabled) { color: var(--text); }
-.model-source-more[aria-expanded="true"] { background: var(--surface-hover); color: var(--text); }
 
 .model-stage-disabled {
   display: flex;
@@ -959,7 +958,6 @@
 .model-row-hover-actions .icon-button svg { width: var(--icon-sm); height: var(--icon-sm); }
 .model-row-hover-actions .resource-delete:hover:not(:disabled) {
   color: var(--error);
-  background: var(--error-soft);
 }
 .model-set-default-btn {
   color: var(--muted);
@@ -1108,7 +1106,7 @@
 }
 .model-settings .provider-discovery-option:not(:has(:disabled)):is(:hover, :focus-within) { background: var(--surface-hover); }
 .model-settings .provider-discovery-option.is-added { cursor: default; color: var(--muted); }
-.model-settings .provider-discovery-option input { width: var(--space-4); height: var(--space-4); flex: none; margin: 0; accent-color: var(--accent); }
+.model-settings .provider-discovery-option input { width: var(--space-4); height: var(--space-4); flex: none; margin: 0; accent-color: var(--control-fill); }
 .model-settings .provider-discovery-option > span { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
 .model-settings .provider-discovery-option strong { overflow: hidden; font: var(--font-label); text-overflow: ellipsis; white-space: nowrap; }
 .model-settings .provider-discovery-option code { overflow: hidden; color: var(--faint); font: var(--text-code)/var(--leading-normal) var(--mono); text-overflow: ellipsis; white-space: nowrap; }
@@ -1116,7 +1114,7 @@
 .model-settings-empty { color: var(--muted); font: var(--font-description); padding-block: var(--space-2); }
 
 /* Action Menu */
-.action-menu.model-source-menu { width: 160px; max-width: calc(100vw - var(--space-4)); }
+.action-menu.model-source-menu { min-width: 140px; max-width: calc(100vw - var(--space-4)); }
 .model-source-menu > button[role="menuitem"] {
   justify-content: space-between;
   min-height: var(--settings-control-height);
@@ -1176,12 +1174,12 @@
   vertical-align: middle;
 }
 .detail-dialog.enabled-models-dialog {
-  width: min(740px, calc(100vw - 32px));
-  height: min(620px, 82dvh);
-  max-height: calc(100dvh - 32px);
+  width: var(--dialog-editor-width);
+  height: var(--dialog-editor-height);
+  max-height: var(--dialog-room-height);
   background: var(--dialog-surface);
 }
-.detail-dialog.enabled-models-dialog.is-compact { height: min(440px, 82dvh); }
+.detail-dialog.enabled-models-dialog.is-compact { width: var(--dialog-picker-width); height: var(--dialog-picker-height); }
 .enabled-models-title { display: inline-flex; align-items: center; }
 .enabled-models-toolbar {
   display: flex;
@@ -1235,7 +1233,7 @@
 .enabled-models-actions svg,
 .model-directory-pages svg { width: var(--icon-sm); height: var(--icon-sm); }
 .enabled-models-actions .icon-button { color: var(--faint); }
-.enabled-models-actions .icon-button:hover:not(:disabled) { color: var(--error); background: var(--error-soft); }
+.enabled-models-actions .icon-button:hover:not(:disabled) { color: var(--error); }
 .enabled-model-default {
   display: inline-flex;
   align-items: center;

@@ -163,8 +163,7 @@
   color: var(--text);
 }
 .pcal-spotlight-hero:hover strong { color: var(--accent); }
-.pcal-next .icon-button { color: var(--accent); background: var(--accent-soft); }
-.pcal-next .icon-button:hover { background: var(--accent-soft-border); }
+.pcal-next .icon-button { color: var(--accent); }
 
 /* Active Plans Quick Legend */
 .pcal-legend-head {

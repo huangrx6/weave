@@ -2,7 +2,7 @@
 import { InlineRename } from '../../shared/ui/InlineRename';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Archive, Copy, GitFork, ListChecks, MoreHorizontal, Pencil, Pin, PinOff, MessageCirclePlus, Trash2, Undo2 } from 'lucide-react';
+import { Archive, MoreHorizontal, Pin, PinOff, MessageCirclePlus, Undo2 } from 'lucide-react';
 import { SettingsDialog } from '../../shared/settings/SettingsDialog';
 import { errorText } from '../../shared/lib/error-text';
 import { useSurfaceActive } from '../../shared/lib/surface-visibility';
@@ -98,7 +98,7 @@ export function SidebarActions({ kind, id, name, pinned, archived, sessionCount,
     rememberFocus(button);
     initialMenuFocus.current = focus;
     const rect = button.getBoundingClientRect();
-    setPosition({ left: Math.max(8, Math.min(rect.left, window.innerWidth - 208)), top: rect.bottom + 5 });
+    setPosition({ left: Math.max(8, rect.left), top: rect.bottom + 5 });
   }
 
   // Support right-click context menu dispatched on the parent row shell.
@@ -111,7 +111,7 @@ export function SidebarActions({ kind, id, name, pinned, archived, sessionCount,
       rememberFocus(trigger.current);
       initialMenuFocus.current = 'first';
       setPosition({
-        left: Math.max(8, Math.min(detail.x, window.innerWidth - 208)),
+        left: Math.max(8, detail.x),
         top: Math.max(8, detail.y),
       });
     };
@@ -235,14 +235,14 @@ export function SidebarActions({ kind, id, name, pinned, archived, sessionCount,
         items[next]?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
       }
     }}>
-      {onInspect && <button role="menuitem" tabIndex={-1} onClick={() => { dismissMenu(); onInspect(); }}><ListChecks />查看会话详情</button>}
-      {kind === 'session' && <button role="menuitem" tabIndex={-1} onClick={() => void run('pin')}><Pin />{pinLabel}</button>}
-      <button role="menuitem" tabIndex={-1} onClick={() => { returnFocus.current?.focus({ preventScroll: true }); setPosition(null); setValue(name); setError(null); setRenaming(true); }}><Pencil />{kind === 'workspace' ? '重命名工作区' : '重命名'}</button>
-      {kind === 'workspace' ? <button role="menuitem" tabIndex={-1} onClick={() => confirm('remove')}><Trash2 />永久删除工作区</button> : <>
-        <button role="menuitem" tabIndex={-1} onClick={() => void run('fork')}><GitFork />分叉会话</button>
-        <button role="menuitem" tabIndex={-1} onClick={() => void run('archive')}>{archived ? <Undo2 /> : <Archive />}{archiveLabel}</button>
-        <button role="menuitem" tabIndex={-1} className="is-danger" onClick={() => confirm('remove')}><Trash2 />永久删除会话</button>
-        <button role="menuitem" tabIndex={-1} onClick={() => { dismissMenu(); void navigator.clipboard.writeText(id).catch(() => setError('复制失败，请重试')); }}><Copy />复制 SessionId</button>
+      {onInspect && <button role="menuitem" tabIndex={-1} onClick={() => { dismissMenu(); onInspect(); }}>查看会话详情</button>}
+      {kind === 'session' && <button role="menuitem" tabIndex={-1} onClick={() => void run('pin')}>{pinLabel}</button>}
+      <button role="menuitem" tabIndex={-1} onClick={() => { returnFocus.current?.focus({ preventScroll: true }); setPosition(null); setValue(name); setError(null); setRenaming(true); }}>{kind === 'workspace' ? '重命名工作区' : '重命名'}</button>
+      {kind === 'workspace' ? <button role="menuitem" tabIndex={-1} className="is-danger" onClick={() => confirm('remove')}>永久删除工作区</button> : <>
+        <button role="menuitem" tabIndex={-1} onClick={() => void run('fork')}>分叉会话</button>
+        <button role="menuitem" tabIndex={-1} onClick={() => void run('archive')}>{archiveLabel}</button>
+        <button role="menuitem" tabIndex={-1} className="is-danger" onClick={() => confirm('remove')}>永久删除会话</button>
+        <button role="menuitem" tabIndex={-1} onClick={() => { dismissMenu(); void navigator.clipboard.writeText(id).catch(() => setError('复制失败，请重试')); }}>复制 SessionId</button>
       </>}
     </div>, document.body)}
     {renaming && <InlineRename label={kind === 'workspace' ? '重命名工作区' : '重命名会话'} value={value}

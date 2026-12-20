@@ -30,7 +30,7 @@ export function ExtensionAppearancePicker({ panel, label, onChange }: {
   const packageIcon = statusIconDataUrl(panel);
   const packageSelected = Boolean(statusIconDataUrl(panel, override));
   const colorLabel = packageSelected ? '插件原色' : colorLabels[appearance.color];
-  const detailView = panel.slot === 'tool.view' || panel.slot === 'status.detail';
+  const detailView = panel.slot === 'tool.view' || panel.slot === 'session.detail';
   const action = detailView ? '视图图标与配色' : '图标与配色';
 
   const presets = useMemo<IconBadgePreset[]>(
@@ -101,7 +101,7 @@ export function ExtensionAppearancePicker({ panel, label, onChange }: {
         />
         <div className="extension-appearance-preview">
           <span>
-            <small>状态栏预览</small>
+            <small>图标预览</small>
             <ExtensionStatusIcon item={panel} />
             <strong>{panel.title}</strong>
           </span>

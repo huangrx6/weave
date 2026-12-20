@@ -1,8 +1,13 @@
-import { PanelOutlet, usePanelNavigation } from '../../shared/ui/PanelDock';
-import { FolderTree, MessageSquare, SquarePen } from 'lucide-react';
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { controlCatalog, openControlCenter } from './control-catalog';
+import { ControlCenter } from './ControlCenter';
+import { useApplications, DestinationPicker } from './ApplicationViews';
+import { appendThreadReference } from '../../features/team/thread-references';
+import { appendTemporaryReference } from '../../features/temporary-chat/temporary-chat-store';
+import { canLeavePanels, PanelOutlet, usePanelNavigation } from '../../shared/ui/PanelDock';
+import { FolderTree, MessageSquare, SlidersHorizontal, SquarePen } from 'lucide-react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import type { PiWorkspace } from '../layout/app-types';
-import { ToolPanelAnchor } from '../layout/ToolPanelLauncher';
+import { useFloatingWorkspacePrefs, useToolWindowHostState } from '../hooks/useToolHost';
 import type { TeamBot, TeamRoute, TeamThread, TeamThreadCreateInput } from '../../types/team';
 import type { SettingsTab, SidebarSection } from '../layout/app-shell-config';
 import { hostsMenu, mobileMenu, pluginMenu, settingsPages } from '../layout/app-shell-config';
@@ -30,10 +35,15 @@ import {
 import { groupProjects, shortPath, type ProjectFilter } from './boards';
 import { cancelStudioPageTransition, changeStudioPage } from '../../shared/lib/studio-transition';
 import { invalidateSubagentProfiles } from '../../features/subagents/useSubagentProfiles';
-import { BoardViews, SpatialHeader } from './SpatialHeader';
+import { BoardViews, SpatialHeader, SpatialHeaderSlotsProvider } from './SpatialHeader';
 import { ProjectNavigation, StudioSidebar } from './StudioSidebar';
+import { AgentBrowserPreview } from './AgentBrowserPreview';
+import { RightWorkbench } from './RightWorkbench';
+import type { ExtensionSummaryContext } from '../../features/extensions/ExtensionSummaries';
+import type { ExtensionPlacement } from '../../shared/lib/preferences';
 import { ScratchpadNavigation } from './Scratchpad';
-import { DesktopFoldersView, projectCovers } from './DesktopFoldersView';
+import type { ProjectCover } from './project-covers';
+import { DesktopFoldersView } from './DesktopFoldersView';
 import { ProjectGalleryView } from './ProjectGalleryView';
 import { SpatialQuickDrawer, type LocationLink, type SwitchMode } from './SpatialQuickDrawer';
 import { CapabilitiesHub, CapabilitiesNavigation, capabilityNavigation, type CapabilityPages } from './CapabilitiesHub';
@@ -50,6 +60,9 @@ type SpatialStudioShellProps = {
   workspaces: PiWorkspace[];
   loadingProjects?: boolean;
   onAddProject: () => void;
+  covers: ReadonlyMap<string, ProjectCover>;
+  onEditCover: (ws: PiWorkspace) => void;
+  onDropFolder: (file: File) => void;
   onRemoveProject?: (cwd: string) => Promise<void>;
   onReloadProjects: () => void;
   onOpenSettings: (page?: SettingsTab) => void;
@@ -66,18 +79,23 @@ type SpatialStudioShellProps = {
   onNewScratchpad: () => void;
   theme?: ThemePreference;
   onThemeChange?: (theme: ThemePreference) => void;
-  onToggleToolWindow?: () => void;
-  onOpenTerminal?: () => void;
-  onOpenBrowser?: () => void;
+  toolKey: string;
   onOpenUpdateDialog?: () => void;
   updateEntry: ReactNode;
+  headerGlobalActions?: ReactNode;
+  workspaceStatus?: ReactNode;
+  toolsExtensions?: ExtensionSummaryContext;
+  placements: Record<string, ExtensionPlacement>;
+  activeWorkspaceCwd?: string;
+  onOpenRemoteControl?: () => void;
+  onOpenPluginsHub?: () => void;
   settingsLinks: LocationLink[];
   renderSettingsNavigation: () => ReactNode;
   scratchHistoryList: ReactNode;
   scratchHistory: { active?: string | null; items: readonly { id: string; title?: string | null }[]; open: (id: string) => void };
   children: ReactNode;
   capabilityPages: CapabilityPages;
-  renderPluginsHub: () => ReactNode;
+  renderPluginsHub: (launch: (id: string) => boolean) => ReactNode;
   renderPlans: () => ReactNode;
   renderHosts: () => ReactNode;
   renderMobile: () => ReactNode;
@@ -89,10 +107,10 @@ function pageSection(route: Page): SidebarSection {
 }
 
 export function SpatialStudioShell({
-  workspaces, loadingProjects, onAddProject, onRemoveProject, onReloadProjects, onOpenSettings, section, requestedProject, settingsOpen, shortcuts,
+  workspaces, covers, onEditCover, loadingProjects, onAddProject, onDropFolder, onRemoveProject, onReloadProjects, onOpenSettings, section, requestedProject, settingsOpen, shortcuts,
   onWorkspaceChange, onSectionChange, onTeamRoute, onLocationChange, onCloseSettings, onCloseScratchpad, onNewScratchpad,
-  theme, onThemeChange, onToggleToolWindow, onOpenTerminal, onOpenBrowser, onOpenUpdateDialog,
-  updateEntry, settingsLinks, renderSettingsNavigation, scratchHistory, scratchHistoryList, capabilityPages, renderPluginsHub, renderPlans, renderHosts, renderMobile, children,
+  theme, onThemeChange, toolKey, onOpenUpdateDialog,
+  updateEntry, headerGlobalActions, workspaceStatus, toolsExtensions, placements, activeWorkspaceCwd, onOpenRemoteControl, onOpenPluginsHub, settingsLinks, renderSettingsNavigation, scratchHistory, scratchHistoryList, capabilityPages, renderPluginsHub, renderPlans, renderHosts, renderMobile, children,
 }: SpatialStudioShellProps) {
   const [route, setRoute] = useState<Page>(() => {
     const saved = readSpatialRoute();
@@ -110,32 +128,88 @@ export function SpatialStudioShell({
   const projectGroups = useMemo(() => showProjects
     ? groupProjects(workspaces, threads)
     : { all: [], needs_you: [], running: [] }, [showProjects, workspaces, threads]);
-  const covers = useMemo(() => projectCovers(projectGroups.all), [projectGroups.all]);
   const [bots, setBots] = useState<TeamBot[]>([]);
   const [needsYouCount, setNeedsYouCount] = useState(0);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [fileRoot, setFileRoot] = useState<string>();
   const [fileRequest, setFileRequest] = useState<{ cwd: string; path: string }>();
-  const { activate: activatePanel, activeLabel, dismissActive } = usePanelNavigation();
-  const toggleFiles = useCallback(() => {
-    if (!filesOpen) setFilesOpen(true);
-    else if (activeLabel !== '项目文件') activatePanel('项目文件');
-    else dismissActive?.();
-  }, [activatePanel, activeLabel, dismissActive, filesOpen]);
-  const [needsYouOpen, setNeedsYouOpen] = useState(false);
-  const needsYouActive = needsYouOpen && activeLabel === '待处理事项';
-  const toggleNeedsYou = useCallback(() => {
-    if (needsYouActive) dismissActive?.();
-    else if (needsYouOpen) activatePanel('待处理事项');
-    else setNeedsYouOpen(true);
-  }, [activatePanel, dismissActive, needsYouActive, needsYouOpen]);
+  const {
+    open: workbenchOpen,
+    setOpen: setWorkbenchOpen,
+    activeTabId, activateTab,
+    activate: activatePanel,
+    activeLabel,
+    entries: panelEntries,
+    dismissActive,
+  } = usePanelNavigation();
   const [focusComposer, setFocusComposer] = useState(false);
   const [error, setError] = useState('');
   const drafts = useRef(new Map<string, string>());
   const scratchpad = section === 'temporary' && !settingsOpen;
   const location: SpatialLocation = settingsOpen ? { level: 'settings' } : scratchpad ? { level: 'scratchpad' } : route;
+  const apps = useApplications(toolKey);
+  const prefs = useFloatingWorkspacePrefs();
+  const inChat = location.level === 'board' || location.level === 'scratchpad';
+  const toolsAllowed = prefs.enabled && inChat;
+  useEffect(() => {
+    const open = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (!toolsAllowed || !apps.launch(id, true)) return;
+      event.preventDefault();
+      if (toolsAllowed) activateTab?.('app:' + id);
+    };
+    window.addEventListener('weave:open-application', open);
+    return () => window.removeEventListener('weave:open-application', open);
+  }, [apps, toolsAllowed, activateTab]);
+  const pageKey = location.level === 'board' ? 'board:' + location.threadId
+    : scratchpad ? toolKey : location.level === 'project' ? 'project:' + location.cwd : location.level;
+  const previousPage = useRef(pageKey);
+  const remembered = useRef(new Map<string, string>());
+  useLayoutEffect(() => {
+    if (pageKey === previousPage.current) return;
+    if (workbenchOpen && activeTabId && /^(tool|app):/.test(activeTabId)) remembered.current.set(previousPage.current, activeTabId);
+    else remembered.current.delete(previousPage.current);
+    previousPage.current = pageKey;
+    setFilesOpen(false);
+    setFileRoot(undefined);
+    setFileRequest(undefined);
+    const resume = toolsAllowed && remembered.current.get(pageKey);
+    if (resume) activateTab?.(resume);
+    else setWorkbenchOpen?.(false);
+  }, [pageKey, toolsAllowed, workbenchOpen, activeTabId, activateTab, setWorkbenchOpen]);
+  const beforeLeave = useCallback(() => canLeavePanels(panelEntries), [panelEntries]);
+  const toolHostState = useToolWindowHostState();
+  const activeToolGroup = useMemo(() => {
+    if (!toolHostState) return undefined;
+    return toolHostState.groups.find(group => group.context.key === toolHostState.key);
+  }, [toolHostState]);
+  const toolTabCount = (activeToolGroup?.tabs.length ?? 0) + apps.tabs.filter(id => apps.items.some(item => item.id === id)).length;
+  const toolsFallbackCwd = activeToolGroup?.context.cwd || ('cwd' in route ? route.cwd : '') || lastBoardRoute?.cwd || workspaces[0]?.cwd || '';
+  const toggleFiles = useCallback(() => {
+    if (!filesOpen) {
+      setFileRoot(undefined);
+      setFilesOpen(true);
+      return;
+    }
+    if (!workbenchOpen || activeLabel !== '项目文件') {
+      activatePanel('项目文件');
+      return;
+    }
+    const isLastTab = panelEntries.length <= 1 && toolTabCount === 0;
+    dismissActive?.();
+    if (isLastTab) setWorkbenchOpen?.(false);
+  }, [activatePanel, activeLabel, dismissActive, filesOpen, panelEntries.length, setWorkbenchOpen, toolTabCount, workbenchOpen]);
+  const [needsYouOpen, setNeedsYouOpen] = useState(false);
+  const needsYouActive = needsYouOpen;
+  const toggleNeedsYou = useCallback(() => setNeedsYouOpen(value => !value), []);
+  const handleToggleWorkbench = useCallback(() => {
+    if (!toolsAllowed) return;
+    void changeStudioPage('panel', () => setWorkbenchOpen?.(!workbenchOpen));
+  }, [toolsAllowed, workbenchOpen, setWorkbenchOpen]);
   const historyRef = useRef<SpatialHistoryState>({ entries: [location], index: 0 });
   const steppingHistoryRef = useRef(false);
   const [historyNav, setHistoryNav] = useState({ canBack: false, canForward: false });
+  const [controlCenterOpen, setControlCenterOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
       return localStorage.getItem('studio.sidebar.v6.closed') === 'true';
@@ -143,6 +217,12 @@ export function SpatialStudioShell({
       return false;
     }
   });
+  const activeBoard = route.level === 'board' ? threads.find(t => t.id === route.threadId) : undefined;
+  const hasSidebar = !(location.level === 'board' && activeBoard?.kind === 'race_group');
+  const toggleLeftSidebar = useCallback(() => {
+    if (!hasSidebar) return;
+    void changeStudioPage('rail', () => setSidebarCollapsed(closed => !closed));
+  }, [hasSidebar]);
   const syncHistoryNav = useCallback((state: SpatialHistoryState) => {
     setHistoryNav({
       canBack: state.index > 0,
@@ -198,12 +278,16 @@ export function SpatialStudioShell({
   }, [onSectionChange, onTeamRoute, onWorkspaceChange]);
 
   // Global navigation remains available while settings has an unsaved draft.
-  const visit = useCallback(async (next: SpatialRoute) => {
-    const go = () => navigate(next);
+  const visit = useCallback(async (next: SpatialRoute, onAccepted?: () => void) => {
+    const sameBoard = next.level === 'board' && location.level === 'board' && next.threadId === location.threadId;
+    if (!settingsOpen && !sameBoard && !await beforeLeave()) return;
+    const go = () => { onAccepted?.(); navigate(next); };
     if (settingsOpen) await onCloseSettings({ restoreFocus: false, navigate: go });
     else await changeStudioPage('workspace', go);
-  }, [settingsOpen, onCloseSettings, navigate]);
-  const visitSettings = useCallback(() => { onOpenSettings(); }, [onOpenSettings]);
+  }, [settingsOpen, onCloseSettings, navigate, beforeLeave, pageKey]);
+  const visitSettings = useCallback(async () => { if (!await beforeLeave()) return;
+    onOpenSettings();
+  }, [beforeLeave, onOpenSettings]);
 
   const applyLocation = useCallback((target: SpatialLocation) => {
     if (target.level === 'settings') {
@@ -216,12 +300,16 @@ export function SpatialStudioShell({
   const stepHistory = useCallback((delta: -1 | 1) => {
     const { next, state } = stepSpatialHistory(historyRef.current, delta);
     if (!next) return false;
-    historyRef.current = state;
-    syncHistoryNav(state);
-    steppingHistoryRef.current = true;
-    applyLocation(next);
+    const accept = () => {
+      historyRef.current = state;
+      syncHistoryNav(state);
+      steppingHistoryRef.current = true;
+    };
+    if (next.level === 'settings') {
+      void beforeLeave().then(ok => { if (ok) { accept(); onOpenSettings(); } });
+    } else void visit(next, accept);
     return true;
-  }, [applyLocation, syncHistoryNav]);
+  }, [beforeLeave, onOpenSettings, visit, syncHistoryNav]);
 
   const returnFromCapabilities = useCallback(() => {
     if (lastBoardRoute) {
@@ -238,13 +326,13 @@ export function SpatialStudioShell({
     if (!escapeBack) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || isComposingKey(event)) return;
-      if (document.querySelector('dialog[open], .pi-side-drawer, [popover="auto"]:popover-open, [data-status-popover="open"]')) return;
+      if (workbenchOpen || document.querySelector('dialog[open], [popover="auto"]:popover-open, [data-status-popover="open"]')) return;
       event.preventDefault();
       void escapeBack();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [escapeBack]);
+  }, [escapeBack, workbenchOpen]);
 
   useEffect(() => {
     const manageAgents = () => {
@@ -322,6 +410,12 @@ export function SpatialStudioShell({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || isComposingKey(e)) return;
       if (document.querySelector('dialog[open]:not(.spatial-drawer)')) return;
+      if (!settingsOpen && matchesShortcut(e, shortcuts.settings)) {
+        e.preventDefault();
+        e.stopPropagation();
+        void visitSettings();
+        return;
+      }
       const targetEl = e.target as HTMLElement | null;
       const inEditable = Boolean(targetEl?.closest?.('input, textarea, [contenteditable="true"], .xterm, .monaco-editor'));
       const historyBack = !inEditable && (
@@ -339,21 +433,34 @@ export function SpatialStudioShell({
         }
         return;
       }
-      const drawer = matchesShortcut(e, shortcuts.toggleSidebar);
       const scratch = matchesShortcut(e, shortcuts.scratchpad);
-      if (!scratchpad && !settingsOpen && 'cwd' in route && matchesShortcut(e, shortcuts.togglePanel)) {
+      if (matchesShortcut(e, shortcuts.toggleLeftSidebar)) {
+        if ((e.target as Element)?.closest?.('.xterm')) return;
         e.preventDefault();
-        toggleFiles();
+        setSwitcher(null);
+        toggleLeftSidebar();
+        return;
+      }
+      if (!toolsAllowed && [shortcuts.newToolTerminal, shortcuts.openBrowser, shortcuts.openTerminal].some(key => key && matchesShortcut(e, key))) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (matchesShortcut(e, shortcuts.toggleToolWindow)) {
+        if ((e.target as Element)?.closest?.('.xterm')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setSwitcher(null);
+        handleToggleWorkbench();
         return;
       }
       const search = matchesShortcut(e, shortcuts.palette);
       const create = !settingsOpen && matchesShortcut(e, shortcuts.newChat);
-      if (!search && !drawer && !scratch && !create) return;
+      if (!search && !scratch && !create) return;
       if (search && (e.target as Element)?.closest?.('.xterm')) return;
       e.preventDefault();
-      if (search || drawer) {
-        const mode = search ? 'search' : 'drawer';
-        setSwitcher(previous => previous === mode ? null : mode);
+      if (search) {
+        setSwitcher(previous => previous === 'search' ? null : 'search');
       } else if (scratch) {
         setSwitcher(null);
         void visit({ level: 'scratchpad' });
@@ -366,38 +473,29 @@ export function SpatialStudioShell({
       } else if (route.level === 'board') {
         setSwitcher(null);
         setFocusComposer(true);
-        navigate({ level: 'project', cwd: route.cwd });
+        void visit({ level: 'project', cwd: route.cwd });
       } else setSwitcher('projects');
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [settingsOpen, scratchpad, route, navigate, visit, onNewScratchpad, shortcuts, toggleFiles, stepHistory]);
+  }, [settingsOpen, scratchpad, route, navigate, visit, onNewScratchpad, shortcuts, toggleLeftSidebar, handleToggleWorkbench, stepHistory, toolsAllowed, visitSettings]);
 
   const handleTeamRouteBridge = (next: TeamRoute) => {
-    if (next.view === 'thread') navigate({ level: 'board', cwd: next.cwd, threadId: next.threadId, tab: next.tab || 'board' });
+    if (next.view === 'thread') void visit({ level: 'board', cwd: next.cwd, threadId: next.threadId, tab: next.tab || 'board' });
     else if (next.view === 'members') {
       onOpenSettings(next.subview === 'templates' ? 'agent-templates' : 'agent-roles');
-    } else if (next.cwd) navigate({ level: 'project', cwd: next.cwd });
-    else navigate({ level: 'desktop' });
+    } else if (next.cwd) void visit({ level: 'project', cwd: next.cwd });
+    else void visit({ level: 'desktop' });
   };
 
   const projectName = 'cwd' in route ? workspaces.find(ws => ws.cwd === route.cwd)?.name : undefined;
-  const activeBoard = route.level === 'board' ? threads.find(t => t.id === route.threadId) : undefined;
-  const recentBoardThread = lastBoardRoute ? threads.find(t => t.id === lastBoardRoute.threadId) : undefined;
-  const recentBoard = lastBoardRoute
-    && (loadingBoards || Boolean(recentBoardThread))
-    && !(location.level === 'board' && location.threadId === lastBoardRoute.threadId)
-    ? {
-        route: lastBoardRoute,
-        title: recentBoardThread?.title || '最近会话',
-        project: workspaces.find(ws => ws.cwd === lastBoardRoute.cwd)?.name || shortPath(lastBoardRoute.cwd),
-        running: recentBoardThread?.displayState === 'running',
-      }
-    : undefined;
   const teamProps = { onNavigate: handleTeamRouteBridge, workspaces, loadingProjects, onReloadProjects, onOpenSettings };
   const navigation = route.level === 'capabilities' ? capabilityNavigation(
     route.tab, capabilityPages,
     tab => navigate({ level: 'capabilities', tab }),
+    // An empty dock has nothing to confirm. Start navigation synchronously
+    // so a second click or a rail toggle in the same frame can supersede it.
+    panelEntries.length ? beforeLeave : undefined,
   ) : [];
   function locationLinks(): LocationLink[] {
     if (location.level === 'settings') return settingsLinks;
@@ -414,16 +512,16 @@ export function SpatialStudioShell({
     : location.level === 'project' ? projectName || shortPath(location.cwd)
     : location.level === 'desktop' ? '项目'
     : locationLinks().find(item => item.active)?.label || (location.level === 'scratchpad' ? '临时对话' : '设置');
-  const fileTrigger = <button type="button" aria-label="项目文件" title={'项目文件 ' + formatShortcut(shortcuts.togglePanel)}
+  const fileTrigger = <button type="button" aria-label="项目文件" title="项目文件"
     className="window-nav-btn spatial-file-trigger" onClick={toggleFiles}
-    aria-pressed={filesOpen && activeLabel === '项目文件'} aria-controls="spatial-files">
+    aria-pressed={workbenchOpen && filesOpen && activeLabel === '项目文件'} aria-controls="spatial-files">
     <FolderTree size={16} />
   </button>;
 
   function openProject(cwd: string) {
     if (route.level === 'project' && route.cwd === cwd) return;
     setFocusComposer(false);
-    void changeStudioPage('project', () => navigate({ level: 'project', cwd }));
+    void visit({ level: 'project', cwd });
   }
 
   function sidebarContent(): Pick<ComponentProps<typeof StudioSidebar>, 'name' | 'children'> | null {
@@ -446,7 +544,7 @@ export function SpatialStudioShell({
       case 'board':
         if (activeBoard?.kind === 'race_group') return null;
         return { name: 'thread', children: <BoardViews route={location} board={activeBoard}
-          onNavigate={next => void changeStudioPage('project', () => navigate(next))} /> };
+          onNavigate={next => void visit(next)} /> };
       case 'scratchpad':
         return { name: 'scratch', children: <ScratchpadNavigation onNew={onNewScratchpad} history={scratchHistoryList} /> };
       case 'capabilities':
@@ -490,34 +588,6 @@ export function SpatialStudioShell({
       }
     };
 
-    const continueItems: PaletteActionEntry[] = [];
-    if (recentBoard) {
-      continueItems.push({
-        id: 'continue:recent-board',
-        group: '继续工作',
-        title: `继续画板：${recentBoard.title}`,
-        subtitle: recentBoard.project,
-        badge: recentBoard.running ? '运行中' : '最近打开',
-        badgeTone: recentBoard.running ? 'running' : undefined,
-        iconKey: 'continue-board',
-        keywords: [recentBoard.title, recentBoard.project, '继续', '最近', 'resume', 'recent'],
-        select: () => void visit(recentBoard.route),
-      });
-    }
-    if (needsYouCount > 0) {
-      continueItems.push({
-        id: 'continue:needs-you',
-        group: '继续工作',
-        title: '查看待处理事项',
-        subtitle: '审批、回答或处理中断的画板任务',
-        badge: `${needsYouCount} 项`,
-        badgeTone: 'needs_you',
-        iconKey: 'inbox',
-        keywords: ['待处理', '收件箱', '审批', '阻塞', 'inbox', 'attention', 'needs'],
-        select: toggleNeedsYou,
-      });
-    }
-
     const contextActions: PaletteActionEntry[] = [];
     if (location.level === 'board') {
       const currentTab = location.tab || 'board';
@@ -545,7 +615,6 @@ export function SpatialStudioShell({
         group: '当前画板',
         title: filesOpen ? '收起项目文件面板' : '打开项目文件面板',
         subtitle: projectName || shortPath(location.cwd),
-        shortcut: formatShortcut(shortcuts.togglePanel),
         iconKey: 'files',
         keywords: ['文件', '目录', '代码', '侧栏', 'files', 'explorer', 'tree'],
         select: toggleFiles,
@@ -564,7 +633,7 @@ export function SpatialStudioShell({
       contextActions.push({
         id: 'context:new-board',
         group: '当前项目',
-        title: '在当前项目新建画板',
+        title: '新建画板',
         subtitle: projectName || shortPath(location.cwd),
         shortcut: formatShortcut(shortcuts.newChat),
         iconKey: 'add-project',
@@ -578,7 +647,6 @@ export function SpatialStudioShell({
         group: '当前项目',
         title: filesOpen ? '收起项目文件面板' : '打开项目文件面板',
         subtitle: projectName || shortPath(location.cwd),
-        shortcut: formatShortcut(shortcuts.togglePanel),
         iconKey: 'files',
         keywords: ['文件', '目录', 'files', 'tree'],
         select: toggleFiles,
@@ -593,7 +661,7 @@ export function SpatialStudioShell({
         subtitle: '选择本地文件夹或远程工作区',
         iconKey: 'add-project',
         featured: true,
-        keywords: ['添加', '新增', '打开', '文件夹', '项目', '工作区', 'add', 'open', 'project', 'folder', 'workspace'],
+        keywords: ['添加', '新增', '新建项目', '打开项目', '打开', '文件夹', '项目', '工作区', 'add', 'open', 'project', 'folder', 'workspace'],
         select: onAddProject,
       },
       {
@@ -609,68 +677,51 @@ export function SpatialStudioShell({
       },
     ];
 
-    if (needsYouCount === 0) {
-      globalActions.push({
-        id: 'action:needs-you',
-        group: '快捷操作',
-        title: '打开待处理事项',
-        subtitle: '查看等待审批或回复的画板任务',
-        iconKey: 'inbox',
-        keywords: ['待处理', '收件箱', '审批', 'inbox', 'attention'],
-        select: toggleNeedsYou,
-      });
-    }
+    globalActions.unshift({
+      id: 'action:needs-you',
+      group: '快捷操作',
+      title: '打开收件箱',
+      badge: needsYouCount ? `${needsYouCount} 项待处理` : undefined,
+      badgeTone: 'needs_you',
+      featured: needsYouCount > 0,
+      iconKey: 'inbox',
+      keywords: ['待处理', '收件箱', '审批', '回复', '阻塞', 'inbox', 'attention', 'needs'],
+      select: toggleNeedsYou,
+    });
 
-    if (onOpenTerminal) {
-      globalActions.push({
-        id: 'action:open-terminal',
-        group: '快捷操作',
-        title: '打开终端',
-        subtitle: '优先复用当前项目工作目录',
-        shortcut: formatShortcut(shortcuts.openTerminal),
-        iconKey: 'terminal',
-        featured: true,
-        keywords: ['终端', '命令行', 'shell', 'zsh', 'terminal', 'cli'],
-        select: onOpenTerminal,
-      });
-    }
+    globalActions.push({
+      id: 'action:control-center', group: '快捷操作', title: '控制中心', subtitle: '内置工具、应用与服务',
+      iconKey: 'plugins', keywords: ['control center', '工具面板'], select: () => openControlCenter(),
+    });
+    for (const entry of controlCatalog(apps.snapshot.items, prefs.enabled)) globalActions.push({
+      id: 'control:' + entry.id, group: '控制中心', title: entry.title,
+      subtitle: entry.kind === 'service' ? '在控制中心管理' : apps.windows.includes(entry.id) ? '切换到窗口' : '独立打开',
+      iconKey: entry.id === 'terminal' ? 'terminal' : entry.id === 'browser' ? 'browser' : 'plugins',
+      keywords: entry.keywords,
+      select: () => entry.kind === 'service' ? openControlCenter(entry.id) : apps.launch(entry.id),
+    });
 
-    if (onOpenBrowser) {
-      globalActions.push({
-        id: 'action:open-browser',
-        group: '快捷操作',
-        title: '新建浏览器标签页',
-        subtitle: '在内置工具面板中打开浏览器',
-        shortcut: formatShortcut(shortcuts.openBrowser),
-        iconKey: 'browser',
-        featured: true,
-        keywords: ['浏览器', '网页', 'browser', 'web', 'tab'],
-        select: onOpenBrowser,
-      });
-    }
-
-    if (onToggleToolWindow) {
-      globalActions.push({
-        id: 'action:toggle-tool-window',
-        group: '快捷操作',
-        title: '打开 / 收起工具面板',
-        subtitle: '终端与内嵌浏览器浮动工作区',
-        shortcut: formatShortcut(shortcuts.toggleToolWindow),
-        iconKey: 'tool-window',
-        keywords: ['工具面板', '浮窗', '浮动工作区', 'tool', 'panel', 'window'],
-        select: onToggleToolWindow,
-      });
-    }
+    if (toolsAllowed) globalActions.push({
+      id: 'action:toggle-workbench',
+      group: '快捷操作',
+      title: workbenchOpen ? '收起右侧面板' : '展开右侧面板',
+      subtitle: workbenchOpen ? '收起右侧多标签工作区（保留已开标签）' : '在右侧打开终端、浏览器、扩展应用与详情面板',
+      shortcut: formatShortcut(shortcuts.toggleToolWindow),
+      iconKey: 'tool-window',
+      keywords: ['右侧面板', '右侧边栏', '工具面板', '工具分栏', '折叠', '展开', '收起', 'workbench', 'tool', 'panel', 'drawer'],
+      select: handleToggleWorkbench,
+    });
 
     if (sidebar) {
       globalActions.push({
         id: 'action:toggle-sidebar',
         group: '快捷操作',
-        title: sidebarCollapsed ? '展开侧边栏' : '收起侧边栏',
+        title: sidebarCollapsed ? '展开左侧边栏' : '收起左侧边栏',
         subtitle: '调整主画布阅读视野',
+        shortcut: formatShortcut(shortcuts.toggleLeftSidebar),
         iconKey: 'sidebar',
-        keywords: ['侧边栏', '折叠', '展开', '收起', 'sidebar', 'rail'],
-        select: () => { void changeStudioPage('rail', () => setSidebarCollapsed(closed => !closed)); },
+        keywords: ['侧边栏', '左侧边栏', '折叠', '展开', '收起', 'sidebar', 'rail'],
+        select: toggleLeftSidebar,
       });
     }
 
@@ -678,20 +729,10 @@ export function SpatialStudioShell({
       const resolvedDark = theme === 'dark'
         || (theme === 'system' && typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark');
       const quickTarget: ThemePreference = resolvedDark ? 'light' : 'dark';
-      globalActions.push({
-        id: 'action:theme-toggle',
-        group: '快捷操作',
-        title: resolvedDark ? '切换到浅色外观' : '切换到深色外观',
-        subtitle: `当前：${theme === 'system' ? '跟随系统' : theme === 'dark' ? '深色' : '浅色'}`,
-        iconKey: resolvedDark ? 'theme-light' : 'theme-dark',
-        featured: true,
-        keywords: ['外观', '主题', '切换主题', '暗色', '深色', '浅色', '亮色', 'theme', 'dark', 'light', 'appearance'],
-        select: () => onThemeChange(quickTarget),
-      });
       const themeOptions: Array<{ value: ThemePreference; title: string; iconKey: string; keywords: string[] }> = [
-        { value: 'light', title: '外观：浅色模式', iconKey: 'theme-light', keywords: ['浅色', '亮色', '日间', 'light', 'theme', '外观'] },
-        { value: 'dark', title: '外观：深色模式', iconKey: 'theme-dark', keywords: ['深色', '暗色', '夜间', 'dark', 'theme', '外观'] },
-        { value: 'system', title: '外观：跟随系统', iconKey: 'theme-system', keywords: ['系统', '自动', '跟随系统', 'system', 'auto', 'theme', '外观'] },
+        { value: 'light', title: '切换到浅色模式', iconKey: 'theme-light', keywords: ['浅色', '亮色', '日间', 'light', 'theme', '外观'] },
+        { value: 'dark', title: '切换到深色模式', iconKey: 'theme-dark', keywords: ['深色', '暗色', '夜间', 'dark', 'theme', '外观'] },
+        { value: 'system', title: '外观跟随系统', iconKey: 'theme-system', keywords: ['系统', '自动', '跟随系统', 'system', 'auto', 'theme', '外观'] },
       ];
       for (const opt of themeOptions) {
         globalActions.push({
@@ -699,8 +740,9 @@ export function SpatialStudioShell({
           group: '外观切换',
           title: opt.title,
           current: theme === opt.value,
+          featured: opt.value === quickTarget,
           iconKey: opt.iconKey,
-          keywords: opt.keywords,
+          keywords: [...opt.keywords, '主题', '切换主题', 'appearance'],
           select: () => onThemeChange(opt.value),
         });
       }
@@ -782,7 +824,7 @@ export function SpatialStudioShell({
         title: '临时对话',
         subtitle: scratchHistory.items.length ? `${scratchHistory.items.length} 条草稿记录` : '不绑定项目的轻量对话空间',
         current: location.level === 'scratchpad',
-        featured: true,
+        featured: scratchHistory.items.length > 0,
         iconKey: 'scratchpad',
         keywords: ['临时对话', '草稿纸', 'scratchpad', 'temporary'],
         select: () => void visit({ level: 'scratchpad' }),
@@ -791,18 +833,16 @@ export function SpatialStudioShell({
         id: 'space:capabilities',
         group: '工作台空间',
         title: '能力中心',
-        subtitle: '插件、MCP、技能、计划任务、远程主机与移动端',
         current: location.level === 'capabilities',
         featured: true,
         iconKey: 'capabilities',
-        keywords: ['能力中心', '插件', '技能', '计划', '主机', 'capabilities', 'plugins', 'mcp'],
+        keywords: ['能力中心', 'capabilities'],
         select: () => void visit({ level: 'capabilities', tab: 'plugins' }),
       },
       {
         id: 'space:settings',
         group: '工作台空间',
         title: '系统设置',
-        subtitle: '外观、模型、权限、终端、网络与数据',
         shortcut: formatShortcut(shortcuts.settings),
         current: location.level === 'settings',
         featured: true,
@@ -875,8 +915,7 @@ export function SpatialStudioShell({
         active: location.level === 'capabilities' && location.tab === group.tab && controller.value === item.id,
         keywords: capabilityKeywords[item.id] || [],
         select: () => {
-          (controller.select as (value: string) => void)(item.id);
-          void visit({ level: 'capabilities', tab: group.tab });
+          void visit({ level: 'capabilities', tab: group.tab }, () => (controller.select as (value: string) => void)(item.id));
         },
       }));
     });
@@ -894,13 +933,13 @@ export function SpatialStudioShell({
     const activeSettingsId = location.level === 'settings'
       ? settingsLinks.find(link => link.active)?.id
       : undefined;
-    const settingsEntries = settingsPages.map(page => ({
+    const settingsEntries = settingsPages.filter(page => page.id !== 'floating-workspace').map(page => ({
       id: page.id,
       group: page.group,
       label: page.label,
       keywords: page.keywords,
       active: activeSettingsId === page.id,
-      select: () => onOpenSettings(page.id),
+      select: async () => { if (await beforeLeave()) { onOpenSettings(page.id); } },
     }));
 
     return buildCommandPaletteItems({
@@ -908,14 +947,15 @@ export function SpatialStudioShell({
       workspaces,
       threads,
       substateLabels: SUBSTATE_LABEL,
-      continueItems,
+      recentBoardId: lastBoardRoute?.threadId,
       contextActions,
       globalActions,
       spaceEntries,
       capabilities,
       scratchDrafts,
       settings: settingsEntries,
-      onOpenBoard: (cwd, threadId) => void visit({ level: 'board', cwd, threadId, tab: 'board' }),
+      onOpenBoard: (cwd, threadId) => void visit(lastBoardRoute?.threadId === threadId && lastBoardRoute.cwd === cwd
+        ? lastBoardRoute : { level: 'board', cwd, threadId, tab: 'board' }),
       onOpenProject: cwd => {
         setFocusComposer(false);
         void visit({ level: 'project', cwd });
@@ -926,7 +966,7 @@ export function SpatialStudioShell({
     location,
     workspaces,
     threads,
-    recentBoard,
+    lastBoardRoute,
     needsYouCount,
     activeBoard,
     projectName,
@@ -936,9 +976,6 @@ export function SpatialStudioShell({
     sidebarCollapsed,
     theme,
     onThemeChange,
-    onToggleToolWindow,
-    onOpenTerminal,
-    onOpenBrowser,
     onOpenUpdateDialog,
     historyNav,
     stepHistory,
@@ -953,39 +990,62 @@ export function SpatialStudioShell({
     onNewScratchpad,
     onOpenSettings,
     toggleFiles,
+    toggleLeftSidebar,
+    apps.snapshot.items, apps.windows, prefs.enabled, toolsAllowed, handleToggleWorkbench,
+    workbenchOpen,
     toggleNeedsYou,
     visit,
     visitSettings,
   ]);
 
+  const sidebarOpen = Boolean(sidebar) && !sidebarCollapsed;
+  const controlCenterButton = (
+    <button type="button" className="window-nav-btn cc-launcher" aria-label="控制中心" title="控制中心" data-control-toggle
+      aria-haspopup="dialog" aria-expanded={controlCenterOpen} onClick={() => setControlCenterOpen(true)}>
+      <SlidersHorizontal aria-hidden="true" />
+    </button>
+  );
+
   return (
-    <div className="spatial-shell" data-has-sidebar={sidebar ? 'true' : undefined}>
+    <div
+      className="spatial-shell" data-tools={toolsAllowed || undefined}
+      data-has-sidebar={sidebar ? 'true' : undefined}
+      data-sidebar-closed={Boolean(sidebar) && sidebarCollapsed ? 'true' : undefined}
+    >
       {sidebar && <StudioSidebar {...sidebar} collapsed={sidebarCollapsed} onCollapsedChange={closed => { void changeStudioPage('rail', () => setSidebarCollapsed(closed)); }}
-        history={historyControls} searchShortcut={shortcuts.palette} onOpenSearch={openGlobalSearch}
+        controlCenterButton={sidebarOpen && controlCenterButton}
+        history={historyControls} toggleShortcut={shortcuts.toggleLeftSidebar} searchShortcut={shortcuts.palette} onOpenSearch={openGlobalSearch}
         onSelectSpace={target => {
           if (sameSpatialLocation(target, location)) cancelStudioPageTransition();
           else applyLocation(target);
         }} />}
+      <SpatialHeaderSlotsProvider>
       <div className="spatial-stage">
         <SpatialHeader sourceTitle={sourceTitle} route={location} projectName={projectName} needsYouCount={needsYouCount}
-          switcher={switcher} shortcuts={shortcuts}
+          switcher={switcher}
           onSwitch={setSwitcher}
           onBackToProjects={() => void visit({ level: 'desktop' })}
           needsYouActive={needsYouActive} onToggleNeedsYou={toggleNeedsYou}
+          workbenchOpen={workbenchOpen}
+          workbenchShortcut={formatShortcut(shortcuts.toggleToolWindow)}
+          onToggleWorkbench={toolsAllowed ? handleToggleWorkbench : undefined}
           board={activeBoard}
           showBrand={!sidebar}
           collapsedSidebar={Boolean(sidebar) && sidebarCollapsed}
           history={historyControls}
-          actions={<>{location.level === 'project' && fileTrigger}{updateEntry}</>} />
+          actions={<>
+            {location.level === 'project' && fileTrigger}
+            {updateEntry}
+          </>}
+          globalActions={<>{!sidebarOpen && controlCenterButton}{headerGlobalActions}</>} />
         <div className="spatial-workspace" data-page={location.level}>
-          <ToolPanelAnchor />
           {/* Preserve terminal, board and editor state while the content area shows another page. */}
           <div className="spatial-base" hidden={!!closePage}>
             <div className="spatial-body" data-page={route.level}>
               <PageRegion>
                 {error && <div role="alert" className="spatial-error">{error}<button onClick={() => void refresh()}>重试</button></div>}
                 {route.level === 'desktop' && (
-                  <DesktopFoldersView groups={projectGroups} art={covers} filter={projectFilter}
+                  <DesktopFoldersView onDropFolder={onDropFolder} groups={projectGroups} art={covers} onEditCover={onEditCover} filter={projectFilter}
                     loading={loadingProjects} loadingBoards={loadingBoards}
                     onOpenProject={openProject}
                     onOpenBoard={(cwd, threadId) => void visit({ level: 'board', cwd, threadId, tab: 'board' })}
@@ -1004,7 +1064,7 @@ export function SpatialStudioShell({
                     } : undefined} />
                 )}
                 {route.level === 'project' && (
-                  <ProjectGalleryView key={route.cwd} cover={covers.get(route.cwd)} cwd={route.cwd} projectName={projectName || shortPath(route.cwd)}
+                  <ProjectGalleryView key={route.cwd} cover={covers.get(route.cwd)?.src} cwd={route.cwd} projectName={projectName || shortPath(route.cwd)}
                     threads={threads} bots={bots} loadingBoards={loadingBoards} drafts={drafts.current} focusComposer={focusComposer}
                     onOpenBoard={threadId => void visit({ level: 'board', cwd: route.cwd, threadId, tab: 'board' })}
                     onDeleteBoard={async (thread) => {
@@ -1025,13 +1085,19 @@ export function SpatialStudioShell({
                 )}
                 {route.level === 'board' && <Suspense fallback={<PageLoading>正在打开画板…</PageLoading>}>
                   <TeamCanvas {...teamProps} key={route.threadId} fileTrigger={fileTrigger}
-                    onOpenFile={path => { setFileRequest({ cwd: route.cwd, path }); setFilesOpen(true); }}
+                    onOpenFile={(path, cwd) => {
+                      setFileRoot(cwd || route.cwd);
+                      setFileRequest({ cwd: cwd || route.cwd, path });
+                      setFilesOpen(true);
+                      if (filesOpen && fileRoot === (cwd || route.cwd)) activatePanel('项目文件');
+                      setWorkbenchOpen?.(true);
+                    }}
                     route={{ view: 'thread', cwd: route.cwd, threadId: route.threadId, tab: route.tab || 'board' }} />
                 </Suspense>}
                 {route.level === 'capabilities' && (
                   <CapabilitiesHub navigation={navigation}>
                     <Suspense fallback={<PageLoading>正在打开能力中心…</PageLoading>}>
-                      {route.tab === 'plugins' && renderPluginsHub()}
+                      {route.tab === 'plugins' && renderPluginsHub(id => apps.launch(id))}
                       {route.tab === 'plans' && renderPlans()}
                       {route.tab === 'hosts' && renderHosts()}
                       {route.tab === 'mobile' && renderMobile()}
@@ -1040,22 +1106,38 @@ export function SpatialStudioShell({
                 )}
               </PageRegion>
             </div>
-            {filesOpen && 'cwd' in route && <Suspense fallback={null}>
-              <ProjectFiles key={route.cwd} cwd={route.cwd} request={fileRequest} consume={setFileRequest}
+            {filesOpen && previousPage.current === pageKey && 'cwd' in location && 'cwd' in route && <Suspense fallback={null}>
+              <ProjectFiles key={fileRoot || route.cwd} cwd={fileRoot || route.cwd} request={fileRequest} consume={setFileRequest}
                 onClose={() => setFilesOpen(false)} />
             </Suspense>}
           </div>
           {children}
+          {toolsAllowed && <AgentBrowserPreview key={toolKey} ownerKey={toolKey} state={toolHostState} />}
         </div>
-        <PanelOutlet source={sourceTitle} railOpen={Boolean(sidebar) && !sidebarCollapsed} />
+        <PanelOutlet source={sourceTitle} railOpen={Boolean(sidebar) && !sidebarCollapsed}>
+          <RightWorkbench apps={apps} inChat={inChat} toolsAllowed={toolsAllowed} ownerKey={toolKey}
+            cwd={toolsFallbackCwd}
+          />
+        </PanelOutlet>
       </div>
+      </SpatialHeaderSlotsProvider>
+      {workspaceStatus}
+      <ControlCenter open={controlCenterOpen} setOpen={setControlCenterOpen}
+        apps={apps} toolsAllowed={prefs.enabled} placements={placements} extensions={toolsExtensions}
+        cwd={'cwd' in location ? location.cwd : undefined} workspace={activeWorkspaceCwd}
+        onOpenRemoteControl={onOpenRemoteControl} onOpenPluginsHub={onOpenPluginsHub} pageKey={pageKey} />
       {switcher && <SpatialQuickDrawer key={switcher} mode={switcher} route={location} workspaces={workspaces} threads={threads}
-        locationLinks={switcher === 'location' ? locationLinks() : []}
-        recentBoard={recentBoard}
         paletteItems={paletteItems}
-        backLabel={location.level === 'capabilities' && lastBoardRoute ? '返回最近会话' : undefined}
-        onBack={closePage || returnFromCapabilities}
-        onClose={() => setSwitcher(null)} onNavigate={visit} onOpenSettings={visitSettings} />}
+        onClose={() => setSwitcher(null)} onNavigate={visit} />}
+      {apps.transfer && <DestinationPicker threads={threads} transfer={apps.transfer}
+        cancel={() => apps.setTransfer(undefined)} select={next => {
+          const { text } = apps.transfer!;
+          apps.setTransfer(undefined);
+          void visit(next, () => {
+            if (text && next.level === 'board') appendThreadReference(next.threadId, text);
+            if (text && next.level === 'scratchpad' && scratchHistory.active) appendTemporaryReference(scratchHistory.active, text);
+          });
+        }} />}
       {needsYouOpen && <NeedsYouModal onClose={() => setNeedsYouOpen(false)}
         onOpenBoard={(cwd, threadId, tab) => void visit({ level: 'board', cwd, threadId, tab: tab || 'board' })}
         onChanged={refresh} />}

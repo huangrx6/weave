@@ -1,24 +1,34 @@
 import { useEffect, useState } from 'react';
 import { PackageIcon } from '../../shared/ui/PackageIcon';
-import board from './assets/board.webp';
-import awake from './assets/awake.webp';
-import reading from './assets/reading.webp';
-import drawing from './assets/plugins.webp';
-import slides from './assets/slides.webp';
 import type { PluginCatalogEntry } from './plugin-catalog';
 
-// Local editorial artwork is only used in the catalog. Details retain the publisher's preview.
-export const libraryArt: ReadonlyMap<string, string> = new Map([
-  ['studio.excalidraw', drawing],
-  ['studio.keep-awake', awake],
-  ['studio.task-board', board],
-  ['studio.notes-library', reading],
-  ['studio.ppt-studio', slides],
-]);
+export function PluginArtwork({ id, source, icon, name, className, preferLocal = false }: {
+  id?: string; source?: string; icon?: string; name: string; className: string; preferLocal?: boolean;
+}) {
+  const [local, setLocal] = useState<{ id: string; url: string }>();
+  const [failed, setFailed] = useState<string[]>([]);
+  const remote = source && !failed.includes(source) ? source : '';
+  const readLocal = preferLocal || !remote;
+  useEffect(() => {
+    if (!id || !readLocal) return;
+    let current = true;
+    void window.piApi.pluginArtwork(id).catch(() => '').then(url => {
+      if (current) setLocal({ id, url });
+    });
+    return () => { current = false; };
+  }, [id, readLocal]);
+  const cached = local && local.id === id && !failed.includes(local.url) ? local.url : '';
+  const art = preferLocal ? cached || (local?.id === id ? remote : '') : remote || cached;
+  if (art) return <img className={className} src={art} alt="" decoding="async" onError={() => setFailed(prev => [...prev, art])} />;
+  return <span className="plugin-detail-icon"><PackageIcon source={icon} name={name} /></span>;
+}
 
-export function CatalogArt({ item }: { item: PluginCatalogEntry['item'] }) {
-  const art = libraryArt.get(item.id);
-  return art ? <img className="catalog-print" src={art} alt="" decoding="async" /> : <PluginPreview item={item} />;
+export function CatalogArt({ item, installed, className = 'catalog-print' }: PluginCatalogEntry & { className?: string }) {
+  const source = 'artworkDataUrl' in item ? item.artworkDataUrl : undefined;
+  const sameVersion = installed && 'latestVersion' in item && installed.version === item.latestVersion;
+  return <PluginArtwork key={item.id + ':' + installed?.version} id={installed?.id} source={source}
+    preferLocal={sameVersion && source?.startsWith('https://')}
+    icon={installed?.iconDataUrl || item.iconDataUrl} name={item.name} className={className} />;
 }
 
 interface ThemedMedia {

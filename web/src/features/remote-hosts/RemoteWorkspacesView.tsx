@@ -155,8 +155,8 @@ export function RemoteWorkspacesView({
           placement="below"
           align="end"
           items={[
-            { label: '编辑文件夹', icon: Pencil, run: () => setEditorState({ open: true, workspace: menu.folder }) },
-            { label: '移除文件夹', icon: Trash2, destructive: true, run: () => void handleDelete(menu.folder) },
+            { label: '编辑文件夹', run: () => setEditorState({ open: true, workspace: menu.folder }) },
+            { label: '移除文件夹', destructive: true, dividerBefore: true, run: () => void handleDelete(menu.folder) },
           ]}
           onClose={() => setMenu(null)}
         />

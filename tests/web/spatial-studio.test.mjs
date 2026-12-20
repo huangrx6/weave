@@ -2,7 +2,7 @@ import { summarizeBoardError } from '../../web/src/features/team/thread-error.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { groupProjects, indexBoards, recentProjectBoards, reorderBoardIds, searchMatches, shortPath, sortGalleryBoards } from '../../web/src/shell/spatial/boards.ts';
-import { pushSpatialHistory, sameSpatialLocation, stepSpatialHistory } from '../../web/src/shell/spatial/spatial-types.ts';
+import { pushSpatialHistory, readSpatialRoute, sameSpatialLocation, stepSpatialHistory, writeSpatialRoute } from '../../web/src/shell/spatial/spatial-types.ts';
 import { raceBranch, projectBoard, preparePlanApproval, stepDependencyLabel } from '../../web/src/features/team/board.ts';
 import { attentionChoices, submitAttentionChoice } from '../../web/src/features/team/attention-actions.ts';
 import { buildDecisionMicroDiagrams } from '../../electron/main/domains/team/team-decision-diagram.cjs';
@@ -219,4 +219,24 @@ test('spatial navigation history deduplicates consecutive locations and steps ba
   const branched = pushSpatialHistory(f1.state, { level: 'desktop' });
   assert.equal(branched.entries.length, 3);
   assert.equal(stepSpatialHistory(branched, 1).next, null);
+});
+
+test('retired tools space route gracefully falls back to desktop when read from storage', (t) => {
+  const store = new Map();
+  const original = globalThis.window;
+  t.after(() => { if (original) globalThis.window = original; else delete globalThis.window; });
+  globalThis.window = {
+    localStorage: {
+      getItem: (key) => store.has(key) ? store.get(key) : null,
+      setItem: (key, value) => store.set(key, String(value)),
+      removeItem: (key) => store.delete(key),
+    },
+  };
+
+  store.set('studio.spatial.route.v1', JSON.stringify({ level: 'tools' }));
+  assert.deepEqual(readSpatialRoute(), { level: 'desktop' });
+
+  const board = { level: 'board', cwd: '/repo', threadId: 't1', tab: 'board' };
+  writeSpatialRoute(board);
+  assert.deepEqual(readSpatialRoute(), board);
 });

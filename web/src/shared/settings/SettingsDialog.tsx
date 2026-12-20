@@ -137,30 +137,6 @@ export function SettingsDialog({
 
   const effectiveDirty = dirty === false ? false : Boolean(dirty) || domDirty;
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    const form = formRef.current;
-    const body = bodyRef.current;
-    const fields = body?.querySelector('fieldset');
-    if (layout !== 'dialog' || wide || loading || !dialog || !form || !body || !fields) return;
-
-    // A wider layout can remove its own overflow. Keep that width for this step
-    // so editing a field never makes the dialog switch back and forth.
-    const widenIfNeeded = () => {
-      if (form.scrollHeight <= form.clientHeight + 1 && body.scrollHeight <= body.clientHeight + 1) return;
-      observer.disconnect();
-      dialog.dataset.formLayout = 'wide';
-    };
-    const observer = new ResizeObserver(widenIfNeeded);
-    observer.observe(form);
-    observer.observe(fields);
-    widenIfNeeded();
-    return () => {
-      observer.disconnect();
-      delete dialog.dataset.formLayout;
-    };
-  }, [dialogRef, loading, scrollResetKey, wide, layout]);
-
   // 配置读取完成后回到内容顶部，并按需聚焦第一个可编辑字段。预览类弹框
   // 可以关闭自动聚焦，避免唯一输入控件是末尾的同意复选框时把正文滚到底部。
   useEffect(() => {

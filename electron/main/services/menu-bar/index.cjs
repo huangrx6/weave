@@ -31,6 +31,7 @@ const {
 } = require('./state.cjs');
 const { subscribeMenuBarEvent } = require('./events.cjs');
 const { playCompletionSound, themeBackground } = require('../../domains/appearance/index.cjs');
+const { getWindow } = require('../../core/state.cjs');
 const { showMainWindow } = require('../window/index.cjs');
 const { openAndCheckForUpdates } = require('../../domains/updates/index.cjs');
 const { interruptConversation } = require('../../domains/conversation/index.cjs');
@@ -46,6 +47,14 @@ let tray;
 let popover;
 let popoverReady;
 let ipcRegistered = false;
+let controls;
+
+function popoverHeight(current) {
+  const extra = controls ? 62 + (controls.awake ? 111 : 0) + (controls.apps.length ? 127 : 0) : 0;
+  // The control block replaces the placeholder when there are no task rows.
+  const idle = !current.attention.length && !current.running.length && !current.recent.length;
+  return Math.min(660, (idle && controls ? 98 : menuBarPopoverHeight(current)) + extra);
+}
 let unsubscribeSessionEvents;
 let unsubscribeTeamEvents;
 let lastCompletionChimeAt = 0;
@@ -84,14 +93,14 @@ function safeTeamAttentionCounts() {
 }
 
 function snapshot() {
-  return state.snapshot({
+  return { controls, ...state.snapshot({
     theme: storedTheme(),
     palette: storedPalette(),
     radii: getRadiusPreset(),
     resolvedTheme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
     enabled: menuBarEnabled(),
     teamAttention: safeTeamAttentionCounts(),
-  });
+  }) };
 }
 
 function broadcast() {
@@ -114,7 +123,7 @@ function refreshTray() {
       : current.unreadCount > 0 || Number(teamCounts.ready || 0) > 0
         ? '•'
         : '';
-  if (process.platform === 'darwin') tray.setTitle(title, { fontType: 'monospacedDigit' });
+  if (process.platform === 'darwin') tray.setTitle([title, controls?.awake?.short].filter(Boolean).join(' '), { fontType: 'monospacedDigit' });
   if (attentionCount > 0) {
     tray.setToolTip(`${attentionCount} 项会话或协作线程决策待处理`);
   } else if (unreadErrorCount > 0) {
@@ -150,7 +159,7 @@ function positionPopover() {
   });
   const { workArea } = display;
   const width = Math.min(POPOVER_WIDTH, workArea.width - 16);
-  const height = Math.min(menuBarPopoverHeight(snapshot()), workArea.height - 16);
+  const height = Math.min(popoverHeight(snapshot()), workArea.height - 16);
   const x = Math.max(
     workArea.x + 8,
     Math.min(
@@ -168,7 +177,7 @@ function ensurePopover() {
   if (popover && !popover.isDestroyed()) return popover;
   popover = new BrowserWindow({
     width: POPOVER_WIDTH,
-    height: menuBarPopoverHeight(snapshot()),
+    height: popoverHeight(snapshot()),
     show: false,
     frame: false,
     transparent: true,
@@ -216,6 +225,8 @@ async function showMenuBarPopover() {
   positionPopover();
   win.setBackgroundColor(themeBackground(storedTheme(), nativeTheme.shouldUseDarkColors));
   win.show();
+  const main = getWindow()?.webContents;
+  if (main && !main.isDestroyed()) main.send('pi:control-action', { kind: 'refresh-services', id: '' });
   broadcast();
 }
 
@@ -414,6 +425,23 @@ function menuBarSnapshot() {
 function registerMenuBarIpc() {
   if (ipcRegistered) return;
   ipcRegistered = true;
+  ipcMain.on('pi:controls', (event, data) => {
+    if (event.sender !== getWindow()?.webContents || event.senderFrame !== event.sender.mainFrame) return;
+    controls = data;
+    refreshTray();
+  });
+  ipcMain.on('pi:control-action', (event, action) => {
+    if (event.sender !== popover?.webContents || event.senderFrame !== event.sender.mainFrame) return;
+    const target = getWindow()?.webContents;
+    if (!target || target.isDestroyed()) return;
+    if (action?.kind === 'app' && controls?.apps.some(item => item.id === action.id)) {
+      hideMenuBarPopover();
+    } else if (action?.kind === 'settings' && controls?.awake) {
+      hideMenuBarPopover();
+      showMainWindow();
+    } else if (action?.kind !== 'awake' || !controls?.awake) return;
+    target.send('pi:control-action', action);
+  });
   ipcMain.handle('pi:menu-bar-settings', () => menuBarSettings());
   ipcMain.handle('pi:menu-bar-set-visible', (_event, visible) => setMenuBarVisible(visible));
   ipcMain.handle('pi:menu-bar-state', () => menuBarSnapshot());

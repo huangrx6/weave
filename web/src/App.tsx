@@ -5,9 +5,9 @@ import { seedTemporaryChat } from './features/temporary-chat/temporary-chat-stor
 import { ModelPickerContext } from './features/models/model-picker-context';
 import { useSessionNavigation } from './shell/hooks/useSessionNavigation';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ExtensionStatusDetailPopover } from './features/extensions/ExtensionStatusDetailPopover';
 import { ExtensionSlot } from './features/extensions/ExtensionSlot';
 import type { ExtensionSummaryContext } from './features/extensions/ExtensionSummaries';
-import { StudioStatusBar } from './shell/layout/StudioStatusBar';
 import { SettingsToast, useSettingsToast } from './shared/settings/SettingsToast';
 import { SurfaceActiveContext } from './shared/lib/surface-visibility';
 import { SettingsDraftContext } from './shared/settings/SettingsDraftGuard';
@@ -38,7 +38,10 @@ import { GitRepositoryContext, useWorkspaceRepositories } from './features/git/u
 import { StatusBarGitChip } from './features/git/StatusBarGitChip';
 import { SettingsNavigation } from './shell/settings/SettingsNavigation';
 import { TemporaryHistoryList } from './features/temporary-chat/TemporaryHistoryList';
+import { useProjectCovers } from './shell/spatial/project-covers';
+import type { PiWorkspace } from './types/workspace';
 import { SpatialStudioShell } from './shell/spatial/SpatialStudioShell';
+import { WorkspaceStatus } from './shell/spatial/WorkspaceStatus';
 import type { SpatialLocation } from './shell/spatial/spatial-types';
 import { useAppFoundation } from './shell/hooks/useAppFoundation';
 import { useWindowChrome } from './shell/hooks/useWindowChrome';
@@ -193,7 +196,8 @@ export function App() {
     executeConversationAction,
   } = conversation;
 
-  const [projectLauncherOpen, setProjectLauncherOpen] = useState(false);
+  const [projectLauncher, setProjectLauncher] = useState<'new' | PiWorkspace | null>(null);
+  const { covers, saveCover } = useProjectCovers(workspaces);
   const [quickRemoteWorkspace, setQuickRemoteWorkspace] = useState<RemoteWorkspace | null>(null);
 
   const [requestedProject, setRequestedProject] = useState<{ cwd: string } | null>(null);
@@ -201,15 +205,17 @@ export function App() {
     foundation.changeWorkspace(cwd);
     setRequestedProject({ cwd });
   }, [foundation.changeWorkspace]);
-  const pickLocalWorkspace = useCallback(() => {
-    void window.piApi.chooseWorkspace().then(selected => {
-      if (!selected) return;
-      selectLocalWorkspace(selected);
-      void loadState().catch(cause => showSettingsToast(errorText(cause), 'error'));
-    }).catch(cause => showSettingsToast(errorText(cause), 'error'));
+  const openPickedWorkspace = useCallback((cwd: string) => {
+    selectLocalWorkspace(cwd);
+    void loadState().catch(cause => showSettingsToast(errorText(cause), 'error'));
   }, [loadState, selectLocalWorkspace, showSettingsToast]);
+  const pickLocalWorkspace = useCallback((file: File) => {
+    void window.piApi.chooseWorkspace(file).then(selected => {
+      if (selected) openPickedWorkspace(selected);
+    }).catch(cause => showSettingsToast(errorText(cause), 'error'));
+  }, [openPickedWorkspace, showSettingsToast]);
 
-  const chooseFile = useCallback(() => setProjectLauncherOpen(true), []);
+  const chooseFile = useCallback(() => setProjectLauncher('new'), []);
   const beforeScratchpad = useRef<SidebarSection>('conversations');
   useEffect(() => {
     if (section !== 'temporary') beforeScratchpad.current = section;
@@ -366,9 +372,6 @@ export function App() {
     if (nextSection === 'plugins') setCatalogVisit(visit => visit + 1);
     void settingsWorkspace.controller.selectPluginSection(nextSection);
   }, [settingsWorkspace.controller]);
-  const openLaunchableApp = useCallback((panelId: string) => {
-    void openExtensionPanel(panelId);
-  }, [openExtensionPanel]);
   const renderSettingsNavigation = () => <SettingsNavigation
     pages={settingsPages}
     activeId={settingsTab}
@@ -416,7 +419,7 @@ export function App() {
   const activeThreadMetricsId = spatialLocation.level === 'board' && spatialLocation.threadId
     ? `thread:${spatialLocation.threadId}`
     : undefined;
-  const showStatusBarGit = (spatialLocation.level === 'project' || spatialLocation.level === 'board')
+  const showProjectGit = (spatialLocation.level === 'board' || spatialLocation.level === 'project')
     && Boolean(activeSpatialCwd)
     && Boolean(gitStatus?.available);
   const chatExtensions = useMemo(() => {
@@ -442,31 +445,17 @@ export function App() {
     await tabNavigation.current.openWorktree(targetCwd);
   }, [settingsOpen, closeSettings, loadState, selectLocalWorkspace]);
   const statusBarPanel = conversationExtensions.statusPanels.find(item => item.id === statusPanelId);
-  const statusBarItems = useMemo(() => {
-    if (!activeThreadMetricsId) {
-      return section === 'temporary'
-        ? conversationExtensions.statusBarItems
-        : conversationExtensions.globalStatusBarItems;
-    }
-    const base = conversationExtensions.globalStatusBarItems;
+  const threadMetricsChip = useMemo(() => {
+    if (!activeThreadMetricsId) return undefined;
     const metricsChip = conversationExtensions.surface.items.find(
       (item) => item.extensionId === 'builtin:studio-metrics'
-        && item.slot !== 'status.detail'
+        && item.slot !== 'session.detail'
         && item.slot !== 'tool.view',
     );
-    if (
-      !metricsChip
-      || preferences.extensionPlacements[metricsChip.id] === 'hidden'
-      || base.some((item) => item.id === metricsChip.id)
-    ) {
-      return base;
-    }
-    return [metricsChip, ...base];
+    if (!metricsChip || preferences.extensionPlacements[metricsChip.id] === 'hidden') return undefined;
+    return metricsChip;
   }, [
     activeThreadMetricsId,
-    section,
-    conversationExtensions.statusBarItems,
-    conversationExtensions.globalStatusBarItems,
     conversationExtensions.surface.items,
     preferences.extensionPlacements,
   ]);
@@ -514,10 +503,7 @@ export function App() {
   useEffect(() => {
     void window.piApi.setToolWindowShortcuts?.(preferences.shortcuts)?.catch(() => {});
   }, [preferences.shortcuts]);
-  useEffect(() => {
-    if (settingsOpen) void window.piApi.hideToolWindow({ overlayOnly: true }).catch(cause => setError(errorText(cause)));
-  }, [settingsOpen, setError]);
-  const toolSessionId = section === 'conversations' ? session?.id : undefined;
+  const toolSessionId = section === 'conversations' ? session?.id : toolKey.startsWith('thread:') ? toolKey : undefined;
   useLayoutEffect(() => {
     void window.piApi.setToolWindowContext?.({key: toolKey, cwd: ipcWorkspace, sessionId: toolSessionId,
       title: workbench.owner ? sessionTitle : 'Weave', workspaces: extensionWorkspaces}).catch(cause => setError(errorText(cause)));
@@ -642,7 +628,7 @@ export function App() {
       <SpatialStudioShell
         workspaces={workspaces}
         loadingProjects={stateLoading}
-        onAddProject={chooseFile}
+        onAddProject={chooseFile} onDropFolder={pickLocalWorkspace} covers={covers} onEditCover={setProjectLauncher}
         onRemoveProject={(cwd) => conversation.sidebarAction('workspace', cwd, 'remove')}
         onReloadProjects={loadState}
         onOpenSettings={openSettingsPage}
@@ -659,9 +645,7 @@ export function App() {
         onNewScratchpad={() => void changeStudioPage('project', () => openTemporaryChat())}
         theme={preferences.theme}
         onThemeChange={(nextTheme) => foundation.updatePreference('theme', nextTheme)}
-        onToggleToolWindow={foundation.toggleToolWindow}
-        onOpenTerminal={() => foundation.openTerminalTab(true)}
-        onOpenBrowser={() => openBrowserTab()}
+        toolKey={toolKey}
         onOpenUpdateDialog={openUpdateDialog}
         scratchHistory={{ active: temporaryId, items: temporaryHistory, open: showDraft }}
         scratchHistoryList={<TemporaryHistoryList scratchpad
@@ -671,6 +655,42 @@ export function App() {
           onArchive={archiveTemporaryHistory} onDelete={deleteTemporaryHistory}
         />}
         updateEntry={!updateDialogOpen && <UpdateEntry state={updateSnapshot.state} progress={updateProgress} onOpen={openUpdateDialog} />}
+        toolsExtensions={chatExtensions}
+        placements={preferences.extensionPlacements}
+        activeWorkspaceCwd={workspace}
+        onOpenRemoteControl={() => {
+          setMobileView('devices');
+          onSidebarSectionChange('mobile');
+        }}
+        onOpenPluginsHub={() => {
+          handleSelectPluginSection('extensions');
+          onSidebarSectionChange('plugins');
+        }}
+        workspaceStatus={
+          <WorkspaceStatus
+            gitControls={showProjectGit && gitStatus ? (
+              <StatusBarGitChip
+                cwd={activeSpatialCwd}
+                status={gitStatus}
+                repositories={repositories}
+                onRefresh={refreshGitStatus}
+                onOpenWorktree={openRegisteredWorktree}
+                onOpenGitSettings={() => openSettingsPage('git')}
+                compact
+                topLayer
+              />
+            ) : undefined}
+            metricsItem={threadMetricsChip}
+            extensions={chatExtensions}
+            panel={statusBarMetricsOpen ? statusBarPanel : undefined}
+            workspaces={extensionWorkspaces}
+            sessionMessages={statusBarMetricsOpen && !activeThreadMetricsId ? messages : undefined}
+            turnActive={statusBarMetricsOpen && !activeThreadMetricsId ? turnActive : undefined}
+            onOpenRequestEvents={(cid) => openSessionRequestEvents(cid)}
+            onOpenTemporaryChat={options => { void runInWorkbench(() => openTemporaryChat(options)); }}
+            onClosePanel={closeStatusPanel}
+          />
+        }
         renderSettingsNavigation={renderSettingsNavigation}
         settingsLinks={settingsOpen ? settingsPages.map(({ id, label, group, icon }) => ({
           id, label, group, icon, active: settingsTab === id, select: () => void settingsWorkspace.controller.selectSettingsTab(id),
@@ -681,7 +701,7 @@ export function App() {
           hosts: { value: hostsView, select: setHostsView },
           mobile: { value: mobileView, select: setMobileView },
         }}
-        renderPluginsHub={() => (
+        renderPluginsHub={launch => (
           <SurfaceActiveContext.Provider value={!settingsOpen && section !== 'temporary'}>
             <PluginHubCanvas
               section={settingsWorkspace.state.pluginSection}
@@ -704,7 +724,7 @@ export function App() {
               }}
               sidebarCollapsed={false}
               onExpandSidebar={() => {}}
-              onOpenApp={openLaunchableApp}
+              onOpenApp={id => { if (!launch(id)) void openExtensionPanel(id); }}
             />
           </SurfaceActiveContext.Provider>
         )}
@@ -894,33 +914,6 @@ export function App() {
         </Suspense>
       )}
 
-      <StudioStatusBar
-        gitControls={showStatusBarGit && gitStatus ? (
-          <StatusBarGitChip
-            cwd={activeSpatialCwd}
-            status={gitStatus}
-            repositories={repositories}
-            onRefresh={refreshGitStatus}
-            onOpenWorktree={openRegisteredWorktree}
-            onOpenGitSettings={() => openSettingsPage('git')}
-          />
-        ) : undefined}
-        sessionMessages={statusBarMetricsOpen && !activeThreadMetricsId ? messages : undefined}
-        turnActive={statusBarMetricsOpen && !activeThreadMetricsId ? turnActive : undefined}
-        onOpenRemoteControl={() => {
-          setMobileView('devices');
-          onSidebarSectionChange('mobile');
-        }}
-        onOpenRequestEvents={(cid) => openSessionRequestEvents(cid)}
-        extensions={chatExtensions}
-        items={statusBarItems}
-        panel={statusBarPanel}
-        workspace={workspace}
-        workspaces={extensionWorkspaces}
-        onOpenTemporaryChat={options => { void runInWorkbench(() => openTemporaryChat(options)); }}
-        onClose={closeStatusPanel}
-      />
-
       {undoArchive && <SettingsToast tone="success" message="会话已归档">
         <button type="button" disabled={sidebarMutating || !!conversationListRefreshError}
           onClick={() => void restoreArchivedConversation(undoArchive)
@@ -999,15 +992,27 @@ export function App() {
         controller={settingsWorkspace.controller}
       />
 
+      <ExtensionStatusDetailPopover
+        placement="header"
+        topLayer
+        panel={statusBarMetricsOpen ? undefined : statusBarPanel}
+        context={chatExtensions}
+        workspaces={extensionWorkspaces}
+        onOpenTemporaryChat={options => { void runInWorkbench(() => openTemporaryChat(options)); }}
+        onClose={closeStatusPanel}
+      />
       <QuitConfirmDialog />
 
-      {projectLauncherOpen && (
+      {projectLauncher && (
         <Suspense fallback={null}>
           <ProjectLauncherModal
             workspaces={workspaces}
             activeWorkspace={workspace}
-            onClose={() => setProjectLauncherOpen(false)}
-            onChooseLocalFolder={pickLocalWorkspace}
+            covers={covers}
+            editing={projectLauncher === 'new' ? undefined : projectLauncher}
+            onSaveCover={saveCover}
+            onClose={() => setProjectLauncher(null)}
+            onChooseLocalFolder={openPickedWorkspace}
             onSelectLocalWorkspace={selectLocalWorkspace}
             onOpenRemoteWorkspace={(ws) => setQuickRemoteWorkspace(ws)}
             onOpenRemoteTerminal={openRemoteHostTerminal}

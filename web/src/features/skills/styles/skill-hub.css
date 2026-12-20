@@ -95,14 +95,12 @@
 }
 
 .detail-dialog.skill-catalog-dialog {
-  width: min(960px, 100%);
-  height: min(720px, 86dvh);
+  width: var(--dialog-work-width);
+  height: var(--dialog-work-height);
   max-height: 100%;
 }
 .detail-dialog.skill-catalog-dialog > .detail-header {
-  align-items: center;
-  flex: none;
-  padding: var(--space-3) var(--settings-group-gap);
+  padding-inline: var(--settings-group-gap);
 }
 .skill-catalog-dialog .detail-heading { align-items: center; }
 .skill-catalog-heading { min-width: 0; }
@@ -172,7 +170,7 @@
 .skill-source-row-copy small { font-size: var(--text-caption); }
 .skill-source-row-copy code { font: var(--text-code) var(--mono); }
 
-.detail-dialog.skill-install-dialog { --skill-install-inset: var(--settings-group-gap); width: min(680px, 100%); min-width: 0; }
+.detail-dialog.skill-install-dialog { --skill-install-inset: var(--settings-group-gap); width: var(--dialog-picker-width); min-width: 0; }
 .skill-install-dialog :is(.detail-header, .skill-install-body, .detail-footer) { padding-inline: var(--skill-install-inset); }
 .skill-install-dialog :is(.detail-header, .detail-footer) { flex: none; }
 .skill-install-heading { display: grid; gap: var(--space-1); overflow-wrap: anywhere; }

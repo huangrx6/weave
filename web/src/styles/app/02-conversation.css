@@ -217,8 +217,6 @@ composer-dock 仍留在普通文档流中而不是绝对定位，因此消息不
 .assistant-turn:hover .message-actions, .assistant-turn:focus-within .message-actions,
 .message.user:hover .message-actions, .message.user:focus-within .message-actions { opacity: 1; }
 .message-action { display: grid; place-items: center; width: var(--icon-button-compact); height: var(--icon-button-compact); padding: 0; border-radius: var(--radius-tag); color: var(--faint); }
-.message-action:hover { background: var(--surface-hover); color: var(--text); }
-.message-action:disabled { color: var(--disabled-text); background: transparent; cursor: not-allowed; }
 .message-action.is-copied { color: var(--success); }
 .message-action svg { width: var(--icon-xs); height: var(--icon-xs); }
 .message-action-time { padding: 0 4px; color: var(--faint); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }

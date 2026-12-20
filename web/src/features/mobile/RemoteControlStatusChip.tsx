@@ -51,10 +51,12 @@ export function RemoteControlStatusChip({ onOpen }: RemoteControlStatusChipProps
           ? `远程 ${state.onlineDeviceCount}`
           : '远程';
 
+  const isAttention = state.status === 'error' || state.status === 'connecting' || state.status === 'degraded';
+
   return (
     <button
       type="button"
-      className="extension-status-chip"
+      className={`extension-status-chip${isAttention ? ' is-attention' : ''}`}
       aria-label={`远程控制状态：${fullStatus}`}
       title={`远程控制：${fullStatus}（点击管理设备与配对）`}
       onClick={onOpen}

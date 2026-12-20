@@ -463,7 +463,7 @@ export function RemotePlacementsView({
                   {canStop && (
                     <button
                       type="button"
-                      className={compact ? 'icon-button' : 'rh-icon-btn is-danger'}
+                      className={compact ? 'icon-button is-danger' : 'rh-icon-btn is-danger'}
                       title="停止任务"
                       aria-label="停止"
                       disabled={busy}
@@ -475,7 +475,7 @@ export function RemotePlacementsView({
                   {terminal && (
                     <button
                       type="button"
-                      className={compact ? 'icon-button' : 'rh-icon-btn is-danger'}
+                      className={compact ? 'icon-button is-danger' : 'rh-icon-btn is-danger'}
                       title="清理服务器上的任务临时记录"
                       aria-label="清理临时记录"
                       disabled={busy}

@@ -1,6 +1,6 @@
 import { PageLoading } from '../../shared/ui/PageLoading';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowUp, ImagePlus, Mic, Package, Square, X } from 'lucide-react';
+import { ArrowUp, Plus, Mic, Package, Square, X } from 'lucide-react';
 import { useDictation } from '../speech/DictationProvider';
 import { InlineDictationBar } from '../speech/InlineDictationBar';
 import { JumpToLatestButton } from '../../shared/ui/JumpToLatestButton';
@@ -28,7 +28,6 @@ import { loadTemporaryRecord, peekTemporary, sendTemporary, subscribeTemporary, 
 import { temporaryChatCanSubmit, temporaryChatEnterAction } from './temporary-chat-input';
 import { isNearBottom, nestedScrollableConsumesWheel, resolveLiveFollow } from '../conversation/transcript/chat-scroll.ts';
 import { errorText } from '../../shared/lib/error-text';
-import typewriter from '../../shell/spatial/assets/covers/typewriter.webp';
 import { useToast } from '../../shared/ui/Toast';
 import './styles/temporary-chat-canvas.css';
 
@@ -379,11 +378,7 @@ export function TemporaryChat({ id, savedScroll, layoutReady, onScrollPosition, 
         onScroll={event => onTranscriptScroll(event.currentTarget)}>
         <div className="chat-column">
           {!state.messages.length && (
-            <div className="temporary-empty-hero">
-              <img src={typewriter} width="132" height="92" alt="" draggable={false} />
-              <h1>临时对话</h1>
-              <p>发送后自动保存为草稿，随时可以接着聊。</p>
-            </div>
+            <h1 className="temporary-question">想聊点什么？</h1>
           )}
           {state.messages.length > 0 && <div className="messages temporary-messages">
             {(() => {
@@ -439,9 +434,7 @@ export function TemporaryChat({ id, savedScroll, layoutReady, onScrollPosition, 
           onOpenMethods={openMcpMethods}
           onRetry={suggestions.retry}
         />}
-        {state.modelSettled && !hasUsableModel && !state.messages.length ? (
-          <div className="scratch-model-tip">选择可用模型后即可开始对话。<button type="button" onClick={onManage}>配置模型</button></div>
-        ) : state.error && <ComposerFeedback message={state.error} onDismiss={() => updateTemporary(id, { error: '' })} />}
+        {state.error && (hasUsableModel || !state.error.includes('请选择一个已配置的模型')) && <ComposerFeedback message={state.error} onDismiss={() => updateTemporary(id, { error: '' })} />}
         <div ref={composerRef} className={`composer temporary-composer${state.busy ? ' is-working' : ''}`} data-dictating={dictationMode}>
           {isInlineDictating && <InlineDictationBar hasExistingText={Boolean(state.draft.trim())} />}
           {state.images.length > 0 && <AttachmentStrip className="composer-attachments temporary-attachments" role="group" aria-label="待发送图片">{state.images.map((image, index) => <ComposerImageAttachment
@@ -540,7 +533,7 @@ export function TemporaryChat({ id, savedScroll, layoutReady, onScrollPosition, 
           <div className="composer-bar">
             <div className="composer-left">
               <input ref={upload} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={event => { if (event.target.files) void addImages([...event.target.files]); event.target.value = ''; }} />
-              <button type="button" className="composer-attach-button" disabled={state.busy || !hasUsableModel} title={!hasUsableModel ? '选择可用模型后再添加图片' : state.selection.supportsImages === false ? '当前模型不支持图片' : '添加图片'} aria-label="临时聊天添加图片" onClick={() => upload.current?.click()}><ImagePlus /></button>
+              <button type="button" className="composer-attach-button" disabled={state.busy || !hasUsableModel} title={!hasUsableModel ? '选择可用模型后再添加图片' : state.selection.supportsImages === false ? '当前模型不支持图片' : '添加图片'} aria-label="临时聊天添加图片" onClick={() => upload.current?.click()}><Plus /></button>
               {state.mountedPlugins.length > 0 && (
                 <div className="temporary-mounted-plugins" role="group" aria-label="已挂载插件">
                   {state.mountedPlugins.map((plugin) => (
@@ -569,13 +562,15 @@ export function TemporaryChat({ id, savedScroll, layoutReady, onScrollPosition, 
               )}
             </div>
             <div className="composer-right">
-              <ScratchModelPicker
+              {state.modelSettled && !hasUsableModel
+                ? <button type="button" className="scratch-setup" onClick={onManage}>配置模型</button>
+                : <ScratchModelPicker
                 key={id}
                 selection={state.selection}
                 disabled={state.historyStatus !== 'ready'}
                 deferredNotice={state.busy ? '当前回复不受影响，切换后从下一轮生效' : undefined}
                 onChoose={chooseModel}
-              />
+              />}
               {dictation && (
                 <button
                   type="button"
@@ -598,6 +593,13 @@ export function TemporaryChat({ id, savedScroll, layoutReady, onScrollPosition, 
             </div>
           </div>
         </div>
+        {!state.messages.length && <div className="scratch-ideas">
+          {['梳理思路', '润色文字', '解释代码'].map((label, index) => <button key={label} type="button" onClick={() => {
+            const prompt = ['帮我梳理一下这个想法，找出还需要确认的问题。', '请帮我润色下面这段文字，保留原意。', '请帮我解释下面的代码，并举一个例子。'][index];
+            updateTemporary(id, { draft: [state.draft, prompt].filter(Boolean).join('\n') + '\n' });
+            editorRef.current?.element?.focus();
+          }}>{label}</button>)}
+        </div>}
       </div>
     </div>
   </section>;

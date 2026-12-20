@@ -1,4 +1,7 @@
+import { createControls } from './controls.mjs';
 const api = window.piMenuBarApi;
+const controls = document.querySelector('#controls');
+const updateControls = createControls(controls, action => api.control(action), true);
 const attentionList = document.querySelector('#attention-list');
 const runningList = document.querySelector('#running-list');
 const recentList = document.querySelector('#recent-list');
@@ -176,6 +179,8 @@ function restoreRowFocus() {
 
 function render() {
   applyAppearance(currentState);
+  controls.hidden = !currentState.controls;
+  if (currentState.controls) updateControls(currentState.controls);
   const attention = Array.isArray(currentState.attention) ? currentState.attention : [];
   const attentionIds = new Set(attention.map(item => item.id));
   const running = (Array.isArray(currentState.running) ? currentState.running : [])
@@ -185,7 +190,7 @@ function render() {
   document.querySelector('#attention-section').hidden = attention.length === 0;
   document.querySelector('#running-section').hidden = running.length === 0;
   document.querySelector('#recent-section').hidden = recent.length === 0;
-  empty.hidden = attention.length + running.length + recent.length > 0;
+  empty.hidden = !!currentState.controls || attention.length + running.length + recent.length > 0;
   attentionList.replaceChildren(...attention.map(item => sessionRow(item, 'attention')));
   runningList.replaceChildren(...running.map(item => sessionRow(item, 'running')));
   recentList.replaceChildren(...recent.map(item => sessionRow(item, 'recent')));

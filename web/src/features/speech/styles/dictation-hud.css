@@ -140,11 +140,10 @@
 }
 
 .speech-hud-btn.is-icon:hover {
-  background: var(--surface-hover);
   color: var(--text);
 }
 
-.speech-hud-btn:hover {
+.speech-hud-btn:not(.is-icon):hover {
   background: var(--control-hover-bg);
 }
 
@@ -235,12 +234,6 @@
   transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
-.composer-mic-button:hover:not(:disabled) {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
 .composer-mic-button.is-active {
-  background: var(--error-soft);
   color: var(--error);
 }

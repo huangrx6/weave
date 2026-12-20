@@ -35,9 +35,10 @@ button:disabled { opacity: .45; cursor: default; }
   height: 100%;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: 1px solid var(--popover-border);
   border-radius: var(--radius-panel);
-  background: var(--surface-floating);
+  --dialog-surface: var(--surface-popover);
+  background: var(--dialog-surface);
 }
 
 .popover-header {
@@ -83,8 +84,9 @@ button:disabled { opacity: .45; cursor: default; }
   color: var(--muted);
 }
 
-.icon-button:hover,
-.icon-button[aria-expanded="true"] { background: var(--surface-hover); color: var(--text); }
+.icon-button:enabled:is(:hover, :focus-visible) { color: var(--icon-hover); }
+.icon-button:enabled:active, .session-stop:enabled:active { opacity: .72; }
+.icon-button:disabled { opacity: .42; }
 .icon-button svg { width: var(--icon-md); height: var(--icon-md); fill: currentColor; }
 
 .more-anchor { position: relative; }
@@ -96,9 +98,10 @@ button:disabled { opacity: .45; cursor: default; }
   right: 0;
   width: 178px;
   padding: 4px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--popover-border);
   border-radius: var(--radius-control);
-  background: var(--surface-floating);
+  --dialog-surface: var(--surface-popover);
+  background: var(--dialog-surface);
   box-shadow: var(--shadow-popover);
 }
 
@@ -118,6 +121,8 @@ button:disabled { opacity: .45; cursor: default; }
 .more-menu button:hover,
 .more-menu button:focus-visible { background: var(--surface-hover); }
 .more-menu .is-danger { color: var(--error); }
+.more-menu .is-danger:enabled:is(:hover, :focus-visible) { background: var(--error-soft); }
+.more-menu .is-danger:enabled:active { background: var(--error-pressed-bg); }
 .menu-separator { display: block; height: 1px; margin: 4px 6px; background: var(--divider); }
 
 .popover-content {
@@ -216,7 +221,7 @@ h2 {
   color: var(--muted);
 }
 
-.session-stop:hover { background: var(--surface-active); color: var(--text); }
+.session-stop:enabled:is(:hover, :focus-visible) { color: var(--error); }
 .session-stop.is-busy svg { animation: spin var(--loading-spin-duration) linear infinite; }
 
 .unread-dot {

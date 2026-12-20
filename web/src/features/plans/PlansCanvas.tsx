@@ -499,18 +499,17 @@ export function PlansCanvas({ view, onViewChange, workspaces, currentWorkspace, 
         align="end"
         onClose={() => setMenu(null)}
         items={[
-          { label: '编辑计划', icon: Pencil, run: () => setDraft(menuPlan) },
+          { label: '编辑计划', run: () => setDraft(menuPlan) },
           ...((menuPlan.status === 'needs_confirmation' || menuPlan.needsConfirmation)
-            ? [{ label: '确认风险并启用', icon: ShieldCheck, run: () => void confirmPlanRisk(menuPlan) }]
+            ? [{ label: '确认风险并启用', run: () => void confirmPlanRisk(menuPlan) }]
             : menuPlan.status === 'completed'
               ? []
               : [{
                   label: menuPlan.status === 'paused' ? '恢复计划' : '暂停计划',
-                  icon: menuPlan.status === 'paused' ? Calendar : Pause,
                   run: () => void act(menuPlan.status === 'paused' ? 'resume' : 'pause', menuPlan.id),
                 }]),
-          { label: '查看运行记录', icon: Clock3, run: () => showHistory(menuPlan.id) },
-          { label: '删除计划', icon: Trash2, destructive: true, disabled: !!menuPlan.activeRunId, run: () => void removePlan(menuPlan) },
+          { label: '查看运行记录', run: () => showHistory(menuPlan.id) },
+          { label: '删除计划', destructive: true, dividerBefore: true, disabled: !!menuPlan.activeRunId, run: () => void removePlan(menuPlan) },
         ]}
       />
     )}

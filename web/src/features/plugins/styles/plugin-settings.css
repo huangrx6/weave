@@ -68,12 +68,14 @@
   object-fit: contain;
 }
 .catalog-feature-art .catalog-print { position: absolute; inset: 0; }
-.plugin-card-stage:has(.catalog-print) {
+.plugin-card-stage:has(.catalog-print, .plugin-detail-icon) {
   display: grid;
   place-items: center;
   background: var(--library-paper);
 }
 .plugin-card-stage .catalog-print { width: 114%; height: auto; }
+/* Small package icons must not be stretched to fill a full-size banner. */
+.catalog-feature-art > .plugin-detail-icon img { object-fit: scale-down; }
 .catalog-feature-copy { display: grid; gap: var(--space-2); min-width: 0; }
 .catalog-feature-copy > span { font: var(--font-label); }
 .catalog-feature-copy :is(h2,p) { margin: 0; color: inherit; overflow: hidden; }
@@ -301,7 +303,7 @@
   background: var(--faint);
 }
 .plugin-card-dot.is-enabled { background: var(--success); }
-.plugin-card-dot.is-update { background: var(--accent); }
+.plugin-card-dot.is-update { background: var(--control-accent); }
 
 .plugin-card-actions {
   display: flex;
@@ -429,7 +431,12 @@
   min-width: 0;
 }
 .plugin-drawer-identity { flex: 1 1 140px; color: var(--muted); font: var(--font-description); }
-.plugin-detail-print { flex: none; width: 64px; height: 44px; object-fit: contain; }
+.plugin-drawer-identity > :is(.plugin-detail-print, .plugin-detail-icon) {
+  flex: none;
+  width: var(--plugin-art-width);
+  height: var(--plugin-art-height);
+  object-fit: contain;
+}
 .plugin-detail-status { display: grid; min-width: 0; gap: var(--space-1); }
 .plugin-detail-status strong {
   overflow: hidden;
@@ -438,10 +445,17 @@
   font: var(--font-subtitle);
   color: var(--text);
 }
-.plugin-detail-icon { flex: none; display: grid; place-items: center; }
+.plugin-detail-icon {
+  flex: none;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
 .plugin-detail-icon :is(img, svg) {
-  width: var(--icon-lg);
-  height: var(--icon-lg);
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   border-radius: var(--radius-inner);
 }
@@ -454,27 +468,6 @@
 .plugin-drawer-actions > .icon-button {
   width: var(--settings-compact-control-height);
   height: var(--settings-compact-control-height);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-button);
-  background: var(--control-bg);
-  color: var(--text);
-  transition:
-    border-color var(--transition-fast),
-    background var(--transition-fast),
-    color var(--transition-fast),
-    opacity var(--transition-fast);
-}
-.plugin-drawer-actions > .icon-button:hover:not(:disabled),
-.plugin-drawer-actions > .icon-button[aria-expanded='true']:not(:disabled) {
-  border-color: var(--border-hover);
-  background: var(--control-hover-bg);
-  color: var(--text);
-}
-.plugin-drawer-actions > .icon-button:disabled {
-  border-color: var(--divider);
-  background: var(--surface-inset);
-  color: var(--disabled-text);
-  opacity: 0.72;
 }
 .plugin-detail-page .icon-button svg { width: var(--icon-sm); height: var(--icon-sm); }
 .plugin-drawer-btn {

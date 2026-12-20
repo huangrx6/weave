@@ -118,7 +118,7 @@ export function statusIconDataUrl(panel: StatusPanel, override?: Partial<StatusA
 
 export function statusAppearance(panel: StatusPanel, override?: Partial<StatusAppearance>): StatusAppearance {
   return {
-    icon: iconName(override?.icon) ?? iconName(panel.icon) ?? ((panel.slot === 'tool.view' || panel.slot === 'status.detail') ? 'plug' : 'activity'),
+    icon: iconName(override?.icon) ?? iconName(panel.icon) ?? ((panel.slot === 'tool.view' || panel.slot === 'session.detail') ? 'plug' : 'activity'),
     color: colorName(override?.color) ?? colorName(panel.color) ?? 'neutral',
   };
 }

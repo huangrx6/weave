@@ -1,12 +1,14 @@
 dialog.log-viewer-dialog {
-  width: 100%;
-  height: 100%;
+  width: var(--dialog-work-width);
+  height: var(--dialog-work-height);
+  container: log-viewer / inline-size;
   max-width: none;
   max-height: none;
-  margin: 0;
+  margin: auto;
   padding: 0;
-  border: 0;
-  border-radius: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-dialog);
   background: var(--dialog-surface);
   color: var(--text);
   overflow: hidden;
@@ -28,12 +30,12 @@ dialog.log-viewer-dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  min-height: max(52px, calc(44px / var(--window-zoom, 1)));
-  padding: 0 var(--space-4) 0 max(var(--space-5), calc(var(--space-3) + var(--traffic-light-gutter, 0px)));
+  min-height: var(--dialog-header-height);
+  padding: var(--dialog-header-inset) var(--space-4);
   border-bottom: 1px solid var(--divider);
   background: var(--dialog-surface);
   flex: none;
-  -webkit-app-region: drag;
+  -webkit-app-region: no-drag;
 }
 
 .log-viewer-header :is(button, a, input, [role="button"]) {
@@ -85,57 +87,10 @@ dialog.log-viewer-dialog::backdrop {
   font-variant-numeric: tabular-nums;
 }
 
-.log-viewer-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  flex: none;
-}
-
-.log-viewer-actions-divider {
-  width: 1px;
-  height: 16px;
-  margin: 0 var(--space-1);
-  background: var(--divider);
-  flex: none;
-}
-
-.log-viewer-tool-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  box-sizing: border-box;
-  height: var(--icon-button);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--control-bg);
-  color: var(--text);
-  font-size: var(--text-caption);
-  font-weight: var(--weight-medium);
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
-}
-
-.log-viewer-tool-btn:hover:not(:disabled) {
-  background: var(--control-hover-bg);
-  border-color: var(--border-hover);
-  color: var(--text);
-}
-
-.log-viewer-tool-btn > svg {
-  width: var(--icon-xs);
-  height: var(--icon-xs);
-  flex: none;
-}
-
 /* Row 2: Unified Recessed Filter Bar (all controls 30px height, 8px radius) */
 .log-viewer-toolbar {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
@@ -260,7 +215,6 @@ dialog.log-viewer-dialog::backdrop {
 }
 
 .log-viewer-search-clear:hover {
-  background: var(--surface-hover);
   color: var(--text);
 }
 
@@ -646,10 +600,13 @@ dialog.log-viewer-dialog::backdrop {
   font-size: var(--text-caption);
 }
 
-@media (max-width: 760px) {
-  .log-viewer-toolbar {
-    flex-wrap: wrap;
-  }
+@container log-viewer (max-width: 880px) {
+  .log-viewer-toolbar, .log-viewer-filters-right { flex-wrap: wrap; }
+  .log-viewer-filters-right { flex-basis: 100%; justify-content: flex-start; }
+  .log-viewer-search { max-width: none; }
+}
+@container log-viewer (max-width: 720px) {
+  .log-viewer-levels { max-width: 100%; overflow-x: auto; }
   .log-viewer-split {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);

@@ -1,27 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { type LucideIcon, ArrowDown, ArrowLeft, ArrowUp, Check, CornerDownLeft, Folder, Grid2x2, LayoutDashboard, Search, Settings2, X, Zap } from 'lucide-react';
-import { menuFocusIndex } from '../../shared/lib/keyboard-navigation';
+import { type LucideIcon, ArrowDown, ArrowLeft, ArrowUp, Check, CornerDownLeft, Folder, Search, X } from 'lucide-react';
 import { compactWorkspaceParent } from '../../shared/lib/workspace-path';
 import { useModalDialog } from '../../shared/ui/useModalDialog';
 import { LiveIndicatorGlyph } from '../../shared/ui/LiveIndicatorGlyph';
 import type { PiWorkspace } from '../layout/app-types';
 import type { TeamThread } from '../../types/team';
 import { SUBSTATE_LABEL } from '../../features/team/team-display';
-import type { BoardRoute, SpatialLocation, SpatialRoute } from './spatial-types';
+import type { SpatialLocation, SpatialRoute } from './spatial-types';
 import { boardLabels, compareBoards, searchMatches, shortPath } from './boards';
 import { CommandPalette } from './CommandPalette';
 import type { PaletteItem } from './command-palette';
 
-export type SwitchMode = 'drawer' | 'search' | 'projects' | 'boards' | 'location';
+export type SwitchMode = 'search' | 'projects' | 'boards';
 export type LocationLink = {
   id: string; label: string; icon: LucideIcon; group?: string; active?: boolean; select: () => void;
 };
-export type RecentBoardShortcut = {
-  route: BoardRoute;
-  title: string;
-  project: string;
-  running?: boolean;
-};
+
 type DrawerProps = {
   mode: SwitchMode;
   route: SpatialLocation;
@@ -29,76 +23,20 @@ type DrawerProps = {
   threads: TeamThread[];
   onClose: () => void;
   onNavigate: (route: SpatialRoute) => void;
-  onOpenSettings: () => void;
-  locationLinks: LocationLink[];
-  recentBoard?: RecentBoardShortcut;
-  backLabel?: string;
-  onBack: () => void;
   paletteItems?: readonly PaletteItem[];
 };
 
-const prompts = { drawer: '快速切换', location: '当前页面', search: '搜索项目或画板', projects: '切换项目', boards: '搜索当前项目的画板' };
+const prompts: Record<SwitchMode, string> = {
+  search: '搜索项目或画板',
+  projects: '切换项目',
+  boards: '搜索当前项目的画板',
+};
 
 export function SpatialQuickDrawer(props: DrawerProps) {
   if (props.mode === 'search' && props.paletteItems) {
     return <CommandPalette items={props.paletteItems} onClose={props.onClose} />;
   }
-  return props.mode === 'drawer' || props.mode === 'location' ? <NavigationDrawer {...props} /> : <SearchResults {...props} />;
-}
-
-function NavigationDrawer({ mode, route, onClose, onNavigate, onOpenSettings, locationLinks, recentBoard, backLabel, onBack }: DrawerProps) {
-  const { dialogRef, onKeyDown, dismiss } = useModalDialog();
-  const local = mode === 'location';
-  const links: LocationLink[] = local ? locationLinks : [
-    { id: 'desktop', icon: LayoutDashboard, label: '项目空间', select: () => onNavigate({ level: 'desktop' }) },
-    { id: 'scratchpad', icon: Zap, label: '临时对话', select: () => onNavigate({ level: 'scratchpad' }) },
-    { id: 'capabilities', icon: Grid2x2, label: '能力中心', select: () => onNavigate({ level: 'capabilities', tab: 'plugins' }) },
-    { id: 'settings', icon: Settings2, label: '系统设置', select: onOpenSettings },
-  ];
-  const close = () => void dismiss(onClose);
-  const choose = (link: LocationLink) => {
-    if (local ? link.active : route.level === link.id) return close();
-    onClose();
-    link.select();
-  };
-  return <dialog ref={dialogRef} className="spatial-drawer is-side" data-context={local || undefined}
-    aria-label={local ? '页面导航' : '工作台导航'} onKeyDown={event => {
-      onKeyDown(event);
-      if (event.defaultPrevented) return;
-      const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
-      const next = menuFocusIndex(event.key, buttons.indexOf(event.target as HTMLButtonElement), buttons.length, true);
-      if (next !== null) { event.preventDefault(); buttons[next].focus(); }
-    }}
-    onCancel={event => { event.preventDefault(); close(); }}
-    onClick={event => { if (event.target === event.currentTarget) close(); }}>
-    <nav className="spatial-drawer-links" aria-label={local ? '当前页面' : '工作台'}>
-      {local && <button type="button" className="spatial-context-back" onClick={() => { onClose(); onBack(); }}>
-        <ArrowLeft />{backLabel || (route.level === 'capabilities' ? '返回项目空间' : '返回上一页')}
-      </button>}
-      {!local && recentBoard && <button type="button" className="spatial-recent-board"
-        title={`继续会话：${recentBoard.project} / ${recentBoard.title}`}
-        onClick={() => { onClose(); onNavigate(recentBoard.route); }}>
-        <CornerDownLeft aria-hidden="true" />
-        <span className="spatial-recent-board-copy">
-          <strong>{recentBoard.title}</strong>
-          <small>{recentBoard.project}</small>
-        </span>
-        {recentBoard.running && <LiveIndicatorGlyph />}
-      </button>}
-      <div className="spatial-drawer-main">
-        {links.map((link, index) => {
-          const active = local ? link.active : route.level === link.id;
-          const Icon = link.icon;
-          return <div key={link.id}>
-            {link.group && link.group !== links[index - 1]?.group && <h3>{link.group}</h3>}
-            <button type="button" aria-current={active ? 'page' : undefined} title={link.label} onClick={() => choose(link)}>
-              <Icon aria-hidden="true" /><span>{link.label}</span>{active && <Check aria-hidden="true" />}
-            </button>
-          </div>;
-        })}
-      </div>
-    </nav>
-  </dialog>;
+  return <SearchResults {...props} />;
 }
 
 function SearchResults({ mode, route, workspaces, threads, onClose, onNavigate }: DrawerProps) {

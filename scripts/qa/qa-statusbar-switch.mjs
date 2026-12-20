@@ -27,8 +27,8 @@ try {
   });
   await main.reload();
   await main.locator('.app').waitFor();
-  const trigger = main.locator('.runtime-status-trigger');
-  await trigger.getByText('0', { exact: true }).waitFor();
+  const trigger = main.locator('.cc-launcher');
+  await trigger.waitFor();
   await configureTestModel(main, cwd, 'http://127.0.0.1:9/v1');
   const ids = await main.evaluate(async cwd => {
     const created = await Promise.all(Array.from({ length: 5 }, (_, index) => (
@@ -47,7 +47,7 @@ try {
     if (!await plugins.isVisible()) await nav.getByRole('button', { name: '更多', exact: true }).click();
     await plugins.click();
     assert.ok(await trigger.isVisible());
-    assert.equal(await trigger.getByText('0', { exact: true }).count(), 1);
+    assert.equal(await trigger.getAttribute('aria-label'), '控制中心');
     await conversations.click();
     assert.ok(await trigger.isVisible());
   }
@@ -55,17 +55,18 @@ try {
   console.log('Four menu round trips across five conversations in one workspace produced zero additional scan requests');
 
   await trigger.click();
-  const dialog = main.getByRole('dialog', { name: '运行服务', exact: true });
+  const dialog = main.getByRole('dialog', { name: '控制中心', exact: true });
+  await dialog.locator('.cc-list button').filter({ hasText: '本机服务' }).click();
   const refresh = dialog.getByRole('button', { name: '刷新运行服务', exact: true });
   await refresh.click();
   assert.ok(await trigger.isVisible());
-  assert.ok(await main.locator('.tools-window-entry').isVisible());
+  assert.ok(await dialog.locator('.cc-list').isVisible());
   assert.equal(await refresh.getAttribute('aria-busy'), 'true');
   assert.equal((await readCalls()).at(-1)?.mode, 'refresh');
   await app.evaluate(() => globalThis.statusbarQa.releases.splice(0).forEach(release => release()));
-  await dialog.getByRole('button', { name: '关闭运行服务' }).click();
+  await dialog.getByRole('button', { name: '关闭控制中心' }).click();
   await dialog.waitFor({ state: 'detached' });
-  await main.locator('.studio-statusbar').screenshot({ path: path.join(output, 'statusbar.png'), scale: 'css', animations: 'disabled' });
+  await main.locator('.studio-sidebar-brand').screenshot({ path: path.join(output, 'sidebar-actions.png'), scale: 'css', animations: 'disabled' });
   console.log('A held manual refresh kept the rest of the status bar visible; opening details and manual refresh still requested current data.');
 } finally {
   await app?.close();

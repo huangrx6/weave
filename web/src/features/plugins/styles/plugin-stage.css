@@ -109,7 +109,6 @@
 }
 
 /* Empty libraries own their illustration. With data, keep the connection print by MCP and the book by sources. */
-.plg-workspace[data-section='plugins'] { --library-image: url('../assets/plugins.webp'); }
 .plg-workspace[data-section='skills'] { --library-image: url('../assets/skills.webp'); }
 .plg-workspace[data-section='extensions'] { --library-image: url('../assets/extensions.webp'); }
 .plg-workspace[data-section='mcp'] { --library-image: url('../assets/mcp.webp'); }
@@ -131,7 +130,7 @@
   aspect-ratio: 3 / 2;
   background: var(--library-image) center / contain no-repeat;
 }
-.plg-workspace .empty-state-stage .studio-artwork svg { display: none; }
+.plg-workspace:not([data-section='plugins']) .empty-state-stage .studio-artwork svg { display: none; }
 .plg-workspace .empty-state-stage {
   padding: var(--space-5) var(--space-6);
   background: var(--library-wash);
@@ -175,7 +174,7 @@
 .plg-workspace :is(.resource-categories, .plugin-status-tabs) button:hover { color: var(--text); }
 .plg-workspace :is(.resource-categories, .plugin-status-tabs) :is([aria-pressed=true],[aria-selected=true]) {
   color: var(--text);
-  border-bottom-color: var(--accent);
+  border-bottom-color: var(--control-accent);
 }
 .plg-workspace .resource-search {
   position: relative;

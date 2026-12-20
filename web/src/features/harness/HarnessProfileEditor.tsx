@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import { Check, ChevronUp, Copy, RotateCcw } from 'lucide-react';
+import { Check, ChevronUp } from 'lucide-react';
 import { Accordion } from '../../shared/ui/Accordion';
 import { ActionMenu } from '../../shared/ui/ActionMenu';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
@@ -96,9 +96,9 @@ export function HarnessProfileEditor({ source, creating, snapshot, cwd, enabledT
       </button>
       {menuAnchor && <ActionMenu id={menuId} anchor={menuAnchor} placement="above" className="harness-actions-menu"
         onClose={() => setMenuAnchor(null)} items={[
-        { label: '复制为新方案', icon: Copy, disabled: dirty, run: () => onCopy(initial) },
-        { label: '恢复默认提示词', icon: RotateCcw, run: () => void reset(dismiss) },
-        ...(!initial.builtin ? [{ label: '删除方案', destructive: true, run: () => void remove(dismiss) }] : []),
+        { label: '复制为新方案', disabled: dirty, run: () => onCopy(initial) },
+        { label: '恢复默认提示词', run: () => void reset(dismiss) },
+        ...(!initial.builtin ? [{ label: '删除方案', destructive: true, dividerBefore: true, run: () => void remove(dismiss) }] : []),
       ]} />}
     </>)}>
     <div className="settings-form-sections harness-editor">

@@ -39,7 +39,7 @@
   container: project-desk / inline-size;
 }
 .project-desk .spatial-page-hero { margin-bottom: var(--space-5); }
-.project-empty img { width: 144px; height: 108px; object-fit: contain; margin-bottom: var(--space-2); }
+
 .spatial-folder-list {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -130,8 +130,24 @@
   right: var(--space-2);
   color: var(--muted);
 }
+.spatial-folder-edit {
+  position: absolute;
+  z-index: 2;
+  top: var(--space-2);
+  left: var(--space-2);
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-control);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--muted);
+  transition: background-color var(--transition-fast), opacity var(--transition-fast);
+}
 @media (hover: hover) {
-  .spatial-folder-card:not(:hover, :focus-within) .spatial-folder-delete { opacity: 0; pointer-events: none; }
+  .spatial-folder-card:not(:hover, :focus-within) :is(.spatial-folder-delete, .spatial-folder-edit) { opacity: 0; pointer-events: none; }
 }
 
 .project-recent { margin-top: var(--space-8); }

@@ -126,11 +126,8 @@ export function useAppCommandPalette({
           case 'settings':
             void openSettings();
             return;
-          case 'toggleSidebar':
+          case 'toggleLeftSidebar':
             setSidebarCollapsed((value) => !value);
-            return;
-          case 'togglePanel':
-            if (filesOpen) closePanel(); else openPanel();
             return;
           case 'newChat':
             void conversationNavigationRef.current.start();
@@ -162,7 +159,7 @@ export function useAppCommandPalette({
         }
       };
       for (const { id, group } of SHORTCUT_ACTIONS) {
-        if (settingsOpen && group !== 'toolWindow' && id !== 'settings' && id !== 'toggleSidebar') continue;
+        if (settingsOpen && group !== 'toolWindow' && id !== 'settings' && id !== 'toggleLeftSidebar') continue;
         if (matchesShortcut(event, shortcuts[id])) {
           // Bare typing never matches (bindings require a modifier), so only
           // text-entry shortcuts such as Mod+K need the guard.

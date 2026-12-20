@@ -1,14 +1,11 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Check,
   Copy,
   RefreshCw,
-  Plug,
-  X,
 } from 'lucide-react';
-import { PopoverSurface } from '../../shared/ui/PopoverSurface';
-import { useStatusBarPopover } from '../../shared/ui/useStatusBarPopover';
+import { createPortal } from 'react-dom';
 import { LoadingIndicator, LoadingState } from '../../shared/ui/LoadingState';
 import type {
   RuntimeService,
@@ -103,86 +100,25 @@ function ServiceRow({
   </article>;
 }
 
-function ServicesPopover({ open, onOpenChange, count, partial, loading, children }: {
-  open: boolean;
-  onOpenChange: (next: boolean) => void;
-  count: number | null;
-  partial: boolean;
-  loading: boolean;
-  children: ReactNode;
-}) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  const { surface, rendered, phase } = useStatusBarPopover(open ? children : undefined);
-  const id = useId();
-  const status = count === null ? '运行服务' : partial
-    ? `运行服务，已确认 ${count} 个相关服务，扫描范围有限`
-    : `运行服务，${count} 个相关服务`;
-  const countLabel = count !== null && count > 0 ? String(count) : '';
-  const close = () => { onOpenChange(false); trigger.current?.focus({ preventScroll: true }); };
-  useLayoutEffect(() => {
-    if (!open || !surface.current || !trigger.current) return;
-    const panel = surface.current;
-    const button = trigger.current;
-    const position = () => {
-      const rect = button.getBoundingClientRect();
-      panel.style.bottom = `${window.innerHeight - rect.top + 5}px`;
-      panel.style.right = `${Math.max(8, Math.min(window.innerWidth - rect.right, window.innerWidth - panel.offsetWidth - 8))}px`;
-      panel.style.maxHeight = `${Math.max(0, rect.top - 14)}px`;
-    };
-    position();
-    panel.focus({ preventScroll: true });
-    const dismissOutside = (event: Event) => {
-      const node = event.target;
-      if (!(node instanceof Node) || panel.contains(node) || button.contains(node)) return;
-      // The stop confirmation lives in a native modal above the popover.
-      if (node instanceof Element && node.closest('dialog[open]')?.querySelector('.runtime-service-confirm')) return;
-      onOpenChange(false);
-    };
-    document.addEventListener('pointerdown', dismissOutside, true);
-    document.addEventListener('focusin', dismissOutside);
-    window.addEventListener('resize', position);
-    return () => {
-      document.removeEventListener('pointerdown', dismissOutside, true);
-      document.removeEventListener('focusin', dismissOutside);
-      window.removeEventListener('resize', position);
-    };
-  }, [open, onOpenChange, surface]);
-  return <>
-    <button type="button" ref={trigger} className="runtime-status-trigger" aria-busy={loading}
-      aria-label={status}
-      title={status} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
-      onKeyDown={event => {
-        if (open && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onOpenChange(false); }
-      }}
-      onClick={() => onOpenChange(!open)}>
-      <Plug aria-hidden="true" /><span>服务</span>{countLabel && <span>{countLabel}</span>}
-    </button>
-    {rendered && <PopoverSurface topLayer ref={surface} id={id} className="runtime-status-popover" data-status-popover={phase}
-      role="dialog" aria-label="运行服务" tabIndex={-1} onKeyDown={event => {
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
-      }}>
-      <header className="runtime-status-heading">
-        <h2>运行服务</h2>
-        <button type="button" className="icon-button" aria-label="关闭运行服务" onClick={close}><X /></button>
-      </header>
-      {rendered}
-    </PopoverSurface>}
-  </>;
-}
+type Props = {
+  cwd?: string;
+  workspace?: string;
+  onSummary?: (summary: { count: number | null; ports: number[] }) => void;
+  host: HTMLElement | null;
+  query?: string;
+};
 
-type Props = { cwd?: string; workspace?: string };
-
-export function RuntimeServicesStatus({ cwd, workspace }: Props) {
+export function RuntimeServicesStatus({ cwd, workspace, onSummary, host, query }: Props) {
   const root = cwd || workspace;
   const extraRoot = workspace === root ? undefined : workspace;
   // Global pages can unset cwd while keeping the same workspace. Only a
   // changed scope should reset the rows and cancel pending confirmations.
-  return <RuntimeServicesScope key={JSON.stringify([root, extraRoot])} cwd={root} workspace={extraRoot} />;
+  return <RuntimeServicesScope key={JSON.stringify([root, extraRoot])} cwd={root} workspace={extraRoot} onSummary={onSummary} host={host} query={query} />;
 }
 
-function RuntimeServicesScope({ cwd, workspace }: Props) {
+function RuntimeServicesScope({ cwd, workspace, onSummary, host, query }: Props) {
   const toast = useToast();
-  const [open, setOpen] = useState(false);
+  const open = !!host;
   const [snapshot, setSnapshot] = useState<RuntimeServiceSnapshot | null>(null);
   const [manualRefresh, setManualRefresh] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -191,6 +127,13 @@ function RuntimeServicesScope({ cwd, workspace }: Props) {
   const [view, setView] = useState<'task' | 'all'>('task');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [terminatingPid, setTerminatingPid] = useState<number | null>(null);
+  useEffect(() => {
+    const related = snapshot?.services.filter(s => s.ownership === 'workspace' || s.ownership === 'agent');
+    onSummary?.({
+      count: snapshot?.supported && !error ? snapshot.summary.related : null,
+      ports: !error && snapshot?.supported ? related?.slice(0, 12).map(item => item.port) ?? [] : [],
+    });
+  }, [snapshot, error, onSummary]);
   const requestRef = useRef(0);
   const mountedRef = useRef(false);
   const copyRequestRef = useRef(0);
@@ -201,7 +144,7 @@ function RuntimeServicesScope({ cwd, workspace }: Props) {
   const roots = useMemo(() => [...new Set([cwd, workspace].filter(Boolean))] as string[], [cwd, workspace]);
 
   const scan = useCallback(async (
-    reason: 'automatic' | 'manual' | 'after-stop' = 'automatic',
+    reason: 'automatic' | 'manual' | 'after-stop' | 'tray' = 'automatic',
     mode: RuntimeServiceScanMode = 'summary',
   ) => {
     if (!mountedRef.current) return;
@@ -212,15 +155,15 @@ function RuntimeServicesScope({ cwd, workspace }: Props) {
       busyRef.current = false;
       setManualRefresh(false);
     }
-    if (document.hidden) return;
+    if (document.hidden && reason !== 'tray') return;
     if (reason === 'manual') setManualRefresh(true);
     if (busyRef.current) return;
     busyRef.current = true;
     const request = ++requestRef.current;
     try {
-      const next = await window.piApi.runtimeServices({ cwd, roots, mode: reason === 'automatic' ? mode : 'refresh' });
+      const next = await window.piApi.runtimeServices({ cwd, roots, mode: reason === 'automatic' || reason === 'tray' ? mode : 'refresh' });
       if (!next?.summary || !Array.isArray(next.services)) throw new Error('无法读取运行服务状态');
-      if (!mountedRef.current || document.hidden || request !== requestRef.current) return;
+      if (!mountedRef.current || (document.hidden && reason !== 'tray') || request !== requestRef.current) return;
       setSnapshot(next);
       setError(null);
     } catch (cause) {
@@ -235,8 +178,12 @@ function RuntimeServicesScope({ cwd, workspace }: Props) {
 
   useEffect(() => {
     mountedRef.current = true;
+    const stopListening = window.piApi.onControlAction?.(action => {
+      if (action.kind === 'refresh-services') void scan('tray', 'summary');
+    });
     void scan();
     return () => {
+      stopListening?.();
       mountedRef.current = false;
       requestRef.current += 1;
       busyRef.current = false;
@@ -268,7 +215,7 @@ function RuntimeServicesScope({ cwd, workspace }: Props) {
   // Studio's own listeners belong in "all"; keeping them out of "task" makes
   // the default view answer the task-specific question instead of the host
   // application's process tree question.
-  const visibleServices = view === 'task'
+  const visibleServices = query ? services.filter(service => String(service.port).includes(query)) : view === 'task'
     ? services.filter((service) => service.ownership === 'agent' || service.ownership === 'workspace')
     : services;
   const taskCount = snapshot?.summary.related ?? 0;
@@ -350,9 +297,7 @@ function RuntimeServicesScope({ cwd, workspace }: Props) {
   }
 
   return <>
-    <ServicesPopover open={open} onOpenChange={setOpen} loading={loading} partial={partial}
-      count={snapshot?.supported ? taskCount : null}>
-    {open && <section className="runtime-services-panel" aria-label="监听端口">
+    {host && createPortal(<section className="runtime-services-panel" aria-label="监听端口">
     <header className="runtime-services-toolbar">
       <span className={`runtime-services-live ${error ? 'is-stale' : ''}`}
         data-supported={snapshot?.supported}
@@ -360,14 +305,14 @@ function RuntimeServicesScope({ cwd, workspace }: Props) {
         <i aria-hidden="true" />
         {error ? '扫描失败' : snapshot?.supported === false ? '暂不支持' : '自动刷新'}
       </span>
-      <div className="runtime-services-scope" role="group" aria-label="服务范围">
+      {query ? <span>本机端口 · {query}</span> : <div className="runtime-services-scope" role="group" aria-label="服务范围">
         <button type="button" title="Studio 任务和当前项目的服务" aria-pressed={view === 'task'} onClick={() => setView('task')}>
           相关服务<span>{snapshot?.supported ? taskCount : '–'}</span>
         </button>
         <button type="button" aria-pressed={view === 'all'} onClick={() => setView('all')}>
           本机全部<span>{snapshot?.supported ? allCount : '–'}</span>
         </button>
-      </div>
+      </div>}
       <button
         type="button"
         className="runtime-services-refresh"
@@ -410,13 +355,12 @@ function RuntimeServicesScope({ cwd, workspace }: Props) {
       />)}
       {!loading && !error && snapshot && visibleServices.length === 0 && snapshot.supported !== false && <div className="runtime-services-empty">
         <Activity aria-hidden="true" />
-        <strong>{partial ? (view === 'task' ? '已扫描范围内未确认相关服务' : '已扫描范围内未发现监听端口')
+        <strong>{query ? '没有匹配的监听端口' : partial ? (view === 'task' ? '已扫描范围内未确认相关服务' : '已扫描范围内未发现监听端口')
           : (view === 'task' ? '暂无相关服务' : '没有发现监听端口')}</strong>
-        {view === 'task' && allCount > 0 && <button type="button" onClick={() => setView('all')}>查看本机其他服务</button>}
+        {!query && view === 'task' && allCount > 0 && <button type="button" onClick={() => setView('all')}>查看本机其他服务</button>}
       </div>}
     </div>
-    </section>}
-    </ServicesPopover>
+    </section>, host)}
     {actionConfirmation.dialog}
   </>;
 }

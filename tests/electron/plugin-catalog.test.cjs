@@ -14,6 +14,32 @@ const SAMPLE_PNG = Buffer.from(
   'base64',
 );
 
+test('plugin artwork rejects missing, malformed, oversized and escaped files', (t) => {
+  const { readPluginArtwork } = require('../../electron/main/domains/plugins/plugin-icon.cjs');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'weave-art-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const root = path.join(folder, 'plugin');
+  const file = path.join(root, 'assets', 'artwork.webp');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  assert.equal(readPluginArtwork(root), '');
+  fs.writeFileSync(file, SAMPLE_PNG);
+  assert.equal(readPluginArtwork(root), '');
+  const image = fs.readFileSync(path.join(repoRoot, 'web/src/features/plugins/assets/mcp.webp'));
+  fs.writeFileSync(file, image);
+  assert.ok(readPluginArtwork(root) === 'data:image/webp;base64,' + image.toString('base64'));
+  assert.equal(readPluginArtwork(root, path.dirname(file)), '');
+  const oversized = Buffer.concat([image, Buffer.alloc(256 * 1024)]);
+  oversized.writeUInt32LE(oversized.length - 8, 4);
+  fs.writeFileSync(file, oversized);
+  assert.equal(readPluginArtwork(root), '');
+  if (process.platform !== 'win32') {
+    fs.unlinkSync(file);
+    fs.writeFileSync(path.join(folder, 'outside.webp'), image);
+    fs.symlinkSync(path.join(folder, 'outside.webp'), file);
+    assert.equal(readPluginArtwork(root), '');
+  }
+});
+
 function createFixtureRegistry(baseDir) {
   const { walkFiles, treeSha256 } = require('../../electron/main/domains/plugins/plugin-package.cjs');
   const pkgDir = path.join(baseDir, 'packages', 'demo-board');
@@ -169,6 +195,7 @@ test('official registry installs workbench plugins and loads their declared UI a
   assert.ok(item);
   assert.equal(item.provides.mcp, 0);
   assert.equal(item.provides.extension, true);
+  assert.equal(item.artworkDataUrl, '');
   assert.match(item.iconDataUrl, /^data:image\/png;base64,/);
   assert.equal(item.installed, false);
 
@@ -379,6 +406,7 @@ test('default official source uses remote GitHub registry, installs downloaded Z
         publisher: 'Pi Studio',
         summary: 'Remote official package',
         icon: 'icons/example.toolkit-starter.png',
+        artwork: 'icons/starter.webp',
         media: {
           cover: { dark: 'previews/starter-cover-dark.webp', light: 'previews/starter-cover-light.webp' },
           preview: { dark: 'previews/starter-preview-dark.webp', light: 'previews/starter-preview-light.webp' },
@@ -452,6 +480,7 @@ test('default official source uses remote GitHub registry, installs downloaded Z
   assert.equal(snap.errors.length, 0);
   const starter = snap.plugins.find(item => item.id === 'example.toolkit-starter');
   assert.ok(starter);
+  assert.equal(starter.artworkDataUrl, 'https://huangrx6.github.io/weave-plugins/icons/starter.webp');
   assert.equal(starter.iconDataUrl, 'https://huangrx6.github.io/weave-plugins/icons/example.toolkit-starter.png');
   assert.equal(starter.media?.art?.dark, 'https://huangrx6.github.io/weave-plugins/previews/starter-cover-dark.webp');
   assert.equal(starter.media?.image?.light, 'https://huangrx6.github.io/weave-plugins/previews/starter-preview-light.webp');

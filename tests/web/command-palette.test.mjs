@@ -2,13 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCommandPaletteItems,
-  countPaletteScopes,
   filterCommandPaletteItems,
-  groupPaletteResults,
   splitMatchSegments,
 } from '../../web/src/shell/spatial/command-palette.ts';
 
-function sampleItems() {
+function sampleItems(route = { level: 'desktop' }) {
   const opened = [];
   const workspaces = [
     { cwd: '/work/alpha', name: 'alpha' },
@@ -23,13 +21,11 @@ function sampleItems() {
   ];
 
   const items = buildCommandPaletteItems({
-    route: { level: 'desktop' },
+    route,
     workspaces,
     threads,
     substateLabels: { awaiting_plan: '待确认计划', working: '执行中', archived: '已归档' },
-    continueItems: [
-      { id: 'continue:recent', group: '继续工作', title: '继续画板：排查支付超时', subtitle: 'beta', iconKey: 'continue-board', select: () => opened.push('recent') },
-    ],
+    recentBoardId: 'b2',
     globalActions: [
       { id: 'action:add', group: '快捷操作', title: '添加项目', featured: true, iconKey: 'add-project', keywords: ['add', 'project'], select: () => opened.push('add') },
       { id: 'action:theme-dark', group: '外观切换', title: '外观：深色模式', featured: false, iconKey: 'theme-dark', keywords: ['dark', 'theme', '深色'], select: () => opened.push('dark') },
@@ -60,18 +56,27 @@ test('default all-scope palette shows curated overview without flooding settings
   const curated = filterCommandPaletteItems(items, '', 'all');
   const ids = curated.map(item => item.id);
 
-  assert.ok(ids.includes('continue:recent'));
+  assert.equal(ids[0], 'board:b2');
+  assert.equal(filterCommandPaletteItems(items, '排查支付超时').length, 1);
   assert.ok(ids.includes('action:add'));
   assert.ok(ids.includes('board:b1'));
   assert.ok(ids.includes('board:b2'));
   assert.ok(ids.includes('project:/work/alpha'));
-  assert.ok(ids.includes('space:desktop'));
+  assert.equal(ids.includes('space:desktop'), false);
 
   // Settled boards, child boards, non-featured actions and settings stay out of empty default overview.
   assert.equal(ids.includes('board:b3'), false);
   assert.equal(ids.includes('board:b4'), false);
   assert.equal(ids.includes('action:theme-dark'), false);
   assert.equal(ids.includes('settings:network'), false);
+});
+
+test('project suggestions put local work before a recent board in a different workspace', () => {
+  const { items } = sampleItems({ level: 'project', cwd: '/work/alpha' });
+  const ids = filterCommandPaletteItems(items, '').map(item => item.id);
+  assert.deepEqual(ids.slice(0, 2), ['board:b1', 'board:b2']);
+  assert.equal(ids.includes('project:/work/alpha'), false);
+  assert.ok(filterCommandPaletteItems(items, 'alpha').some(item => item.id === 'project:/work/alpha'));
 });
 
 test('global search matches settings keywords, capabilities, drafts, board numbers and child boards with relevance order', () => {
@@ -100,31 +105,34 @@ test('global search matches settings keywords, capabilities, drafts, board numbe
   assert.equal(darkHits[0]?.id, 'action:theme-dark');
 });
 
-test('scope filter and scope counts stay consistent for empty and searched states', () => {
+test('categories keep all their items, including child boards only while searching', () => {
   const { items } = sampleItems();
-
-  const emptyCounts = countPaletteScopes(items, '');
-  assert.equal(emptyCounts.boards, 3); // excludes child board b4 when not searching
-  assert.equal(emptyCounts.projects, 3);
-  assert.equal(emptyCounts.settings, 2);
-  assert.equal(emptyCounts.spaces, 4); // 1 space + 2 capabilities + 1 draft
-
-  const settingsOnly = filterCommandPaletteItems(items, '', 'settings');
-  assert.deepEqual(settingsOnly.map(i => i.id), ['settings:network', 'settings:models']);
-
-  const searchCounts = countPaletteScopes(items, '认证');
-  assert.equal(searchCounts.boards, 2); // b1 + child board b4
-  assert.equal(searchCounts.all, 2);
+  assert.equal(filterCommandPaletteItems(items, '', 'boards').length, 3);
+  assert.equal(filterCommandPaletteItems(items, '', 'projects').length, 3);
+  assert.equal(filterCommandPaletteItems(items, '', 'spaces').length, 4);
+  assert.deepEqual(filterCommandPaletteItems(items, '', 'settings').map(i => i.id), ['settings:network', 'settings:models']);
+  assert.equal(filterCommandPaletteItems(items, '认证', 'boards').length, 2);
+  assert.equal(filterCommandPaletteItems(items, '认证', 'settings').length, 0);
 });
 
-test('groupPaletteResults collapses settings/capability sub-groups in search mode and keeps flat keyboard indices contiguous', () => {
+test('empty overview caps work at four and actions at three without hiding search hits', () => {
   const { items } = sampleItems();
-  const filtered = filterCommandPaletteItems(items, '设置', 'all');
-  const { groups, flat } = groupPaletteResults(filtered, false);
-  assert.equal(groups.some(g => g.label === '系统设置'), true);
-  assert.equal(flat.length, filtered.length);
-  const flatIndices = groups.flatMap(g => g.items.map(entry => entry.flatIndex));
-  assert.deepEqual(flatIndices, flat.map((_, i) => i));
+  const many = Array.from({ length: 20 }, (_, i) => ({
+    ...items[0], id: 'extra:' + i, title: '额外操作' + i, current: i === 0,
+  }));
+  const input = [...many, ...items];
+  const overview = filterCommandPaletteItems(input, '');
+  assert.equal(overview.length, 7);
+  assert.equal(overview.filter(item => item.scope === 'actions').length, 3);
+  assert.ok(!overview.some(item => item.current));
+  assert.equal(filterCommandPaletteItems(input, '额外操作').length, 20);
+});
+
+test('exact board numbers and recent boards keep priority without duplicate actions', () => {
+  const { items } = sampleItems();
+  const input = [{ ...items[0], title: '#12', id: 'other' }, ...items];
+  assert.equal(filterCommandPaletteItems(input, '#12')[0].id, 'board:b1');
+  assert.equal(filterCommandPaletteItems(input, '最近')[0].id, 'board:b2');
 });
 
 test('splitMatchSegments merges adjacent/overlapping query tokens cleanly for highlighting', () => {

@@ -44,24 +44,22 @@
   letter-spacing: normal;
 }
 
-/* Reclaim a title-only row with the panel, keeping tools and status in place. */
-.spatial-stage:has(> .studio-panel-outlet > .studio-panel-frame) .settings-page-frame
-  .settings-page-header:not(:has(.settings-page-header-meta, .settings-page-header-actions)) {
-  min-height: 0;
-  margin-bottom: 0;
+/* The workbench stays mounted while hidden. Only an open panel owns the
+   page title. Keep page actions and live status in the content column. */
+.spatial-stage:has(> .studio-panel-outlet > [data-mode]) .settings-page-frame {
+  .settings-page-header:not(:has(.settings-page-header-meta, .settings-page-header-actions)),
+  .settings-page-header-copy:not(:has(.settings-page-header-meta)),
+  .settings-page-header h1 {
+    display: none;
+  }
+  .settings-page-header-actions {
+    margin-inline-start: auto;
+  }
 }
 
-.spatial-stage:has(> .studio-panel-outlet > .studio-panel-frame) .settings-page-frame {
-  .settings-page-header h1 {
-    position: absolute;
-    visibility: hidden;
-  }
-  .settings-page-header-copy:not(:has(.settings-page-header-meta)) {
-    position: absolute;
-  }
-}
+/* Space-between aligns actions on wide pages. A wrapped group starts at the
+   same leading edge as the heading instead of floating in the far corner. */
 .settings-page-frame .settings-page-header-actions {
-  margin-inline-start: auto;
   min-height: var(--settings-control-height);
   justify-content: flex-end;
 }

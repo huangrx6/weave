@@ -73,6 +73,11 @@ function mergeMountedPlugins(
   return [...byId.values()];
 }
 
+export function appendTemporaryReference(id: string, reference: string) {
+  const current = chats.get(id) ?? pendingSeeds.get(id);
+  seedTemporaryChat(id, [current?.draft, reference].filter(Boolean).join('\n\n'), false, current?.mountedPlugins);
+}
+
 export function seedTemporaryChat(
   id: string,
   draft: string,

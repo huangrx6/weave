@@ -70,15 +70,12 @@
 }
 
 .fv-bar-btn:hover:not(:disabled) {
-  background: var(--surface-hover);
   color: var(--text);
 }
 
 .fv-bar-btn[aria-pressed="true"],
 .fv-bar-btn.is-active {
-  border-color: var(--accent-border);
-  background: var(--accent-tint);
-  color: var(--accent);
+  border-color: var(--border-strong);
 }
 
 .fv-bar-btn:disabled {
@@ -154,7 +151,6 @@
 }
 
 .fv-bar-search-clear:hover {
-  background: var(--surface-hover);
   color: var(--text);
 }
 

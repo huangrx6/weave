@@ -19,17 +19,29 @@ export async function getToolPanel(app, mainPage) {
   throw new Error('The main window did not attach a tool WebContentsView with a Playwright page');
 }
 
+export async function enterToolScope(mainPage) {
+  await mainPage.locator('.spatial-shell').waitFor();
+  if (await mainPage.locator('.spatial-header [aria-label$="右侧面板"]').count()) return;
+  await mainPage.getByRole('button', { name: '切换空间', exact: true }).click();
+  await mainPage.getByRole('menuitemradio', { name: '临时对话', exact: true }).click();
+  await mainPage.getByRole('button', {name:/^(展开|收起)右侧面板$/}).first().waitFor();
+}
+
 export async function openToolPanel(app, mainPage, open) {
-  await mainPage.locator('.app').waitFor();
+  await enterToolScope(mainPage);
   if (open) await open();
   else if (!await mainPage.evaluate(() => window.piApi.toolWindowVisible())) {
-    await mainPage.getByRole('button', { name: /^(打开浮动工作区|打开工具面板)$/ }).first().click();
+    await mainPage.getByRole('button', { name: '展开右侧面板', exact: true }).click();
+    await mainPage.waitForFunction(async () => document.querySelector('.rw-start') || await window.piApi.toolWindowVisible());
+    if (await mainPage.locator('.rw-start').isVisible()) {
+      await mainPage.locator('.rw-start').getByText('浏览器', {exact:true}).click();
+    }
   }
   return getToolPanel(app, mainPage);
 }
 
-export async function hideToolPanel(mainPage, panel) {
-  await panel.getByRole('button', { name: '收起工具面板', exact: true }).click();
+export async function hideToolPanel(mainPage) {
+  await mainPage.locator('.rw-actions [aria-label="收起右侧面板"]').click();
   const deadline = Date.now() + 10000;
   while (await mainPage.evaluate(() => window.piApi.toolWindowVisible())) {
     if (Date.now() >= deadline) throw new Error('The tool panel did not collapse');
@@ -49,27 +61,31 @@ export async function resizeToolHost(app, mainPage, width, height) {
 export async function openPluginCatalog(page) {
   await page.locator('.spatial-shell').waitFor();
   await page.locator('.launch-screen').waitFor({ state: 'hidden' });
-  await page.keyboard.press('ControlOrMeta+Backslash');
-  await page.locator('.spatial-drawer-links').getByRole('button', { name: '能力中心', exact: true }).click();
+  await page.getByRole('button', { name: '切换空间', exact: true }).click();
+  await page.locator('.studio-sidebar-space-menu').getByRole('menuitemradio', { name: '能力中心', exact: true }).click();
   await page.locator('.spatial-subnav').getByRole('button', { name: '插件目录', exact: true }).click();
 }
 
-/** Opens a plugin through the tool picker and returns its sandbox frame. */
-export async function openPluginTool(app, mainPage, title) {
-  const page = await openToolPanel(app, mainPage);
-  const group = page.locator('.tool-group:visible');
-  const picker = group.locator('.tool-picker');
-  const active = group.locator('.tool-content:visible iframe');
-  if (await active.getAttribute('title', { timeout: 250 }).catch(() => null) !== title) {
-    if (await picker.isVisible()) await picker.getByRole('button', { name: title, exact: true }).click();
-    else {
-      await group.getByRole('button', { name: '新建工具标签页' }).click();
-      await page.getByRole('menuitem', { name: title, exact: true }).click();
+// A global app keeps its renderer when its WebContentsView changes parents.
+export async function openPluginTool(_app, page, title) {
+  await page.locator('[data-control-toggle]').click();
+  await page.locator('.cc-list button').filter({hasText: title}).click();
+  await page.locator('.cc-open').click();
+  return waitForPluginView(page, title);
+}
+
+export async function waitForPluginView(page, title) {
+  const deadline = Date.now() + 12000;
+  do {
+    for (const host of page.context().pages()) {
+      if (!host.url().endsWith('/application.html') || await host.title() !== title) continue;
+      const frame = host.frameLocator('iframe.is-ready');
+      await frame.locator('body').waitFor({ timeout: 10000 });
+      return { page: host, frame };
     }
-  }
-  const frame = group.frameLocator('iframe.extension-view-frame[title="' + title + '"]:visible');
-  await frame.locator('body').waitFor();
-  return { page, frame };
+    await delay(30);
+  } while (Date.now() < deadline);
+  throw new Error('No application renderer for ' + title);
 }
 
 /** Compare rendered plugin surfaces with the same window's resolved theme, without reopening the view. */

@@ -146,7 +146,6 @@
 .desktop-app-remove:hover:not(:disabled),
 .desktop-app-remove:focus-visible:not(:disabled) {
   color: var(--error);
-  background: var(--error-soft);
 }
 
 .desktop-control-app {
@@ -266,70 +265,23 @@
   border-top: 1px solid var(--divider);
 }
 
-.desktop-mapping-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: grid;
-  place-items: center;
-  padding: var(--space-5);
-  background: var(--scrim);
-}
-.desktop-mapping-modal {
-  display: flex;
-  flex-direction: column;
-  width: min(780px, 100%);
-  max-height: min(640px, calc(100vh - 64px));
-  overflow: hidden;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-panel);
-  background: var(--dialog-surface);
-  box-shadow: var(--shadow-popover);
-}
-.desktop-mapping-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-4) var(--space-3);
-  border-bottom: 1px solid var(--divider);
-}
-.desktop-mapping-title {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.desktop-mapping-title h3 {
-  margin: 0;
-  font: var(--weight-semibold) var(--text-body)/var(--leading-tight) var(--font);
-  color: var(--text);
-}
-.desktop-mapping-title p {
-  margin: 0;
-  font: var(--font-description);
-  color: var(--muted);
-}
-.desktop-mapping-head-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex: none;
-}
-.desktop-mapping-head-actions .settings-outline {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-.desktop-mapping-head-actions .settings-outline svg {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
+.detail-dialog.desktop-mapping-modal {
+  width: var(--dialog-editor-width);
+  height: var(--dialog-editor-height);
+  max-height: 100%;
 }
 .desktop-mapping-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--divider);
+}
+.desktop-mapping-toolbar .desktop-control-search {
+  flex: 1 1 180px;
+  min-width: 0;
+  width: auto;
 }
 .desktop-mapping-count {
   flex: none;
@@ -342,6 +294,10 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+}
+.desktop-mapping-table-wrap:has(> .desktop-mapping-empty) {
+  display: grid;
+  place-items: center;
 }
 .desktop-mapping-empty {
   padding: var(--space-6) var(--space-4);

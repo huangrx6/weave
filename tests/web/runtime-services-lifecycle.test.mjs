@@ -43,6 +43,7 @@ function harness(initial = { cwd: '/A', workspace: '/A' }, hidden = false) {
     navigator: { clipboard: { writeText(text) { const pending = deferred(); copies.push({ ...pending, text }); return pending.promise; } } },
     window: { piApi: api, setInterval(fn, ms) { intervals.set(++nextTimer, { fn, ms }); return nextTimer; }, clearInterval(id) { intervals.delete(id); }, setTimeout(fn) { timeouts.set(++nextTimer, fn); return nextTimer; }, clearTimeout(id) { timeouts.delete(id); } },
     require(name) {
+      if (name === 'react-dom') return { createPortal: children => children };
       if (name === 'react') return react;
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };
       if (name.endsWith('ConfirmDialog')) return { useActionConfirmation: () => confirmation };
@@ -60,7 +61,8 @@ function harness(initial = { cwd: '/A', workspace: '/A' }, hidden = false) {
       return {};
     },
   });
-  let props = initial;
+  let summary;
+  let props = { ...initial, onSummary: value => { summary = value; } };
   function render(next) {
     props = { ...props, ...next };
     const scope = module.exports.RuntimeServicesStatus(props);
@@ -68,7 +70,7 @@ function harness(initial = { cwd: '/A', workspace: '/A' }, hidden = false) {
     do { dirty = false; cursor = 0; tree = scope.type(scope.props); effects.splice(0).forEach(effect => effect()); } while (dirty);
   }
   const nodes = node => !node || typeof node !== 'object' ? [] : [node, ...[node.props?.children].flat(Infinity).flatMap(nodes)];
-  const toggle = open => { nodes(tree).find(node => node.props?.onOpenChange).props.onOpenChange(open); render(); };
+  const toggle = open => render({ host: open ? {} : null });
   render();
   toggle(true);
   const renderOpen = next => { render(next); toggle(true); };
@@ -76,7 +78,7 @@ function harness(initial = { cwd: '/A', workspace: '/A' }, hidden = false) {
     scans, stops, confirmations, copies, toasts, intervals, timeouts, render: renderOpen, renderClosed: render, toggle,
     rows() { return nodes(tree).filter(node => node.props?.service); },
     button(label) { return nodes(tree).find(node => node.type === 'button' && (node.props['aria-label'] === label || node.props.children === label || (Array.isArray(node.props.children) && node.props.children[0] === label))); },
-    text() { return JSON.stringify(tree); },
+    text() { return JSON.stringify({ tree, summary }); },
     poll() { for (const timer of [...intervals.values()]) if (timer.ms === 2500) timer.fn(); render(); },
     visible(value) { document.hidden = !value; for (const fn of listeners) fn(); render(); },
     unmount() { slots.forEach(slot => slot?.cleanup?.()); },

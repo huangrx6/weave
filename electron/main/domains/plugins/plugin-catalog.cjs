@@ -24,7 +24,7 @@ const {
 const { normalizeSecureHttpUrl } = require('../../core/external-url.cjs');
 const { systemFetch } = require('../../core/http-fetch.cjs');
 const { pluginError } = require('./plugin-package.cjs');
-const { readPluginIcon } = require('./plugin-icon.cjs');
+const { readPluginArtwork, readPluginIcon } = require('./plugin-icon.cjs');
 
 const SOURCES_KEY = 'studio.pluginSources';
 const CATALOG_TTL_MS = 5 * 60_000;
@@ -577,6 +577,9 @@ function parseRegistry(data, registryLocation, source) {
         category: String(entry.category || '').trim().slice(0, 64) || 'general',
         icon,
         iconDataUrl,
+        artworkDataUrl: baseDir && latest?.resolvedPackagePath
+          ? readPluginArtwork(latest.resolvedPackagePath, baseDir)
+          : resolveMediaAsset(entry.artwork, registryLocation, baseDir, `插件 ${id} 配图`),
         ...(media ? { media } : {}),
         homepage: String(entry.homepage || '').trim().slice(0, 2_000),
         repository: String(entry.repository || '').trim().slice(0, 2_000),
@@ -668,6 +671,7 @@ async function loadRegistryForSource(source, saveRemote) {
           description: String(manifest.description || ''),
           category: String(manifest.category || 'general'),
           icon: String(manifest.icon || ''),
+          artworkDataUrl: readPluginArtwork(dir, root),
           iconDataUrl: readPluginIcon(dir, String(manifest.icon || ''), root),
           homepage: String(manifest.homepage || ''),
           repository: '',

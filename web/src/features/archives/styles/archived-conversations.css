@@ -43,7 +43,6 @@
   white-space: nowrap;
 }
 .archive-workspace-heading > button, .archive-session-actions > button { flex: none; }
-.archive-workspace-heading .icon-button[aria-expanded="true"] { background: var(--nav-selected-bg); }
 
 .archive-session-list { margin: 0; padding: 0; list-style: none; }
 .archive-session-card {
@@ -70,7 +69,6 @@
 .archive-session-actions .archive-delete-button { color: var(--faint); }
 .archive-delete-button:hover:not(:disabled),
 .archive-delete-button:focus-visible:not(:disabled) {
-  background: var(--error-soft);
   color: var(--error);
 }
 .archive-session-error { grid-column: 1 / -1; margin: 0; color: var(--error); font-size: var(--text-description); line-height: var(--leading-body); overflow-wrap: anywhere; }

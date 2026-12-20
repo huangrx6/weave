@@ -72,7 +72,7 @@
   border-radius: var(--radius-control);
   color: var(--muted);
 }
-.agent-refresh:hover:not(:disabled) { background: var(--surface-soft); color: var(--text); }
+.agent-refresh:hover:not(:disabled) { color: var(--text); }
 .agent-refresh:disabled { opacity: .55; }
 .agent-refresh svg { width: var(--icon-md); height: var(--icon-md); }
 
@@ -174,7 +174,7 @@
 .agent-child-card:hover .agent-card-action > span svg { transform: translateX(2px); }
 .agent-child-card.is-unavailable .agent-card-action { color: var(--faint); }
 .agent-card-delete { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 8px; border-radius: var(--radius-control); color: var(--faint); font-size: var(--text-caption); }
-.agent-card-delete:hover:not(:disabled) { background: var(--error-soft); color: var(--error); }
+.agent-card-delete:hover:not(:disabled) { color: var(--error); }
 .agent-card-delete:disabled { opacity: .7; }
 
 .agent-overview > .agent-overview-empty {

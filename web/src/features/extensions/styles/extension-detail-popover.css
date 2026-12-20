@@ -1,0 +1,61 @@
+/* Top-layer ExtensionStatusDetailPopover (header & sidebar) */
+.studio-status-details.is-top-layer {
+  position: fixed;
+  inset: auto;
+  display: flex;
+  flex-direction: column;
+  width: min(440px, calc(100vw - var(--space-6)));
+  max-height: min(68vh, 560px);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--dialog-surface);
+  -webkit-app-region: no-drag;
+}
+
+.studio-status-details.is-top-layer:focus {
+  outline: none;
+}
+
+.studio-status-details.is-top-layer.is-header-popover {
+  transform-origin: top right;
+}
+
+.studio-status-details.is-top-layer.is-status-popover {
+  transform-origin: bottom left;
+}
+
+.studio-status-details.is-top-layer[data-size="compact"]:has(> .extension-view-panel) {
+  width: min(320px, calc(100vw - var(--space-6)));
+  height: auto;
+}
+
+.studio-status-details > .popover-heading {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--divider);
+}
+.studio-status-details .popover-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.studio-status-details .popover-title > :is(svg, img) {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+.studio-status-details:has(> .extension-view-panel) { height: min(65vh, 480px); }
+.studio-status-details[data-size="compact"] > .extension-view-panel {
+  flex: 0 1 auto;
+  height: 180px;
+}
+[data-status-popover] .loading-state--panel { animation: none; }
+.studio-status-details .extension-view-frame { transition: none; }
+.studio-status-details > .extension-view-panel { flex: 1 1 0; min-height: 0; }
+.studio-status-details-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.studio-status-details-body > .extension-page { padding: var(--space-3); }
+.studio-status-details .extension-page-body { padding: 0; }

@@ -1,29 +1,21 @@
-/**
- * 「添加项目」双栏计算环境舞台（Raycast / Linear 风格）：
- *
- * - 左侧环境轨：将「本机电脑」与所有已配置远程主机作为平等的计算位置直出，支持 ↑↓ 切换，
- *   无需在 Tab 间来回切换或弹多层页面。
- * - 右侧纯净舞台：无多层套娃边框。选中本机时一键浏览文件夹或快速切换已有项目（自动简化 ~/ 路径）；
- *   选中远程主机时直接展示主机实时状态、硬件摘要、一体式路径直达栏、已保存目录与一键远程终端。
- */
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
-  ArrowRight,
+  ChevronRight,
   ArrowUpRight,
   CornerDownLeft,
   FileDown,
-  Folder,
   FolderOpen,
   FolderPlus,
   Laptop,
   Plus,
-  Server,
   Terminal as TerminalIcon,
   X,
 } from 'lucide-react';
 import { useModalDialog } from '../../shared/ui/useModalDialog';
 import { LoadingState } from '../../shared/ui/LoadingState';
-import { StudioArtwork } from '../../shared/ui/StudioArtwork';
+import { compactWorkspaceParent } from '../../shared/lib/workspace-path';
+import { ProjectCoverPicker } from './ProjectCoverPicker';
+import { projectArtwork, type ProjectCover } from '../spatial/project-covers';
 import { useToast } from '../../shared/ui/Toast';
 import type { PiWorkspace } from '../layout/app-types';
 import type { RemoteHost, RemoteWorkspace } from '../../types/remote-hosts';
@@ -52,13 +44,6 @@ function basenameFromRemotePath(remotePath: string): string {
   return idx >= 0 ? cleaned.slice(idx + 1) : cleaned;
 }
 
-function parentFolderSummary(fullPath: string): string {
-  const normalized = String(fullPath || '').replace(/\\/g, '/').replace(/\/+$/, '');
-  const parts = normalized.split('/').filter(Boolean);
-  if (parts.length <= 1) return '';
-  return parts[parts.length - 2] || '';
-}
-
 function localMachineLabel(platform: string): string {
   if (platform === 'darwin') return '本机 Mac';
   if (platform === 'win32') return '本机 Windows';
@@ -68,7 +53,7 @@ function localMachineLabel(platform: string): string {
 export function ProjectLauncherModal({
   workspaces,
   activeWorkspace,
-  initialTab = 'local',
+  covers, editing, onSaveCover,
   onClose,
   onChooseLocalFolder,
   onSelectLocalWorkspace,
@@ -78,9 +63,11 @@ export function ProjectLauncherModal({
 }: {
   workspaces: PiWorkspace[];
   activeWorkspace: string;
-  initialTab?: 'local' | 'remote';
+  covers: ReadonlyMap<string, ProjectCover>;
+  editing?: PiWorkspace;
+  onSaveCover: (cwd: string, cover: ProjectCover) => void;
   onClose: () => void;
-  onChooseLocalFolder: () => void;
+  onChooseLocalFolder: (cwd: string) => void;
   onSelectLocalWorkspace: (cwd: string) => void;
   onOpenRemoteWorkspace: (workspace: RemoteWorkspace) => void;
   onOpenRemoteTerminal: (host: RemoteHost) => void;
@@ -88,13 +75,17 @@ export function ProjectLauncherModal({
 }) {
   const { dialogRef, onKeyDown, dismiss } = useModalDialog();
   const titleId = useId();
-  const pathInputRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
 
   const [hosts, setHosts] = useState<RemoteHost[] | null>(null);
   const [platform, setPlatform] = useState<string>(() => window.piApi.platform || 'darwin');
-  /** `'local'` or a remote `host.id` */
-  const [selectedTarget, setSelectedTarget] = useState<string>(initialTab === 'remote' ? '__remote_empty__' : 'local');
+  const [selectedTarget, setSelectedTarget] = useState('local');
+  const [cover, setCover] = useState(() => {
+    if (editing) return covers.get(editing.cwd) ?? projectArtwork[0];
+    const used = new Set(covers.values());
+    return projectArtwork.find(art => !used.has(art)) ?? projectArtwork[0];
+  });
+  const [picking, setPicking] = useState(false);
 
   const [hostWorkspaces, setHostWorkspaces] = useState<RemoteWorkspace[] | null>(null);
   const [remotePath, setRemotePath] = useState('');
@@ -104,18 +95,14 @@ export function ProjectLauncherModal({
   const [importOpen, setImportOpen] = useState(false);
 
   const closeModal = useCallback(() => {
-    void dismiss(onClose);
-  }, [dismiss, onClose]);
+    if (!picking && !bindBusy) void dismiss(onClose);
+  }, [dismiss, onClose, picking, bindBusy]);
 
   const loadHosts = useCallback(async () => {
     try {
       const res = await window.piApi.remoteHostsList();
       setHosts(res.hosts);
       if (res.platform) setPlatform(res.platform);
-      setSelectedTarget((prev) => {
-        if (prev === '__remote_empty__' && res.hosts.length > 0) return res.hosts[0].id;
-        return prev;
-      });
     } catch (cause) {
       toast.error(cause);
       setHosts([]);
@@ -123,11 +110,11 @@ export function ProjectLauncherModal({
   }, [toast]);
 
   useEffect(() => {
-    void loadHosts();
-  }, [loadHosts]);
+    if (!editing) void loadHosts();
+  }, [loadHosts, editing]);
 
   const selectedHost = useMemo(
-    () => (selectedTarget !== 'local' && selectedTarget !== '__remote_empty__'
+    () => (selectedTarget !== 'local'
       ? (hosts || []).find((item) => item.id === selectedTarget) || null
       : null),
     [hosts, selectedTarget],
@@ -164,19 +151,20 @@ export function ProjectLauncherModal({
     onKeyDown(event);
     if (event.defaultPrevented) return;
     if ((event.target as Element).closest('dialog') !== dialogRef.current) return;
-    const inInput = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
-    if (!inInput && (event.key === 'ArrowDown' || event.key === 'ArrowUp') && railTargets.length > 1) {
+    if (bindBusy || picking || !(event.target as Element).closest('.project-launcher-env-row')) return;
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && railTargets.length > 1) {
       event.preventDefault();
       const idx = Math.max(0, railTargets.indexOf(selectedTarget));
       const nextIdx = event.key === 'ArrowDown'
         ? (idx + 1) % railTargets.length
         : (idx - 1 + railTargets.length) % railTargets.length;
       setSelectedTarget(railTargets[nextIdx]);
+      dialogRef.current?.querySelectorAll<HTMLButtonElement>('.project-launcher-env-row')[nextIdx]?.focus();
     }
   };
 
   const handleOpenRemotePath = async () => {
-    if (!selectedHost) return;
+    if (!selectedHost || bindBusy || !remotePath.trim()) return;
     const trimmedPath = remotePath.trim();
     if (!trimmedPath.startsWith('/')) {
       toast.error('请输入以 / 开头的完整服务器目录路径，例如 /data/project');
@@ -209,7 +197,33 @@ export function ProjectLauncherModal({
     }
   };
 
-  const recentLocalWorkspaces = useMemo(() => workspaces.slice(0, 6), [workspaces]);
+  async function submitLocal() {
+    if (picking) return;
+    if (editing) {
+      try {
+        onSaveCover(editing.cwd, cover);
+        closeModal();
+      } catch (cause) { toast.error(cause); }
+      return;
+    }
+    setPicking(true);
+    try {
+      const cwd = await window.piApi.chooseWorkspace();
+      if (!cwd) return;
+      // Native selection registers the folder. Opening an existing project keeps its cover.
+      let saved = true;
+      if (!covers.has(cwd)) {
+        try { onSaveCover(cwd, cover); } catch { saved = false; }
+      }
+      await dismiss(() => {
+        onClose();
+        onChooseLocalFolder(cwd);
+        if (!saved) toast.warning('项目已添加，配图未能保存。请从项目卡片重新选择。');
+      });
+    } catch (cause) { toast.error(cause); }
+    finally { setPicking(false); }
+  }
+
   const machineTitle = localMachineLabel(platform);
   const selectedHostHardware = selectedHost ? formatHardwareSummary(selectedHost) : '';
   const selectedHostClis = selectedHost ? visibleCliBadges(selectedHost).slice(0, 5) : [];
@@ -218,7 +232,7 @@ export function ProjectLauncherModal({
     <>
       <dialog
         ref={dialogRef}
-        className="native-dialog-motion settings-dialog project-launcher-dialog"
+        className="native-dialog-motion settings-dialog project-launcher-dialog" data-editing={!!editing}
         aria-labelledby={titleId}
         onCancel={(event) => {
           event.preventDefault();
@@ -230,20 +244,22 @@ export function ProjectLauncherModal({
         onKeyDown={handleDialogKeyDown}
       >
         <div className="project-launcher-shell">
+          <header className="project-launcher-header">
+            <h2 id={titleId}>{editing ? '更换项目配图' : '添加项目'}</h2>
+            {editing && <div className="project-launcher-edit-name" title={editing.cwd}>
+              <strong>{editing.name}</strong>
+              <span>{compactWorkspaceParent(editing.cwd, editing.name, workspaces)}</span>
+            </div>}
+            <button type="button" className="icon-button" aria-label="关闭窗口" onClick={closeModal} disabled={picking || bindBusy}><X /></button>
+          </header>
           <div className="project-launcher-split">
-            {/* Left Compute Environment Rail */}
-            <aside className="project-launcher-rail" aria-label="计算位置">
-              <div className="project-launcher-rail-head">
-                <h2 id={titleId}>打开项目</h2>
-              </div>
-
+            {!editing && <aside className="project-launcher-rail" aria-label="项目位置">
               <div className="project-launcher-rail-scroll">
-                <span className="project-launcher-rail-label">本机</span>
                 <button
                   type="button"
                   className={`project-launcher-env-row${selectedTarget === 'local' ? ' is-selected' : ''}`}
                   aria-current={selectedTarget === 'local' ? 'true' : undefined}
-                  onClick={() => setSelectedTarget('local')}
+                  disabled={bindBusy || picking} onClick={() => setSelectedTarget('local')}
                 >
                   <span className="project-launcher-env-icon" aria-hidden="true">
                     <Laptop />
@@ -253,35 +269,9 @@ export function ProjectLauncherModal({
                   </span>
                 </button>
 
-                <div className="project-launcher-rail-section-head">
-                  <span className="project-launcher-rail-label">远程主机</span>
-                  <button
-                    type="button"
-                    className="project-launcher-rail-add"
-                    title="添加远程主机"
-                    aria-label="添加远程主机"
-                    onClick={() => setAddHostOpen(true)}
-                  >
-                    <Plus aria-hidden="true" />
-                  </button>
-                </div>
-
+                <span className="project-launcher-rail-label">远程主机</span>
                 {hosts === null ? (
                   <div className="project-launcher-rail-muted">读取中…</div>
-                ) : hosts.length === 0 ? (
-                  <button
-                    type="button"
-                    className={`project-launcher-env-row is-placeholder${selectedTarget === '__remote_empty__' ? ' is-selected' : ''}`}
-                    onClick={() => setSelectedTarget('__remote_empty__')}
-                  >
-                    <span className="project-launcher-env-icon" aria-hidden="true">
-                      <Server />
-                    </span>
-                    <span className="project-launcher-env-text">
-                      <strong>尚未添加主机</strong>
-                      <span>点击配置 SSH 服务器</span>
-                    </span>
-                  </button>
                 ) : (
                   <div className="project-launcher-rail-hosts">
                     {hosts.map((host) => {
@@ -292,7 +282,7 @@ export function ProjectLauncherModal({
                           type="button"
                           className={`project-launcher-env-row${active ? ' is-selected' : ''}`}
                           aria-current={active ? 'true' : undefined}
-                          onClick={() => setSelectedTarget(host.id)}
+                          disabled={bindBusy || picking} onClick={() => setSelectedTarget(host.id)}
                         >
                           <span className={`remote-status-dot is-${host.lastStatus}`} aria-hidden="true" />
                           <span className="project-launcher-env-text">
@@ -308,9 +298,6 @@ export function ProjectLauncherModal({
                     })}
                   </div>
                 )}
-              </div>
-
-              <div className="project-launcher-rail-foot">
                 <button
                   type="button"
                   className="project-launcher-rail-action"
@@ -319,6 +306,9 @@ export function ProjectLauncherModal({
                   <Plus aria-hidden="true" />
                   <span>添加远程主机</span>
                 </button>
+              </div>
+
+              <div className="project-launcher-rail-foot">
                 <button
                   type="button"
                   className="project-launcher-rail-action"
@@ -341,18 +331,36 @@ export function ProjectLauncherModal({
                   <span>主机管理中心</span>
                 </button>
               </div>
-            </aside>
+            </aside>}
 
-            {/* Right Pure Canvas Stage */}
             <section className="project-launcher-stage" aria-label="项目操作区">
-              <div className="project-launcher-stage-top">
-                <div className="project-launcher-stage-identity">
-                  {selectedTarget === 'local' ? (
-                    <div className="project-launcher-stage-title-row">
-                      <h3>{machineTitle}</h3>
-                    </div>
-                  ) : selectedHost ? (
-                    <>
+              <div className="project-launcher-stage-body" key={selectedTarget}>
+                {!selectedHost ? (
+                  <>
+                    <ProjectCoverPicker value={cover} onChange={setCover} />
+                    {!editing && workspaces.length > 0 && (
+                      <div className="project-launcher-group">
+                        <div className="project-launcher-group-head">
+                          <span>打开已有项目</span><span>{workspaces.length}</span>
+                        </div>
+                        <div className="project-launcher-rows">
+                          {workspaces.map(item => (
+                            <button type="button" key={item.cwd} className="project-launcher-row" title={item.cwd}
+                              disabled={picking} onClick={() => void dismiss(() => { onClose(); onSelectLocalWorkspace(item.cwd); })}>
+                              <img src={covers.get(item.cwd)?.src} alt="" draggable={false} />
+                              <span className="project-launcher-row-name">{item.name}</span>
+                              {item.cwd === activeWorkspace && <span className="project-launcher-row-badge">当前</span>}
+                              <span className="project-launcher-row-path">{compactWorkspaceParent(item.cwd, item.name, workspaces)}</span>
+                              <ChevronRight aria-hidden="true" />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <div className="project-launcher-stage-identity">
                       <div className="project-launcher-stage-title-row">
                         <span className={`remote-status-dot is-${selectedHost.lastStatus}`} aria-hidden="true" />
                         <h3>{selectedHost.name}</h3>
@@ -367,96 +375,10 @@ export function ProjectLauncherModal({
                         <code>{formatHostEndpoint(selectedHost)}</code>
                         {selectedHostHardware && <span>{selectedHostHardware}</span>}
                       </p>
-                    </>
-                  ) : (
-                    <div className="project-launcher-stage-title-row">
-                      <h3>远程服务器</h3>
                     </div>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  className="icon-button project-launcher-close"
-                  aria-label="关闭窗口"
-                  title="关闭"
-                  onClick={closeModal}
-                >
-                  <X aria-hidden="true" />
-                </button>
-              </div>
-
-              <div className="project-launcher-stage-body">
-                {selectedTarget === 'local' ? (
-                  <>
-                    {/* Spotlight-style Primary Local Action */}
-                    <button
-                      type="button"
-                      className="project-launcher-primary-strip"
-                      onClick={() => {
-                        void dismiss(() => {
-                          onClose();
-                          onChooseLocalFolder();
-                        });
-                      }}
-                    >
-                      <span className="project-launcher-strip-glyph" aria-hidden="true">
-                        <FolderPlus />
-                      </span>
-                      <span className="project-launcher-strip-text">
-                        <strong>浏览本机文件夹…</strong>
-                      </span>
-                      <span className="project-launcher-strip-cta">
-                        <span>选择</span>
-                        <ArrowRight aria-hidden="true" />
-                      </span>
-                    </button>
-
-                    {recentLocalWorkspaces.length > 0 && (
-                      <div className="project-launcher-group">
-                        <div className="project-launcher-group-head">
-                          <span>已有项目</span>
-                          <span>{workspaces.length}</span>
-                        </div>
-                        <div className="project-launcher-rows">
-                          {recentLocalWorkspaces.map((item) => {
-                            const isCurrent = item.cwd === activeWorkspace;
-                            return (
-                              <button
-                                key={item.cwd}
-                                type="button"
-                                className={`project-launcher-row${isCurrent ? ' is-current' : ''}`}
-                                onClick={() => {
-                                  void dismiss(() => {
-                                    onClose();
-                                    onSelectLocalWorkspace(item.cwd);
-                                  });
-                                }}
-                              >
-                                <Folder className="project-launcher-row-icon" aria-hidden="true" />
-                                <span className="project-launcher-row-main">
-                                  <span className="project-launcher-row-name" title={item.cwd}>{item.name}</span>
-                                  {isCurrent && <span className="project-launcher-row-badge">当前</span>}
-                                </span>
-                                {parentFolderSummary(item.cwd) && (
-                                  <span className="project-launcher-row-path" title={item.cwd}>
-                                    {parentFolderSummary(item.cwd)}
-                                  </span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </>
-                ) : selectedHost ? (
-                  <>
-                    {/* Unified Spotlight Path Bar */}
                     <div className="project-launcher-path-bar">
                       <FolderOpen className="project-launcher-path-icon" aria-hidden="true" />
                       <input
-                        ref={pathInputRef}
                         type="text"
                         placeholder="输入服务器目录路径，例如 /data/project"
                         value={remotePath}
@@ -546,34 +468,17 @@ export function ProjectLauncherModal({
                       )}
                     </div>
                   </>
-                ) : (
-                  <div className="project-launcher-empty-stage">
-                    <div className="project-launcher-empty-art" aria-hidden="true">
-                      <StudioArtwork scene="hosts" />
-                    </div>
-                    <h4>暂无远程主机</h4>
-                    <p>添加服务器或导入本机 SSH 配置即可直接连接。</p>
-                    <div className="project-launcher-empty-cta">
-                      <button
-                        type="button"
-                        className="project-launcher-path-submit"
-                        onClick={() => setAddHostOpen(true)}
-                      >
-                        <Plus aria-hidden="true" />
-                        <span>添加远程主机</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="project-launcher-quick-btn"
-                        onClick={() => setImportOpen(true)}
-                      >
-                        <FileDown aria-hidden="true" />
-                        <span>导入本机 SSH 配置</span>
-                      </button>
-                    </div>
-                  </div>
                 )}
               </div>
+              {!selectedHost && <footer className="project-launcher-footer">
+                {!editing && <span>添加后可在项目卡片上更换配图</span>}
+                <button type="button" className="spatial-secondary-btn" onClick={closeModal} disabled={picking}>取消</button>
+                <button type="button" className="spatial-primary-btn project-launcher-primary-strip"
+                  disabled={picking || (editing && cover === covers.get(editing.cwd))} onClick={() => void submitLocal()}>
+                  {!editing && <FolderPlus aria-hidden="true" />}
+                  {editing ? '保存配图' : picking ? '选择中…' : '选择文件夹并添加'}
+                </button>
+              </footer>}
             </section>
           </div>
         </div>

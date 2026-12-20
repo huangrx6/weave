@@ -30,13 +30,12 @@
 
 .app :is(.chat-scroll, .temporary-scroll, .composer-dock) :is(
   .attachment-card.is-openable, .conversation-image-tile,
-  .message-action:not(:disabled),
   .message-edit-cancel:not(:disabled),
   .file-change-item.is-openable,
   .file-change-more:not(:disabled), .file-change-undo:not(:disabled),
   .queued-panel-head, .queued-item,
   .queued-actions button:not(:disabled), .ref-skill-body > summary,
-  .composer-model-hint-action, .composer-model-hint-close
+  .composer-model-hint-action
 ):hover {
   background: var(--surface-hover);
 }

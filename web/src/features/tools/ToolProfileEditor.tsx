@@ -359,9 +359,9 @@ export function ToolProfileEditor({
           className="harness-actions-menu"
           onClose={() => setMenuAnchor(null)}
           items={[
-            { label: '复制为新方案', icon: Copy, disabled: dirty, run: () => onCopy(initial) },
-            ...(initial.builtin ? [{ label: '恢复系统默认', icon: RotateCcw, run: () => void handleReset(dismiss) }] : []),
-            ...(!initial.builtin ? [{ label: '删除方案', destructive: true, run: () => void handleDelete(dismiss) }] : []),
+            { label: '复制为新方案', disabled: dirty, run: () => onCopy(initial) },
+            ...(initial.builtin ? [{ label: '恢复系统默认', run: () => void handleReset(dismiss) }] : []),
+            ...(!initial.builtin ? [{ label: '删除方案', destructive: true, dividerBefore: true, run: () => void handleDelete(dismiss) }] : []),
           ]}
         />}
       </>)}

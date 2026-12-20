@@ -17,7 +17,7 @@ visit(tree);
 assert.equal(functions.length, 2);
 const code = ts.transpileModule(functions.join('\n') + '\nglobalThis.action = sidebarAction; globalThis.retry = refreshConversationList;', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 function harness() {
-  const calls = { writes: [], reads: 0, navigation: [], toasts: [], drafts: [], queues: [], closedTabs: [] };
+  const calls = { writes: [], reads: 0, navigation: [], toasts: [], drafts: [], queues: [], closedTabs: [], removedCovers: [] };
   const h = {
     sidebarMutationRef: { current: false }, conversationListNeedsRefreshRef: { current: false },
     conversationListRetryRef: { current: false }, stateRequestRef: { current: 0 },
@@ -27,6 +27,7 @@ function harness() {
     setSidebarMutating(value) { h.busy = value; },
     setConversationListRefreshError(value) { h.refreshError = value; },
     forgetConversations(ids) { calls.closedTabs.push(...ids); },
+    forgetProjectCover(cwd) { calls.removedCovers.push(cwd); },
     removeWorkspaceFromList(cwd) { h.workspaces = h.workspaces.filter(item => item.cwd !== cwd); },
     clearSessionQueuedPrompts(id) { calls.queues.push(id); },
     persistDeletedComposerSessions: async () => {},
@@ -79,6 +80,8 @@ test('failed mutation retains retry semantics and does not claim committed succe
   assert.equal(calls.reads, 0);
   assert.equal(calls.toasts.length, 0);
   assert.equal(calls.drafts.length, 0);
+  await assert.rejects(h.action('workspace', '/A', 'remove'), /write rejected/);
+  assert.deepEqual(calls.removedCovers, []);
 });
 
 test('one synchronous mutation lock survives view remount and suppresses duplicate toggles', async () => {
@@ -98,7 +101,9 @@ test('late workspace deletion leaves a newly selected workspace in place and cle
   h.mutation = () => new Promise(resolve => { release = resolve; });
   const pending = h.action('workspace', '/A', 'remove');
   h.workspaceRef.current = '/B'; h.sessionRef.current = { id: 'B', cwd: '/B' };
+  assert.deepEqual(calls.removedCovers, []);
   release({ ok: true, deletedSessions: 1 }); await pending;
+  assert.deepEqual(calls.removedCovers, ['/A']);
   assert.deepEqual(calls.navigation, []);
   assert.deepEqual(calls.drafts, ['session:A', 'new:/A']);
   assert.deepEqual(calls.queues, ['A']);

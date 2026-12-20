@@ -50,13 +50,6 @@
 }
 .capability-header-actions > .icon-button {
   width: var(--control);
-  border: 1px solid var(--border-strong);
-  background: var(--control-bg);
-  color: var(--text);
-}
-.capability-header-actions > .icon-button:hover:not(:disabled) {
-  border-color: var(--border-hover);
-  background: var(--control-hover-bg);
 }
 .capability-header-actions button > svg { flex: none; width: var(--icon-sm); height: var(--icon-sm); }
 

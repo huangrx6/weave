@@ -19,6 +19,7 @@ export default defineConfig(({ command }) => ({
       output: { onlyExplicitManualChunks: true, manualChunks: rendererChunks() },
       input: {
         main: resolve('web/index.html'),
+        application: resolve('web/application.html'),
         tools: resolve('web/tools.html'),
         pluginReview: resolve('web/plugin-review.html'),
         extensionConsent: resolve('web/extension-consent.html'),

@@ -25,8 +25,8 @@ try {
   const stopMotion = process.env.PI_RECORD_RAIL && await recordSpatialMotion(page, output);
   await page.reload();
   await page.locator('.spatial-shell').waitFor();
-  await page.keyboard.press('ControlOrMeta+Backslash');
-  await page.locator('.spatial-drawer-links').getByText('系统设置', { exact: true }).click();
+  await page.getByRole('button', { name: '切换空间', exact: true }).click();
+  await page.locator('.studio-sidebar-space-menu').getByText('系统设置', { exact: true }).click();
   const rail = page.locator('.studio-sidebar:visible');
   const trigger = rail.locator('.studio-sidebar-module');
   const toggle = rail.locator('.studio-sidebar-toggle');

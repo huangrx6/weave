@@ -121,6 +121,7 @@ if (primaryInstance) {
     if (startupGate.status !== 'ready' || app.isQuitting) throw new Error('Weave 未能完成启动');
   });
   registerMenuBarIpc();
+  require('./services/tool-window/applications.cjs').registerApplicationIpc();
   require('./services/tool-window/index.cjs').registerToolWindowIpc();
 
   // Must be registered before app.ready so <img>/<video> can treat these URLs
@@ -139,9 +140,13 @@ if (primaryInstance) {
   installApplicationShutdown({
     app,
     updaterOwnsQuit: updaterOwnsApplicationQuit,
-    confirmQuit: () => require('./services/tool-window/index.cjs').confirmQuitIfToolsActive(),
+    confirmQuit: async () => {
+      if (!await require('./services/tool-window/applications.cjs').confirmApplicationQuit()) return { proceed: false };
+      return require('./services/tool-window/index.cjs').confirmQuitIfToolsActive();
+    },
     stopUi: () => {
       shutdownNotifications();
+      require('./services/tool-window/applications.cjs').closeApplications();
       shutdownMenuBar();
       shutdownUpdater();
     },

@@ -134,7 +134,6 @@
 }
 
 .pi-toast-close:hover {
-  background: var(--surface-hover);
   color: var(--text);
 }
 

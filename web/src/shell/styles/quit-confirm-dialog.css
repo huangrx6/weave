@@ -1,5 +1,5 @@
 .quit-confirm-dialog {
-  width: min(480px, calc(100vw - 32px));
+  width: var(--dialog-confirm-width);
 }
 
 .quit-confirm-icon {

@@ -4,7 +4,7 @@
  * it to the Studio process tree and closing the terminal tab must stop it.
  */
 
-import { hideToolPanel, openToolPanel } from './fixtures/tool-panel.mjs';
+import { openToolPanel } from './fixtures/tool-panel.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -87,20 +87,21 @@ try {
   page.setDefaultTimeout(30_000);
   const errors = result.errors;
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.getByRole('navigation', { name: '主导航' }).waitFor();
   result.initialViewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight, deviceScaleFactor: devicePixelRatio }));
-  await electronApp.evaluate(({ dialog }, directory) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
-  }, workspace);
-  await page.getByRole('button', { name: '打开工作区', exact: true }).click();
+  await page.locator('.spatial-shell').waitFor();
+  await page.evaluate(cwd => window.piApi.floatingWorkspaceSetSettings({
+    quitPolicy: 'clear', terminalCwdPolicy: 'always-default', defaultTerminalCwd: cwd,
+  }), workspace);
   main = page;
   page = await openToolPanel(electronApp, main);
   page.setDefaultTimeout(30000);
   page.on('pageerror', error => errors.push(error.message));
-  await page.getByRole('button', {name:'新终端', exact:true}).waitFor();
-  result.toolLabels = await page.locator('.tool-picker button').allTextContents();
-  await page.screenshot({ path: path.join(output, 'start.png'), animations: 'disabled' });
-  result.checks.push('New terminal is available in the floating tool panel.');
+  await main.locator('.rw-tab-add').click();
+  result.toolLabels = await main.locator('.rw-start button').allTextContents();
+  await main.screenshot({ path: path.join(output, 'start.png'), animations: 'disabled' });
+  await main.getByRole('button', {name:'关闭新标签页'}).click();
+  assert.ok(result.toolLabels.some(label => label.includes('新终端')));
+  result.checks.push('New terminal is available on the workbench start tab.');
   // The terminal portion inspects DOM glyphs and scrollback. Exercise xterm's
   // built-in software renderer in this test window for repeatable text checks.
   await page.evaluate(() => {
@@ -110,7 +111,8 @@ try {
       return getContext.call(this, type, ...args);
     };
   });
-  await page.getByRole('button', {name:'新终端', exact:true}).click();
+  await main.locator('.rw-tab-add').click();
+  await main.locator('.rw-start').getByText('新终端', {exact:true}).click();
   await page.locator('.terminal-host .xterm').waitFor();
   await page.locator('.xterm-helper-textarea').focus();
   await page.evaluate(() => document.fonts.load('14px "Studio Terminal Symbols"', '\uf07b\uf15b\ue0b0\udb80\udf7b'));
@@ -144,7 +146,7 @@ try {
   await page.screenshot({ path: path.join(output, 'terminal.png'), animations: 'disabled' });
 
   const servicesTrigger = main.getByRole('button', { name: /^运行服务(?:，|$)/ });
-  await hideToolPanel(main, page);
+  await main.locator('.rw-tab-add').click();
   await servicesTrigger.click();
   const serviceRow = main.locator('.runtime-service-row').filter({ has: main.locator('.runtime-service-port', { hasText: new RegExp(`^${firstPort}$`) }) });
   await serviceRow.waitFor();
@@ -168,7 +170,8 @@ try {
 
   // Closing the service popover leaves the active terminal and its scrollback in place.
   await main.getByRole('button', { name: '关闭运行服务' }).click();
-  await openToolPanel(electronApp, main);
+  await main.keyboard.press('Escape');
+  await main.waitForFunction(async () => await window.piApi.toolWindowVisible());
   await page.locator('.terminal-host .xterm').waitFor();
   await page.waitForFunction(() => [...document.querySelectorAll('.xterm-rows > div')].some(row => row.textContent.trim() === 'QA_STABLE_HISTORY'));
   assert.ok(ownedTerminalServer(firstServerPid), 'tab switch must retain the same PTY child');
@@ -182,7 +185,7 @@ try {
   await page.keyboard.type('printf "QA_%s\\n" RECONNECTED_OK'); await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('QA_RECONNECTED_OK'));
   result.checks.push('Services→terminal switch and explicit reconnect retain stable foreground history, original cwd and the same live PTY child; input remains usable.');
-  await hideToolPanel(main, page);
+  await main.locator('.rw-tab-add').click();
   await servicesTrigger.click(); await serviceRow.waitFor();
   await serviceRow.locator('.runtime-service-stop').click();
   const terminateDialog = main.getByRole('alertdialog', { name: /终止 node/ });
@@ -232,7 +235,8 @@ try {
   await waitForProcessGone(localServer.pid);
 
   await main.getByRole('button', { name: '关闭运行服务' }).click();
-  await openToolPanel(electronApp, main);
+  await main.keyboard.press('Escape');
+  await main.waitForFunction(async () => await window.piApi.toolWindowVisible());
   await page.locator('.terminal-host .xterm').waitFor();
   await page.locator('.xterm-helper-textarea').focus();
   result.checks.push('A separate process launched by this QA is classified as local and terminated only after its own PID-specific confirmation.');
@@ -245,7 +249,8 @@ try {
   assert.ok(serverPid && secondPort && ownedTerminalServer(serverPid));
   result.servers.push({ label: 'PTY child closed with tab', pid: serverPid, port: secondPort });
   await page.screenshot({ path: path.join(output, 'terminal-compact.png'), animations: 'disabled' });
-  await page.getByRole('button', { name: '关闭 终端', exact: true }).click();
+  await main.locator('.rw-tab.is-active .rw-tab-close').click();
+  await main.locator('dialog[open] .confirm-accept').click();
   await waitForProcessGone(serverPid, 5000);
   result.checks.push('Closing the terminal tab terminates its dynamic-port server child.');
   assert.deepEqual(errors, []);

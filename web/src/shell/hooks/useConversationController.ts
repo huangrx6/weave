@@ -1,3 +1,4 @@
+import { openControlCenter } from '../spatial/control-catalog';
 import {
   useCallback,
   useEffect,
@@ -298,12 +299,23 @@ export function useConversationController(foundation: AppFoundation) {
       showToast('这个扩展视图当前不可用。', 'error');
       return;
     }
-    if (item.slot === 'status.detail') {
+    if (item.view?.controlCenter === 'inline') {
+      setExtensionDetail(null);
+      setStatusPanelId(null);
+      openControlCenter(item.id);
+      return;
+    }
+    if (item.slot === 'session.detail') {
       setExtensionDetail(null);
       setStatusPanelId(current => current === item.id ? null : item.id);
       return;
     }
     try {
+      if (item.view?.scope === 'global') {
+        const request = new CustomEvent('weave:open-application', { detail: item.id, cancelable: true });
+        if (window.dispatchEvent(request)) await window.piApi.applicationCommand('window', item.id);
+        return;
+      }
       await window.piApi.openToolWindow({ kind: 'extension', panelId: item.id });
     } catch (error) {
       showToast(errorText(error), 'error');
@@ -311,11 +323,23 @@ export function useConversationController(foundation: AppFoundation) {
   }, [conversationExtensions.panels, setExtensionDetail, showToast]);
 
   const openAppHub = useCallback(() => selectSection('plugins'), [selectSection]);
-  useEffect(() => window.piApi.onExtensionPanelRequested?.(({ ownerKey, sessionId, panelId }) => {
+  useEffect(() => window.piApi.onExtensionPanelRequested?.(({ ownerKey, sessionId, panelId, fromTool }) => {
     const matches = ownerKey ? ownerKey === (workbench.owner || 'studio')
       : section === 'conversations' && sessionId && sessionId === sessionRef.current?.id && sessionId === session?.id;
-    if (matches && (ownerKey || !settingsOpen)) void openExtensionPanel(panelId);
-  }), [openExtensionPanel, section, session?.id, sessionRef, settingsOpen, workbench.owner]);
+    if (!matches || settingsOpen) return;
+    // A plugin reveal is scoped to its running conversation. Only an explicit
+    // control-center command may open a service or an independent window.
+    if (fromTool) {
+      const item = conversationExtensions.panels.find(panel => panel.id === panelId);
+      if (item?.slot !== 'tool.view' || item.view?.controlCenter === 'inline') return;
+      if (item.view?.scope === 'global') {
+        window.dispatchEvent(new CustomEvent('weave:open-application', { detail: panelId, cancelable: true }));
+        return;
+      }
+      if (item.view?.scope === 'session' && !sessionId) return;
+    }
+    void openExtensionPanel(panelId);
+  }), [conversationExtensions.panels, openExtensionPanel, section, session?.id, sessionRef, settingsOpen, workbench.owner]);
   const [liveDiff, setLiveDiff] = useState<TurnDiff | null>(null);
   const requestRef = useRef<string | null>(null);
   const modelPickerRequestRef = useRef(0);
@@ -744,10 +768,11 @@ export function useConversationController(foundation: AppFoundation) {
     }
     if (route.kind === 'browser') {
       void settingsNavigationRef.current.close().then(() => {
-        void window.piApi?.openToolWindow?.({ kind: 'browser', tabId: route.tabId });
+        void window.piApi?.openToolWindow?.({ kind: 'browser', tabId: route.tabId })
+          .catch(error => showToast(errorText(error), 'error'));
       });
     }
-  }) ?? (() => {}), [workspaces, selectSection]);
+  }) ?? (() => {}), [workspaces, selectSection, showToast]);
 
   useEffect(() => window.piApi.onOpenSettings(() => { void settingsNavigationRef.current.open(); }), []);
   useEffect(() => window.piApi.onOpenMain(() => { void settingsNavigationRef.current.close(); }), []);

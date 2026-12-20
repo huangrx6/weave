@@ -46,7 +46,7 @@ export function InstalledExtensionCard({ item, onOpenDetail }: {
   }
 
   const panels = configurablePanels(item);
-  const mark = panels.find(panel => (panel.slot === 'tool.view' || panel.slot === 'status.detail')) ?? panels[0];
+  const mark = panels.find(panel => (panel.slot === 'tool.view' || panel.slot === 'session.detail')) ?? panels[0];
   const source = pluginOwnershipSourceLine(item) || item.installation?.publisher || item.manifest?.publisher || item.manifest?.author || '本地安装';
   const scopeLabel = extensionScopeLabel(item.scope);
   return (

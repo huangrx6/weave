@@ -158,8 +158,8 @@ try {
     await page.locator('.studio-panel-outlet .pi-side-drawer').waitFor({ state: 'detached' });
   };
   const menu = async name => {
-    await page.keyboard.press('ControlOrMeta+Backslash');
-    await page.locator('.spatial-drawer-links').getByText(name, { exact: true }).click();
+    await page.getByRole('button', { name: '切换空间', exact: true }).click();
+    await page.locator('.studio-sidebar-space-menu').getByText(name, { exact: true }).click();
     await page.locator('.studio-panel-outlet .pi-side-drawer').waitFor({ state: 'detached' });
   };
   const shot = async (name, hover) => {

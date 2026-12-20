@@ -99,19 +99,12 @@
   height: auto;
 }
 
-.chat-header .chat-actions .icon-button.is-active { background: var(--surface-soft); color: var(--text); }
 
 .app.is-wallpaper-inside .chat-header .chat-actions {
   color: var(--text-1);
 }
 
-.app.is-wallpaper-inside .chat-header .chat-actions .icon-button {
-  color: inherit;
-}
 
-.app.is-wallpaper-inside .chat-header .chat-actions .icon-button:hover {
-  background: var(--surface-hover);
-}
 
 /* The title rows stay square because they sit in the shared shell header; the
  * content columns below them carry the visible four-corner canvas radius. */

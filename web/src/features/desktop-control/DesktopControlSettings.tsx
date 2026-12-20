@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ExternalLink, ListTree, Monitor, Plus, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react';
+import { ExternalLink, ListTree, Monitor, Plus, RefreshCw, RotateCw, ShieldCheck, Trash2, X } from 'lucide-react';
 import { PreferenceGroup } from '../../shared/settings/PreferenceGroup';
 import { SettingsEmptyState } from '../../shared/settings/SettingsEmptyState';
 import { SettingsPageHeader } from '../../shared/settings/SettingsPageHeader';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
+import { DetailDialog } from '../../shared/ui/DetailDialog';
 import { PageLoading } from '../../shared/ui/PageLoading';
 import { useDeferredEnter } from '../../shared/ui/useDeferredEnter';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
@@ -296,6 +297,7 @@ export function DesktopControlSettings() {
   }
 
   async function loadMappings(refresh = false) {
+    if (!refresh) setMappingOpen(true);
     setBusy('mappings');
     setMappingError('');
     try {
@@ -306,7 +308,6 @@ export function DesktopControlSettings() {
         return;
       }
       setMappings(Array.isArray(result.mappings) ? result.mappings : []);
-      setMappingOpen(true);
       if (refresh) showToast('已刷新应用映射表');
     } catch (cause) {
       setMappings([]);
@@ -484,11 +485,6 @@ export function DesktopControlSettings() {
   useEffect(() => {
     if (!mappingOpen) return;
     mappingSearchRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !isComposingKey(event)) setMappingOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
   }, [mappingOpen]);
 
   const permission = status?.permission;
@@ -745,32 +741,28 @@ export function DesktopControlSettings() {
         </PreferenceGroup>
       </div>}
       {mappingOpen && (
-        <div
-          className="desktop-mapping-backdrop"
-          role="presentation"
-          onPointerDown={(event) => {
-            if (event.target === event.currentTarget) setMappingOpen(false);
-          }}
-        >
-          <div className="desktop-mapping-modal" role="dialog" aria-modal="true" aria-label="本机应用映射">
-            <div className="desktop-mapping-head">
-              <div className="desktop-mapping-title">
-                <h3>本机应用映射</h3>
+        <DetailDialog className="desktop-mapping-modal" label="本机应用映射" onClose={() => setMappingOpen(false)}>
+          {(close) => <>
+            <div className="detail-header">
+              <div className="detail-heading">
+                <h2>本机应用映射</h2>
               </div>
-              <div className="desktop-mapping-head-actions">
+              <div className="dialog-tools">
                 <button
                   type="button"
-                  className="settings-outline"
-                  disabled={busy === 'mappings'}
+                  className="icon-button"
+                  aria-label="刷新应用映射"
+                  title="刷新应用映射"
+                  disabled={Boolean(busy)}
                   onClick={() => void loadMappings(true)}
                 >
-                  <RefreshCw className={busy === 'mappings' ? 'spin' : undefined} aria-hidden="true" />刷新
+                  <RotateCw className={busy === 'mappings' ? 'spin' : undefined} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   className="icon-button"
                   aria-label="关闭应用映射"
-                  onClick={() => setMappingOpen(false)}
+                  onClick={close}
                 >
                   <X />
                 </button>
@@ -790,7 +782,9 @@ export function DesktopControlSettings() {
             </div>
             {mappingError && <p className="desktop-load-error" role="alert">{mappingError}</p>}
             <div className="desktop-mapping-table-wrap">
-              {filteredMappings.length === 0 ? (
+              {busy === 'mappings' && !mappings.length ? (
+                <p className="desktop-control-empty desktop-mapping-empty" role="status">正在读取应用映射…</p>
+              ) : mappingError ? null : filteredMappings.length === 0 ? (
                 <p className="desktop-control-empty desktop-mapping-empty">没有匹配的应用映射。</p>
               ) : (
                 <table className="desktop-mapping-table">
@@ -833,8 +827,8 @@ export function DesktopControlSettings() {
                 </table>
               )}
             </div>
-          </div>
-        </div>
+          </>}
+        </DetailDialog>
       )}
     </div>
   );

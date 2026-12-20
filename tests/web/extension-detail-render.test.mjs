@@ -142,7 +142,7 @@ test('extension detail renders contributed tools, commands, panels, and builtin 
   assert.match(html, /<code>browser_open<\/code>/);
   assert.match(html, /在工作台的浏览器中打开网页。/);
   assert.match(html, /<code>\/browser<\/code>/);
-  assert.match(html, /工具面板视图/);
+  assert.match(html, /工作区视图/);
   assert.match(html, /打开浏览器设置/);
 
   let openedTab = null;
@@ -153,15 +153,21 @@ test('extension detail renders contributed tools, commands, panels, and builtin 
   assert.equal(openedTab, 'browser');
 });
 
-test('detail labels distinguish composer summaries and status bar details', () => {
+test('detail labels distinguish composer summaries, tool widgets, and session details', () => {
   const html = render({item: {...item, manifest: {...item.manifest, contributes: {panels: [
     {id: 'above', title: '置顶读数', slot: 'composer.above'},
     {id: 'below', title: '底部读数', slot: 'composer.below'},
-    {id: 'detail', title: '指标详情', slot: 'status.detail'},
+    {id: 'widget', title: '防休眠', slot: 'tool.widget'},
+    {id: 'detail', title: '指标详情', slot: 'session.detail'},
+    {id: 'app', title: '画布', slot: 'tool.view', view: { controlCenter: 'app' }},
+    {id: 'inline', title: '计时器', slot: 'session.detail', view: { controlCenter: 'inline' }},
   ]}}}});
   assert.equal((html.match(/>会话摘要</g) || []).length, 2);
-  assert.match(html, />状态栏详情</);
-  assert.doesNotMatch(html, />工具面板视图</);
+  assert.match(html, />控制中心小组件</);
+  assert.match(html, />控制中心应用</);
+  assert.match(html, />控制中心内嵌视图</);
+  assert.match(html, />会话详情弹层</);
+  assert.doesNotMatch(html, />工作区视图</);
 });
 
 test('the detail inspector pairs readable titles with identifiers and retains full copyable values', () => {

@@ -28,8 +28,8 @@ try {
   await page.locator('.spatial-shell').waitFor();
   await seedSpatialPages(page, path.join(profile, 'studio.sqlite'), workspace, other);
   const menu = async name => {
-    await page.locator('.spatial-brand-btn').click();
-    await page.locator('.spatial-drawer-links').getByRole('button', { name, exact: true }).click();
+    await page.getByRole('button', { name: '切换空间', exact: true }).click();
+    await page.locator('.studio-sidebar-space-menu').getByRole('menuitemradio', { name, exact: true }).click();
   };
   for (const [theme, width, height] of [['light', 1440, 900], ['dark', 1024, 700]]) {
     await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()

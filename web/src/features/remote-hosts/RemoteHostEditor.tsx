@@ -308,7 +308,7 @@ export function RemoteHostEditor({
 
   return (
     <SettingsDialog
-      wide
+      layout="page"
       className="remote-host-editor-dialog"
       title={host ? '编辑远程主机' : '添加远程主机'}
       description="支持直接粘贴 root@IP:端口 或 ssh 命令自动识别。"

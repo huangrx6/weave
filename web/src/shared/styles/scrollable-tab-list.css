@@ -23,10 +23,8 @@
   height: 25px;
   -webkit-app-region: no-drag;
 }
-.tab-actions-button[aria-expanded='true'] { background: var(--nav-selected-bg); color: var(--text); }
-.action-menu.tab-close-menu { width: max-content; min-width: 148px; max-width: calc(100vw - 16px); }
+.action-menu.tab-close-menu { min-width: 144px; max-width: calc(100vw - 16px); }
 .tab-close-menu > button > span { flex: 1; }
-.tab-close-menu > button.is-danger > svg { order: 1; }
 @media (prefers-reduced-motion: no-preference) {
   .scrollable-tab-list { scroll-behavior: smooth; }
 }

@@ -89,11 +89,13 @@ const minimum = 208;
 const maximum = 380;
 const clamp = (value: number) => Math.min(maximum, Math.max(minimum, Math.round(value)));
 
-export function StudioSidebar({ name, collapsed, onCollapsedChange, history, searchShortcut, onOpenSearch, onSelectSpace, children }: {
+export function StudioSidebar({ name, collapsed, onCollapsedChange, history, controlCenterButton, toggleShortcut, searchShortcut, onOpenSearch, onSelectSpace, children }: {
   name: keyof typeof MODULE_META;
   collapsed: boolean;
   onCollapsedChange: (closed: boolean) => void;
   history: SidebarHistoryControls;
+  controlCenterButton: ReactNode;
+  toggleShortcut?: string;
   searchShortcut: string;
   onOpenSearch: () => void;
   onSelectSpace: (target: SpatialLocation) => void;
@@ -181,13 +183,14 @@ export function StudioSidebar({ name, collapsed, onCollapsedChange, history, sea
   };
 
   const action = (collapsed ? '展开' : '收起') + '侧边栏';
+  const toggleTitle = toggleShortcut ? `${action} ${formatShortcut(toggleShortcut)}` : action;
   const activeSpaceId = name === 'thread' ? 'projects' : name;
 
   return <aside ref={rail} className="studio-sidebar" data-rail={name} data-closed={collapsed} data-dragging={dragging || undefined}
     data-space-index={SPACE_ITEMS.findIndex(item => item.id === activeSpaceId)}
     aria-label={label} style={{ '--rail-width': `${width}px` } as CSSProperties}>
     <div className="studio-sidebar-header">
-      <button type="button" className="window-nav-btn studio-sidebar-toggle" aria-label={action} title={action}
+      <button type="button" className="window-nav-btn studio-sidebar-toggle" aria-label={action} title={toggleTitle}
         aria-expanded={!collapsed} onClick={() => toggle(!collapsed)}>
         <PanelLeft aria-hidden="true" />
       </button>
@@ -221,15 +224,18 @@ export function StudioSidebar({ name, collapsed, onCollapsedChange, history, sea
           <WindowBrand />
           <ChevronDown size={14} className="studio-sidebar-brand-caret" aria-hidden="true" />
         </button>
-        <button
-          type="button"
-          className="window-nav-btn studio-sidebar-search-btn"
-          aria-label="全局搜索"
-          title={'搜索 ' + formatShortcut(searchShortcut)}
-          onClick={onOpenSearch}
-        >
-          <Search aria-hidden="true" />
-        </button>
+        <div className="studio-sidebar-actions">
+          {controlCenterButton}
+          <button
+            type="button"
+            className="window-nav-btn studio-sidebar-search-btn"
+            aria-label="全局搜索"
+            title={'搜索 ' + formatShortcut(searchShortcut)}
+            onClick={onOpenSearch}
+          >
+            <Search aria-hidden="true" />
+          </button>
+        </div>
       </div>
       <div key={name} className="studio-sidebar-content">
         {typeof children === 'function' ? children(false, toggle) : children}

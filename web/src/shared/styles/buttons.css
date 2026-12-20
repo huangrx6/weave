@@ -85,8 +85,76 @@
   &.is-danger:enabled:active { background: var(--error-pressed-bg); }
 }
 
-:is(.icon-button, .text-button, .settings-text-button):enabled:active:not(.danger-button, .is-danger, .is-danger-hover, .is-active, [aria-pressed="true"]) {
+:is(.text-button, .settings-text-button):enabled:active:not(.danger-button, .is-danger, .is-danger-hover, .is-active, [aria-pressed="true"]) {
   background: var(--control-pressed-bg);
   opacity: 1;
   transition-duration: 0ms;
 }
+
+/* Standalone actions use glyph colour and press opacity. Stateful icons
+   keep their own semantic colour. Menu rows retain their selection fill. */
+button:is(
+  .icon-button, .window-nav-btn, .spatial-icon-btn, .project-nav-head > button, .sidebar-row-actions > button,
+  .rw-tab-add, .rw-tab-close, .message-action, .popover-close, .board-toolbar-group > button,
+  .tool-tab-close, .tool-titlebar-action, .terminal-toolbar-actions > button,
+  .t2-icon-btn, .board-detail-icon-btn, .tm-char-action-btn, .rh-icon-btn,
+  .speech-icon-btn, .log-viewer-tool-btn, .weave-composer-tool-btn,
+  .weave-composer-voice-btn, .composer-attach-button, .composer-mic-button,
+  .board-detail-close, .composer-model-hint-close, .spatial-folder-edit, .composer-more-button,
+  .cover-picker-bar > button:not(.cover-shuffle), .runtime-service-copy
+) {
+  background-color: var(--transparent);
+  transition: color var(--transition-fast), opacity var(--motion-press);
+
+  &:where(:not(.terminal-interrupt, .is-copied, .is-recording, .composer-mic-button.is-active,
+    .is-passed, .is-failed, .update-entry, .is-busy, .is-wake)) {
+    color: var(--icon);
+
+    &:enabled:not([aria-disabled="true"]) {
+      &:is(:hover, :focus-visible) { color: var(--icon-hover); }
+      &:is(.is-danger, .browser-icon-danger, [data-destructive], [data-action="delete"],
+        .resource-delete, .browser-library-delete, .desktop-app-remove, .harness-note-remove,
+        .is-danger-hover:is(:hover, :focus-visible)) {
+        color: var(--error);
+      }
+    }
+  }
+
+  &:enabled:not([aria-disabled="true"]):active {
+    opacity: .72;
+    transition-duration: 0ms;
+  }
+
+  &:is(:disabled, [aria-disabled="true"]) {
+    color: var(--icon);
+    opacity: .42;
+    cursor: default;
+  }
+}
+
+button:is(.t2-pop-item,
+  .t2-ctx-menu button, .action-menu > button, .sidebar-action-menu button, .board-card-menu button):is(
+  .is-danger, .is-danger-hover, [data-destructive], [data-action="delete"],
+  .resource-delete, .browser-icon-danger, .browser-library-delete, .desktop-app-remove, .harness-note-remove
+):not(.primary-button, .danger-button, [aria-disabled="true"]):enabled {
+  &:is(:hover, :focus-visible) {
+    color: var(--error);
+    background-color: var(--error-soft);
+  }
+  &:active { background-color: var(--error-pressed-bg); }
+}
+
+/* Keep window actions independent of the surrounding settings page's control sizes. */
+.dialog-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-start: auto;
+}
+.dialog-tools > button.icon-button {
+  width: var(--icon-button);
+  height: var(--icon-button);
+}
+/* Lucide X covers only 12 of its 24 units, compared to 18 for the refresh arrow. */
+.dialog-tools .icon-button .lucide-x { width: var(--icon-lg); height: var(--icon-lg); }

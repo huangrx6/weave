@@ -28,22 +28,14 @@ html[data-window-fullscreen='true'] .brand { height: var(--header-height); }
 /* Each divider sits one gap plus one label inset from the visible content. */
 .spatial-header-left { flex: 1; gap: var(--space-1); color: var(--muted); }
 /* Native buttons don't scale with the page. Translate the whole breadcrumb row together. */
-:root[data-platform="darwin"]:not([data-window-fullscreen="true"]) .spatial-header {
-  padding-top: 2px;
-}
 :root[data-platform="darwin"]:not([data-window-fullscreen="true"]) .spatial-header-left {
   margin-right: var(--traffic-light-gutter);
   transform: translateX(var(--traffic-light-gutter));
 }
-/* Native 14pt traffic lights start at y=17pt. Account for the shell's 1px inset
- * and the stage's additional border while the renderer zooms independently. */
+/* Centre the toolbar on the native traffic lights at y=24pt across zoom levels. */
 :root[data-platform="darwin"]:not([data-window-fullscreen="true"]) .spatial-shell {
-  --studio-titlebar-height: calc(48px / var(--window-zoom, 1) - 2px);
+  --studio-titlebar-height: calc(48px / var(--window-zoom, 1));
   --window-nav-start: calc(var(--traffic-light-gutter) + var(--space-3));
-}
-:root[data-platform="darwin"]:not([data-window-fullscreen="true"]) .spatial-shell .spatial-stage > .spatial-header {
-  padding-top: 0;
-  padding-bottom: 2px;
 }
 :root[data-platform="darwin"]:not([data-window-fullscreen="true"]) .spatial-shell[data-has-sidebar="true"] .spatial-stage > .spatial-header .spatial-header-left {
   margin-right: 0;
@@ -67,7 +59,7 @@ html[data-window-fullscreen='true'] .brand { height: var(--header-height); }
   -webkit-app-region: drag;
 }
 .spatial-brand .studio-weave {
-  background-color: var(--accent);
+  background-color: var(--control-accent);
   width: 16px;
   height: 16px;
 }

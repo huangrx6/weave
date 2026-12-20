@@ -1,7 +1,7 @@
 import { LoadingState } from '../../shared/ui/LoadingState';
 import { PageLoading } from '../../shared/ui/PageLoading';
 import { useMemo, useState } from 'react';
-import { ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ChevronRight, Image as ImageIcon, Plus, Trash2 } from 'lucide-react';
 import type { PiWorkspace } from '../layout/app-types';
 import { formatRelativeTime } from '../../features/team/team-display';
 import { LiveIndicatorGlyph } from '../../shared/ui/LiveIndicatorGlyph';
@@ -10,33 +10,14 @@ import { useToast } from '../../shared/ui/Toast';
 import { errorText } from '../../shared/lib/error-text';
 import { BoardStatus } from './BoardStatus';
 import { recentProjectBoards, type ProjectFilter, type ProjectGroups } from './boards';
-import openProjectArt from './assets/empty/open-project.webp';
-import idleArt from './assets/empty/idle.webp';
-import inboxClearArt from './assets/empty/inbox-clear.webp';
-
-const covers = Object.values(import.meta.glob<string>('./assets/covers/*.webp', {
-  eager: true, import: 'default',
-}));
-
-// Assign from the full collection so filters and activity updates never reshuffle the artwork.
-export function projectCovers(projects: ProjectGroups['all']) {
-  const result = new Map<string, string>();
-  const recent: number[] = [];
-  for (const { ws } of projects) {
-    let hash = 0;
-    for (const letter of ws.name) hash = (hash * 31 + letter.charCodeAt(0)) >>> 0;
-    let index = hash % covers.length;
-    while (recent.includes(index)) index = (index + 1) % covers.length;
-    recent.push(index);
-    if (recent.length === covers.length) recent.shift();
-    result.set(ws.cwd, covers[index]);
-  }
-  return result;
-}
+import mountains from './assets/covers/mountains.webp';
+import type { ProjectCover } from './project-covers';
 
 type DesktopFoldersViewProps = {
+  onDropFolder: (file: File) => void;
   groups: ProjectGroups;
-  art: ReadonlyMap<string, string>;
+  art: ReadonlyMap<string, ProjectCover>;
+  onEditCover: (ws: PiWorkspace) => void;
   filter: ProjectFilter;
   loading?: boolean;
   loadingBoards: boolean;
@@ -47,8 +28,8 @@ type DesktopFoldersViewProps = {
 };
 
 export function DesktopFoldersView({
-  groups, art, filter, loading, loadingBoards,
-  onOpenProject, onOpenBoard, onAddProject, onDeleteProject,
+  groups, art, filter, loading, loadingBoards, onDropFolder,
+  onOpenProject, onOpenBoard, onAddProject, onEditCover, onDeleteProject,
 }: DesktopFoldersViewProps) {
   const rows = groups[filter];
   const recent = useMemo(() => recentProjectBoards(groups, filter), [groups, filter]);
@@ -105,7 +86,7 @@ export function DesktopFoldersView({
                 <button type="button" className="spatial-folder-open" onClick={() => onOpenProject(ws.cwd)}
                   title={ws.cwd} disabled={deletingCwd === ws.cwd}>
                   <span className="project-cover">
-                    <img src={art.get(ws.cwd)} alt="" draggable={false} />
+                    <img src={art.get(ws.cwd)?.src} alt="" draggable={false} />
                   </span>
                   <strong className="spatial-folder-title"><span>{ws.name}</span>{parent && <small>{parent}</small>}</strong>
                   <span className="spatial-folder-footer">
@@ -117,6 +98,10 @@ export function DesktopFoldersView({
                     </time>}
                   </span>
                 </button>
+                <button type="button" className="spatial-folder-edit" title="更换配图"
+                  aria-label={`更换配图 ${ws.name}`} disabled={!!deletingCwd} onClick={() => onEditCover(ws)}>
+                  <ImageIcon aria-hidden="true" />
+                </button>
                 {onDeleteProject && <button type="button" className="spatial-card-delete spatial-folder-delete"
                   aria-label={`删除项目 ${ws.name}`} title="删除项目" disabled={!!deletingCwd}
                   onClick={() => void handleDeleteProject(ws, boards.length)}>
@@ -125,24 +110,24 @@ export function DesktopFoldersView({
               </article>
             ))}
           </div> : loadingBoards && groups.all.length ? <LoadingState variant="section">正在读取画板…</LoadingState> :
-            <div className="spatial-empty-card project-empty">
-              <img src={showNoProjectsEmpty ? openProjectArt : filter === 'running' ? idleArt : inboxClearArt} alt="" />
-              <strong role="status">{showNoProjectsEmpty ? '还没有项目' : `暂无${heading}`}</strong>
-              {showNoProjectsEmpty && <>
-                <span>选择本地文件夹，在项目中创建画板。</span>
-                <button type="button" className="spatial-primary-btn" onClick={onAddProject}>
-                  <Plus aria-hidden="true" />添加项目
-                </button>
-              </>}
-            </div>}
-
+            showNoProjectsEmpty ? <button type="button" className="project-start" onClick={onAddProject}
+              onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }}
+              onDrop={event => {
+                event.preventDefault();
+                const file = event.dataTransfer.files[0];
+                if (file) onDropFolder(file);
+              }}>
+              <img src={mountains} alt="" draggable={false} />
+              <span><strong>打开项目文件夹</strong>也可以把文件夹拖到这里</span>
+              <Plus size={18} />
+            </button> : <div role="status" className="project-filter-empty">暂无{heading}</div>}
           {!!recent.length && <section className="project-recent" aria-label="最近更新的画板">
             <h2>{filter === 'all' ? '最近画板' : filter === 'needs_you' ? '待处理画板' : '运行中的画板'}</h2>
             <div className="project-recent-list">
               {recent.map(({ ws, parent, board }) => (
                 <button type="button" key={board.id} disabled={deletingCwd === ws.cwd}
                   onClick={() => onOpenBoard(ws.cwd, board.id)} title={`${ws.name} / ${board.title}`}>
-                  <img src={art.get(ws.cwd)} draggable={false} alt="" />
+                  <img src={art.get(ws.cwd)?.src} draggable={false} alt="" />
                   <span className="project-recent-copy">
                     <span className="project-recent-title">{board.title}</span>
                     <span className="project-recent-source">{ws.name}{parent && ` · ${parent}`}</span>

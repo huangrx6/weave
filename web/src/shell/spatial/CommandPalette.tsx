@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Blocks,
   Check,
   CornerDownLeft,
   Download,
@@ -31,15 +32,13 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
-import { LiveIndicatorGlyph } from '../../shared/ui/LiveIndicatorGlyph';
+import { flushSync } from 'react-dom';
+import { isComposingKey } from '../../shared/lib/keyboard-navigation';
 import { studioIcons } from '../../shared/ui/studio-icons';
-type StudioIconKey = keyof typeof studioIcons;
 import { useModalDialog } from '../../shared/ui/useModalDialog';
 import {
   PALETTE_SCOPES,
-  countPaletteScopes,
   filterCommandPaletteItems,
-  groupPaletteResults,
   splitMatchSegments,
   type PaletteItem,
   type PaletteScope,
@@ -52,13 +51,15 @@ import spacesArt from './assets/palette/spaces.webp';
 import settingsArt from './assets/palette/settings.webp';
 import '../styles/command-palette.css';
 
-const CORNER_ART_BY_SCOPE: Record<PaletteScope, { src: string; alt: string }> = {
-  all: { src: allArt, alt: '' },
-  boards: { src: boardsArt, alt: '' },
-  projects: { src: projectsArt, alt: '' },
-  actions: { src: actionsArt, alt: '' },
-  spaces: { src: spacesArt, alt: '' },
-  settings: { src: settingsArt, alt: '' },
+type StudioIconKey = keyof typeof studioIcons;
+
+const EMPTY_ART: Record<PaletteScope, string> = {
+  all: allArt,
+  boards: boardsArt,
+  projects: projectsArt,
+  actions: actionsArt,
+  spaces: spacesArt,
+  settings: settingsArt,
 };
 
 const ICON_MAP: Record<string, LucideIcon> = {
@@ -89,7 +90,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   'history-back': ArrowLeft,
   'history-forward': ArrowRight,
   update: Download,
-  'continue-board': CornerDownLeft,
+  plugins: Blocks,
 };
 
 function resolveItemIcon(iconKey: string): LucideIcon {
@@ -116,48 +117,17 @@ function HighlightText({ text, query }: { text: string; query: string }) {
   );
 }
 
-function PaletteItemLeading({ item }: { item: PaletteItem }) {
-  if (item.scope === 'boards' && item.boardState) {
-    return (
-      <span className="command-palette-leading" data-kind="board" data-state={item.boardState} aria-hidden="true">
-        {item.boardState === 'running'
-          ? <LiveIndicatorGlyph />
-          : <i className="spatial-state-dot" data-state={item.boardState} />}
-      </span>
-    );
+function itemDetail(item: PaletteItem, searching: boolean) {
+  if (item.scope === 'boards') return [item.subtitle, item.seqNo != null && `#${item.seqNo}`].filter(Boolean).join(' · ');
+  if (item.scope === 'projects' || item.group === '控制中心' || item.id === 'action:control-center') return item.subtitle;
+  if (item.scope === 'settings' || item.scope === 'spaces') {
+    return item.group === '工作台空间' ? (searching ? '空间' : '') : item.subtitle;
   }
-  const Icon = resolveItemIcon(item.iconKey);
-  return (
-    <span className="command-palette-leading" data-kind={item.scope} data-current={item.current || undefined} aria-hidden="true">
-      <Icon size={15} />
-    </span>
-  );
+  return searching && !item.shortcut ? item.group : '';
 }
 
-function PaletteCornerArt({ scope, dimmed }: { scope: PaletteScope; dimmed: boolean }) {
-  const artwork = CORNER_ART_BY_SCOPE[scope];
-  return (
-    <div className="command-palette-corner" data-scope={scope} data-dimmed={dimmed || undefined} aria-hidden="true">
-      <div className="command-palette-corner-grid" />
-      <svg className="command-palette-corner-orbit" viewBox="0 0 180 140" fill="none">
-        <path
-          className="command-palette-orbit-arc"
-          d="M28 118 C 36 62, 86 24, 152 28"
-          strokeDasharray="3 5"
-          strokeLinecap="round"
-        />
-        <g className="command-palette-spark is-warm">
-          <path d="M138 30 L140.4 36.2 L146.6 38.6 L140.4 41 L138 47.2 L135.6 41 L129.4 38.6 L135.6 36.2 Z" />
-        </g>
-        <g className="command-palette-spark is-accent">
-          <path d="M44 68 L45.7 72.3 L50 74 L45.7 75.7 L44 80 L42.3 75.7 L38 74 L42.3 72.3 Z" />
-        </g>
-      </svg>
-      <div key={scope} className="command-palette-corner-figure">
-        <img src={artwork.src} alt={artwork.alt} draggable={false} />
-      </div>
-    </div>
-  );
+function section(item: PaletteItem) {
+  return item.scope === 'projects' || item.scope === 'boards' ? '继续工作' : '快捷操作';
 }
 
 export type CommandPaletteProps = {
@@ -168,256 +138,155 @@ export type CommandPaletteProps = {
 export function CommandPalette({ items, onClose }: CommandPaletteProps) {
   const { dialogRef, onKeyDown } = useModalDialog();
   const inputRef = useRef<HTMLInputElement>(null);
-  const pointerMovedRef = useRef(false);
+  const listRef = useRef<HTMLDivElement>(null);
+  const pointer = useRef(false);
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<PaletteScope>('all');
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [selectedId, setSelectedId] = useState<string>();
 
   const searching = Boolean(query.trim());
-  const scopeCounts = useMemo(() => countPaletteScopes(items, query), [items, query]);
-  const filtered = useMemo(() => filterCommandPaletteItems(items, query, scope), [items, query, scope]);
-  const { groups, flat } = useMemo(() => groupPaletteResults(filtered, !searching), [filtered, searching]);
+  const overview = !searching && scope === 'all';
+  const results = useMemo(() => filterCommandPaletteItems(items, query, scope), [items, query, scope]);
+  const activeIndex = selectedId ? Math.max(0, results.findIndex(item => item.id === selectedId)) : 0;
+  const active = results[activeIndex];
 
-  const total = flat.length;
-  const activeIndex = total > 0 ? Math.min(selectedIndex, total - 1) : -1;
-  const activeItem = activeIndex >= 0 ? flat[activeIndex] : undefined;
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list || pointer.current) return;
+    if (!activeIndex) list.scrollTop = 0;
+    else list.querySelector('[role="option"][aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex, query, scope]);
 
-  useEffect(() => {
-    dialogRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [activeIndex, query, scope, dialogRef]);
+  function resetSelection() {
+    pointer.current = false;
+    setSelectedId(undefined);
+    inputRef.current?.focus({ preventScroll: true });
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }
+
+  function clearSearch() {
+    setQuery('');
+    resetSelection();
+  }
 
   function selectScope(nextScope: PaletteScope) {
     setScope(nextScope);
-    setSelectedIndex(0);
-    inputRef.current?.focus({ preventScroll: true });
+    resetSelection();
   }
 
-  function stepScope(delta: 1 | -1) {
-    const idx = PALETTE_SCOPES.findIndex(s => s.id === scope);
-    const next = PALETTE_SCOPES[(idx + delta + PALETTE_SCOPES.length) % PALETTE_SCOPES.length];
-    selectScope(next.id);
-  }
-
-  function runItem(item?: PaletteItem) {
-    if (!item) return;
-    onClose();
+  function runItem(item: PaletteItem) {
+    // Release the modal focus trap before the destination tries to focus an editor.
+    flushSync(onClose);
     item.select();
   }
 
   return (
-    <dialog
-      ref={dialogRef}
-      aria-label="全局命令与搜索"
-      className="spatial-drawer command-palette"
-      onKeyDown={onKeyDown}
-      onCancel={onClose}
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
-    >
+    <dialog ref={dialogRef} aria-label="全局命令与搜索" className="spatial-drawer command-palette"
+      onKeyDown={onKeyDown} onCancel={onClose}
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="command-palette-shell">
         <div className="command-palette-search">
-          <Search size={16} className="command-palette-search-icon" aria-hidden="true" />
-          <input
-            ref={inputRef}
-            autoFocus
-            role="combobox"
-            aria-controls="command-palette-results"
-            aria-expanded="true"
-            aria-autocomplete="list"
-            aria-label="搜索项目或画板"
-            aria-activedescendant={activeIndex >= 0 ? `command-palette-option-${activeIndex}` : undefined}
-            placeholder="搜索项目、画板、设置、能力或快捷命令…"
-            value={query}
-            onChange={e => {
-              setQuery(e.target.value);
-              setSelectedIndex(0);
-            }}
+          <Search size={17} aria-hidden="true" />
+          <input ref={inputRef} autoFocus role="combobox" aria-label="搜索项目或画板"
+            aria-controls="command-palette-results" aria-expanded="true" aria-autocomplete="list"
+            aria-activedescendant={active ? `command-palette-option-${activeIndex}` : undefined}
+            placeholder="搜索项目、画板或命令…" value={query}
+            onChange={e => { setQuery(e.target.value); resetSelection(); }}
             onKeyDown={e => {
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (isComposingKey(e.nativeEvent)) return;
               if (e.key === 'Tab') {
                 e.preventDefault();
-                stepScope(e.shiftKey ? -1 : 1);
+                const i = PALETTE_SCOPES.findIndex(tab => tab.id === scope);
+                selectScope(PALETTE_SCOPES[(i + (e.shiftKey ? -1 : 1) + PALETTE_SCOPES.length) % PALETTE_SCOPES.length].id);
                 return;
               }
-              if (!total) return;
               if (e.key === 'Enter') {
                 e.preventDefault();
-                runItem(activeItem);
-              } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault();
-                pointerMovedRef.current = false;
-                setSelectedIndex((activeIndex + (e.key === 'ArrowDown' ? 1 : -1) + total) % total);
-              } else if (e.key === 'PageDown' || e.key === 'PageUp') {
-                e.preventDefault();
-                pointerMovedRef.current = false;
-                const jump = e.key === 'PageDown' ? 5 : -5;
-                setSelectedIndex(Math.max(0, Math.min(total - 1, activeIndex + jump)));
-              } else if (e.key === 'Home') {
-                e.preventDefault();
-                setSelectedIndex(0);
-              } else if (e.key === 'End') {
-                e.preventDefault();
-                setSelectedIndex(total - 1);
+                if (e.repeat) return;
+                if (active) runItem(active);
+                else if (scope !== 'all') selectScope('all');
+                return;
               }
+              if (!active || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+              const total = results.length;
+              const jump = () => {
+                const list = listRef.current!;
+                const row = list.querySelector<HTMLElement>('[role="option"]')!;
+                return Math.max(1, Math.floor(list.clientHeight / row.offsetHeight) - 1);
+              };
+              let index: number;
+              switch (e.key) {
+                case 'ArrowDown': index = (activeIndex + 1) % total; break;
+                case 'ArrowUp': index = (activeIndex + total - 1) % total; break;
+                case 'PageDown': index = Math.min(total - 1, activeIndex + jump()); break;
+                case 'PageUp': index = Math.max(0, activeIndex - jump()); break;
+                case 'Home': index = 0; break;
+                case 'End': index = total - 1; break;
+                default: return;
+              }
+              e.preventDefault();
+              pointer.current = false;
+              setSelectedId(results[index].id);
+              if (index === activeIndex) listRef.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
             }}
           />
-          {query && (
-            <button
-              type="button"
-              className="spatial-icon-btn spatial-drawer-clear"
-              aria-label="清空搜索"
-              onClick={() => {
-                setQuery('');
-                setSelectedIndex(0);
-                inputRef.current?.focus({ preventScroll: true });
-              }}
-            >
-              <X size={14} />
-            </button>
-          )}
-          <button
-            type="button"
-            className="command-palette-esc"
-            aria-label="关闭命令面板"
-            onClick={onClose}
-          >
-            <kbd>Esc</kbd>
-          </button>
+          {query && <button type="button" className="icon-button" aria-label="清空搜索"
+            onClick={clearSearch}><X /></button>}
+          <button type="button" className="command-palette-esc" aria-label="关闭命令面板" onClick={onClose}>Esc</button>
         </div>
-
-        <div className="command-palette-scopes" role="tablist" aria-label="按类别筛选">
-          {PALETTE_SCOPES.map(tab => {
-            const active = tab.id === scope;
-            const count = scopeCounts[tab.id];
-            const showCount = searching || tab.id !== 'all';
+        <div className="command-palette-scopes" role="group" aria-label="按类别筛选">
+          {PALETTE_SCOPES.map(tab => (
+            <button key={tab.id} type="button" tabIndex={-1} aria-pressed={tab.id === scope}
+              onMouseDown={e => e.preventDefault()} onClick={() => selectScope(tab.id)}>
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <div ref={listRef} className="command-palette-list" id="command-palette-results" role="listbox" aria-label="切换目标">
+          {results.map((item, index) => {
+            const Icon = resolveItemIcon(item.iconKey);
+            const detail = itemDetail(item, searching);
+            const heading = overview && (!index || section(results[index - 1]) !== section(item));
             return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                tabIndex={-1}
-                aria-selected={active}
-                className="command-palette-scope"
-                data-empty={count === 0 ? 'true' : undefined}
-                onMouseDown={e => e.preventDefault()}
-                onClick={() => selectScope(tab.id)}
-              >
-                <span>{tab.label}</span>
-                {showCount && <span className="command-palette-scope-count">{count}</span>}
-              </button>
+              <div key={item.id} role="presentation">
+                {heading && <div className="command-palette-heading">{section(item)}</div>}
+                <button id={`command-palette-option-${index}`} type="button" role="option" tabIndex={-1}
+                  aria-selected={index === activeIndex} className="command-palette-row"
+                  title={item.subtitle ? `${item.title} · ${item.subtitle}` : item.title}
+                  onMouseDown={e => e.preventDefault()}
+                  onPointerMove={e => {
+                    if (e.pointerType !== 'mouse' || (!e.movementX && !e.movementY)) return;
+                    pointer.current = true;
+                    setSelectedId(item.id);
+                  }}
+                  onClick={() => runItem(item)}>
+                  <Icon size={16} aria-hidden="true" />
+                  <span className="command-palette-title"><HighlightText text={item.title} query={query} /></span>
+                  {detail && <small><HighlightText text={detail} query={query} /></small>}
+                  <span className="command-palette-meta">
+                    {item.current && <Check size={14} aria-label="当前位置" />}
+                    {item.badge && (!overview || item.scope !== 'projects') &&
+                      <span data-tone={item.scope === 'actions' ? item.badgeTone : undefined}>{item.badge}</span>}
+                    {item.shortcut && <kbd>{item.shortcut}</kbd>}
+                  </span>
+                </button>
+              </div>
             );
           })}
         </div>
-
-        <div
-          className="command-palette-body"
-          onPointerMove={() => { pointerMovedRef.current = true; }}
-        >
-          {total > 0 && <PaletteCornerArt scope={scope} dimmed={searching} />}
-
-          <div
-            id="command-palette-results"
-            role="listbox"
-            aria-label="切换目标"
-            className="command-palette-list"
-          >
-            {groups.map(group => (
-              <div key={group.label} role="group" aria-label={group.label} className="command-palette-group">
-                <div className="command-palette-group-head" role="presentation">
-                  <h3>{group.label}</h3>
-                  <span>{group.items.length}</span>
-                </div>
-                {group.items.map(({ item, flatIndex }) => {
-                  const selected = flatIndex === activeIndex;
-                  return (
-                    <button
-                      key={item.id}
-                      id={`command-palette-option-${flatIndex}`}
-                      type="button"
-                      role="option"
-                      tabIndex={-1}
-                      aria-selected={selected}
-                      data-current={item.current || undefined}
-                      className="command-palette-row"
-                      title={item.subtitle ? `${item.title} · ${item.subtitle}` : item.title}
-                      onMouseDown={e => e.preventDefault()}
-                      onMouseMove={() => {
-                        if (pointerMovedRef.current && flatIndex !== activeIndex) {
-                          setSelectedIndex(flatIndex);
-                        }
-                      }}
-                      onClick={() => runItem(item)}
-                    >
-                      <PaletteItemLeading item={item} />
-                      <span className="command-palette-row-copy">
-                        <strong className="command-palette-row-title">
-                          <HighlightText text={item.title} query={query} />
-                        </strong>
-                        {item.subtitle && (
-                          <small className="command-palette-row-sub">
-                            <HighlightText text={item.subtitle} query={query} />
-                          </small>
-                        )}
-                        {item.seqNo != null && (
-                          <span className="command-palette-row-seq">#{item.seqNo}</span>
-                        )}
-                      </span>
-                      <span className="command-palette-row-meta">
-                        {item.badge && (
-                          <span className="command-palette-badge" data-tone={item.badgeTone}>
-                            {item.badge}
-                          </span>
-                        )}
-                        {item.shortcut && <kbd className="command-palette-kbd">{item.shortcut}</kbd>}
-                        {item.current && <Check size={14} className="command-palette-current" aria-label="当前位置" />}
-                        {selected && <CornerDownLeft size={13} className="command-palette-enter" aria-hidden="true" />}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-
-            {!total && (
-              <div className="command-palette-empty" role="status">
-                <div className="command-palette-empty-art" aria-hidden="true">
-                  <img src={CORNER_ART_BY_SCOPE[scope].src} alt="" draggable={false} />
-                </div>
-                <strong>{searching ? `没有找到与「${query.trim()}」匹配的内容` : '该分类下暂无可用条目'}</strong>
-                <span>{searching ? '试试搜索项目名、画板编号、能力或系统设置关键词' : '切换到其他分类查看全部全局入口'}</span>
-                <div className="command-palette-empty-actions">
-                  {scope !== 'all' && (
-                    <button type="button" className="command-palette-empty-btn" onClick={() => selectScope('all')}>
-                      在全部分类中查找
-                    </button>
-                  )}
-                  {searching && (
-                    <button
-                      type="button"
-                      className="command-palette-empty-btn"
-                      onClick={() => {
-                        setQuery('');
-                        setSelectedIndex(0);
-                        inputRef.current?.focus({ preventScroll: true });
-                      }}
-                    >
-                      清空关键词
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
+        {!active && <div className="command-palette-empty" role="status">
+          <img src={EMPTY_ART[scope]} alt="" draggable={false} />
+          <div>
+            <strong>{searching ? '没有匹配的结果' : '这里暂时没有内容'}</strong>
+            {scope !== 'all' ?
+              <button onClick={() => selectScope('all')}>在全部分类中查找</button> :
+              <button onClick={clearSearch}>清空搜索</button>}
           </div>
-        </div>
-
+        </div>}
         <footer className="command-palette-footer">
-          <div className="command-palette-hints">
-            <span><ArrowUp size={12} aria-hidden="true" /><ArrowDown size={12} aria-hidden="true" />选择</span>
-            <span><CornerDownLeft size={12} aria-hidden="true" />执行</span>
-            <span><kbd>Tab</kbd>切分类</span>
-          </div>
-          <span className="command-palette-count">
-            {searching ? `匹配 ${total} 项` : scope === 'all' ? `精选 ${total} 项 · 全局 ${scopeCounts.all} 项` : `共 ${total} 项`}
-          </span>
+          <span><ArrowUp /><ArrowDown /> 选择</span>
+          <span><kbd>Tab</kbd> 切换分类</span>
+          {(active || scope !== 'all') && <span><CornerDownLeft />{!active ? '搜索全部' : active.scope === 'actions' ? '执行' : '打开'}</span>}
         </footer>
       </div>
     </dialog>

@@ -268,19 +268,7 @@ export function SettingsOverlay({
                     onOpenModels={() => select('models')}
                   />
                 )}
-                {tab === 'floating-workspace' && (
-                  <FloatingWorkspaceSettings
-                    bindings={appearance.preferences.shortcuts}
-                    onOpenToolPanel={() => {
-                      void controller.closeSettings({ restoreFocus: false }).then((closed) => {
-                        if (closed) void window.piApi.openToolWindow?.();
-                      });
-                    }}
-                    onOpenShortcuts={() => select('shortcuts')}
-                    onOpenTerminalSettings={() => select('terminal')}
-                    onOpenBrowserSettings={() => select('browser')}
-                  />
-                )}
+                {tab === 'floating-workspace' && <FloatingWorkspaceSettings />}
                 {tab === 'terminal' && <TerminalSettings preferences={appearance.preferences} onChange={appearance.onChange} />}
                 {tab === 'network' && <NetworkSettings />}
                 {tab === 'browser' && <BrowserSettings onOpenBrowser={(view) => {

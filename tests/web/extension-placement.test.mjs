@@ -46,7 +46,7 @@ test('contribution id matches the main process format', () => {
 });
 
 test('tool views get appearance controls, while summaries also expose positions', () => {
-  const slots = ['status.chip', 'composer.above', 'composer.below'];
+  const slots = ['tool.widget', 'composer.above', 'composer.below'];
   const item = extension([
     { id: 'metrics-chip', title: '实时指标', icon: 'activity', color: 'info', slots },
     { id: 'detail', title: '详情', slot: 'tool.view', icon: 'cloud' },
@@ -57,17 +57,19 @@ test('tool views get appearance controls, while summaries also expose positions'
   ]);
 });
 
-test('settings use the plugin image for tool views until the user chooses a glyph', () => {
+test('settings use the plugin image for tool views and tool widgets until the user chooses a glyph', () => {
   const iconDataUrl = 'data:image/png;base64,example';
   const item = extension([
     { id: 'board', title: '画布', slot: 'tool.view' },
-    { id: 'summary', title: '摘要', slot: 'status.chip', icon: 'activity' },
+    { id: 'summary', title: '摘要', slot: 'tool.widget', icon: 'activity' },
+    { id: 'inline', title: '内联', slot: 'composer.below', icon: 'activity' },
   ], { id: 'studio.excalidraw' });
-  const [board, summary] = configurablePanels({ ...item, iconDataUrl });
+  const [board, summary, inline] = configurablePanels({ ...item, iconDataUrl });
   assert.equal(statusIconDataUrl(board), iconDataUrl);
+  assert.equal(statusIconDataUrl(summary), iconDataUrl);
   assert.equal(statusIconDataUrl(board, { color: 'accent' }), iconDataUrl);
   assert.equal(statusIconDataUrl(board, { icon: 'cloud' }), undefined);
-  assert.equal(statusIconDataUrl(summary), undefined);
+  assert.equal(statusIconDataUrl(inline), undefined);
   assert.equal(statusIconDataUrl({ ...board, iconDataUrl: 'https://example.test/logo.png' }), undefined);
 });
 
@@ -93,58 +95,56 @@ test('each status field inherits the panel default until overridden for that exa
 
 test('the author controls which display positions a user can choose', () => {
   const values = slots => placementOptionsFor(slots).map(option => option.value);
-  assert.deepEqual(values(['session.header', 'status.chip', 'composer.above', 'composer.below']), ['header', 'above', 'below', 'statusbar', 'hidden']);
-  assert.deepEqual(values(['status.chip', 'composer.above', 'composer.below']), ['above', 'below', 'statusbar', 'hidden']);
-  assert.deepEqual(values(['status.chip']), ['statusbar', 'hidden']);
+  assert.deepEqual(values(['session.header', 'tool.widget', 'composer.above', 'composer.below']), ['header', 'above', 'below', 'tools', 'hidden']);
+  assert.deepEqual(values(['tool.widget', 'composer.above', 'composer.below']), ['above', 'below', 'tools', 'hidden']);
+  assert.deepEqual(values(['tool.widget']), ['tools', 'hidden']);
   assert.deepEqual(values(['composer.below']), ['below', 'hidden']);
 });
 
 test('removed positions fall back to a declared summary location', () => {
-  assert.equal(placementFor({ x: 'legacy' }, 'x', ['status.chip']), 'statusbar');
+  assert.equal(placementFor({ x: 'legacy' }, 'x', ['tool.widget']), 'tools');
   assert.equal(placementFor({ x: 'menu' }, 'x', ['composer.above']), 'above');
-  assert.equal(placementFor({ x: 'header' }, 'x', ['status.chip']), 'statusbar');
-  assert.equal(placementFor({}, 'x', ['session.header', 'status.chip']), 'header');
-  assert.equal(placementFor({ x: 'hidden' }, 'x', ['status.chip']), 'hidden');
+  assert.equal(placementFor({ x: 'header' }, 'x', ['tool.widget']), 'tools');
+  assert.equal(placementFor({}, 'x', ['session.header', 'tool.widget']), 'header');
+  assert.equal(placementFor({ x: 'hidden' }, 'x', ['tool.widget']), 'hidden');
 });
 
 test('summary layout keeps the chosen location and hides inactive or session-only readings', () => {
   const globalDetail = {
-    id: 'user:demo/control', extensionId: 'user:demo', contributionId: 'control', slot: 'status.detail',
+    id: 'user:demo/control', extensionId: 'user:demo', contributionId: 'control', slot: 'tool.view',
     view: { entry: 'ui/index.html', sourceId: 'user:demo/control', scope: 'global', url: 'pi-ext://view/control.html' },
   };
-  const globalChip = {
-    id: 'user:demo/chip', extensionId: 'user:demo', slot: 'status.chip', details: 'control',
+  const globalWidget = {
+    id: 'user:demo/widget', extensionId: 'user:demo', slot: 'tool.widget', details: 'control',
   };
-  const metrics = {
-    id: 'builtin:studio-metrics/chip', extensionId: 'builtin:studio-metrics', slot: 'status.chip',
-    slots: ['status.chip', 'composer.below'], visibility: 'while-active',
+  const activeWidget = {
+    id: 'user:demo/active', extensionId: 'user:demo', slot: 'tool.widget',
+    slots: ['tool.widget', 'composer.below'], visibility: 'while-active',
   };
   const view = { id: 'project:app/tool', extensionId: 'project:app', slot: 'tool.view' };
-  const layout = (session, active, placements = {}) => conversationExtensionPositions([globalDetail, globalChip, metrics, view], placements, session, active);
-  assert.deepEqual(layout(undefined, true).statusBarItems, [globalChip]);
-  assert.deepEqual(layout('chat', false).statusBarItems, [globalChip]);
-  assert.deepEqual(layout('chat', true).statusBarItems, [globalChip, metrics]);
-  assert.deepEqual(layout('chat', true, { [globalChip.id]: 'hidden', [metrics.id]: 'below' }).belowItems, [metrics]);
+  const layout = (session, active, placements = {}) => conversationExtensionPositions([globalDetail, globalWidget, activeWidget, view], placements, session, active);
+  assert.deepEqual(layout(undefined, false).toolWidgets, [globalWidget]);
+  assert.deepEqual(layout('chat', false).toolWidgets, [globalWidget]);
+  assert.deepEqual(layout('chat', true).toolWidgets, [globalWidget, activeWidget]);
+  assert.deepEqual(layout('chat', true, { [globalWidget.id]: 'hidden', [activeWidget.id]: 'below' }).belowItems, [activeWidget]);
 });
 
-test('a summary that opens a global detail view stays available across app sections', () => {
+test('tool widgets remain available across app sections unless linked to a session-scoped view', () => {
   const detail = (extensionId, scope) => ({
-    id: `${extensionId}/control`, extensionId, contributionId: 'control', slot: 'status.detail',
+    id: `${extensionId}/control`, extensionId, contributionId: 'control', slot: 'tool.view',
     view: { entry: 'ui/index.html', sourceId: `${extensionId}/control`, scope, url: 'pi-ext://view/control.html' },
   });
-  const chip = (extensionId, extra) => ({
-    id: `${extensionId}/chip`, extensionId, contributionId: 'chip', slot: 'status.chip',
+  const widget = (extensionId, extra) => ({
+    id: `${extensionId}/widget`, extensionId, contributionId: 'widget', slot: 'tool.widget',
     details: 'control', ...extra,
   });
-  const global = chip('user:keep-awake');
-  const scoped = chip('user:session-readiness');
-  const metrics = { id: 'builtin:studio-metrics/chip', extensionId: 'builtin:studio-metrics', slot: 'status.chip' };
-  const items = [metrics, scoped, detail('user:session-readiness', 'session'), global, detail('user:keep-awake', 'global')];
+  const global = widget('user:keep-awake');
+  const scoped = widget('user:session-readiness');
+  const standalone = { id: 'user:scripts/widget', extensionId: 'user:scripts', slot: 'tool.widget' };
+  const items = [standalone, scoped, detail('user:session-readiness', 'session'), global, detail('user:keep-awake', 'global')];
   const layout = (placements, session) => conversationExtensionPositions(items, placements, session, false);
-  assert.deepEqual(layout({}).statusBarItems, [global]);
-  assert.deepEqual(layout({}, 'chat').statusBarItems, [metrics, scoped, global]);
-  assert.deepEqual(layout({}, 'chat').globalStatusBarItems, [global]);
-  assert.deepEqual(layout({ [global.id]: 'hidden' }).globalStatusBarItems, []);
-  // A summary without a global detail view still needs a conversation.
-  assert.equal(layout({}).statusBarItems.includes(metrics), false);
+  assert.deepEqual(layout({}).toolWidgets, [standalone, global]);
+  assert.deepEqual(layout({}, 'chat').toolWidgets, [standalone, scoped, global]);
+  assert.deepEqual(layout({}, 'chat').globalToolWidgets, [standalone, global]);
+  assert.deepEqual(layout({ [global.id]: 'hidden' }).globalToolWidgets, [standalone]);
 });

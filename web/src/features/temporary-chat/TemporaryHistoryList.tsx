@@ -4,10 +4,8 @@ import {
   ArchiveRestore,
   ChevronRight,
   MoreHorizontal,
-  Pencil,
   FileText,
   Search,
-  Trash2,
   X,
 } from 'lucide-react';
 import type { TemporaryChatSummary } from '../../types/chat-types';
@@ -72,7 +70,11 @@ export function TemporaryHistoryList({
   const busyTemporaryIds = useSyncExternalStore(subscribeBusyTemporaryIds, getBusyTemporaryIdsSnapshot, getBusyTemporaryIdsSnapshot);
   const [query, setQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
-  const [menuState, setMenuState] = useState<{ item: TemporaryChatSummary; anchor: HTMLButtonElement } | null>(null);
+  const [menuState, setMenuState] = useState<
+    | { item: TemporaryChatSummary; anchor: HTMLButtonElement; row?: HTMLElement; x?: never; y?: never }
+    | { item: TemporaryChatSummary; row: HTMLElement; x: number; y: number; anchor?: never }
+    | null
+  >(null);
   const [renameTarget, setRenameTarget] = useState<TemporaryChatSummary | null>(null);
   const [undo, setUndo] = useState<TemporaryChatSummary | null>(null);
   useEffect(() => {
@@ -130,7 +132,7 @@ export function TemporaryHistoryList({
   }
 
   function openRename(item: TemporaryChatSummary) {
-    renameRow.current = menuState?.anchor.closest<HTMLElement>('.temp-history-row-shell') ?? null;
+    renameRow.current = menuState?.anchor?.closest<HTMLElement>('.temp-history-row-shell') ?? menuState?.row ?? null;
     setRenameTarget(item);
     setRenameValue(item.title || '');
     setRenameError(null);
@@ -230,8 +232,7 @@ export function TemporaryHistoryList({
         }}
         onContextMenu={(event) => {
           event.preventDefault();
-          const moreBtn = event.currentTarget.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
-          if (moreBtn) setMenuState({ item, anchor: moreBtn });
+          setMenuState({ item, row: event.currentTarget, x: event.clientX, y: event.clientY });
         }}
       >
         <button
@@ -300,17 +301,14 @@ export function TemporaryHistoryList({
     ? [
         {
           label: '重命名',
-          icon: Pencil,
           run: () => openRename(menuState.item),
         },
         {
           label: menuState.item.archived ? '取消归档' : '归档',
-          icon: menuState.item.archived ? ArchiveRestore : Archive,
           run: () => void handleArchive(menuState.item, !menuState.item.archived),
         },
         {
           label: '删除',
-          icon: Trash2,
           destructive: true,
           dividerBefore: true,
           run: () => void handleDelete(menuState.item),
@@ -318,6 +316,7 @@ export function TemporaryHistoryList({
       ]
     : [];
 
+  if (scratchpad && !totalCount && !loading && !error) return null;
   return (
     <div className="sidebar-context-scroll temp-history-container">
       {!scratchpad && totalCount > 0 && (
@@ -359,13 +358,11 @@ export function TemporaryHistoryList({
       ) : !loading && !filteredActive.length && !filteredArchived.length ? (
         <div className="temp-history-empty" role="status">
           <strong>
-            {normalizedQuery ? '没有匹配的记录' : scratchpad ? '暂无草稿' : '暂无临时对话'}
+            {normalizedQuery ? '没有匹配的记录' : '暂无临时对话'}
           </strong>
           <p>
             {normalizedQuery
               ? '换个关键词试试'
-              : scratchpad
-                ? '发送第一条消息后，草稿会显示在这里。'
                 : '开始对话后记录会显示在这里'}
           </p>
         </div>
@@ -404,13 +401,22 @@ export function TemporaryHistoryList({
       )}
 
       {menuState && (
-        <ActionMenu
-          anchor={menuState.anchor}
-          items={menuActions}
-          placement="below"
-          align="end"
-          onClose={() => setMenuState(null)}
-        />
+        menuState.anchor ? (
+          <ActionMenu
+            anchor={menuState.anchor}
+            items={menuActions}
+            placement="below"
+            align="start"
+            onClose={() => setMenuState(null)}
+          />
+        ) : (
+          <ActionMenu
+            x={menuState.x}
+            y={menuState.y}
+            items={menuActions}
+            onClose={() => setMenuState(null)}
+          />
+        )
       )}
 
       {undo && archivedHistory.some(item => item.id === undo.id) && (

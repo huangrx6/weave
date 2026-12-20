@@ -75,7 +75,7 @@
 .subagent-tool-group-body { display: flex; flex-direction: column; }
 .subagent-tool-row { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; min-height: var(--settings-control-height); gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--divider); cursor: pointer; }
 .subagent-tool-row:hover { background: var(--surface-hover); }
-.subagent-tool-row > input { width: var(--space-4); height: var(--space-4); margin: 0; accent-color: var(--accent); }
+.subagent-tool-row > input { width: var(--space-4); height: var(--space-4); margin: 0; accent-color: var(--control-fill); }
 .subagent-tool-copy { display: flex; flex-wrap: wrap; min-width: 0; align-items: baseline; gap: 2px var(--space-2); }
 .subagent-tool-copy strong { flex: 0 0 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--text); font: var(--weight-medium) var(--text-label)/var(--leading-normal) var(--mono); }
 .subagent-tool-row:not(.is-enabled) .subagent-tool-copy strong { color: var(--muted); }

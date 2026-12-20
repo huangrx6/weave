@@ -249,34 +249,36 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
           <span className="log-viewer-count">{items.length} 条</span>
         </div>
 
-        <div className="log-viewer-actions">
+        <div className="dialog-tools">
           <button
             type="button"
-            className="log-viewer-tool-btn"
+            className="icon-button"
+            title="刷新日志"
+            aria-label="刷新日志"
             disabled={loading}
             onClick={() => setRefreshToken((n) => n + 1)}
           >
             <RotateCw className={loading ? 'spin' : ''} aria-hidden="true" />
-            <span>刷新</span>
           </button>
           <button
             type="button"
-            className="log-viewer-tool-btn"
+            className="icon-button"
+            title="导出日志"
+            aria-label="导出日志"
             disabled={exporting}
             onClick={() => void handleExport()}
           >
             <Download aria-hidden="true" />
-            <span>导出</span>
           </button>
           <button
             type="button"
-            className="log-viewer-tool-btn"
+            className="icon-button"
+            title="打开日志目录"
+            aria-label="打开日志目录"
             onClick={() => void handleOpenDir()}
           >
             <FolderOpen aria-hidden="true" />
-            <span>目录</span>
           </button>
-          <span className="log-viewer-actions-divider" aria-hidden="true" />
           <button
             type="button"
             className="icon-button"

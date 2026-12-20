@@ -269,6 +269,10 @@ for (const paletteName of paletteIds) {
         ['--accent', '--surface-canvas'],
         ['--accent', '--surface-raised'],
         ['--accent', '--surface-floating'],
+        ['--accent', '--surface-popover'],
+        ['--muted', '--surface-popover'],
+        ['--text', '--surface-popover'],
+        ['--error', '--surface-popover'],
         ['--accent', '--surface-hover'],
         ['--accent', '--surface-active'],
         ['--accent', '--composer-surface'],
@@ -330,7 +334,8 @@ test('buttons and switches use contrasting foregrounds and distinct interaction 
       const distance = tints.map(key => Math.abs(luminance(t[key]) - luminance(t['--surface-raised'])));
       assert.ok(distance[0] > 0 && distance[0] < distance[1] && distance[1] < distance[2],
         `${mode} ${name} card actions should gain emphasis on hover and press`);
-      // Graphical controls can be brighter than the 4.5:1 white-text button pair.
+      // Graphical controls share --control-accent directly without whitewash mixing, staying brighter than solid buttons.
+      assert.equal(t['--control-fill'], t['--control-accent'], `${mode} ${name} --control-fill should stay unified with --control-accent`);
       assert.ok(luminance(t['--control-fill']) > luminance(t['--button-bg']));
       for (const surface of ['--switch-on-thumb', '--surface-raised', '--surface-canvas', '--surface-floating']) {
         const [hi, lo] = [luminance(t['--control-fill']), luminance(t[surface])].sort((a, b) => b - a);
@@ -376,6 +381,7 @@ test('the workbench maintains ordered surface elevation tiers across both themes
         '--surface-inspector',
         '--surface-raised',
         '--surface-floating',
+        '--surface-popover',
         '--surface-section',
         '--composer-surface',
         '--field-bg',
@@ -397,6 +403,8 @@ test('the workbench maintains ordered surface elevation tiers across both themes
       for (const key of ['--overlay-surface', '--dialog-surface']) {
         assert.equal(t[key], t['--surface-floating'], `${mode} ${paletteName} ${key} must use --surface-floating`);
       }
+      assert.equal(t['--surface-popover'], mode === 'dark' ? '#222222' : '#ffffff');
+      assert.equal(t['--surface-canvas'], mode === 'dark' ? '#181818' : '#ffffff');
       assert.equal(t['--settings-card-bg'], t['--studio-surface']);
       assert.equal(t['--settings-nav-bg'], t['--studio-chrome']);
       assert.equal(t['--settings-page-bg'], t['--studio-background']);
@@ -412,12 +420,12 @@ test('the workbench maintains ordered surface elevation tiers across both themes
       const groupFieldLum = luminance(t['--field-group-bg']);
       if (mode === 'light') {
         assert.equal(t['--surface-canvas'], '#ffffff', 'light canvas must stay crisp white');
-        assert.equal(t['--surface-floating'], '#ffffff', 'light dialogs and popovers must stay pure white');
+        assert.equal(t['--surface-floating'], '#ffffff', 'light dialogs must stay pure white');
         assert.ok(chromeLum < inspectorLum && inspectorLum < canvasLum, 'light surfaces must step cleanly from warm sidebar -> inspector -> white canvas');
         assert.ok(sectionLum < floatingLum && sectionLum < controlLum && sectionLum < groupFieldLum, 'light dialog sections must recess gently beneath pure white dialog, controls, and inputs');
       } else {
         assert.equal(t['--surface-inspector'], t['--surface-canvas'], 'dark inspector must share the deep canvas fill');
-        assert.equal(t['--surface-floating'], t['--surface-canvas'], 'dark dialogs and popovers must share the deep canvas fill');
+        assert.equal(t['--surface-floating'], t['--surface-canvas'], 'dark dialogs must share the deep canvas fill');
         assert.equal(t['--surface-section'], t['--surface-raised'], 'dark dialog sections must match raised card fill');
         assert.ok(
           canvasLum < chromeLum && canvasLum < raisedLum && sectionLum < groupFieldLum && sectionLum < controlLum,

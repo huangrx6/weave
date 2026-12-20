@@ -66,7 +66,7 @@ export function useExtensionDataView(
     ? { beforeClose: beforeCloseOrOptions }
     : (beforeCloseOrOptions ?? {});
   const surfaceActive = useSurfaceActive();
-  const active = Boolean(options.keepAliveWhileHidden) || surfaceActive;
+  const active = Boolean(sourceId) && (Boolean(options.keepAliveWhileHidden) || surfaceActive);
   const activeRef = useRef(active);
   activeRef.current = active;
   const openDelayMs = Math.max(0, options.openDelayMs ?? 0);

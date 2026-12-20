@@ -130,8 +130,8 @@ try {
   };
   const desktop = () => menu('项目空间');
   const menu = async name => {
-    await page.locator('.spatial-brand-btn').click();
-    await button('.spatial-drawer-links', name).click();
+    await page.getByRole('button', { name: '切换空间', exact: true }).click();
+    await page.getByRole('menuitemradio', { name, exact: true }).click();
   };
   const checkWorkspace = async (name, selector) => {
     await page.locator('.spatial-header .spatial-location').filter({hasText:name}).waitFor();
@@ -190,8 +190,8 @@ try {
   await shot('03b-cli-models');
   await escape();
   assert.match(await page.getByRole('button', {name:'选择执行者'}).innerText(), /默认引擎/);
-  await page.locator('.spatial-brand-btn').click();
-  assert.equal(await page.locator('.spatial-drawer-links button').count(), 4);
+  await page.getByRole('button', { name: '切换空间', exact: true }).click();
+  assert.equal(await page.locator('.studio-sidebar-space-option').count(), 4);
   await shot('04-drawer');
   await escape();
   await page.keyboard.press('ControlOrMeta+k');
@@ -464,7 +464,7 @@ try {
   await tab('画板');
   const stageWidth = async () => (await page.locator('.t2-thread-stage').boundingBox()).width;
   const widthBeforeInspector = await stageWidth();
-  await page.locator('.t2-thread-header-right button[title*="检查器"]').click();
+  await page.locator('.spatial-header-right button[title*="检查器"]').click();
   assert.equal(await page.locator('.decision-sticky-note').count(), 1);
   await shot('14-inspector');
   const inspector = page.locator('.pi-side-drawer[aria-label="线程检查器"]');
@@ -564,8 +564,8 @@ try {
   await scratchEditor.press('Shift+Enter');
   assert.equal(await scratchEditor.textContent(), '\n', 'an intentional newline remains part of the draft');
   await scratchEditor.press('Backspace');
-  await page.locator('.spatial-location').click();
-  await button('.spatial-drawer-links', '新建草稿').click();
+
+  await button('.studio-sidebar', '新建草稿').click();
   const scratchModel = page.locator('.temporary-chat .model-label');
   await scratchModel.filter({ hasText: 'Quick' }).click();
   await modelPanel.waitFor();
@@ -753,8 +753,8 @@ try {
     await link.click();
     await shot('settings-' + String(idx + 1).padStart(2,'0') + '-' + entry.label.replace(/[^\p{L}\p{N}]+/gu, '-'));
   }
-  await page.locator('.spatial-location').click();
-  await button('.spatial-drawer-links', '外观').click();
+
+  await button('.studio-sidebar', '外观').click();
   await page.locator('.general-thinking-live-preview').waitFor({ state:'attached' });
   await shot('32-appearance');
   await page.locator('.appearance-visual-style-card.is-minimal').click();
@@ -884,6 +884,7 @@ try {
   await page.locator('.launch-screen').waitFor({ state: 'hidden' });
   await theme('light');
   await page.locator('.spatial-header .is-attention').click();
+  await page.locator('.ny-row').filter({hasText:'读取项目说明'}).click();
   const options = page.locator('.needs-you-item').filter({hasText:'读取项目说明'});
   await options.waitFor();
   assert.equal(await options.locator('[aria-pressed=true]').count(), 0);
@@ -896,7 +897,7 @@ try {
   await cancelGrant.click();
   await cancelGrant.waitFor({state:'hidden'});
   assert.equal(await options.locator('[aria-pressed=true]').count(), 1);
-  await button('.needs-you-dialog','稍后处理').click();
+  await button('.needs-you-dialog','关闭收件箱').click();
   await page.locator('.spatial-folder-open').filter({hasText:'智能体工作台'}).click();
   await page.locator('.spatial-board-card').nth(99).waitFor({ state:'attached' });
   await page.locator('.spatial-board-card').last().scrollIntoViewIfNeeded();

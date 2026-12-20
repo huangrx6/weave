@@ -54,7 +54,8 @@
 
 /* The quick sheet and full editor share one form and draft. */
 dialog.settings-dialog.plan-editor[data-layout="page"] {
-  width: min(1180px, calc(100vw - var(--space-6) * 2));
+  width: var(--dialog-work-width);
+  height: var(--dialog-work-height);
 }
 .plan-editor[data-layout="page"] .plan-form {
   gap: var(--space-4);

@@ -137,16 +137,16 @@ export const settingsPages = [
   {
     id: 'floating-workspace',
     group: '工作台能力',
-    label: '工具面板',
+    label: '控制中心',
     icon: studioIcons['floating-workspace'],
-    keywords: ['浮动', '浮动工作区', '工具面板', '浮窗', '状态栏', '浮动按钮', '终端目录', '全局', '按会话', '尺寸', '位置', '退出确认', 'floating', 'workspace', 'tool panel'],
+    keywords: ['工具面板', '对话工具', '右侧面板', '全局', '按会话', '退出确认', 'workspace', 'tool panel'],
   },
   {
     id: 'terminal',
     group: '工作台能力',
     label: '终端',
     icon: studioIcons.terminal,
-    keywords: ['Terminal', 'Shell', 'zsh', '字体', '字号', '配色', '主题', '光标', '行高', '背景色', '集成'],
+    keywords: ['Terminal', 'Shell', '终端目录', '工作目录', 'zsh', '字体', '字号', '配色', '主题', '光标', '行高', '背景色', '集成'],
   },
   {
     id: 'browser',

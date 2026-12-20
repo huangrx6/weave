@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('piMenuBarApi', {
+  control: action => ipcRenderer.send('pi:control-action', action),
   state: () => ipcRenderer.invoke('pi:menu-bar-state'),
   onState: (listener) => {
     const handler = (_event, payload) => listener(payload);

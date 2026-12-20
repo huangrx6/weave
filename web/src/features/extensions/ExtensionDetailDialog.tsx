@@ -208,7 +208,7 @@ export function ExtensionDetailDialog({
         {hasCapabilities && <CapabilityDisclosure expanded={expanded} summary={capabilitySummaryParts.join(' · ')}>
           <dl className="extension-detail-facts extension-capability-list">
             {contributedPanels.map(panel => <div key={panel.id}>
-              <dt>{panel.slot === 'tool.view' ? '工具面板视图' : panel.slot === 'status.detail' ? '状态栏详情' : '会话摘要'}</dt>
+              <dt>{panel.view?.controlCenter === 'inline' ? '控制中心内嵌视图' : panel.view?.controlCenter === 'app' ? '控制中心应用' : panel.slot === 'tool.view' ? '工作区视图' : panel.slot === 'tool.widget' ? '控制中心小组件' : panel.slot === 'session.detail' ? '会话详情弹层' : '会话摘要'}</dt>
               <CapabilityEntry title={panel.title || panel.id} description={panel.description} />
             </div>)}
             {contributedCommands.length > 0 && <div>

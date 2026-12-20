@@ -64,8 +64,8 @@ z-index 40，宽度和最大高度都受限并可内部滚动；每个操作行�
 层级 90，后面又被提到 200 以压过设置层。技能详情是特例：固定高度、左右两栏
 （文件树 290px 加预览），只有两栏内部各自滚动。 */
 
-.detail-overlay { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; color: var(--text); z-index: 90; display: flex; align-items: center; justify-content: center; padding: var(--space-6); background: transparent; }
-.detail-dialog { display: flex; flex-direction: column; width: min(600px, 92vw); max-height: min(720px, 88vh); overflow: hidden; border: 1px solid var(--studio-panel-border); border-radius: var(--radius-card); background: var(--dialog-surface); box-shadow: var(--shadow-dialog); }
+.detail-overlay { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; color: var(--text); z-index: 90; display: flex; align-items: center; justify-content: center; padding: var(--space-4); background: transparent; }
+.detail-dialog { display: flex; flex-direction: column; width: var(--dialog-form-width); max-height: var(--dialog-form-height); overflow: hidden; border: 1px solid var(--studio-panel-border); border-radius: var(--radius-card); background: var(--dialog-surface); box-shadow: var(--shadow-dialog); }
 .detail-dialog--small { width: min(520px, 92vw); }
 .detail-header { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); }
 .detail-heading { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; flex: 1; }

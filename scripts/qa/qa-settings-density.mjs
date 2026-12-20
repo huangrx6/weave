@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launchTestDesktop } from './fixtures/isolated-desktop.mjs';
+import { configureTestModel, launchTestDesktop } from './fixtures/isolated-desktop.mjs';
 
 const output = fileURLToPath(new URL('../../.qa/settings-density/', import.meta.url));
 await mkdir(output, { recursive: true });
@@ -16,6 +16,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setIgnoreMouseEvents(true));
   await page.locator('.spatial-shell').waitFor({ timeout: 25000 });
   await page.locator('.launch-screen').waitFor({ state: 'hidden' });
+  if (process.env.WEAVE_QA_MODEL) await configureTestModel(page, workspace, 'http://127.0.0.1:1/v1');
   await page.getByRole('button', { name: '切换空间' }).click();
   await page.getByRole('menuitemradio', { name: '系统设置' }).click();
   const nav = page.locator('[data-settings-page]');
@@ -34,7 +35,10 @@ try {
   for (const id of ids) {
     await page.locator('[data-settings-page="' + id + '"]').click();
     await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
-    await content.locator('h1').first().waitFor();
+    const heading = content.getByRole('heading', { level: 1 });
+    await heading.waitFor();
+    assert.equal(await heading.innerText(), await page.locator('[data-settings-page][aria-current="page"]').innerText(), id);
+    if (id === 'models' && process.env.WEAVE_QA_MODEL) await content.locator('.settings-page-header .model-add-source').waitFor();
     for (const [index, tab] of ['', ...(sections[id] || [])].entries()) {
       if (tab) await content.getByRole('tab', { name: tab, exact: true }).click({ timeout: 5000 });
       await page.mouse.move(4, 4);
@@ -47,6 +51,9 @@ try {
     assert.equal(layout.border, '0px', id);
     assert.deepEqual(layout.type, ['16px', '600'], id);
     assert.equal(layout.width, 860, id);
+    assert.equal(layout.headerHeight, 36, id);
+    assert.ok(Math.abs(layout.actionInset) < 1, id);
+    if (layout.groupOffset != null) assert.equal(layout.groupOffset, 16, id);
     assert.equal(layout.inset, '16px', id);
     if (layout.gap) assert.equal(layout.gap, '16px', id);
     assert.ok(Math.abs(layout.left) < 1 && Math.abs(layout.top - report[ids[0]].top) < 1, id);
@@ -80,10 +87,15 @@ try {
       const style = getComputedStyle(title);
       const header = title.closest('.settings-page-header');
       const groups = el.querySelector('.settings-preference-groups');
+      const head = header.getBoundingClientRect();
+      const actions = header.querySelector('.settings-page-header-actions')?.getBoundingClientRect();
       const first = el.querySelector('.settings-preference-card');
       const card = first?.getBoundingClientRect();
       const bounds = el.getBoundingClientRect();
       return {
+        headerHeight: head.height,
+        actionInset: actions ? head.right - actions.right : 0,
+        groupOffset: groups && groups.parentElement === header.parentElement ? groups.getBoundingClientRect().top - head.bottom : null,
         header: title.innerText, stacked, overflow: el.scrollWidth - el.clientWidth,
         left: heading.left - rect.left, top: heading.top - bounds.top,
         width: rect.width, type: [style.fontSize, style.fontWeight],
@@ -98,6 +110,15 @@ try {
       await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
       const file = id + (theme === 'light' ? '' : '-dark') + '.png';
       await content.screenshot({ path: path.join(output, file), scale: 'css', animations: 'disabled' });
+    }
+    if (id === 'notifications') {
+      const frame = content.locator('.settings-page-frame');
+      await frame.evaluate(el => { el.style.width = '480px'; });
+      const title = await frame.locator('h1').boundingBox();
+      const actions = await frame.locator('.settings-page-header-actions').boundingBox();
+      assert.ok(actions.y >= title.y + title.height && Math.abs(actions.x - title.x) < 1);
+      await frame.locator('.settings-page-header').screenshot({ path: path.join(output, 'notifications-narrow.png'), scale: 'css', animations: 'disabled' });
+      await frame.evaluate(el => { el.style.removeProperty('width'); });
     }
     if (id === 'agent-roles' || id === 'agent-roles-1') {
       const title = content.locator('.settings-page-header h1');
@@ -145,12 +166,12 @@ try {
         const right = await feedback(inbox);
         await drawer.waitFor();
         assert.equal(await inbox.getAttribute('aria-expanded'), 'true');
-        await inbox.click();
+        await drawer.getByRole('button', { name: '关闭收件箱' }).click();
         await drawer.waitFor({ state: 'detached' });
         assert.equal(await inbox.getAttribute('aria-expanded'), 'false');
         const left = await feedback(toggle);
         assert.deepEqual(right, left);
-        assert.deepEqual(left.hover.slice(0, 2), [24, 24]);
+        assert.deepEqual(left.hover.slice(0, 2), [28, 28]);
         assert.equal(left.hover[3], 'no-drag');
         assert.ok(Number(left.pressed.at(-1)) < Number(left.hover.at(-1)));
         await page.waitForTimeout(350);
@@ -170,7 +191,7 @@ try {
         };
       });
       const open = await geometry();
-      assert.equal(open.edge - open.forward.x, 24);
+      assert.equal(open.edge - open.forward.x, 26);
       await page.screenshot({ path: path.join(output, 'titlebar-expanded.png'), scale: 'css' });
       await checkTitlebar();
       const closed = await geometry();
@@ -200,11 +221,15 @@ try {
       assert.deepEqual(await geometry(), open);
     }
     report[id].narrowOverflow = await content.evaluate(el => {
-      const main = el.querySelector('.settings-preference-page') || el;
+      const main = el.querySelector('.settings-page-frame');
       const width = main.style.width;
-      main.style.width = '480px';
       const header = main.querySelector('.settings-page-header');
-      const overflow = Math.max(main.scrollWidth - main.clientWidth, header.scrollWidth - header.clientWidth);
+      let overflow = 0;
+      for (const size of [480, 360]) {
+        main.style.width = size + 'px';
+        overflow = Math.max(overflow, header.scrollWidth - header.clientWidth);
+        if (size === 480) overflow = Math.max(overflow, main.scrollWidth - main.clientWidth);
+      }
       main.style.width = width;
       return overflow;
     });

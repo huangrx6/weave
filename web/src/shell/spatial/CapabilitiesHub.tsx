@@ -30,7 +30,7 @@ export type CapabilityPages = {
 };
 
 /** Breadcrumb and sidebar use identical selection and active-page rules. */
-export function capabilityNavigation(tab: CapabilitiesTab, pages: CapabilityPages, onSelectTab: (tab: CapabilitiesTab) => void) {
+export function capabilityNavigation(tab: CapabilitiesTab, pages: CapabilityPages, onSelectTab: (tab: CapabilitiesTab) => void, beforeLeave?: () => Promise<boolean>) {
   return capabilityGroups.map(group => {
     const page = pages[group.id];
     return {
@@ -40,8 +40,9 @@ export function capabilityNavigation(tab: CapabilitiesTab, pages: CapabilityPage
         ...item,
         group: group.label,
         active: tab === group.id && item.id === page.value,
-        select() {
+        async select() {
           if (tab === group.id && item.id === page.value) return cancelStudioPageTransition();
+          if (beforeLeave && !await beforeLeave()) return;
           void changeStudioPage('capabilities', () => {
             // The registry ties the page selector to the items in its own group.
             (page.select as (value: string) => void)(item.id);

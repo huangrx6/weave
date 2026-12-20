@@ -11,7 +11,8 @@
     <link rel="stylesheet" href="../src/styles/palette.css">
     <link rel="stylesheet" href="../src/styles/tokens.css">
     <link rel="stylesheet" href="./styles/popover.css">
-    <script src="./scripts/renderer.js" defer></script>
+    <link rel="stylesheet" href="./styles/controls.css">
+    <script type="module" src="./scripts/renderer.js"></script>
   </head>
   <body>
     <div class="popover-shell">
@@ -35,6 +36,7 @@
           </div>
         </header>
         <main class="popover-content">
+          <div id="controls"></div>
           <section class="menu-section is-attention" id="attention-section" aria-labelledby="attention-heading" hidden>
             <h2 id="attention-heading">需处理</h2>
             <div id="attention-list" class="session-list"></div>

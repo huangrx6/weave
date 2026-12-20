@@ -206,7 +206,7 @@
 .extension-integrity code { min-width: 0; font: var(--text-code)/var(--leading-body) var(--mono); overflow-wrap: anywhere; }
 .extension-integrity p { margin: 0; padding: var(--space-2) var(--space-4) var(--space-3); color: var(--muted); font-size: var(--text-description); line-height: var(--leading-relaxed); }
 .extension-consent { display: flex; align-items: flex-start; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--divider); cursor: pointer; }
-.extension-consent input { width: 16px; height: 16px; margin: 3px 0 0; flex: none; accent-color: var(--accent); }
+.extension-consent input { width: 16px; height: 16px; margin: 3px 0 0; flex: none; accent-color: var(--control-fill); }
 .extension-consent > span { min-width: 0; }
 .extension-consent strong { display: block; font-size: var(--text-label); font-weight: var(--weight-semibold); }
 .extension-consent small { display: block; margin-top: var(--space-1); color: var(--muted); font-size: var(--text-description); line-height: var(--leading-relaxed); }

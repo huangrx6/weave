@@ -1,15 +1,15 @@
 /* Spotlight / Raycast-inspired Command Palette */
 .conversation-action-palette {
-  width: min(580px, calc(100vw - var(--space-8)));
-  max-height: min(560px, calc(100dvh - var(--space-10)));
+  width: var(--dialog-picker-width);
+  max-height: var(--dialog-picker-height);
   margin: auto;
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-dialog);
-  background: var(--surface-floating);
+  background: var(--dialog-surface);
   color: var(--text);
-  box-shadow: var(--shadow-dialog);
+  box-shadow: var(--shadow-popover);
 }
 
 .conversation-action-palette[open] {
@@ -241,10 +241,6 @@
   color: var(--muted);
 }
 
-.composer-more-button:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
 
 .composer-more-button svg {
   width: var(--icon-md);

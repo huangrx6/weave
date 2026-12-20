@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
-import type { ModelSelection, ThinkingLevel } from '../../types/model-types';
+import { displayedThinkingLevel, type ModelSelection, type ThinkingLevel } from '../../types/model-types';
 import { CatalogModelDialog } from '../models/CatalogModelDialog';
 import { ModelPickerTrigger } from '../models/ModelPickerDialog';
 
@@ -17,7 +17,7 @@ export function ScratchModelPicker({ selection, disabled, deferredNotice, onChoo
     <ModelPickerTrigger className={selection.unavailable ? 'model-label is-unavailable' : 'model-label'}
       icon={selection.unavailable ? <TriangleAlert /> : <i className="pi-mark" aria-hidden="true" />}
       label="当前会话模型" caption={selection.label || '选择模型'}
-      effort={selection.thinkingLevels.length > 1 ? selection.thinkingLevel : undefined}
+      effort={displayedThinkingLevel(selection)}
       hint={deferredNotice}
       open={open} disabled={disabled} onOpen={() => setOpen(true)} />
     {open && <CatalogModelDialog selection={selection} disabled={disabled} deferredNotice={deferredNotice} onChoose={onChoose}

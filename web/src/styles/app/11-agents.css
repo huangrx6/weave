@@ -176,7 +176,7 @@
 .agent-record-link:hover, .agent-list-reply:hover { background: var(--surface-hover); color: var(--text); }
 .agent-record-unavailable { font-size: var(--text-caption); color: var(--faint); }
 .agent-list-delete { width: 30px; padding: 0; justify-content: center; color: var(--faint); }
-.agent-list-delete:hover:not(:disabled) { background: var(--error-soft); color: var(--error); }
+.agent-list-delete:hover:not(:disabled) { color: var(--error); }
 .agent-list-actions svg { width: var(--icon-sm); height: var(--icon-sm); }
 .agent-supervisor-reply { grid-column: 1 / -1; display: grid; gap: var(--space-2); margin-top: var(--space-1); padding: var(--space-3); border-radius: var(--radius-control); background: var(--surface-soft); }
 .agent-supervisor-reply label { display: grid; gap: var(--space-2); min-width: 0; color: var(--text); font-size: var(--text-label); line-height: var(--leading-normal); }

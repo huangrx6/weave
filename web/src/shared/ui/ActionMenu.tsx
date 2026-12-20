@@ -1,7 +1,7 @@
 import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSurfaceActive } from '../lib/surface-visibility';
-import { Check, ChevronLeft, ChevronRight, Trash2, type LucideIcon } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react';
 import { PopoverSurface, popoverPortalTarget, scrollMovedAnchor } from './PopoverSurface';
 import { isComposingKey, menuFocusIndex, restoreDismissedFocus } from '../lib/keyboard-navigation';
 export type MenuAction = {
@@ -15,8 +15,8 @@ export type MenuPosition =
 
 export type ActionMenuBounds = { left: number; top: number; right: number; bottom: number };
 
-export function ActionMenu({ x, y, items, align = 'start', anchor, placement, bounds, className = '', id, label, hint, maxHeight = Infinity, initialFocus, topLayer, onClose }: MenuPosition & {
-  align?: 'start' | 'end'; items: MenuAction[]; bounds?: ActionMenuBounds; className?: string; id?: string; label?: string; hint?: string; maxHeight?: number; initialFocus?: string; topLayer?: boolean; onClose: () => void;
+export function ActionMenu({ x, y, items, align = 'start', anchor, placement, bounds, className = '', id, label, hint, maxHeight = Infinity, initialFocus, topLayer, closeOnSelect = true, onClose }: MenuPosition & {
+  align?: 'start' | 'end'; items: MenuAction[]; bounds?: ActionMenuBounds; className?: string; id?: string; label?: string; hint?: string; maxHeight?: number; initialFocus?: string; topLayer?: boolean; closeOnSelect?: boolean; onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const active = useSurfaceActive();
@@ -37,6 +37,10 @@ export function ActionMenu({ x, y, items, align = 'start', anchor, placement, bo
       const maxRight = bounds ? bounds.right : innerWidth - edge;
       const minTop = bounds ? bounds.top : edge;
       const maxBottom = bounds ? bounds.bottom : innerHeight - edge;
+      if (bounds) {
+        menu.style.maxWidth = Math.max(120, Math.floor(maxRight - minLeft)) + 'px';
+      }
+      const w = menu.offsetWidth;
       let left: number, top: number;
       if (placement) {
         const gap = 5;
@@ -49,14 +53,24 @@ export function ActionMenu({ x, y, items, align = 'start', anchor, placement, bo
         const showAbove = fits ? preferAbove : above >= below;
         menu.dataset.above = String(showAbove);
         menu.style.maxHeight = Math.min(maxHeight, showAbove ? above : below) + 'px';
-        left = align === 'end' ? rect.right - menu.offsetWidth : rect.left;
+        if (align === 'end') {
+          left = rect.right - w >= minLeft || rect.left + w > maxRight ? rect.right - w : rect.left;
+        } else {
+          left = rect.left + w <= maxRight || rect.right - w < minLeft ? rect.left : rect.right - w;
+        }
         top = showAbove ? rect.top - gap - menu.offsetHeight : rect.bottom + gap;
       } else {
-        menu.style.maxHeight = Math.min(maxHeight, Math.max(0, maxBottom - minTop)) + 'px';
-        left = align === 'end' ? x - menu.offsetWidth : x;
-        top = y;
+        const availableH = Math.max(0, maxBottom - minTop);
+        menu.style.maxHeight = Math.min(maxHeight, availableH) + 'px';
+        const measuredH = menu.offsetHeight;
+        if (align === 'end') {
+          left = x - w >= minLeft || x + w > maxRight ? x - w : x;
+        } else {
+          left = x + w <= maxRight || x - w < minLeft ? x : x - w;
+        }
+        top = y + measuredH <= maxBottom || y - measuredH < minTop ? y : y - measuredH;
       }
-      menu.style.left = Math.max(minLeft, Math.min(left, maxRight - menu.offsetWidth)) + 'px';
+      menu.style.left = Math.max(minLeft, Math.min(left, maxRight - w)) + 'px';
       menu.style.top = Math.max(minTop, Math.min(top, maxBottom - menu.offsetHeight)) + 'px';
     }
     positionMenu();
@@ -70,14 +84,17 @@ export function ActionMenu({ x, y, items, align = 'start', anchor, placement, bo
       if (!menu.contains(event.target as Node) && !anchor?.contains(event.target as Node)) { skipRestore.current = true; closeRef.current(); }
     };
     const close = () => closeRef.current();
+    // A WebContentsView can deliver the opening resize after the initial measurement.
+    const width = innerWidth, height = innerHeight;
+    const onResize = () => { if (innerWidth !== width || innerHeight !== height) close(); };
     const onScroll = (event: Event) => {
       if (anchor && openingRect && scrollMovedAnchor(event, anchor, openingRect)) close();
     };
-    document.addEventListener('pointerdown', outside); window.addEventListener('resize', close);
+    document.addEventListener('pointerdown', outside); window.addEventListener('resize', onResize);
     if (anchor) document.addEventListener('scroll', onScroll, true);
     return () => {
       resize?.disconnect();
-      document.removeEventListener('pointerdown', outside); window.removeEventListener('resize', close);
+      document.removeEventListener('pointerdown', outside); window.removeEventListener('resize', onResize);
       if (anchor) document.removeEventListener('scroll', onScroll, true);
       const active = document.activeElement;
       if (!skipRestore.current && previous?.isConnected && (active === document.body || menu.contains(active))) {
@@ -113,7 +130,7 @@ export function ActionMenu({ x, y, items, align = 'start', anchor, placement, bo
   }}>
     {hint && <small aria-hidden="true" className="action-menu-hint" title={hint}>{hint}</small>}
     {items.map((item, index) => {
-    const Icon = item.icon ?? (item.navigation === 'back' ? ChevronLeft : item.destructive ? Trash2 : null);
+    const Icon = item.navigation === 'back' ? ChevronLeft : item.icon ?? null;
     return <Fragment key={item.id ?? item.label}>
       {item.dividerBefore && index > 0 && <div className="popover-divider" role="separator" />}
       {item.sectionLabel && <span className="action-menu-section" aria-hidden="true">{item.sectionLabel}</span>}
@@ -121,7 +138,7 @@ export function ActionMenu({ x, y, items, align = 'start', anchor, placement, bo
       role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} disabled={item.disabled}
       data-navigation={item.navigation} aria-haspopup={item.navigation === 'forward' ? 'menu' : undefined}
       data-initial-focus={initialFocus && item.id === initialFocus ? true : undefined}
-      onClick={() => { if (!item.navigation) closeRef.current(); item.run(); }}>
+      onClick={() => { if (closeOnSelect && !item.navigation) closeRef.current(); item.run(); }}>
       {item.iconUrl ? <img src={item.iconUrl} alt="" /> : Icon && <Icon aria-hidden="true" />}
       {item.description ? (
         <span className="action-menu-copy">

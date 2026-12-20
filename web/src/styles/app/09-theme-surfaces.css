@@ -116,7 +116,6 @@ body { background: var(--bg); color: var(--text); }
 .sidebar-row-actions:focus-within,
 .sidebar-row-actions.is-open { opacity: 1; visibility: visible; pointer-events: auto; }
 .sidebar-row-actions > button { display: grid; place-items: center; width: var(--icon-button-compact); height: var(--icon-button-compact); padding: 0; color: var(--faint); border-radius: var(--radius-tag); background: var(--transparent); }
-.sidebar-row-actions > button:hover, .sidebar-row-actions > button:focus-visible { background: var(--surface-active); color: var(--text); }
 .sidebar-row-actions > button svg { width: var(--icon-sm); height: var(--icon-sm); }
 .sidebar-confirm-name { margin: 0; color: var(--text); font-size: var(--text-label); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
 /* Reserve space for the visible workspace actions, including when keyboard focus moves into them. */
@@ -141,8 +140,8 @@ body { background: var(--bg); color: var(--text); }
   pointer-events: none;
 }
 .session-pin-mark { color: var(--faint); font-size: var(--text-caption); line-height: 16px; text-align: center; white-space: nowrap; }
-.sidebar-action-menu { position: fixed; z-index: 250; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; width: 200px; padding: 5px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--dialog-surface); box-shadow: var(--shadow-popover); }
-.sidebar-action-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 7px 10px; text-align: left; border-radius: var(--radius-control); color: var(--text); }
+.sidebar-action-menu { position: fixed; z-index: 250; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1px; width: max-content; min-width: 140px; max-width: min(240px, calc(100vw - 16px)); padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--dialog-surface); box-shadow: var(--shadow-popover); }
+.sidebar-action-menu button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 6px 10px; text-align: left; border-radius: var(--radius-control); color: var(--text); }
 .sidebar-action-menu button:hover, .sidebar-action-menu button:focus-visible { background: var(--surface-hover); outline: none; }
 .sidebar-action-menu button.is-danger { color: var(--error); }
 .sidebar-action-menu button.is-danger svg { color: var(--error); }
@@ -158,13 +157,24 @@ body { background: var(--bg); color: var(--text); }
   .sidebar-row-shell .session-meta { display: none; }
 }
 
-/* Shared anchored surfaces: neutral chrome, compact native typography. */
-.popover-surface { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--dialog-surface); color: var(--text); box-shadow: var(--shadow-float); font: var(--text-description)/var(--leading-normal) var(--font); letter-spacing: normal; }
+/* Resolve the shared surface locally, including sticky menu headers and
+   portaled menus. Full dialogs retain the canvas-level dialog surface. */
+:is(
+  .popover-surface, .pi-select-menu, .model-popover, .composer-picker, .sidebar-action-menu,
+  .extension-chip-popover, .studio-sidebar-space-menu, .spatial-drawer[data-switch],
+  .studio-status-details.is-top-layer, .rw-picker, .browser-popover, .rc-perm-popover,
+  .t2-ctx-menu, .t2-popover, .t2-worker-float, .board-card-menu, .board-diagram-element-menu,
+  .board-file-popover, .board-mention-popover, .conversation-action-palette, .spatial-drawer.command-palette
+) {
+  --dialog-surface: var(--surface-popover);
+  border-color: var(--popover-border);
+  box-shadow: var(--shadow-popover);
+}
+.popover-surface { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--dialog-surface); color: var(--text); box-shadow: var(--shadow-popover); font: var(--text-description)/var(--leading-normal) var(--font); letter-spacing: normal; }
 .popover-surface[popover] { position: fixed; inset: auto; margin: 0; }
 .popover-heading { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 10px 12px 8px 16px; }
 .popover-title { flex: 1; min-width: 0; font-size: var(--text-subtitle); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
 .popover-close { display: grid; place-items: center; width: 26px; height: 26px; flex: none; padding: 0; color: var(--faint); border-radius: var(--radius-tag); }
-.popover-close:hover { color: var(--text); background: var(--surface-hover); }
 .popover-close > svg { width: var(--icon-sm); height: var(--icon-sm); }
 .popover-detail-row { display: grid; grid-template-columns: minmax(76px, 1fr) minmax(0, 1.8fr); align-items: baseline; gap: 16px; padding: 8px 0; color: var(--muted); font-size: var(--text-body); line-height: var(--leading-normal); }
 .popover-detail-value { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -234,9 +244,9 @@ body { background: var(--bg); color: var(--text); }
 .diff-note { margin: 0; padding: 8px 16px; border-top: 1px solid var(--border); color: var(--faint); font-size: var(--text-description); }
 
 /* 确认弹窗：工具风险确认与完全权限确认共用。 */
-.confirm-overlay { position: fixed; inset: 0; z-index: 320; display: grid; place-items: center; padding: 24px; background: var(--scrim); }
-.confirm-card { display: flex; width: min(560px, 100%); max-height: min(86vh, 760px); min-width: 0; flex-direction: column; overflow: hidden; padding: 18px; border: 1px solid var(--border-strong); border-radius: var(--radius-dialog); background: var(--dialog-surface); box-shadow: var(--shadow-dialog); outline: none; }
-.confirm-card.is-action { width: min(430px, 100%); }
+.confirm-overlay { position: fixed; inset: 0; z-index: 320; display: grid; place-items: center; padding: var(--space-4); background: var(--scrim); }
+.confirm-card { display: flex; width: min(100%, var(--dialog-form-width)); max-height: var(--dialog-form-height); min-width: 0; flex-direction: column; overflow: hidden; padding: 18px; border: 1px solid var(--border-strong); border-radius: var(--radius-dialog); background: var(--dialog-surface); box-shadow: var(--shadow-dialog); outline: none; }
+.confirm-card.is-action { width: min(100%, var(--dialog-confirm-width)); }
 .confirm-card.is-action.is-delete .confirm-icon,
 .confirm-card.is-action.is-discard .confirm-icon,
 .confirm-card.is-action.is-risk .confirm-icon { background: var(--error-soft); color: var(--error); }
@@ -251,7 +261,7 @@ body { background: var(--bg); color: var(--text); }
 .confirm-heading { min-width: 0; flex: 1; }
 .confirm-heading h2 { margin: 0; font-size: var(--text-heading); font-weight: var(--weight-semibold); letter-spacing: -.015em; }
 .confirm-close { display: grid; place-items: center; width: 26px; height: 26px; flex: none; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--faint); }
-.confirm-close:hover { background: var(--surface-hover); color: var(--text); }
+.confirm-close:hover { color: var(--text); }
 .confirm-close svg { width: var(--icon-sm); height: var(--icon-sm); }
 .confirm-body { min-width: 0; min-height: 0; flex: 1 1 auto; margin-top: 14px; padding-right: 2px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .confirm-text { margin: 0; color: var(--text); font-size: var(--text-body); line-height: var(--leading-relaxed); overflow-wrap: anywhere; }
@@ -264,7 +274,7 @@ body { background: var(--bg); color: var(--text); }
 .confirm-tool { flex: none; padding: 1px 7px; border-radius: var(--radius-tag); background: var(--accent-soft); color: var(--accent-foreground); font: var(--text-caption) var(--mono); text-transform: lowercase; }
 .confirm-target code { min-width: 0; color: var(--text); font: var(--text-code)/var(--leading-relaxed) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 .confirm-check { display: flex; align-items: center; gap: 9px; margin-top: 16px; color: var(--text); font-size: var(--text-description); cursor: pointer; }
-.confirm-check input { width: 16px; height: 16px; accent-color: var(--accent); }
+.confirm-check input { width: 16px; height: 16px; accent-color: var(--control-fill); }
 .confirm-actions { display: flex; min-width: 0; flex: none; justify-content: flex-end; gap: var(--space-2); margin-top: var(--settings-group-gap); }
 .confirm-cancel, .confirm-accept { min-width: 80px; }
 
@@ -380,26 +390,28 @@ body { background: var(--bg); color: var(--text); }
 .changes-loading { padding: 9px 14px; }
 .changes-notice { padding: 9px 14px; color: var(--muted); font: var(--text-description)/var(--leading-body) var(--font); border-bottom: 1px solid var(--border); }
 .changes-notice .text-button { margin-left: 8px; }
-.action-menu { position: fixed; z-index: 2000; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1px; width: 232px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; padding: 5px; }
-.action-menu-hint { display: block; padding: 6px 9px 7px; margin: 0 0 3px; border-bottom: 1px solid var(--divider); color: var(--muted); font-size: var(--text-caption); font-weight: var(--weight-regular); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.action-menu-section { display: block; padding: 4px 9px 2px; color: var(--faint); font-size: var(--text-caption); font-weight: var(--weight-medium); line-height: 1.3; user-select: none; }
-.action-menu > .popover-divider { margin: 4px 6px; }
-.action-menu > button { width: 100%; display: flex; justify-content: flex-start; align-items: center; gap: 9px; text-align: left; padding: 7px 9px; border: 0; border-radius: var(--radius-control); background: var(--transparent); color: var(--text); font: var(--text-label)/var(--leading-normal) var(--font); cursor: pointer; transition: background-color var(--transition-fast), color var(--transition-fast); }
+.action-menu { position: fixed; z-index: 2000; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1px; width: max-content; min-width: 140px; max-width: min(280px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; padding: 4px; }
+.action-menu-hint { display: block; padding: 6px 10px 7px; margin: 0 0 3px; border-bottom: 1px solid var(--divider); color: var(--muted); font-size: var(--text-caption); font-weight: var(--weight-regular); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.action-menu-section { display: block; padding: 4px 10px 2px; color: var(--faint); font-size: var(--text-caption); font-weight: var(--weight-medium); line-height: 1.3; user-select: none; }
+.action-menu > .popover-divider { margin: 4px; }
+.action-menu > button { width: 100%; display: flex; justify-content: flex-start; align-items: center; gap: 8px; text-align: left; padding: 6px 10px; border: 0; border-radius: var(--radius-control); background: var(--transparent); color: var(--text); font: var(--text-label)/var(--leading-normal) var(--font); cursor: pointer; transition: background-color var(--transition-fast), color var(--transition-fast); }
 .action-menu > button:has(.action-menu-copy) { align-items: flex-start; }
 .action-menu > button:has(.action-menu-copy) > svg { margin-top: 2px; }
-.action-menu > button > span { flex: 1 1 auto; min-width: 0; }
+.action-menu > button > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .action-menu-copy { display: grid; gap: 2px; min-width: 0; }
 .action-menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
 .action-menu-desc { color: var(--muted); font-size: var(--text-caption); font-weight: var(--weight-regular); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .action-menu > button:hover, .action-menu > button:focus-visible { outline: none; background: var(--surface-hover); }
 .action-menu > button:disabled { color: var(--faint); cursor: default; background: var(--transparent); }
 .action-menu svg { width: var(--icon-sm); height: var(--icon-sm); flex: none; color: var(--muted); }
+.action-menu img { width: var(--icon-sm); height: var(--icon-sm); flex: none; object-fit: contain; }
+.action-menu kbd { flex: none; color: var(--muted); font: var(--text-caption)/1 var(--font); }
 .action-menu > button:is(:hover, :focus-visible):not(:disabled) svg { color: var(--text); }
 .action-menu > button.is-danger svg { color: inherit; }
 
 /* Shared menu density. Keep transient surfaces compact so they do not interrupt
    the reading flow with oversized click targets. */
-.sidebar-action-menu button { min-height: 32px; padding: 5px 8px; font-size: var(--text-label); }
+.sidebar-action-menu button { min-height: 28px; padding: 6px 10px; font-size: var(--text-label); }
 .popover-heading { min-height: 40px; padding: 8px 10px 6px 12px; }
 .popover-close { width: 24px; height: 24px; }
 .popover-detail-row { gap: 12px; padding: 6px 0; font-size: var(--text-body); }

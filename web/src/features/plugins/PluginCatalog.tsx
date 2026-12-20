@@ -7,7 +7,7 @@ import { Accordion } from '../../shared/ui/Accordion';
 import { PageLoading } from '../../shared/ui/PageLoading';
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
 import { SettingsEmptyState } from '../../shared/settings/SettingsEmptyState';
-import { CatalogArt, catalogCover, extractPluginCapabilityLabels, libraryArt } from './PluginPreview';
+import { CatalogArt, catalogCover, extractPluginCapabilityLabels } from './PluginPreview';
 import { Select } from '../../shared/ui/Select';
 import type { PluginMarketItem, PluginMarketSnapshot, StudioPluginSummary } from '../../types/global';
 import { getPluginVersionRelation, matchesPluginQuery, pluginCatalogEntries, pluginCategoryLabel, type PluginCatalogEntry } from './plugin-catalog';
@@ -37,7 +37,7 @@ function CatalogSpotlight({ entries, actions }: { entries: PluginCatalogEntry[];
 
   return (
     <section className="catalog-spotlight" aria-label="插件展示">
-      <div className="catalog-feature-art" aria-hidden="true"><CatalogArt item={item} /></div>
+      <div className="catalog-feature-art" aria-hidden="true"><CatalogArt item={item} installed={installed} /></div>
       <div className="catalog-feature-copy" aria-live="polite" aria-atomic="true">
         <span>{pluginCategoryLabel(item.category) || item.publisher || '插件'}</span>
         <h2 title={item.name}><span>{item.name}</span></h2>
@@ -104,7 +104,7 @@ function PluginPackageCard({
   return (
     <li className="plugin-package-card resource-item" data-state={statusState}>
       <div className="plugin-card-stage">
-        <CatalogArt item={item} />
+        <CatalogArt item={item} installed={installed} />
       </div>
 
       <div className="plugin-card-body">
@@ -193,7 +193,7 @@ export function PluginCatalog({ plugins, catalog, loading, error, showStatusFilt
   const featured = useMemo(() => {
     const illustrated = entries.filter(({ item }) => {
       const media = catalogCover(item);
-      return libraryArt.has(item.id) || media?.art || media?.image;
+      return ('artworkDataUrl' in item && item.artworkDataUrl) || media?.art || media?.image;
     });
     return [...illustrated.filter(entry => !entry.installed), ...illustrated.filter(entry => entry.installed)].slice(0, 5);
   }, [entries]);

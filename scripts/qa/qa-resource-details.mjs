@@ -149,12 +149,13 @@ try {
   const draft = '查看资源详情时保留的会话草稿'; await composer().fill(draft);
   if (!process.argv.includes('--services')) await checkResourceDialogs(draft);
   // Service scope lifecycle uses only the fixture's synthetic process identities.
-  const trigger = page.getByRole('button', { name: /^运行服务(?:，|$)/ });
-  const services = () => page.getByRole('dialog', { name: '运行服务', exact: true });
+  const trigger = page.locator('.cc-launcher');
+  const services = () => page.getByRole('dialog', { name: '控制中心', exact: true });
+  const selectServices = () => services().locator('.cc-list button').filter({ hasText: '本机服务' }).click();
   const switchScope = async id => {
     await qa('open', id);
     await services().waitFor({ state: 'detached' });
-    await trigger.click();
+    await trigger.click(); await selectServices();
   };
   const serviceRow = port => services().locator('.runtime-service-row').filter({ has: page.locator('.runtime-service-port', { hasText: new RegExp(`^${port}$`) }) });
   const stop = port => serviceRow(port).locator('.runtime-service-stop');
@@ -163,17 +164,16 @@ try {
   const stopCount = () => page.evaluate(() => window.__resourceDetailsQa.calls.filter(call => call.method === 'runtimeServiceStop').length);
   await qa('failUntilClear', 'runtimeServices', 'A');
   await trigger.focus();
-  await trigger.press('Enter'); await services().getByRole('alert').waitFor();
+  await trigger.press('Enter'); await selectServices(); await services().getByRole('alert').waitFor();
   await page.keyboard.press('Escape'); await services().waitFor({ state: 'detached' });
   assert.ok(await trigger.evaluate(node => node === document.activeElement));
-  await trigger.click(); await services().waitFor();
-  await composer().click({ position: { x: 5, y: 5 } }); await services().waitFor({ state: 'detached' });
+  await trigger.click(); await selectServices(); await services().waitFor();
+  await page.mouse.click(3, 3); await services().waitFor({ state: 'detached' });
   assert.ok(await composer().evaluate(node => node.contains(document.activeElement)));
-  await trigger.click(); await services().getByRole('alert').waitFor();
+  await trigger.click(); await selectServices(); await services().getByRole('alert').waitFor();
   assert.equal(await services().getByText('暂无相关服务', { exact: true }).count(), 0, 'first scan failure is not a successful empty result');
-  const anchor = await trigger.boundingBox();
   const popup = await services().boundingBox();
-  assert.ok(popup.y + popup.height <= anchor.y, 'service list opens above the status bar');
+  assert.ok(Math.abs(popup.y * 2 + popup.height - page.viewportSize().height) < 2);
   await qa('clearFailure', 'runtimeServices', 'A'); await services().getByRole('button', { name: '重试', exact: true }).click(); await serviceRow(43001).waitFor();
   assert.equal(await services().locator('.runtime-service-row').count(), 2);
   await services().getByRole('button', { name: /^本机全部/ }).click(); assert.equal(await services().locator('.runtime-service-row').count(), 3);
@@ -181,7 +181,7 @@ try {
   await services().getByRole('button', { name: /^相关服务/ }).click();
   await qa('fail', 'runtimeServices', 'A'); await services().getByRole('button', { name: '刷新运行服务', exact: true }).click(); await services().getByText('以下显示上次扫描结果', { exact: true }).waitFor(); assert.equal(await serviceRow(43001).count(), 1);
   await services().getByRole('button', { name: '重试', exact: true }).click(); await services().getByRole('alert').waitFor({ state: 'detached' });
-  await capture('08-services-light', 'light', { width: 980, height: 760 }, '.runtime-status-popover'); await capture('09-services-dark', 'dark', { width: 980, height: 760 }, '.runtime-status-popover');
+  await capture('08-services-light', 'light', { width: 980, height: 760 }, '.cc-dialog'); await capture('09-services-dark', 'dark', { width: 980, height: 760 }, '.cc-dialog');
   const liveStatus = services().locator('.runtime-services-live');
   assert.equal(await liveStatus.innerText(), '自动刷新');
   const statusBounds = await liveStatus.boundingBox();
@@ -248,23 +248,21 @@ try {
   await qa('open', 'perf-1');
   await services().waitFor({ state: 'detached' });
   await pending('runtimeServices', 'B');
-  await page.locator('.runtime-status-trigger[aria-busy="true"]').waitFor();
   assert.ok(await trigger.isVisible(), 'the status bar can be used while the new scope is still loading');
-  assert.ok(await page.locator('.studio-statusbar .tools-window-entry').isVisible(), 'independent status-bar controls remain visible');
   await qa('release', 'runtimeServices', 'B');
-  await trigger.click();
+  await trigger.click(); await selectServices();
   const empty = services().getByText('暂无相关服务', { exact: true });
   await empty.waitFor();
   assert.deepEqual(await services().boundingBox(), longListBounds, 'empty filter keeps the full panel bounds');
-  await capture('10-services-empty', 'dark', desktop, '.runtime-status-popover');
+  await capture('10-services-empty', 'dark', desktop, '.cc-dialog');
   await allServices.click();
   await last.waitFor();
   assert.deepEqual(await services().boundingBox(), longListBounds, 'switching to all services leaves heading and filter in place');
-  await capture('11-services-all', 'dark', desktop, '.runtime-status-popover');
-  await capture('12-services-short', 'light', short, '.runtime-status-popover');
+  await capture('11-services-all', 'dark', desktop, '.cc-dialog');
+  await capture('12-services-short', 'light', short, '.cc-dialog');
   const shortBounds = await services().boundingBox();
   assert.ok(shortBounds.y >= 8 && shortBounds.height < longListBounds.height);
-  assert.ok(shortBounds.y + shortBounds.height <= (await trigger.boundingBox()).y);
+  assert.ok(shortBounds.y + shortBounds.height <= short.height);
   const toolbar = services().locator('.runtime-services-toolbar');
   const toolbarBounds = await toolbar.boundingBox();
   await last.scrollIntoViewIfNeeded();
@@ -282,7 +280,7 @@ try {
     await services().getByRole('status').filter({ hasText: expected }).waitFor();
     await services().getByText('已扫描范围内未确认相关服务', { exact: true }).waitFor();
     assert.equal(await empty.count(), 0);
-    assert.match(await trigger.getAttribute('aria-label'), /已确认 0 个相关服务/);
+    assert.equal(await trigger.getAttribute('aria-label'), '控制中心');
   }
   result.checks.push('13 workspaces and 81 PIDs separately show incomplete coverage and a qualified empty result');
   result.checks.push('service loading stays local to its status item; empty and populated lists share anchored bounds and scroll inside short windows');

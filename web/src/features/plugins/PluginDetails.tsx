@@ -18,7 +18,7 @@ import { useId, useMemo, useState, type ReactNode } from 'react';
 import { ActionMenu, type MenuAction } from '../../shared/ui/ActionMenu';
 import { Select } from '../../shared/ui/Select';
 import { SettingsTabs } from '../../shared/settings/SettingsTabs';
-import { catalogCover, libraryArt, PluginPreview } from './PluginPreview';
+import { CatalogArt, catalogCover, PluginPreview } from './PluginPreview';
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
 import { SettingsDialog } from '../../shared/settings/SettingsDialog';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
@@ -375,7 +375,6 @@ export function PluginDetail({
   const hasUpdate = Boolean(installed && listing && versionRelation === 'update');
   const description = item.description || listing?.summary || installed?.description;
   const cover = catalogCover(item);
-  const artwork = libraryArt.get(item.id);
   const provides = installed?.provides ?? item.provides;
 
   const openHomepage = () => {
@@ -384,18 +383,18 @@ export function PluginDetail({
   };
 
   const menu: MenuAction[] = [];
-  if (item.homepage) menu.push({ label: '打开项目主页', icon: Globe, run: openHomepage });
+  if (item.homepage) menu.push({ label: '打开项目主页', run: openHomepage });
   const canOpen = installed?.enabled && openablePanelId && onOpenApp;
   const updateInHeader = hasUpdate && installed?.enabled && !canOpen;
   if (installed && listing && onCheckUpdate && !hasUpdate && (canOpen || !installed.enabled)) {
     menu.push({
-      label: checkingUpdate ? '检查中…' : '检查更新', icon: RefreshCw, disabled: checkingUpdate,
+      label: checkingUpdate ? '检查中…' : '检查更新', disabled: checkingUpdate,
       run: () => onCheckUpdate(listing, installed),
     });
   }
   if (installed) {
-    if (installed.enabled) menu.push({ label: '停用插件', icon: PowerOff, run: () => onToggle(installed) });
-    menu.push({ label: '卸载插件', icon: Trash2, destructive: true, dividerBefore: true, run: () => onUninstall(installed) });
+    if (installed.enabled) menu.push({ label: '停用插件', run: () => onToggle(installed) });
+    menu.push({ label: '卸载插件', destructive: true, dividerBefore: true, run: () => onUninstall(installed) });
   }
 
   function primaryAction() {
@@ -435,8 +434,7 @@ export function PluginDetail({
       <header className="plugin-detail-drawer-head">
         <div className="plugin-drawer-toolbar">
           <div className="plugin-drawer-identity">
-            {artwork ? <img className="plugin-detail-print" src={artwork} alt="" /> :
-              <span className="plugin-detail-icon"><PackageIcon source={item.iconDataUrl || installed?.iconDataUrl} name={item.name} /></span>}
+            <CatalogArt item={item} installed={installed} className="plugin-detail-print" />
             <span className="plugin-detail-status">
               <strong title={item.name}>{item.name}</strong>
               <span>{installed ? installed.enabled ? '已启用' : '已停用' : '未安装'}</span>

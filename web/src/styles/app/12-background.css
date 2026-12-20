@@ -38,7 +38,6 @@
 /* 单套界面布局：设置壁纸时不外裹画框、不叠多余白色蒙版；
  * 外壳与间隙完全透明，侧边栏、主内容区和卡片均统一跟随 --background-surface-opacity 可调透明。 */
 .app.has-custom-background,
-.app.has-custom-background:has(> .spatial-shell) > .studio-statusbar,
 .app.has-custom-background .spatial-shell,
 .app.has-custom-background .spatial-stage,
 .app.has-custom-background .spatial-cap-shell,
@@ -53,8 +52,18 @@
   --sketch-canvas-bg: var(--transparent);
   --settings-page-bg: var(--transparent);
 }
-.app.has-custom-background .studio-sidebar {
+/* A single translucent backing covers the navigation and its status area. */
+.app.has-custom-background .spatial-shell::before {
+  content: "";
+  grid-area: 2 / 1 / 3 / -1;
   background: var(--wallpaper-chrome);
+  pointer-events: none;
+}
+.app.has-custom-background .spatial-shell[data-has-sidebar]:not([data-sidebar-closed])::before {
+  grid-area: 1 / 1 / -1 / 2;
+}
+.app.has-custom-background .studio-sidebar {
+  background: var(--transparent);
 }
 .app.has-custom-background .spatial-stage > .spatial-header {
   background: var(--wallpaper-paper);
@@ -79,7 +88,6 @@
   .spatial-cap-content .mobile-canvas-scroll,
   .spatial-cap-content .plans-scroll,
   .spatial-body .t2-thread-page,
-  .spatial-body .t2-thread-header,
   .spatial-body .t2-thread-body,
   .spatial-body .t2-terminal-wrap,
   .spatial-files-tree,

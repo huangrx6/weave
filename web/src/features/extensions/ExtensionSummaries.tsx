@@ -19,7 +19,7 @@ export type ExtensionSummaryContext = ExtensionSurfaceContext & {
 
 const labels: Record<ExtensionSummarySlot, string> = {
   'session.header': '会话顶栏扩展状态',
-  'status.chip': '底部扩展状态',
+  'tool.widget': '控制中心扩展小组件',
   'composer.above': '输入框上方扩展状态',
   'composer.below': '输入框下方扩展状态',
 };
@@ -41,10 +41,10 @@ export function ExtensionSummaries({
       : labels[slot];
   return <div className={`extension-summaries is-${placement ?? slot.replace('.', '-')}`} role="group" aria-label={ariaLabel}>
     {items.map(item => {
-      const target = surface.items.find(panel => (panel.slot === 'status.detail' || panel.slot === 'tool.view')
+      const target = surface.items.find(panel => (panel.slot === 'session.detail' || panel.slot === 'tool.view')
         && panel.extensionId === item.extensionId && panel.contributionId === item.details);
       const global = isGlobalStatusSummary(item, surface.items);
-      const opensPopover = target?.slot === 'status.detail';
+      const opensPopover = target?.slot === 'session.detail';
       // 会话统计在顶栏空闲态仅展示安静图标按钮，不发起后台订阅；仅运行中展开实时速率。
       const isMetricsItem = item.extensionId === 'builtin:studio-metrics';
       const isThreadMetrics = isMetricsItem && Boolean(context.sessionId?.startsWith('thread:'));

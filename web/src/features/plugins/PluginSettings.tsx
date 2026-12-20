@@ -103,7 +103,7 @@ export function PluginSettings({
 
   function focusOrigin(origin: HTMLButtonElement) {
     requestAnimationFrame(() => {
-      if (active.current && origin.isConnected) origin.focus({ preventScroll: true });
+      if (active.current && origin.isConnected && document.activeElement === document.body) origin.focus({ preventScroll: true });
     });
   }
 
@@ -308,7 +308,7 @@ export function PluginSettings({
     {localMenu && <ActionMenu anchor={localMenu} placement="below" align="end" onClose={() => setLocalMenu(undefined)} items={[
       { label: '选择插件目录…', run: () => prepareLocal('directory', localMenu) },
       { label: '选择插件包…', run: () => prepareLocal('package', localMenu) },
-      ...(showStatusFilter ? [{ label: '管理插件源', icon: Settings2, dividerBefore: true, run: () => setSourcesOpen(true) }] : []),
+      ...(showStatusFilter ? [{ label: '管理插件源', dividerBefore: true, run: () => setSourcesOpen(true) }] : []),
     ]} />}
     {visible && detailItem && (
       <SideDrawer title="插件详情" closeLabel="关闭插件详情" closeDisabled={locked} layout="list"

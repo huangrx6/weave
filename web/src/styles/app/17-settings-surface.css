@@ -185,11 +185,6 @@
   border-radius: var(--radius-control);
 }
 
-.settings-content .icon-button.is-active {
-  background: var(--settings-selected-bg);
-  color: var(--text);
-  box-shadow: var(--settings-selected-shadow);
-}
 
 .settings-content input[type="checkbox"] { width: 16px; height: 16px; border-radius: var(--radius-tag); }
 

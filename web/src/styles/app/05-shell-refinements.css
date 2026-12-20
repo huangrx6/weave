@@ -12,7 +12,7 @@
 .send-button:hover:not(:disabled) { background: var(--surface-active); }
 
 .resource-delete { width: 28px; height: 28px; color: var(--faint); }
-.resource-delete:hover:not(:disabled) { color: var(--error); background: var(--error-soft); }
+.resource-delete:hover:not(:disabled) { color: var(--error); }
 
 /* One shared dropdown control. Native <select> is intentionally never rendered. */
 /* 下拉控件完全自绘；触发器高度固定走 --control，菜单用 position:fixed 加

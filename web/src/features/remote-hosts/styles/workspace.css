@@ -166,7 +166,6 @@
   color: var(--muted);
 }
 
-
 .rh-surface {
   border-radius: var(--radius-panel);
   border: 1px solid var(--border);
@@ -271,16 +270,6 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-}
-.rh-icon-btn:hover:not(:disabled) {
-  border-color: var(--border);
-  background: var(--surface-hover);
-  color: var(--text);
-}
-.rh-icon-btn.is-danger:hover:not(:disabled) {
-  border-color: var(--error-border);
-  background: var(--error-soft);
-  color: var(--error);
 }
 .rh-icon-btn:disabled {
   opacity: 0.45;

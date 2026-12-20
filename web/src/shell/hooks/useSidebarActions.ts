@@ -3,6 +3,7 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { ActionConfirmOptions } from '../../shared/ui/ConfirmDialog';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import { useStableCallback } from '../../shared/lib/use-stable-callback';
+import { forgetProjectCover } from '../spatial/project-covers';
 import type { SidebarAction } from '../sidebar/SidebarActions';
 import type { PiSessionSummary, PiWorkspace } from '../layout/app-types';
 import type { ConversationSummary } from '../../types/durable-types';
@@ -113,7 +114,10 @@ export function useSidebarActions({
         )
         : [];
       forgetConversations(!options.preserveCurrentView && kind === 'session' && action === 'archive' && !targetSummary?.archived ? [id] : deletedIds);
-      if (removingWorkspace) removeWorkspaceFromList(id);
+      if (removingWorkspace) {
+        forgetProjectCover(id);
+        removeWorkspaceFromList(id);
+      }
       if (kind === 'session' && action === 'archive') {
         clearSessionQueuedPrompts(id);
         delete queuedEditContextsRef.current[id];

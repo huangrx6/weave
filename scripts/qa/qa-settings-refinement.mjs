@@ -28,7 +28,7 @@ const routes = [
   { label: '快捷键', title: '快捷键', modules: ['ShortcutSettings'] },
   { label: 'Git', title: 'Git', modules: ['GitSettings'] },
   { label: '模型配置', title: '模型配置', modules: ['ModelSettings'] },
-  { label: '使用量', title: 'Token 使用量', modules: ['UsageSettings'] },
+  { label: '使用量', title: '使用量', modules: ['UsageSettings'] },
   { label: '智能体工具', title: '智能体工具', modules: ['AgentToolsSettings'] },
   { label: '权限策略', title: '权限策略', modules: ['PermissionPolicySettings'] },
   { label: '测试凭据', title: '测试凭据', modules: ['SecretVaultSettings'] },

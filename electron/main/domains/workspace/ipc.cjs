@@ -311,9 +311,11 @@ function registerFilesIpc() {
   });
 
   // 选择工作区：选中后取消隐藏，让它重新出现在侧边栏
-  ipcMain.handle('pi:choose-workspace', async (event) => {
+  ipcMain.handle('pi:choose-workspace', async (event, dropped) => {
     assertMainWindow(event);
-    const result = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+    // Only use a dropped folder as the starting point. The native picker confirms access.
+    if (dropped && (!path.isAbsolute(dropped) || !fs.statSync(dropped).isDirectory())) throw new Error('请拖入本地文件夹');
+    const result = await dialog.showOpenDialog({ properties: ['openDirectory'], ...(dropped && { defaultPath: dropped }) });
     const cwd = result.canceled ? undefined : result.filePaths[0];
     if (cwd) {
       getStudioDatabase().upsertWorkspace({ cwd, hidden: false });

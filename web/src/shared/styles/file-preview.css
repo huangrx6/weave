@@ -145,7 +145,8 @@
 }
 .file-preview-command:disabled { color: var(--disabled-text); }
 .file-actions-menu.action-menu {
-  width: min(184px, calc(100vw - 16px));
+  min-width: 148px;
+  max-width: min(240px, calc(100vw - 16px));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
