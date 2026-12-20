@@ -39,6 +39,7 @@ const {
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { themeBackground } = require('../../domains/appearance/index.cjs');
 const { publishMenuBarEvent } = require('../menu-bar/events.cjs');
+const { installCloseToHide, cancelWindowHide } = require('./close-to-hide.cjs');
 const { isAllowedLocalHtmlUrl } = require('../../domains/browser/index.cjs');
 
 const configuredCspSessions = new WeakMap();
@@ -388,14 +389,9 @@ function createWindow() {
     ? 'http://127.0.0.1:5180/'
     : pathToFileURL(path.join(__dirname, '../../../../dist/renderer/index.html')).href;
   installRendererSecurity(win.webContents, rendererUrl);
-  win.on('close', (event) => {
-    // Keep active turns reachable from the tray. Without a tray, Windows
-    // should follow its normal last-window close behaviour.
-    if (!app.isQuitting && (process.platform !== 'win32' || getMenuBarEnabled())) {
-      event.preventDefault();
-      win.hide();
-    }
-  });
+  // Keep active turns reachable from the tray. On Windows without a tray,
+  // allow the normal last-window close.
+  installCloseToHide(win, () => !app.isQuitting && (process.platform !== 'win32' || getMenuBarEnabled()));
   win.on('closed', () => {
     if (awaitingFirstPaint === win) awaitingFirstPaint = undefined;
     if (boundsTimer) { clearTimeout(boundsTimer); boundsTimer = null; }
@@ -419,6 +415,7 @@ function createWindow() {
 function showMainWindow() {
   const win = getWindow();
   if (!win || win.isDestroyed()) return createWindow();
+  cancelWindowHide(win);
   if (win === awaitingFirstPaint) return win;
   if (win.isMinimized()) win.restore();
   if (!win.isVisible()) win.show();
