@@ -5,6 +5,7 @@ import {
   Copy,
   GitBranch,
   GitCommitHorizontal,
+  Search,
   X,
 } from 'lucide-react';
 import type { GitCommit, GitHistoryRow } from '../../types/git-types';
@@ -32,7 +33,7 @@ function parseCommitRefs(raw: string): RefChip[] {
       chips.push({ label: item, kind: 'local' });
     }
   }
-  return chips.slice(0, 3);
+  return chips;
 }
 
 function formatRelativeDate(iso: string): string {
@@ -117,7 +118,6 @@ export function StatusBarGitHistory({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState('');
 
-  const searchRef = useRef<HTMLInputElement>(null);
   const listReqRef = useRef(0);
   const detailReqRef = useRef(0);
 
@@ -288,16 +288,17 @@ export function StatusBarGitHistory({
 
   return (
     <div className="statusbar-git-history">
-      <div className="statusbar-git-search-row statusbar-git-history-toolbar">
-        <input
-          ref={searchRef}
-          type="search"
-          className="statusbar-git-search"
-          value={query}
-          placeholder="搜索提交说明或 Hash…"
-          aria-label="搜索提交历史"
-          onChange={(event) => setQuery(event.target.value)}
-        />
+      <div className="statusbar-git-history-toolbar">
+        <label className="search-field statusbar-git-search">
+          <Search aria-hidden="true" />
+          <input
+            type="search"
+            value={query}
+            placeholder="搜索提交说明或哈希"
+            aria-label="搜索提交历史"
+            onChange={event => setQuery(event.target.value)}
+          />
+        </label>
         {isCustomBranch ? (
           <button
             type="button"
@@ -360,12 +361,9 @@ export function StatusBarGitHistory({
                   <div className="statusbar-git-history-main">
                     <span className="statusbar-git-history-subject">{row.subject || '(无提交说明)'}</span>
                     {refs.length > 0 && (
-                      <span className="statusbar-git-history-refs">
-                        {refs.map((chip) => (
-                          <span key={`${chip.kind}:${chip.label}`} className={`statusbar-git-ref-pill is-${chip.kind}`}>
-                            {chip.label}
-                          </span>
-                        ))}
+                      <span className="statusbar-git-history-refs" title={refs.map(chip => chip.label).join(' · ')}>
+                        <span className={`statusbar-git-ref-pill is-${refs[0].kind}`}>{refs[0].label}</span>
+                        {refs.length > 1 && <span>+{refs.length - 1}</span>}
                       </span>
                     )}
                   </div>

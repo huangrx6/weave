@@ -8,19 +8,13 @@ import {
   Check,
   ChevronRight,
   Cloud,
-  Copy,
-  FilePenLine,
+  CloudDownload,
   FolderGit2,
   GitBranch,
-  GitBranchPlus,
-  GitMerge,
-  GitPullRequestArrow,
-  History,
-  Pencil,
   Plus,
   RefreshCw,
+  Search,
   Settings2,
-  Trash2,
 } from 'lucide-react';
 import type {
   GitBranchRef,
@@ -37,15 +31,22 @@ import {
   resolveContentCanvasBounds,
 } from '../../shared/ui/PopoverSurface';
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
+import { TabIndicator } from '../../shared/ui/TabIndicator';
+import { isComposingKey, menuFocusIndex } from '../../shared/lib/keyboard-navigation';
 import { errorText } from '../../shared/lib/error-text';
 import { useToast } from '../../shared/ui/Toast';
 import { gitChangedEvent } from './useGitTools';
 import { GitRepositoryPicker } from './GitRepositoryPicker';
-import { BranchIcon } from './git-icons';
 import { worktreeAvailability, worktreeName } from './worktree-label';
 import { StatusBarGitHistory } from './StatusBarGitHistory';
 import type { useWorkspaceRepositories } from './useWorkspaceRepositories';
 import './styles/statusbar-git-chip.css';
+
+const gitViews = [
+  { id: 'branches', label: '分支' },
+  { id: 'history', label: '提交历史' },
+] as const;
+type GitView = typeof gitViews[number]['id'];
 
 const WorktreesDialog = lazy(() => import('./WorktreesDialog'));
 const GitCommitDiffDialog = lazy(() => import('./GitCommitDiffDialog'));
@@ -57,6 +58,8 @@ type StatusBarGitChipProps = {
   onRefresh: () => void | Promise<unknown>;
   onOpenWorktree: (cwd: string) => void | Promise<void>;
   onOpenGitSettings: () => void;
+  compact?: boolean;
+  topLayer?: boolean;
 };
 
 type InlinePrompt =
@@ -80,10 +83,12 @@ export function StatusBarGitChip({
   onRefresh,
   onOpenWorktree,
   onOpenGitSettings,
+  compact = false,
+  topLayer = false,
 }: StatusBarGitChipProps) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'branches' | 'history'>('branches');
+  const [activeTab, setActiveTab] = useState<GitView>('branches');
   const [historyBranchFilter, setHistoryBranchFilter] = useState<string>('__current__');
   const [selectedCommitHash, setSelectedCommitHash] = useState('');
   const [historyRefreshSeq, setHistoryRefreshSeq] = useState(0);
@@ -96,12 +101,19 @@ export function StatusBarGitChip({
   const [query, setQuery] = useState('');
   const [prompt, setPrompt] = useState<InlinePrompt | null>(null);
   const [branchMenu, setBranchMenu] = useState<BranchMenuState | null>(null);
-  const [placement, setPlacement] = useState({ below: false, maxHeight: 500 });
+  const [placement, setPlacement] = useState<{
+    below: boolean;
+    maxHeight: number;
+    left?: number;
+    bottom?: number;
+    top?: number;
+  }>({ below: false, maxHeight: 500 });
 
   const hostRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const branchListRef = useRef<HTMLDivElement>(null);
   const branchMenuRef = useRef<BranchMenuState | null>(null);
   branchMenuRef.current = branchMenu;
   const promptRef = useRef<InlinePrompt | null>(null);
@@ -112,7 +124,6 @@ export function StatusBarGitChip({
   commitDiffOpenRef.current = Boolean(commitDiff);
 
   const panelId = useId();
-  const headingId = useId();
 
   const repoId = repositories.selected?.id || '.';
   const currentBranch = status.branch || (open ? branchesData?.branch : '') || '';
@@ -162,6 +173,26 @@ export function StatusBarGitChip({
     if (!open) return;
     const update = () => {
       if (!triggerRef.current) return;
+      if (topLayer) {
+        const rect = triggerRef.current.getBoundingClientRect();
+        const gap = 8;
+        const inset = 12;
+        const panelWidth = panelRef.current?.offsetWidth || 368;
+        const sidebarRect = triggerRef.current.closest<HTMLElement>('.studio-sidebar')?.getBoundingClientRect();
+        const leftAnchor = sidebarRect ? sidebarRect.left + inset : rect.left;
+        const left = Math.max(inset, Math.min(leftAnchor, window.innerWidth - panelWidth - inset));
+        const above = Math.max(180, Math.floor(rect.top - gap - inset));
+        const below = Math.max(180, Math.floor(window.innerHeight - rect.bottom - gap - inset));
+        const useBelow = above < 280 && below > above;
+        setPlacement({
+          below: useBelow,
+          maxHeight: Math.min(520, useBelow ? below : above),
+          left,
+          top: useBelow ? Math.round(rect.bottom + gap) : undefined,
+          bottom: useBelow ? undefined : Math.round(window.innerHeight - rect.top + gap),
+        });
+        return;
+      }
       setPlacement(computeAnchoredPopoverPlacement(triggerRef.current, {
         prefer: 'above',
         gap: 8,
@@ -177,7 +208,7 @@ export function StatusBarGitChip({
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
     };
-  }, [open]);
+  }, [open, topLayer]);
 
   useEffect(() => {
     if (!open) return;
@@ -185,7 +216,7 @@ export function StatusBarGitChip({
     const onOutside = (event: Event) => {
       if (commitDiffOpenRef.current) return;
       const target = event.target as HTMLElement | null;
-      if (hostRef.current?.contains(target)) return;
+      if (hostRef.current?.contains(target) || panelRef.current?.contains(target)) return;
       if (target?.closest?.('.git-action-menu, .action-menu, .detail-overlay')) return;
       setBranchMenu(null);
       setOpen(false);
@@ -323,7 +354,6 @@ export function StatusBarGitChip({
         items.push({
           label: '打开所在工作树',
           description: worktreeName(branch.worktree, status.worktree.mainPath),
-          icon: FolderGit2,
           disabled: busy,
           run: () => {
             void handleOpenWorktreePath(branch.worktree);
@@ -333,7 +363,6 @@ export function StatusBarGitChip({
       items.push({
         label: branch.remote ? '检出为本地分支' : '切换到此分支',
         ...(occupied ? { description: '该分支已在其他工作树检出' } : {}),
-        icon: BranchIcon,
         disabled: busy || occupied,
         run: () => {
           void runCheckoutAction(
@@ -345,7 +374,6 @@ export function StatusBarGitChip({
       if (dirtyCount > 0 && !occupied) {
         items.push({
           label: '暂存并切换 (Smart)',
-          icon: Archive,
           disabled: busy,
           run: () => {
             void runCheckoutAction(
@@ -359,13 +387,11 @@ export function StatusBarGitChip({
       items.push(
         {
           label: '拉取当前分支',
-          icon: ArrowDownToLine,
           disabled: busy,
           run: () => { void runCheckoutAction({ kind: 'quickPull' }, { successText: '已拉取最新更新' }); },
         },
         {
           label: '推送当前分支',
-          icon: ArrowUpFromLine,
           disabled: busy,
           run: () => { void runCheckoutAction({ kind: 'quickPush' }, { successText: '推送完成' }); },
         },
@@ -374,7 +400,6 @@ export function StatusBarGitChip({
 
     items.push({
       label: '查看提交历史',
-      icon: History,
       dividerBefore: true,
       run: () => {
         setBranchMenu(null);
@@ -387,7 +412,6 @@ export function StatusBarGitChip({
 
     items.push({
       label: '从此分支新建分支…',
-      icon: GitBranchPlus,
       disabled: busy,
       run: () => {
         setBranchMenu(null);
@@ -399,7 +423,6 @@ export function StatusBarGitChip({
       items.push(
         {
           label: `合并到 ${currentBranch}`,
-          icon: GitMerge,
           disabled: busy,
           run: () => {
             void runCheckoutAction(
@@ -410,7 +433,6 @@ export function StatusBarGitChip({
         },
         {
           label: '变基到此分支 (Rebase)',
-          icon: GitPullRequestArrow,
           disabled: busy,
           run: () => {
             void runCheckoutAction(
@@ -425,7 +447,6 @@ export function StatusBarGitChip({
     if (!branch.remote) {
       items.push({
         label: '重命名分支…',
-        icon: Pencil,
         dividerBefore: true,
         disabled: busy || occupied,
         run: () => {
@@ -436,7 +457,6 @@ export function StatusBarGitChip({
       if (!isCurrent) {
         items.push({
           label: '删除分支…',
-          icon: Trash2,
           destructive: true,
           disabled: busy || occupied,
           run: () => {
@@ -449,7 +469,6 @@ export function StatusBarGitChip({
 
     items.push({
       label: '复制分支名',
-      icon: Copy,
       dividerBefore: true,
       run: () => {
         setBranchMenu(null);
@@ -495,7 +514,7 @@ export function StatusBarGitChip({
     if (prompt.kind === 'stash') {
       const ok = await runCheckoutAction(
         { kind: 'stashPush', message: prompt.value.trim() || undefined },
-        { successText: '修改已暂存到 Stash' },
+        { successText: '已贮藏更改' },
       );
       if (ok) setPrompt(null);
     }
@@ -503,11 +522,14 @@ export function StatusBarGitChip({
 
   const trimmedQuery = query.trim();
   const canQuickCreateFromQuery = Boolean(
-    trimmedQuery
+    !prompt
+    && trimmedQuery
     && branchesData
     && !branchesData.branches.some((b) => !b.remote && b.name === trimmedQuery),
   );
 
+  const emptyRepository = !status.commit && !branchesData?.branches.length;
+  const panelSize = emptyRepository ? 'empty' : branchesData && branchesData.branches.length <= 4 ? 'compact' : 'regular';
   const scopeLabel = status.worktree?.isWorktree ? '工作树' : '项目主目录';
   const tooltipParts = [
     `${scopeLabel} · 当前分支：${branchLabel}`,
@@ -518,13 +540,53 @@ export function StatusBarGitChip({
     worktreeCount > 1 ? `${worktreeCount} 个工作树` : '',
   ].filter(Boolean);
 
+  const selectView = (view: GitView) => {
+    if (view === activeTab) return;
+    setBranchMenu(null);
+    setPrompt(null);
+    setSelectedCommitHash('');
+    setActiveTab(view);
+  };
+
+  const navigateViews = (event: React.KeyboardEvent) => {
+    if (isComposingKey(event.nativeEvent) || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 'branches' : event.key === 'End' ? 'history'
+      : activeTab === 'branches' ? 'history' : 'branches';
+    selectView(next);
+    document.getElementById(`${panelId}-${next}`)?.focus();
+  };
+
+  const navigateBranches = (event: React.KeyboardEvent) => {
+    if (isComposingKey(event.nativeEvent) || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    const fromSearch = event.target === searchRef.current;
+    if (fromSearch && event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const rows = Array.from(branchListRef.current?.querySelectorAll<HTMLButtonElement>('.statusbar-git-row:enabled') ?? []);
+    const current = rows.indexOf(event.target as HTMLButtonElement);
+    if (!fromSearch && current < 0) return;
+    if (current === 0 && event.key === 'ArrowUp') {
+      event.preventDefault();
+      searchRef.current?.focus();
+      return;
+    }
+    const index = menuFocusIndex(event.key, current, rows.length);
+    if (index === null) return;
+    event.preventDefault();
+    rows[index].focus();
+  };
+
   const renderBranchSection = (label: string, items: GitBranchRef[], remote: boolean) => {
     if (!items.length) return null;
-    const RowIcon = remote ? Cloud : GitBranch;
+    const GroupIcon = remote ? Cloud : GitBranch;
     return (
       <section className="statusbar-git-group" key={label}>
-        <h3 className="statusbar-git-group-title">{label}</h3>
+        <h3 className="statusbar-git-group-title">
+          <GroupIcon aria-hidden="true" />
+          {label}
+          <span>{items.length}</span>
+        </h3>
         {items.map((branch) => {
+          const prefix = branch.name.slice(0, branch.name.lastIndexOf('/') + 1);
           const isCurrent = !branch.remote && branch.name === currentBranch;
           const occupied = Boolean(branch.worktree) && !isCurrent;
           const isSwitching = busyAction === branch.name;
@@ -549,12 +611,13 @@ export function StatusBarGitChip({
               onClick={(event) => openBranchSubmenu(branch, event)}
               onContextMenu={(event) => openBranchSubmenu(branch, event)}
             >
-              <span className="statusbar-git-row-icon" aria-hidden="true">
-                {isSwitching ? <LoadingIndicator /> : isCurrent ? <Check size={13} /> : <RowIcon size={12} />}
+              <span className="statusbar-git-row-name">
+                {prefix && <span>{prefix}</span>}{branch.name.slice(prefix.length)}
               </span>
-              <span className="statusbar-git-row-name">{branch.name}</span>
               {occupied && <span className="statusbar-git-tag" title={owner}>{occupancy}</span>}
-              <ChevronRight className="statusbar-git-row-arrow" size={12} aria-hidden="true" />
+              {isSwitching ? <LoadingIndicator /> : isCurrent
+                ? <Check className="statusbar-git-check" aria-hidden="true" />
+                : <ChevronRight className="statusbar-git-row-arrow" size={12} aria-hidden="true" />}
             </button>
           );
         })}
@@ -579,8 +642,12 @@ export function StatusBarGitChip({
         ) : (
           <GitBranch aria-hidden="true" />
         )}
-        <span className="statusbar-git-scope">{scopeLabel}</span>
-        <span className="statusbar-git-sep" aria-hidden="true">·</span>
+        {!compact && (
+          <>
+            <span className="statusbar-git-scope">{scopeLabel}</span>
+            <span className="statusbar-git-sep" aria-hidden="true">·</span>
+          </>
+        )}
         <span className="statusbar-git-branch">{branchLabel}</span>
         {dirtyCount > 0 && (
           <span className="statusbar-git-dirty" aria-label={`${dirtyCount} 项未提交改动`}>
@@ -599,17 +666,38 @@ export function StatusBarGitChip({
       {open && (
         <PopoverSurface
           ref={panelRef}
+          topLayer={topLayer}
           id={panelId}
-          className={`statusbar-git-panel${placement.below ? ' is-below' : ''}${activeTab === 'history' ? ' is-history' : ''}`}
-          style={{ maxHeight: placement.maxHeight }}
+          className={`statusbar-git-panel${placement.below ? ' is-below' : ''}${topLayer ? ' is-top-layer' : ''}`}
+          data-status-popover="open"
+          data-size={panelSize}
+          style={topLayer ? {
+            maxHeight: placement.maxHeight,
+            left: placement.left,
+            top: placement.top,
+            bottom: placement.bottom,
+          } : { maxHeight: placement.maxHeight }}
           role="dialog"
-          aria-labelledby={headingId}
+          aria-label="Git 分支与工作树"
           heading={
             <>
-              <span id={headingId} className="statusbar-git-heading">
-                <GitBranch size={13} aria-hidden="true" />
-                <span>Git 分支与工作树</span>
-              </span>
+              <div className="statusbar-git-tabs" role="tablist" aria-label="Git 面板视图" onKeyDown={navigateViews}>
+                {gitViews.map(({ id, label }) => (
+                  <button
+                    key={id}
+                    id={`${panelId}-${id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === id}
+                    aria-controls={`${panelId}-view`}
+                    tabIndex={activeTab === id ? 0 : -1}
+                    onClick={() => selectView(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+                <TabIndicator />
+              </div>
               <button
                 type="button"
                 className="popover-close statusbar-git-refresh"
@@ -642,217 +730,196 @@ export function StatusBarGitChip({
             </div>
           )}
 
-          <div className="statusbar-git-tabs" role="tablist" aria-label="Git 面板视图">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'branches'}
-              className={activeTab === 'branches' ? 'is-active' : undefined}
-              onClick={() => {
-                setBranchMenu(null);
-                setActiveTab('branches');
-              }}
-            >
-              <GitBranch size={12} aria-hidden="true" />
-              <span>分支</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'history'}
-              className={activeTab === 'history' ? 'is-active' : undefined}
-              onClick={() => {
-                setBranchMenu(null);
-                setPrompt(null);
-                setActiveTab('history');
-              }}
-            >
-              <History size={12} aria-hidden="true" />
-              <span>提交历史</span>
-            </button>
-          </div>
-
-          {activeTab === 'history' ? (
-            <StatusBarGitHistory
-              cwd={cwd}
-              repository={repoId}
-              branchFilter={historyBranchFilter}
-              refreshSeq={historyRefreshSeq}
-              selectedHash={selectedCommitHash}
-              onBranchFilterChange={(next) => {
-                setSelectedCommitHash('');
-                setHistoryBranchFilter(next);
-              }}
-              onSelectHash={setSelectedCommitHash}
-              onOpenCommitDiff={(commit, filePath) => setCommitDiff({ commit, filePath })}
-              onLoadingChange={setLoadingHistory}
-            />
-          ) : (
-            <>
-              <div className="statusbar-git-quick-actions" role="toolbar" aria-label="快捷 Git 操作">
-            <button
-              type="button"
-              title="获取远程更新 (Fetch All)"
-              disabled={!branchesData || Boolean(busyAction) || loadingBranches}
-              onClick={() => void runCheckoutAction({ kind: 'fetch' }, { successText: '已获取远程更新' })}
-            >
-              <RefreshCw size={12} className={busyAction === 'fetch' ? 'spin' : undefined} aria-hidden="true" />
-              <span>获取</span>
-            </button>
-            <button
-              type="button"
-              title={behind > 0 ? `拉取更新（落后 ${behind} 个提交）` : '拉取更新 (Pull)'}
-              disabled={!branchesData || Boolean(busyAction) || loadingBranches || !currentBranch}
-              onClick={() => void runCheckoutAction({ kind: 'quickPull' }, { successText: '拉取完成' })}
-            >
-              <ArrowDownToLine size={12} aria-hidden="true" />
-              <span>拉取</span>
-              {behind > 0 && <em className="statusbar-git-quick-badge">{behind}</em>}
-            </button>
-            <button
-              type="button"
-              title={ahead > 0 ? `推送更新（领先 ${ahead} 个提交）` : '推送更新 (Push)'}
-              disabled={!branchesData || Boolean(busyAction) || loadingBranches || !currentBranch}
-              onClick={() => void runCheckoutAction({ kind: 'quickPush' }, { successText: '推送完成' })}
-            >
-              <ArrowUpFromLine size={12} aria-hidden="true" />
-              <span>推送</span>
-              {ahead > 0 && <em className="statusbar-git-quick-badge">{ahead}</em>}
-            </button>
-            <button
-              type="button"
-              title="从当前 HEAD 新建分支"
-              className={prompt?.kind === 'create' && !prompt.startPoint ? 'is-active' : undefined}
-              disabled={!branchesData || Boolean(busyAction) || loadingBranches}
-              onClick={() => setPrompt((prev) => (prev?.kind === 'create' && !prev.startPoint
-                ? null
-                : { kind: 'create', label: '新建分支', value: trimmedQuery }))}
-            >
-              <Plus size={12} aria-hidden="true" />
-              <span>新建</span>
-            </button>
-          </div>
-
-          <div className="statusbar-git-search-row">
-            <input
-              ref={searchRef}
-              type="search"
-              className="statusbar-git-search"
-              value={query}
-              placeholder="筛选本地或远程分支…"
-              aria-label="筛选分支"
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </div>
-
-          {prompt && (
-            <form className="statusbar-git-inline-prompt" onSubmit={(event) => void submitPrompt(event)}>
-              {prompt.kind === 'delete' ? (
-                <>
-                  <p>确认删除本地分支 <code>{prompt.name}</code>？</p>
-                  <label className="statusbar-git-inline-check">
-                    <input
-                      type="checkbox"
-                      checked={prompt.force}
-                      onChange={(event) => setPrompt({ ...prompt, force: event.target.checked })}
-                    />
-                    <span>强制删除（即使尚未合并）</span>
-                  </label>
-                  <div className="statusbar-git-inline-actions">
-                    <button type="button" onClick={() => setPrompt(null)}>取消</button>
-                    <button type="submit" className="is-danger" disabled={Boolean(busyAction)}>删除</button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <label className="statusbar-git-inline-field">
-                    <span>
-                      {prompt.kind === 'create'
-                        ? prompt.label
-                        : prompt.kind === 'rename'
-                          ? `重命名 ${prompt.oldName}`
-                          : '暂存说明（可选）'}
-                    </span>
-                    <input
-                      type="text"
-                      className="statusbar-git-create-input"
-                      autoFocus
-                      placeholder={prompt.kind === 'stash' ? '如：切分支前临时保存' : '输入分支名，如 feat/xxx'}
-                      value={prompt.value}
-                      disabled={Boolean(busyAction)}
-                      onChange={(event) => setPrompt({ ...prompt, value: event.target.value })}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Escape') {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          setPrompt(null);
-                        }
-                      }}
-                    />
-                  </label>
-                  <div className="statusbar-git-inline-actions">
-                    <button type="button" onClick={() => setPrompt(null)}>取消</button>
-                    <button
-                      type="submit"
-                      className="is-primary"
-                      disabled={Boolean(busyAction) || (prompt.kind !== 'stash' && !prompt.value.trim())}
-                    >
-                      {prompt.kind === 'create' ? '创建并切换' : prompt.kind === 'rename' ? '保存' : '暂存'}
-                    </button>
-                  </div>
-                </>
-              )}
-            </form>
-          )}
-
-          <div className="statusbar-git-list" role="listbox" aria-label="分支列表">
-            {loadingBranches && !branchesData ? (
-              <div className="statusbar-git-empty">
-                <LoadingIndicator />
-                <span>正在读取分支…</span>
-              </div>
-            ) : localBranches.length === 0 && remoteBranches.length === 0 ? (
-              <div className="statusbar-git-empty">没有匹配的分支</div>
+          <div className="statusbar-git-view" role="tabpanel" id={`${panelId}-view`} aria-labelledby={`${panelId}-${activeTab}`}>
+            {activeTab === 'history' ? (
+              <StatusBarGitHistory
+                cwd={cwd}
+                repository={repoId}
+                branchFilter={historyBranchFilter}
+                refreshSeq={historyRefreshSeq}
+                selectedHash={selectedCommitHash}
+                onBranchFilterChange={(next) => {
+                  setSelectedCommitHash('');
+                  setHistoryBranchFilter(next);
+                }}
+                onSelectHash={setSelectedCommitHash}
+                onOpenCommitDiff={(commit, filePath) => setCommitDiff({ commit, filePath })}
+                onLoadingChange={setLoadingHistory}
+              />
             ) : (
               <>
-                {renderBranchSection('本地分支', localBranches, false)}
-                {renderBranchSection('远程分支', remoteBranches, true)}
-              </>
-            )}
-            {canQuickCreateFromQuery && (
-              <button
-                type="button"
-                className="statusbar-git-quick-create"
-                disabled={Boolean(busyAction)}
-                onClick={() => void runCheckoutAction(
-                  { kind: 'create', name: trimmedQuery },
-                  { closeOnSuccess: true, successText: `已新建并切换到分支 ${trimmedQuery}` },
-                )}
-              >
-                <Plus size={12} aria-hidden="true" />
-                <span>创建并切换到 <b>{trimmedQuery}</b></span>
-              </button>
-            )}
-          </div>
-
-              {dirtyCount > 0 && (
-                <div className="statusbar-git-dirty-bar">
-                  <FilePenLine size={12} aria-hidden="true" />
-                  <span>{status.groupedUntracked ? `至少 ${dirtyCount}` : dirtyCount} 项未提交修改</span>
+                <label className="search-field statusbar-git-search">
+                  <Search aria-hidden="true" />
+                  <input
+                    ref={searchRef}
+                    type="search"
+                    value={query}
+                    placeholder="搜索本地或远程分支"
+                    aria-label="筛选分支"
+                    onChange={event => {
+                      setQuery(event.target.value);
+                      branchListRef.current?.scrollTo(0, 0);
+                    }}
+                    onKeyDown={navigateBranches}
+                  />
+                </label>
+                <div className="statusbar-git-quick-actions" role="toolbar" aria-label="快捷 Git 操作">
                   <button
                     type="button"
-                    className="statusbar-git-dirty-stash"
+                    title="获取远程更新 (Fetch All)"
                     disabled={!branchesData || Boolean(busyAction) || loadingBranches}
-                    onClick={() => setPrompt({ kind: 'stash', value: '' })}
+                    onClick={() => void runCheckoutAction({ kind: 'fetch' }, { successText: '已获取远程更新' })}
                   >
-                    <Archive size={12} aria-hidden="true" />
-                    <span>Stash</span>
+                    {busyAction === 'fetch' ? <RefreshCw className="spin" aria-hidden="true" /> : <CloudDownload aria-hidden="true" />}
+                    <span>获取</span>
+                  </button>
+                  <button
+                    type="button"
+                    title={behind > 0 ? `拉取更新（落后 ${behind} 个提交）` : '拉取更新 (Pull)'}
+                    disabled={!branchesData || Boolean(busyAction) || loadingBranches || !currentBranch}
+                    onClick={() => void runCheckoutAction({ kind: 'quickPull' }, { successText: '拉取完成' })}
+                  >
+                    <ArrowDownToLine size={12} aria-hidden="true" />
+                    <span>拉取</span>
+                    {behind > 0 && <em className="statusbar-git-quick-badge">{behind}</em>}
+                  </button>
+                  <button
+                    type="button"
+                    title={ahead > 0 ? `推送更新（领先 ${ahead} 个提交）` : '推送更新 (Push)'}
+                    disabled={!branchesData || Boolean(busyAction) || loadingBranches || !currentBranch}
+                    onClick={() => void runCheckoutAction({ kind: 'quickPush' }, { successText: '推送完成' })}
+                  >
+                    <ArrowUpFromLine size={12} aria-hidden="true" />
+                    <span>推送</span>
+                    {ahead > 0 && <em className="statusbar-git-quick-badge">{ahead}</em>}
+                  </button>
+                  <button
+                    type="button"
+                    title="从当前 HEAD 新建分支"
+                    className="statusbar-git-new-btn"
+                    aria-expanded={prompt?.kind === 'create' && !prompt.startPoint}
+                    disabled={!branchesData || Boolean(busyAction) || loadingBranches}
+                    onClick={() => setPrompt((prev) => (prev?.kind === 'create' && !prev.startPoint
+                      ? null
+                      : { kind: 'create', label: '新建分支', value: trimmedQuery }))}
+                  >
+                    <Plus size={12} aria-hidden="true" />
+                    <span>新建分支</span>
                   </button>
                 </div>
-              )}
-            </>
-          )}
 
+                {prompt && (
+                  <form className="statusbar-git-inline-prompt" onSubmit={(event) => void submitPrompt(event)}>
+                    {prompt.kind === 'delete' ? (
+                      <>
+                        <p>确认删除本地分支 <code>{prompt.name}</code>？</p>
+                        <label className="statusbar-git-inline-check">
+                          <input
+                            type="checkbox"
+                            checked={prompt.force}
+                            onChange={(event) => setPrompt({ ...prompt, force: event.target.checked })}
+                          />
+                          <span>强制删除（即使尚未合并）</span>
+                        </label>
+                        <div className="statusbar-git-inline-actions">
+                          <button type="button" onClick={() => setPrompt(null)}>取消</button>
+                          <button type="submit" className="is-danger" disabled={Boolean(busyAction)}>删除</button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <label className="statusbar-git-inline-field">
+                          <span>
+                            {prompt.kind === 'create'
+                              ? prompt.label
+                              : prompt.kind === 'rename'
+                                ? `重命名 ${prompt.oldName}`
+                                : '贮藏说明（可选）'}
+                          </span>
+                          <input
+                            type="text"
+                            className="statusbar-git-create-input"
+                            autoFocus
+                            placeholder={prompt.kind === 'stash' ? '如：切分支前临时保存' : '输入分支名，如 feat/xxx'}
+                            value={prompt.value}
+                            disabled={Boolean(busyAction)}
+                            onChange={(event) => setPrompt({ ...prompt, value: event.target.value })}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Escape') {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                setPrompt(null);
+                              }
+                            }}
+                          />
+                        </label>
+                        <div className="statusbar-git-inline-actions">
+                          <button type="button" onClick={() => setPrompt(null)}>取消</button>
+                          <button
+                            type="submit"
+                            className="is-primary"
+                            disabled={Boolean(busyAction) || (prompt.kind !== 'stash' && !prompt.value.trim())}
+                          >
+                            {prompt.kind === 'create' ? '创建并切换' : prompt.kind === 'rename' ? '保存' : '贮藏'}
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </form>
+                )}
+
+                <div ref={branchListRef} className="statusbar-git-list" role="listbox" aria-label="分支列表" onKeyDown={navigateBranches}>
+                  {loadingBranches && !branchesData ? (
+                    <div className="statusbar-git-empty">
+                      <LoadingIndicator />
+                      <span>正在读取分支…</span>
+                    </div>
+                  ) : localBranches.length === 0 && remoteBranches.length === 0 ? (
+                    <div className="statusbar-git-empty">
+                      {!branchesData ? '未能读取分支，请刷新重试' : trimmedQuery ? '没有匹配的分支'
+                        : emptyRepository ? '首次提交后，分支会显示在这里' : '暂无分支'}
+                    </div>
+                  ) : (
+                    <>
+                      {renderBranchSection('本地分支', localBranches, false)}
+                      {renderBranchSection('远程分支', remoteBranches, true)}
+                    </>
+                  )}
+                  {canQuickCreateFromQuery && (
+                    <button
+                      type="button"
+                      className="statusbar-git-quick-create"
+                      disabled={Boolean(busyAction)}
+                      onClick={() => void runCheckoutAction(
+                        { kind: 'create', name: trimmedQuery },
+                        { closeOnSuccess: true, successText: `已新建并切换到分支 ${trimmedQuery}` },
+                      )}
+                    >
+                      <Plus size={12} aria-hidden="true" />
+                      <span>创建并切换到 <b>{trimmedQuery}</b></span>
+                    </button>
+                  )}
+                </div>
+
+                {dirtyCount > 0 && (
+                  <div className="statusbar-git-dirty-bar">
+                    <i className="statusbar-git-dot" aria-hidden="true" />
+                    <span>{status.groupedUntracked ? `至少 ${dirtyCount}` : dirtyCount} 项未提交更改</span>
+                    <button
+                      type="button"
+                      className="statusbar-git-dirty-stash"
+                      title="贮藏当前更改 (Git Stash)"
+                      disabled={!branchesData || Boolean(busyAction) || loadingBranches}
+                      onClick={() => setPrompt({ kind: 'stash', value: '' })}
+                    >
+                      <Archive size={12} aria-hidden="true" />
+                      <span>贮藏</span>
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
           <footer className="statusbar-git-footer">
             <button
               type="button"
