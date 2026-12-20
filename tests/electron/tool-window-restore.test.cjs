@@ -251,25 +251,19 @@ test('the mounted stage unmounts for another workspace or a hidden panel and rem
   assert.equal(stage.loads, 1);
 });
 
-test('the standalone window is an explicit alternative that borrows the stage; selecting the panel tab takes it back', async t => {
+test('parking an AI browser group preserves the live guest for this conversation without a window', async t => {
   isolateToolDatabase(t);
   const workbench = createToolWindow();
   const { agent, stage } = await openPanelWithAgent(workbench);
   await workbench.command({ kind: 'activate', id: agent });
-  const loads = stage.loads;
-
-  await workbench.command({ kind: 'open-stage-window', id: agent });
-  const [viewer] = workbench.windows;
-  assert.ok(viewer, 'only the explicit command opens a standalone window');
-  assert.equal(viewer.isVisible(), true);
-  assert.deepEqual(viewer.contentView.children, [stage], 'the same stage view moves into the window');
-  assert.ok(!mountedChildren(workbench).includes(stage), 'it is no longer mounted in the panel');
-  assert.equal(stage.loads, loads, 'moving the stage never reloads the guest');
-
-  await workbench.command({ kind: 'activate', id: agent });
-  assert.ok(mountedChildren(workbench).includes(stage), 'selecting the tab takes the stage back');
-  assert.equal(viewer.isVisible(), false);
-  assert.equal(stage.loads, loads);
+  await workbench.command({ kind: 'close-tabs', ids: [agent], parkAgent: true });
+  assert.ok(!mountedChildren(workbench).includes(stage));
+  assert.ok(!workbench.group().tabs.some(tab => tab.id === agent));
+  assert.equal(workbench.state().agentPages[0].id, agent);
+  await workbench.open({ kind: 'browser', tabId: agent });
+  assert.ok(mountedChildren(workbench).includes(stage));
+  assert.equal(stage.loads, 1);
+  assert.equal(workbench.windows.length, 0);
 });
 
 test('closing the agent tab destroys its stage', async t => {
@@ -362,16 +356,24 @@ test('unified global floating panel preserves tabs and origin metadata across me
   const termAId = await workbench.open({ kind: 'terminal' });
   const aiTabId = await workbench.openAgent(projectA);
 
-  // Switch to another menu (studio, no cwd) and another project: all tabs stay intact.
+  // Manual tabs stay shared. Agent pages never leave their owner.
+  const aiTab = workbench.state().agentPages.find(tab => tab.id === aiTabId);
   workbench.setOwner({ key: 'studio', title: 'Pi Studio', workspaces: projectA.workspaces });
   let group = workbench.group();
   assert.equal(group.context.key, 'studio');
-  assert.deepEqual(group.tabs.map(tab => tab.id), [pptTabId, termAId, aiTabId]);
+  assert.deepEqual(group.tabs.map(tab => tab.id), [pptTabId, termAId]);
+  assert.deepEqual(workbench.state().agentPages, []);
+  assert.equal(workbench.state().agentStageStates[aiTabId], undefined);
+  await assert.rejects(workbench.command({ kind: 'activate', id: aiTabId }), /所属的对话/);
+  await assert.rejects(workbench.open({ kind: 'browser', tabId: aiTabId }), /所属的对话/);
+  await assert.rejects(workbench.command({ kind: 'close-tabs', ids: [aiTabId] }), /所属的对话/);
+  workbench.setOwner(projectA);
+  assert.equal(workbench.state().agentPages[0].id, aiTabId);
   assert.equal(group.active, termAId); // AI tab must not steal active focus
 
   const pptTab = group.tabs.find(tab => tab.id === pptTabId);
   const termATab = group.tabs.find(tab => tab.id === termAId);
-  const aiTab = group.tabs.find(tab => tab.id === aiTabId);
+
   assert.equal(pptTab.originCwd, '/tmp/project-alpha');
   assert.equal(pptTab.originWorkspaceName, '文析');
   assert.equal(termATab.originCwd, '/tmp/project-alpha');
@@ -456,35 +458,21 @@ test('Phase C: cold restore marks persisted AI tabs interrupted, clears on activ
   assert.equal(restored.group().tabs.find(tab => tab.id === ids[0]).interrupted, undefined);
 });
 
-test('Phase C: detached floating window defaults alwaysOnTop=false and toggles via command', async t => {
+test('Phase C: detach command is retired and tools remain embedded in the unified workbench', async t => {
   isolateToolDatabase(t);
   const workbench = createToolWindow();
   workbench.setOwner(owner);
   await workbench.open({ kind: 'browser', url: 'https://example.test/manual' });
   await workbench.command({ kind: 'detach' });
 
-  const detached = workbench.windows.at(-1);
-  assert.ok(detached);
-  assert.equal(detached.isAlwaysOnTop(), false, 'detached window must default to alwaysOnTop=false');
-  assert.equal(workbench.state().alwaysOnTop, false);
-
-  await workbench.command({ kind: 'toggle-always-on-top' });
-  assert.equal(detached.isAlwaysOnTop(), true);
-  assert.equal(workbench.state().alwaysOnTop, true);
-
-  await workbench.command({ kind: 'toggle-always-on-top' });
-  assert.equal(detached.isAlwaysOnTop(), false);
-  assert.equal(workbench.state().alwaysOnTop, false);
+  assert.equal(workbench.windows.length, 0, 'unified right workbench must not spawn a detached floating window');
+  assert.equal(workbench.state().detached, false);
+  assert.equal(workbench.state().visible, true);
 
   const tabs = workbench.group().tabs;
   await workbench.open();
-  assert.equal(detached.focused, true);
-  assert.equal(detached.isVisible(), true);
+  assert.equal(workbench.windows.length, 0);
   assert.deepEqual(workbench.group().tabs, tabs);
-
-  // Toggling from the main window must hide a visible detached floating window.
-  await workbench.toggle();
-  assert.equal(detached.isVisible(), false, 'toggle must hide visible detached window');
 });
 
 test('Audit regression: in-panel agent stage settings command never crashes and eviction protects needs_you tabs', async t => {
@@ -499,7 +487,7 @@ test('Audit regression: in-panel agent stage settings command never crashes and 
   const stage1 = workbench.views.at(-1);
   await workbench.command({ kind: 'activate', id: id1 });
 
-  // Clicking browser settings inside an in-panel agent stage must not throw when browserStageWindow is absent.
+  // Settings are routed to the main window while the stage is mounted in its right panel.
   await workbench.stageCommand(stage1, { kind: 'action', action: { kind: 'settings', page: 'browser' } });
   assert.ok(workbench.sent.some(item => item.channel === 'pi:tool-window-action' && item.args[0]?.kind === 'settings'));
 
@@ -545,4 +533,33 @@ test('tool shortcuts reuse only a live local terminal in this project and can fo
   const restored = createToolWindow();
   restored.setOwner(beta);
   assert.notEqual(await restored.open({ kind: 'terminal', reuse: true }), local);
+});
+
+test('thread layouts and tool reveals resolve colliding Durable IDs in the invoking store', async t => {
+  isolateToolDatabase(t);
+  const { conversationOwner, withTemporaryTool } = require('../../electron/main/core/conversation-owner.cjs');
+  const db = getStudioDatabase();
+  db.db.exec(`
+    INSERT INTO weave_workspaces(cwd,name,hidden,position,created_at,updated_at) VALUES('/demo','demo',0,0,1,1);
+    INSERT INTO weave_team_threads(id,workspace,seq_no,title,description,display_state,internal_substate,kind,created_at,updated_at,durable_conversation_id)
+      VALUES('alpha','/demo',1,'Alpha','','ready','answered','standalone',1,1,'1234');
+    INSERT INTO weave_temporary_chats(id,durable_id,title,created_at,updated_at,model_ref,thinking_level)
+      VALUES('beta',1234,'Beta',1,1,'','off');
+  `);
+  const [chat, thread] = await Promise.all([
+    withTemporaryTool(1234, async () => {
+      await Promise.resolve();
+      assert.equal(conversationOwner(1235), undefined);
+      return conversationOwner(1234);
+    }),
+    Promise.resolve().then(() => conversationOwner(1234)),
+  ]);
+  assert.deepEqual(chat, { key: 'temporary:beta', title: 'Beta' });
+  assert.deepEqual(thread, { key: 'thread:alpha', title: 'Alpha', cwd: '/demo', sessionId: 'thread:alpha' });
+  const layout = { active: 'tab', tabs: [{ id: 'tab', kind: 'browser' }] };
+  db.setSessionLayout(thread.key, 'tools', layout);
+  assert.deepEqual(db.getSessionLayout(thread.key, 'tools'), layout);
+  db.db.prepare('DELETE FROM weave_team_threads WHERE id = ?').run('alpha');
+  db.setSessionLayout(thread.key, 'tools', layout);
+  assert.ok(!db.getSessionLayout(thread.key, 'tools'));
 });

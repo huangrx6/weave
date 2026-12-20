@@ -34,15 +34,15 @@ try {
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await app.evaluate(({ dialog }, directory) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
-  }, profile);
-  await page.getByRole('button', { name: '添加项目', exact: true }).click();
-  await page.locator('.project-launcher-primary-strip').click();
+  await page.locator('.spatial-shell').waitFor();
+  await page.evaluate(cwd => window.piApi.floatingWorkspaceSetSettings({
+    quitPolicy: 'clear', terminalCwdPolicy: 'always-default', defaultTerminalCwd: cwd,
+  }), profile);
   page = await openToolPanel(app, page);
   page.setDefaultTimeout(15000);
   page.on('pageerror', error => errors.push(error.message));
-  await page.getByRole('button', { name: /新终端/ }).click();
+  await mainPage.locator('.rw-tab-add').click();
+  await mainPage.locator('.rw-start').getByText('新终端',{exact:true}).click();
   await page.locator('.terminal-live-state').filter({ hasText: '运行中' }).waitFor();
   await page.locator('.terminal-host').click();
   await page.evaluate(() => {
@@ -57,9 +57,8 @@ try {
   // Vim sends DECRQM after its initial screen. Exiting too soon misses the
   // production-bundle parser crash and only verifies that input reaches the PTY.
   await page.waitForFunction(() => window.viOutput.includes('\u001b[?12$p'));
-  await page.getByRole('button', { name: '新建工具标签页', exact:true }).click();
-  await page.getByRole('menuitem', { name: '新浏览器标签页', exact:true }).click();
-  const terminalTab = page.locator('.tool-rail-btn:has(.lucide-square-terminal)').first();
+  await mainPage.locator('.rw-tab-hit').first().click();
+  const terminalTab = mainPage.locator('.rw-tab-hit').last();
   await terminalTab.click();
   await page.waitForFunction(() => document.activeElement?.classList.contains('xterm-helper-textarea'));
   // Selecting an already-active tab used to leave all input on the tab header.

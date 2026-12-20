@@ -21,11 +21,6 @@ export const LINK_TARGET_OPTIONS: ReadonlyArray<{ value: 'workbench' | 'system';
   { value: 'system', label: '系统浏览器' },
 ];
 
-export const PROFILE_MODE_OPTIONS: ReadonlyArray<{ value: 'shared' | 'workspace'; label: string }> = [
-  { value: 'shared', label: '共享默认' },
-  { value: 'workspace', label: '按工作区隔离' },
-];
-
 export type BrowserMediaPermissions = {
   camera: boolean;
   microphone: boolean;
@@ -57,7 +52,6 @@ export type BrowserPreferences = {
   linkOpenInstructAgent?: boolean;
   linkOpenBlockExternal?: boolean;
   mediaPermissions?: BrowserMediaPermissions;
-  profileMode?: string;
   activeProfileId?: string;
   profiles?: BrowserProfile[];
   requireBiometricForPasswords?: boolean;
@@ -185,7 +179,6 @@ export const emptyPrefs = (): BrowserPreferences => ({
   linkOpenInstructAgent: true,
   linkOpenBlockExternal: true,
   mediaPermissions: { ...DEFAULT_MEDIA_PERMISSIONS },
-  profileMode: 'shared',
   activeProfileId: 'default',
   profiles: DEFAULT_PROFILES,
   requireBiometricForPasswords: false,

@@ -16,7 +16,7 @@ let globalPaused = false;
 const listeners = new Set();
 /** @type {Map<number, { tabId: string, action: string, label: string, step?: number, total?: number, startedAt: number }>} */
 const activeOps = new Map();
-/** @type {Map<string, { tabId: string, tabIds: Set<string>, startedAt: number, timer: NodeJS.Timeout | null }>} */
+/** @type {Map<string, { tabId: string, tabIds: Set<string>, ownerKey: string, selectedAt: number, startedAt: number, timer: NodeJS.Timeout | null }>} */
 const activeSessions = new Map();
 /**
  * Per-tab rich agent state projection (Section 3.8):
@@ -101,9 +101,11 @@ function projectTabState(tabId) {
   for (const op of activeOps.values()) {
     if (op.tabId === key) activeOp = op;
   }
-  const hasSessionForTab = [...activeSessions.values()].some(
-    (s) => s.tabId === key || s.tabIds?.has(key),
-  );
+  const session = [...activeSessions.values()].find(s => s.tabId === key || s.tabIds.has(key));
+  // Project the time of a real selection/action. Re-reading an idle tab's
+  // state must never move the preview away from a newer operation.
+  const updatedAt = Math.max(stored?.updatedAt || 0,
+    session?.tabId === key ? session.selectedAt : session?.startedAt || 0);
   if (globalPaused || pausedTabs.has(key)) {
     return {
       state: 'paused',
@@ -113,7 +115,7 @@ function projectTabState(tabId) {
       label: stored?.label || activeOp?.label || '已接管此页',
       needsYou: '',
       error: '',
-      updatedAt: stored?.updatedAt || Date.now(),
+      updatedAt,
     };
   }
   if (stored?.state === 'needs_you') {
@@ -152,7 +154,7 @@ function projectTabState(tabId) {
       updatedAt: activeOp.startedAt,
     };
   }
-  if (hasSessionForTab) {
+  if (session) {
     return {
       state: 'running',
       step: stored?.step || 0,
@@ -161,7 +163,7 @@ function projectTabState(tabId) {
       label: stored?.label || 'AI 思考下一步…',
       needsYou: '',
       error: '',
-      updatedAt: stored?.updatedAt || Date.now(),
+      updatedAt,
     };
   }
   if (stored) {
@@ -295,6 +297,7 @@ function beginBrowserSession(sessionId, { tabId = '', ownerKey = '' } = {}) {
     tabId: resolvedTabId,
     tabIds,
     ownerKey: String(ownerKey || existing?.ownerKey || ''),
+    selectedAt: tabId ? Date.now() : existing?.selectedAt || 0,
     startedAt: existing?.startedAt || Date.now(),
     timer,
   };
@@ -365,10 +368,13 @@ function beginBrowserActivity({ tabId = '', action = 'act', label = '', step = 0
     idleTimer = null;
   }
   const cleanTabId = String(tabId || '');
-  // Refresh active session safety timers without overwriting other concurrent tabs' ownership.
+  // Only associate activity with the conversation which dispatched the tool.
+  const ownerKey = require('./tabs.cjs').currentBrowserOwner()?.key;
   for (const [key, session] of activeSessions.entries()) {
-    if (cleanTabId && (!session.tabId || session.tabIds?.has(cleanTabId) || activeSessions.size === 1)) {
+    if (ownerKey && ownerKey !== session.ownerKey) continue;
+    if (cleanTabId && (ownerKey || !session.tabId || session.tabIds?.has(cleanTabId) || activeSessions.size === 1)) {
       session.tabId = cleanTabId;
+      session.selectedAt = Date.now();
       session.tabIds?.add(cleanTabId);
     }
     if (session.timer) clearTimeout(session.timer);

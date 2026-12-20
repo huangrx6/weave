@@ -20,7 +20,6 @@ const ANNOTATED_MODES = new Set(['always', 'never']);
 const SEARCH_ENGINES = new Set(['google', 'bing', 'baidu', 'duckduckgo', 'off']);
 const ZOOM_LEVELS = [75, 80, 90, 100, 110, 125, 150];
 const APPEARANCE_MODES = new Set(['system', 'light', 'dark']);
-const PROFILE_MODES = new Set(['shared', 'workspace']);
 const DEFAULT_PARTITION = 'persist:pi-browser';
 
 const DEFAULT_MEDIA_PERMISSIONS = Object.freeze({
@@ -76,9 +75,7 @@ const DEFAULT_PREFERENCES = Object.freeze({
   linkOpenBlockExternal: true,
   /** Configurable site media & capability permissions for the in-app browser. */
   mediaPermissions: DEFAULT_MEDIA_PERMISSIONS,
-  /** Profile isolation mode for new tabs: shared active profile or per-workspace. */
-  profileMode: 'shared',
-  /** Currently active browser profile id when profileMode === 'shared'. */
+  /** The Control Center browser's environment. Conversations never inherit it. */
   activeProfileId: 'default',
   /** Saved browser profiles (each backed by an isolated Electron partition). */
   profiles: DEFAULT_PROFILES,
@@ -166,11 +163,6 @@ function normalizeAppearance(value, fallback = 'system') {
   return APPEARANCE_MODES.has(next) ? next : fallback;
 }
 
-function normalizeProfileMode(value, fallback = 'shared') {
-  const next = String(value || '').trim().toLowerCase();
-  return PROFILE_MODES.has(next) ? next : fallback;
-}
-
 function normalizeMediaPermissions(input) {
   const source = input && typeof input === 'object' ? input : {};
   return {
@@ -256,7 +248,6 @@ function normalizePreferences(input, legacyEvaluate) {
     linkOpenInstructAgent: normalizeBoolean(source.linkOpenInstructAgent, DEFAULT_PREFERENCES.linkOpenInstructAgent),
     linkOpenBlockExternal: normalizeBoolean(source.linkOpenBlockExternal, DEFAULT_PREFERENCES.linkOpenBlockExternal),
     mediaPermissions: normalizeMediaPermissions(source.mediaPermissions),
-    profileMode: normalizeProfileMode(source.profileMode, DEFAULT_PREFERENCES.profileMode),
     activeProfileId,
     profiles,
     requireBiometricForPasswords: normalizeBoolean(source.requireBiometricForPasswords, DEFAULT_PREFERENCES.requireBiometricForPasswords),
@@ -276,11 +267,11 @@ function normalizePreferences(input, legacyEvaluate) {
 
 function createBrowserProfile(name, db = getStudioDatabase()) {
   const cleanName = String(name || '').trim().slice(0, 48);
-  if (!cleanName) throw new Error('请输入配置文件名称');
+  if (!cleanName) throw new Error('请输入浏览器环境名称');
   const current = getBrowserPreferences(db);
-  if (current.profiles.length >= 13) throw new Error('最多支持 12 个自定义配置文件');
+  if (current.profiles.length >= 13) throw new Error('最多支持 12 个自定义浏览器环境');
   if (current.profiles.some((item) => item.name.toLowerCase() === cleanName.toLowerCase())) {
-    throw new Error('已存在同名配置文件');
+    throw new Error('已存在同名浏览器环境');
   }
   const id = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const profile = {
@@ -298,10 +289,10 @@ function createBrowserProfile(name, db = getStudioDatabase()) {
 
 function removeBrowserProfile(profileId, db = getStudioDatabase()) {
   const id = normalizeProfileId(profileId);
-  if (!id || id === 'default') throw new Error('默认配置文件不可删除');
+  if (!id || id === 'default') throw new Error('默认浏览器环境不可删除');
   const current = getBrowserPreferences(db);
   const removed = current.profiles.find((item) => item.id === id);
-  if (!removed) throw new Error('找不到该配置文件');
+  if (!removed) throw new Error('找不到该浏览器环境');
   const remaining = current.profiles.filter((item) => item.id !== id);
   const nextActive = current.activeProfileId === id ? 'default' : current.activeProfileId;
   const next = setBrowserPreferences({

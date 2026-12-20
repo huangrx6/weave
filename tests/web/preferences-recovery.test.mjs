@@ -53,7 +53,7 @@ test('preferences validate every field and repair malformed storage once', () =>
       backgroundBlur: 500,
       backgroundSurfaceOpacity: false,
       backgroundInsideVisibility: 'lots',
-      shortcuts: { toggleSidebar: 'not-a-shortcut' },
+      shortcuts: { toggleLeftSidebar: 'not-a-shortcut' },
       unknown: 'drop',
     }),
   });
@@ -119,7 +119,7 @@ test('saving preferences writes the same canonical object loaded next time', () 
   assert.equal(saved.gitDiffLayout, 'unified');
   assert.equal(saved.gitDiffWrap, true);
   assert.equal(saved.fontSize, 20);
-  assert.equal(saved.shortcuts.togglePanel, 'Mod+Alt+J');
+  assert.equal(saved.shortcuts.toggleToolWindow, 'Mod+Alt+J');
   assert.deepEqual(loadPreferences(storage), saved);
   assert.equal(storage.writes.length, 1);
 });

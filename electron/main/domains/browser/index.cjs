@@ -28,6 +28,14 @@ module.exports = defineLazyFacade({
     'getBrowserPreferences',
     'isBrowserAgentControlEnabled',
   ]],
+  [() => require('./service/environments.cjs'), [
+    'mayAttachBrowserGuest',
+    'visibleGrant',
+    'revokeEnvironment',
+  ]],
+  [() => require('./service/session.cjs'), [
+    'clearConversationStorage',
+  ]],
   [() => require('./local-html.cjs'), [
     'isAllowedLocalHtmlUrl',
   ]],
@@ -36,6 +44,7 @@ module.exports = defineLazyFacade({
   ]],
   [() => require('./service/tabs.cjs'), [
     'adoptBrowserTabs',
+    'captureAgentPreview',
     'unregisterBrowserTab',
   ]],
 ]);

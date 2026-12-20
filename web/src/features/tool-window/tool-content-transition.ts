@@ -23,6 +23,7 @@ export function createToolStateReceiver(commit: (state: ToolWindowState) => void
     const after = activeGroup(next);
     const sameSurface = current?.visible && next.visible && !next.browserStage
       && current.detached === next.detached && !current.closing && !next.closing
+      && current.hostMode === next.hostMode
       && current.detachedTitleBar === next.detachedTitleBar
       && before && after && before.mountId === after.mountId;
     current = next;

@@ -1,7 +1,5 @@
 import type { AgentTabStateProjection, AgentTabStatusKind, ToolTab } from '../../types/tool-window';
 
-export const TOOL_SIDEBAR_PINNED_STORAGE_KEY = 'studio.tool-window.sidebar.pinned';
-
 export type SidebarAiTone = 'running' | 'needs_you' | 'error' | 'paused' | 'done' | 'interrupted';
 
 export type SidebarAiStatus = {
@@ -45,24 +43,6 @@ const AI_STATE_PRIORITY: Record<SidebarAiTone, number> = {
   done: 2,
   interrupted: 1,
 };
-
-export function loadSidebarPinned(storage: Pick<Storage, 'getItem'> | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined): boolean {
-  try {
-    const raw = storage?.getItem(TOOL_SIDEBAR_PINNED_STORAGE_KEY);
-    if (raw === 'false') return false;
-    return true;
-  } catch {
-    return true;
-  }
-}
-
-export function saveSidebarPinned(pinned: boolean, storage: Pick<Storage, 'setItem'> | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined): void {
-  try {
-    storage?.setItem(TOOL_SIDEBAR_PINNED_STORAGE_KEY, String(pinned));
-  } catch {
-    // Ignore storage quota or private mode restrictions.
-  }
-}
 
 export function compactAgentStatusLabel(status?: AgentTabStateProjection, interrupted = false): { tone: SidebarAiTone; text: string } | undefined {
   if (status && status.state !== 'idle') {

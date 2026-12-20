@@ -9,6 +9,11 @@
  * 渲染进程需自行按 sessionId / requestId 过滤。本文件只声明类型，不产生运行时代码。
  */
 
+export type ApplicationState = {
+  tabs: string[];
+  windows: string[];
+  floatingTabs: { id: string; tabId: string; title: string; active: boolean }[];
+};
 export type SecretUsage = { kind: 'provider' | 'env' | 'headers'; id: string; field: string };
 export type CredentialMigrationPreview = {
   revision: string;
@@ -344,6 +349,7 @@ export type PluginMarketItem = {
   category: string;
   icon: string;
   iconDataUrl?: string;
+  artworkDataUrl?: string;
   media?: {
     art?: { dark: string; light: string };
     image?: { dark: string; light: string };
@@ -581,7 +587,6 @@ type BrowserPreferences = {
   linkOpenInstructAgent?: boolean;
   linkOpenBlockExternal?: boolean;
   mediaPermissions?: BrowserMediaPermissions;
-  profileMode?: 'shared' | 'workspace' | string;
   activeProfileId?: string;
   profiles?: BrowserProfile[];
   requireBiometricForPasswords?: boolean;
@@ -672,6 +677,11 @@ declare global {
       hideToolWindow(options?: { overlayOnly?: boolean }): Promise<void>;
       toggleToolWindow(): Promise<void>;
       setToolWindowShortcuts(shortcuts: Record<string, string>): Promise<void>;
+      setToolWindowHostMode?(mode: import('./tool-window').ToolWindowHostMode): Promise<void>;
+      toolWindowState?(): Promise<import('./tool-window').ToolWindowState>;
+      toolWindowCommand?(command: import('./tool-window').ToolWindowCommand): Promise<void>;
+      popupToolMenu?(payload: { x?: number; y?: number; items: import('./tool-window').ToolWindowNativeMenuItem[] }): Promise<{ clickedId: string | null }>;
+      onToolWindowState?(listener: (state: import('./tool-window').ToolWindowState) => void): () => void;
       toolWindowVisible(): Promise<boolean>;
       onToolWindowVisibility(listener: (visible: boolean, overlayVisible: boolean) => void): () => void;
       floatingWorkspaceSettings(): Promise<import('./tool-window').FloatingWorkspacePreferences>;
@@ -738,6 +748,7 @@ declare global {
       onNotificationNavigate?(
         listener: (route: import('./notifications').NotificationRoute) => void,
       ): () => void;
+      agentBrowserPreview(ownerKey: string, id: string): Promise<string | null>;
       setToolWindowContext(context: import('./tool-window').ToolWindowContext): Promise<void>;
       openToolWindow(request?: import('./tool-window').ToolWindowRequest): Promise<void>;
       onToolWindowAction(listener: (action: import('./tool-window').ToolWindowAction & { ownerKey: string }) => void): () => void;
@@ -1160,8 +1171,7 @@ declare global {
       browserDownloadOpen(id: string): Promise<{ ok: boolean }>;
       browserDownloadsFolder(): Promise<{ ok: boolean; path?: string }>;
       /** 清除内嵌浏览器 Cookie、缓存与站点存储（不删下载文件）。 */
-      browserClearData(payload?: { profileId?: string; partition?: string }): Promise<{ ok: boolean }>;
-      browserPreparePartition?(payload?: { profileId?: string; partition?: string }): Promise<{ ok: boolean; partition: string }>;
+      browserClearData(payload?: { id?: string; profileId?: string; partition?: string }): Promise<{ ok: boolean }>;
       browserProfileCreate?(payload: { name: string }): Promise<{ ok: boolean; profile?: BrowserProfile; preferences?: BrowserPreferences }>;
       browserProfileRemove?(payload: { id: string }): Promise<{ ok: boolean; preferences?: BrowserPreferences }>;
       browserCookiesStats?(payload?: { profileId?: string; partition?: string }): Promise<{ ok: boolean; partition?: string; count: number; domains: Array<{ domain: string; count: number }> }>;
@@ -1175,6 +1185,13 @@ declare global {
         loading: boolean;
         webContentsId: number | null;
       }> }>;
+      browserEnvironment(payload: {
+        id: string; profileId?: string; webContentsId?: number; origin?: string;
+      }): Promise<{
+        mode: 'thread' | 'temporary' | 'personal'; partition: string; ticket: string;
+        profileId?: string; name?: string; origin?: string;
+      }>;
+      browserBindEnvironment(payload: { id: string; ticket: string; webContentsId: number }): Promise<boolean>;
       browserTabRegister(payload: {
         id?: string;
         webContentsId: number;
@@ -1505,7 +1522,7 @@ declare global {
       /** 把消息正文与内联图片一起写入剪贴板：text 给纯文本输入框，html 保留图片。 */
       copyRichText(payload: { text: string; html: string }): Promise<{ ok: boolean }>;
       /** 打开系统目录选择器，返回所选工作区路径。 */
-      chooseWorkspace(): Promise<string | undefined>;
+      chooseWorkspace(file?: File): Promise<string | undefined>;
 
       // ---- 模型 ----
       /** 读取模型目录、启用列表与当前选择。 */
@@ -1526,7 +1543,7 @@ declare global {
       /** 读取请求事件筛选下拉选项（模型、会话、项目）。 */
       usageRequestEventFilters(payload?: { workspace?: string; conversationQuery?: string }): Promise<RequestEventFilterOptions>;
       /** 读取某轮回答关联的所有模型请求事件。 */
-      usageTurnRequests(payload: { conversationId: string; boardEventId?: string; taskIds?: string[]; fromAt?: number; toAt?: number }): Promise<TurnRequestsResponse>;
+      usageTurnRequests(payload: { conversationId?: string; boardEventId?: string; taskIds?: string[]; fromAt?: number; toAt?: number }): Promise<TurnRequestsResponse>;
       /** 读取当前会话的累计统计与实时吞吐摘要。 */
       usageSessionMetrics(payload: { conversationId: string }): Promise<import('./usage-types').ConversationMetricsSummary>;
       /** 按新配置单价重算指定模型的历史请求事件费用。 */
@@ -1772,6 +1789,7 @@ declare global {
       disposePluginInstall(token: string): Promise<{ ok: boolean }>;
       uninstallPlugin(payload: { id: string; cwd?: string; keepOverrides?: boolean }): Promise<{ id: string; removed: unknown; settings: SettingsSnapshot }>;
       setPluginEnabled(payload: { id: string; enabled: boolean; cwd?: string }): Promise<{ plugin: StudioPluginSummary; settings: SettingsSnapshot }>;
+      pluginArtwork(id: string): Promise<string>;
       listPlugins(): Promise<StudioPluginSummary[]>;
       pluginMarket(payload?: { query?: string; category?: string; sourceId?: string; refresh?: boolean; localOnly?: boolean; cachedOnly?: boolean }): Promise<PluginMarketSnapshot>;
       pluginSources(): Promise<PluginMarketSource[]>;
@@ -1847,6 +1865,13 @@ declare global {
       /** 信任或撤销一个项目扩展。 */
       setExtensionTrusted(payload: { id: string; trusted: boolean; cwd?: string }): Promise<ExtensionMutationResult>;
       /** 读取 JSON-safe 的声明式 UI contribution 快照。 */
+      publishControls(state: import('../../menubar/scripts/controls.mjs').ControlState): void;
+      onControlAction(listener: (action: import('../../menubar/scripts/controls.mjs').ControlAction) => void): () => void;
+      applicationCommand(action: 'focus', tabId: string): Promise<ApplicationState>;
+      applicationCommand(action: 'sync' | 'window' | 'tab' | 'close', id?: string, options?: { itemId?: string; title?: string; newTab?: boolean }): Promise<ApplicationState>;
+      applicationCommand(action: 'anchor', id: string, rect?: { x: number; y: number; width: number; height: number }): Promise<void>;
+      onApplications(listener: (state: ApplicationState) => void): () => void;
+      onApplicationReference(listener: (reference: { id: string; text: string }) => void): () => void;
       extensionsUi(cwd?: string): Promise<ExtensionUiSnapshot>;
       /** 打开一个有引用计数和生命周期清理保证的实时扩展数据视图。 */
       openExtensionDataView(payload: ExtensionDataViewOpenRequest): Promise<ExtensionDataViewOpenResult>;
@@ -1860,7 +1885,7 @@ declare global {
         method: string;
         params?: unknown;
       }): Promise<unknown>;
-      onExtensionPanelRequested(listener: (event: { sessionId?: string; ownerKey?: string; panelId: string }) => void): () => void;
+      onExtensionPanelRequested(listener: (event: { fromTool?: boolean; sessionId?: string; ownerKey?: string; panelId: string }) => void): () => void;
       /** 执行扩展命令；命令内声明的 UI 动作仍由白名单校验。 */
       runExtensionCommand(payload: {
         commandId: string;

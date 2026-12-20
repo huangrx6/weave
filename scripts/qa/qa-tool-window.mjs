@@ -1,264 +1,120 @@
-/** Open, move, and reattach the entire floating workspace in real Electron. Build first. */
+/** Exercise the actual WebContentsView and the React dock in an isolated Electron profile. */
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { launchTestDesktop } from './fixtures/isolated-desktop.mjs';
-import { hideToolPanel, openToolPanel } from './fixtures/tool-panel.mjs';
+import { resizeToolHost } from './fixtures/tool-panel.mjs';
 
-const output = fileURLToPath(new URL('../../.qa/tool-window/', import.meta.url));
-await mkdir(output, { recursive: true });
-const fixture = await realpath(await mkdtemp(path.join(tmpdir(), 'pi-tool-window-qa-')));
-const profile = path.join(fixture, 'profile');
-const screenshot = (page, name) => page.screenshot({ path: path.join(output, name), animations: 'disabled', scale: 'css' });
-async function openSettings(page) {
-  await page.locator('.spatial-shell').waitFor();
-  await page.keyboard.press('ControlOrMeta+Backslash');
-  await page.locator('.spatial-drawer-links').getByRole('button', { name: '系统设置', exact: true }).click();
-}
-const floatingSettings = page => page.locator('.settings-nav-row').filter({ hasText: '工具面板' });
-let app;
+const root = fileURLToPath(new URL('../../.qa/', import.meta.url));
+await mkdir(root, { recursive: true });
+const dir = await mkdtemp(root + 'workbench-');
+let app, page;
 try {
-  const workspace = path.join(fixture, 'workspace');
-  await mkdir(workspace);
-  const terminalDirectory = path.join(workspace, 'terminal-start');
-  await mkdir(terminalDirectory);
-  const desktop = await launchTestDesktop(workspace, profile, 1100, 760);
-  app = desktop.app;
-  const main = desktop.page;
-  // The restart case needs a fresh owner, independent of the original browser and terminal tabs.
-  await main.evaluate(() => window.piApi.floatingWorkspaceSetSettings({ quitPolicy: 'keep', scopeMode: 'per-session' }));
-  await openSettings(main);
-  await floatingSettings(main).click();
-  await main.getByRole('group', { name: '默认窗口方式' }).getByRole('button', { name: '主窗口内', pressed: true }).waitFor();
-  assert.equal(await main.locator('.fw-shortcut-chip').count(), 4);
-  assert.equal(await main.getByText('主窗口内默认尺寸', { exact: true }).count(), 0);
-  await main.getByText('记住独立窗口位置与尺寸', { exact: true }).waitFor();
-  await screenshot(main, '01-default-settings.png');
-  await main.locator('.fw-shortcut-btn').click();
-  const binding = main.locator('[data-shortcut-id="openTerminal"]');
-  await binding.click();
-  await main.keyboard.press('ControlOrMeta+Shift+U');
-  await main.locator('[data-shortcut-id="openTerminal"].is-custom').waitFor();
-  assert.equal(await main.evaluate(() => window.piApi.toolWindowVisible()), false);
-  await main.keyboard.press('ControlOrMeta+Alt+Backslash');
-  await main.waitForFunction(() => window.piApi.toolWindowVisible());
-  await main.evaluate(() => window.piApi.hideToolWindow());
-  await floatingSettings(main).click();
-  assert.match(await main.locator('.fw-shortcut-chip').filter({ hasText: '打开终端' }).innerText(), /U/);
-  const cwdInput = main.getByRole('textbox', { name: '默认终端目录' });
-  await cwdInput.fill('relative/path');
-  await cwdInput.press('Enter');
-  await main.getByText(/请输入以 ~ 开头的主目录路径或绝对路径/).waitFor();
-  assert.equal(await cwdInput.inputValue(), 'relative/path');
-  await cwdInput.fill(terminalDirectory);
-  await cwdInput.press('Enter');
-  await main.getByRole('button', { name: '始终默认目录', exact: true }).click();
-  await main.waitForFunction(async directory => {
-    const prefs = await window.piApi.floatingWorkspaceSettings();
-    return prefs.defaultTerminalCwd === directory && prefs.terminalCwdPolicy === 'always-default';
-  }, terminalDirectory);
-  await screenshot(main, '05-tool-defaults.png');
-  await main.getByRole('button', { name: '打开终端设置', exact: true }).click();
-  await main.getByRole('heading', { name: '终端', exact: true }).waitFor();
-  await floatingSettings(main).click();
-  await main.getByRole('button', { name: '打开浏览器设置', exact: true }).click();
-  await main.getByRole('heading', { name: '浏览器', exact: true }).waitFor();
-  await main.keyboard.press('Escape');
-  await main.locator('.settings-overlay').waitFor({ state: 'detached' });
-
-  // The project gallery has no thread status bar. Use the registered toggle shortcut.
-  const tools = await openToolPanel(app, main, () => main.keyboard.press('ControlOrMeta+Alt+Backslash'));
-  await tools.getByRole('button', { name: /^新终端/ }).waitFor();
-  await tools.locator('.tool-sidebar').waitFor();
-  assert.equal(await tools.locator('.tool-window-controls button').count(), 2);
-  await screenshot(tools, '02-tool-picker.png');
-  await tools.getByRole('button', { name: /^新终端/ }).click();
-  await tools.locator('.terminal-panel').waitFor();
-  const getTerminals = () => app.evaluate(({ app }) => {
-    const require = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
-    return require('./electron/main/domains/terminal/ipc.cjs').listRunningLocalTerminals().map(({ id, pid, cwd }) => ({ id, pid, cwd }));
-  });
-  const deadline = Date.now() + 10_000;
-  let terminals = await getTerminals();
-  while (terminals.length === 0 && Date.now() < deadline) {
-    await delay(100);
-    terminals = await getTerminals();
-  }
-  assert.equal(terminals.length, 1);
-  assert.ok(terminals[0].pid);
-  assert.equal(terminals[0].cwd, terminalDirectory);
-  await screenshot(tools, '03-terminal.png');
-
-  await tools.getByRole('button', { name: '新建工具标签页', exact: true }).click();
-  await tools.getByRole('menuitem', { name: '新浏览器标签页', exact: true }).click();
-  const guest = tools.locator('webview');
-  await guest.waitFor();
-  await tools.waitForFunction(() => {
-    try { return document.querySelector('webview')?.getURL() === 'about:blank'; } catch { return false; }
-  });
-  await tools.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '浏览器地址');
-  assert.equal(await tools.getByRole('textbox', { name: '浏览器地址' }).inputValue(), '');
-  const getGuestId = () => guest.evaluate(view => view.getWebContentsId());
-  const guestId = await getGuestId();
-  await tools.emulateMedia({ reducedMotion: 'no-preference' });
-  await tools.evaluate(() => {
-    window.toolTransitions = [];
-    document.addEventListener('animationstart', event => {
-      if (event.animationName === 'tool-content-enter') window.toolTransitions.push(event.pseudoElement);
-    });
-  });
-  const switchTab = async (action, target, animated = true) => {
-    await tools.waitForFunction(() => !document.querySelector(':active-view-transition'));
-    await tools.evaluate(() => { window.toolTransitions.length = 0; });
-    await action();
-    await target.waitFor({ state: 'visible' });
-    await tools.waitForFunction(() => !document.querySelector(':active-view-transition'));
-    assert.deepEqual(await tools.evaluate(() => window.toolTransitions),
-      animated ? ['::view-transition-new(tool-content)'] : []);
+  const cwd = dir + '/demo';
+  await mkdir(cwd);
+  ({ app, page } = await launchTestDesktop(cwd, dir + '/profile', 1320, 820));
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const button = name => page.getByRole('button', { name, exact: true });
+  const go = async name => {
+    await button('切换空间').click();
+    await page.getByRole('menuitemradio', { name, exact: true }).click();
   };
-  const terminal = tools.locator('.terminal-panel');
-  const rail = label => () => tools.locator('.tool-rail-btn').filter({ hasText: label }).click();
-  await switchTab(() => tools.keyboard.press('ControlOrMeta+Shift+U'), terminal);
-  await switchTab(rail('浏览器'), guest);
-  await switchTab(rail('终端'), terminal);
-  await switchTab(rail('浏览器'), guest);
-  assert.equal(await tools.locator('.spatial-header').count(), 0);
-  await tools.evaluate(() => {
-    const frame = document.querySelector('.tool-window-frame');
-    const body = document.querySelector('.tool-stage-body');
-    window.panelFades = [];
-    window.panelSizes = [];
-    frame.addEventListener('transitionrun', event => {
-      if (event.target === frame && event.propertyName === 'opacity') window.panelFades.push(frame.hasAttribute('data-open'));
-    });
-    window.panelResize = new ResizeObserver(() => window.panelSizes.push([body.clientWidth, body.clientHeight]));
-    window.panelResize.observe(body);
+  const native = value => page.waitForFunction(async next => await window.piApi.toolWindowVisible() === next, value, { timeout: 6000 });
+  const escape = () => page.keyboard.press('Escape');
+  await page.locator('.spatial-shell').waitFor();
+  await page.evaluate(() => window.piApi.floatingWorkspaceSetSettings({ quitPolicy: 'keep' }));
+  await go('项目空间');
+  await page.locator('.project-desk').waitFor();
+  assert.equal(await button('展开右侧面板').count(), 0);
+  await go('临时对话');
+  await page.locator('.temporary-question').waitFor();
+  const center = async name => button(name).evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return rect.y + rect.height / 2;
   });
-  await hideToolPanel(main, tools);
-  await main.evaluate(() => window.piApi.toggleToolWindow());
-  await tools.waitForFunction(() => {
-    const frame = document.querySelector('.tool-window-frame[data-open]');
-    return frame && getComputedStyle(frame).opacity === '1';
-  });
-  const { fades, sizes } = await tools.evaluate(() => {
-    window.panelResize.disconnect();
-    return { fades: window.panelFades, sizes: window.panelSizes };
-  });
-  assert.deepEqual(fades, [false, true]);
-  assert.equal(sizes.length, 1, 'the content keeps the same layout throughout both fades');
-  assert.equal(await getGuestId(), guestId);
-  assert.deepEqual(await getTerminals(), terminals);
-  console.log('Panel fades out and back in at a fixed content size', sizes[0]);
-  await tools.emulateMedia({ reducedMotion: 'reduce' });
-  await hideToolPanel(main, tools);
-  await main.evaluate(() => window.piApi.toggleToolWindow());
-  await tools.locator('.tool-window-frame[data-open]').waitFor();
-  assert.deepEqual(await tools.evaluate(() => window.panelFades), fades, 'reduced motion skips both fades');
-  await tools.emulateMedia({ reducedMotion: 'no-preference' });
-  const detach = tools.getByRole('button', { name: '弹出为独立窗口', exact: true });
-  const reattach = tools.getByRole('button', { name: '移回主窗口', exact: true });
-  await detach.click();
-  await reattach.waitFor();
-  const detachedId = await app.evaluate(({ BaseWindow, BrowserWindow }, mainUrl) => {
-    const getTools = win => win?.contentView.children.find(view => view.webContents?.getURL().endsWith('/tools.html'));
-    const main = BrowserWindow.getAllWindows().find(win => win.webContents?.getURL() === mainUrl);
-    const detached = BaseWindow.getAllWindows().find(win => win !== main && getTools(win));
-    if (!detached || getTools(main) || detached.getParentWindow() || detached.isAlwaysOnTop()) return null;
-    if (process.platform === 'darwin') {
-      if (detached.getBounds().height !== detached.getContentBounds().height) throw new Error('Duplicate native title bar');
-      if (detached.getWindowButtonPosition()?.y !== main.getWindowButtonPosition()?.y) throw new Error('Misaligned traffic lights');
-    }
-    detached.setContentSize(720, 480);
-    return detached.id;
-  }, main.url());
-  assert.ok(detachedId, 'the original tools view belongs to an independent native window');
-  await tools.waitForFunction(() => window.innerWidth === 720 && window.innerHeight === 480);
-  await switchTab(rail('终端'), terminal);
-  await switchTab(rail('浏览器'), guest);
-  await tools.emulateMedia({ reducedMotion: 'reduce' });
-  await switchTab(rail('终端'), terminal, false);
-  await switchTab(rail('浏览器'), guest, false);
-  await tools.emulateMedia({ reducedMotion: 'no-preference' });
-  await screenshot(tools, '04-detached-browser.png');
-  if (process.platform === 'darwin') {
-    const brand = tools.locator('.spatial-header .spatial-brand');
-    assert.equal(await brand.innerText(), 'eave');
-    const bounds = await brand.boundingBox();
-    const header = await tools.locator('.spatial-header').boundingBox();
-    assert.ok(bounds.x > 0 && bounds.y >= header.y && bounds.y + bounds.height <= header.y + header.height);
-    assert.equal(await tools.locator('.tool-sidebar').evaluate(nav => innerHeight - nav.getBoundingClientRect().bottom), 6);
-  }
-
-  await openSettings(main);
-  await main.locator('.settings-overlay').waitFor();
-  assert.equal(await main.evaluate(() => window.piApi.toolWindowVisible()), true);
-  await main.keyboard.press('Escape');
-  await main.locator('.settings-overlay').waitFor({ state: 'detached' });
-  const mainWindow = await app.browserWindow(main);
-  try {
-    await mainWindow.evaluate(window => new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('Main window failed to minimize')), 5_000);
-      window.once('minimize', () => { clearTimeout(timeout); resolve(); });
-      window.minimize();
-    }));
-    await reattach.waitFor();
-    assert.equal(await tools.evaluate(async () => (await window.toolWindowApi.state()).visible), true);
-  } finally {
-    await mainWindow.evaluate(window => window.restore());
-    await mainWindow.dispose();
-  }
-
-  await app.evaluate(({ BaseWindow }, id) => BaseWindow.fromId(id).close(), detachedId);
-  await main.waitForFunction(async () => !await window.piApi.toolWindowVisible());
-  await main.keyboard.press('ControlOrMeta+Alt+Backslash');
-  await reattach.waitFor();
-  assert.equal(await getGuestId(), guestId);
-  await reattach.click();
-  assert.equal(await openToolPanel(app, main), tools);
-  await detach.waitFor();
-  assert.equal(await tools.locator('.spatial-header').count(), 0);
-  assert.equal(await getGuestId(), guestId);
-  assert.deepEqual(await getTerminals(), terminals);
-  console.log('Detached window remains available during main-window settings and minimize. Resize, close/reopen, and reattach preserve the browser guest and PTY.');
-
-  await openSettings(main);
-  await floatingSettings(main).click();
-  await main.getByRole('group', { name: '默认窗口方式' }).getByRole('button', { name: '独立窗口' }).click();
-  await main.getByRole('group', { name: '没有标签页时打开' }).getByRole('button', { name: '浏览器' }).click();
-  await main.waitForFunction(async () => {
-    const prefs = await window.piApi.floatingWorkspaceSettings();
-    return prefs.defaultWindowMode === 'detached' && prefs.emptyPanelAction === 'browser';
-  });
-  await app.close();
-  app = undefined;
-
-  const restarted = await launchTestDesktop(workspace, profile, 1100, 760);
-  app = restarted.app;
-  await restarted.page.locator('.spatial-shell').waitFor();
-  const emptyWorkspace = path.join(workspace, 'empty-project');
-  await mkdir(emptyWorkspace);
-  const restored = await restarted.page.evaluate(async context => {
-    await window.piApi.setToolWindowContext(context);
-    await window.piApi.openToolWindow();
-    return window.piApi.floatingWorkspaceSettings();
-  }, { key: `draft:${emptyWorkspace}`, title: '空工作区', cwd: emptyWorkspace });
-  assert.equal(restored.defaultWindowMode, 'detached');
-  assert.equal(restored.emptyPanelAction, 'browser');
-  const toolsPage = () => restarted.page.context().pages().find(page => page.url().endsWith('/tools.html'));
-  const pageDeadline = Date.now() + 10_000;
-  while (!toolsPage() && Date.now() < pageDeadline) await delay(100);
-  const reopened = toolsPage();
-  assert.ok(reopened, 'the default opens the tools even with no existing tabs');
-  await reopened.getByRole('button', { name: '移回主窗口', exact: true }).waitFor();
-  await reopened.locator('webview').waitFor();
-  await reopened.waitForFunction(() => window.innerWidth === 720 && window.innerHeight === 480);
-  await restarted.page.evaluate(() => window.piApi.openToolWindow());
-  assert.equal(await restarted.page.evaluate(() => window.piApi.toolWindowVisible()), true);
-  console.log('Window mode, window size, and the Browser empty-workspace default survive restart.');
+  assert.ok(Math.abs(await center('临时聊天添加图片') - await center('发送临时消息')) < 2);
+  const width = () => page.locator('.spatial-workspace').evaluate(el => el.clientWidth);
+  const startWidth = await width();
+  await button('展开右侧面板').click();
+  await page.locator('.rw-start').waitFor();
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  assert.ok(await width() < startWidth);
+  const search = page.getByRole('textbox', { name: '搜索工具或输入网址' });
+  await search.fill('terminal');
+  assert.equal(await page.locator('.rw-start-card').count(), 1);
+  await escape();
+  await page.locator('.rw-start').waitFor({state:'detached'});
+  assert.equal(await width(), startWidth);
+  await page.keyboard.press('ControlOrMeta+Backslash');
+  await page.locator('.rw-start').getByText('新终端', { exact: true }).click();
+  await native(true);
+  await page.locator('.rw-tab.is-active').filter({ hasText: '终端' }).waitFor();
+  const first = await page.evaluate(async () => (await window.piApi.toolWindowState()).groups.flatMap(g => g.tabs)[0].id);
+  await page.locator('.spatial-inbox-btn').click();
+  await page.locator('.needs-you-dialog[open]').waitFor();
+  await native(false);
+  await page.waitForTimeout(350);
+  assert.equal(await page.evaluate(() => window.piApi.toolWindowVisible()), false);
+  await escape();
+  await native(true);
+  await page.locator('.rw-tab-add').click();
+  await native(false);
+  await escape();
+  await native(true);
+  await page.locator('.rw-tab-add').click();
+  await page.locator('.rw-start').getByText('浏览器', { exact:true }).click();
+  await native(true);
+  await page.waitForFunction(() => document.querySelectorAll('.rw-tab').length === 2);
+  await page.locator('.rw-tab-hit').first().click();
+  await button('铺满主区').click();
+  await page.locator('.rw-frame[data-mode=detail]').waitFor();
+  await button('退出全屏视图').click();
+  await resizeToolHost(app, page, 940, 740);
+  await page.locator('.rw-tabbar .is-source').click();
+  await native(false);
+  await resizeToolHost(app, page, 1320, 820);
+  await page.locator('.rw-frame[data-mode=split]').waitFor();
+  await native(true);
+  await page.locator('.rw-actions [aria-label="收起右侧面板"]').click();
+  await native(false);
+  await button('展开右侧面板').click();
+  await native(true);
+  assert.equal(await page.evaluate(async () => (await window.piApi.toolWindowState()).groups.some(g => g.active === g.tabs[0]?.id && g.tabs.length === 2)), true);
+  await go('系统设置');
+  await native(false);
+  const settings = page.locator('.spatial-settings-nav');
+  await settings.getByText('控制中心', {exact: true}).click();
+  await page.getByText('对话标签页作用域', {exact: true}).waitFor();
+  assert.equal(await page.getByText('右侧工作区快捷键', {exact: true}).count(), 0);
+  const directory = page.getByLabel('默认终端目录', {exact: true});
+  assert.equal(await directory.count(), 0);
+  await settings.getByText('终端', {exact: true}).click();
+  await directory.waitFor();
+  assert.equal(await button('展开右侧面板').count(), 0);
+  await go('能力中心');
+  await button('技能管理').click();
+  await button('添加技能源').click();
+  const source = page.locator('.skill-source-form input[aria-label="位置"]');
+  await source.fill('https://example.invalid/demo');
+  await button('扩展管理').click();
+  await page.locator('dialog[open] .confirm-cancel').click();
+  assert.equal(await source.inputValue(), 'https://example.invalid/demo');
+  await button('扩展管理').click();
+  await page.locator('dialog[open] .confirm-accept').click();
+  await source.waitFor({state:'detached'});
+  await go('临时对话');
+  await native(true);
+  await page.locator('.rw-tab.is-active .rw-tab-close').click();
+  await page.locator('dialog[open] .confirm-cancel').click();
+  await native(true);
+  assert.equal(await page.evaluate(async id => (await window.piApi.toolWindowState()).groups.some(g => g.tabs.some(t => t.id === id)), first), true);
+  assert.deepEqual(errors, []);
+  console.log('Workbench navigation, native visibility, resize, draft and close guards passed.');
+} catch (error) {
+  console.error(await page?.evaluate(() => [document.body.innerText.slice(0,550), document.querySelector('.rw-frame')?.dataset.mode, Array.from(document.querySelectorAll('dialog[open]'), d => d.className)]).catch(() => null));
+  throw error;
 } finally {
-  await app?.close();
-  await rm(fixture, { recursive: true, force: true });
+  await app?.close().catch(() => {});
+  await rm(dir, { recursive: true, force: true });
 }

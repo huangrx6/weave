@@ -457,6 +457,9 @@ async function sendBrowserCdp(tabId, method, params = {}) {
     throw error;
   }
   const entry = resolveBrowserTab(tabId);
+  if (require('./environments.cjs').isRestrictedGuest(entry.webContentsId)) {
+    throw new Error('单站授权期间不可使用完整 CDP');
+  }
   assertBrowserCdpAllowed(entry.url);
   const contents = getTabWebContents(entry);
   if (!contents) throw new Error('标签尚未就绪（缺少 webContentsId）');

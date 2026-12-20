@@ -1,30 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  TOOL_SIDEBAR_PINNED_STORAGE_KEY,
   compactAgentStatusLabel,
-  loadSidebarPinned,
   partitionSidebarItems,
-  saveSidebarPinned,
 } from '../../web/src/features/tool-window/tool-sidebar-model.ts';
-
-function memoryStorage(initial = {}) {
-  const map = new Map(Object.entries(initial));
-  return {
-    getItem: (key) => (map.has(key) ? map.get(key) : null),
-    setItem: (key, value) => { map.set(key, String(value)); },
-  };
-}
-
-test('sidebar pin preference defaults to expanded (true) and persists manual toggle', () => {
-  const storage = memoryStorage();
-  assert.equal(loadSidebarPinned(storage), true);
-  saveSidebarPinned(false, storage);
-  assert.equal(storage.getItem(TOOL_SIDEBAR_PINNED_STORAGE_KEY), 'false');
-  assert.equal(loadSidebarPinned(storage), false);
-  saveSidebarPinned(true, storage);
-  assert.equal(loadSidebarPinned(storage), true);
-});
 
 test('partitionSidebarItems groups browser tabs into one rail entry and keeps non-browser tabs in order', () => {
   const tabs = [

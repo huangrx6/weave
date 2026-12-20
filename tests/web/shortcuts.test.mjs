@@ -98,19 +98,32 @@ test('splits a combo into per-key labels for keycaps', () => {
   assert.deepEqual(formatShortcutParts('', true), []);
 });
 
-test('merging stored bindings keeps defaults and drops garbage', () => {
-  const merged = normalizeShortcuts({ toggleSidebar: 'alt+mod+k', unknown: 'Mod+Q', stopGeneration: 'nonsense' });
-  assert.equal(merged.toggleSidebar, 'Mod+Alt+K');
+test('merging stored bindings keeps defaults, drops garbage, and migrates legacy toggleToolWindow default', () => {
+  const merged = normalizeShortcuts({ toggleLeftSidebar: 'alt+mod+k', unknown: 'Mod+Q', toggleSidebar: 'Mod+\\', stopGeneration: 'nonsense' });
+  assert.equal(merged.toggleLeftSidebar, 'Mod+Alt+K');
   assert.equal(merged.stopGeneration, DEFAULT_SHORTCUTS.stopGeneration);
   assert.equal('unknown' in merged, false);
+  assert.equal('toggleSidebar' in merged, false);
   assert.deepEqual(normalizeShortcuts(null), { ...DEFAULT_SHORTCUTS });
+
+  const migrated = normalizeShortcuts({ toggleSidebar: 'Mod+\\', toggleToolWindow: 'Mod+Alt+\\' });
+  assert.equal(migrated.toggleToolWindow, 'Mod+\\');
+  const explicit = normalizeShortcuts({ toggleToolWindow: 'Mod+Alt+\\' });
+  assert.equal(explicit.toggleToolWindow, 'Mod+Alt+\\');
 });
 
 test('detects conflicts against the other actions', () => {
-  assert.equal(shortcutConflict(DEFAULT_SHORTCUTS, 'toggleSidebar', 'Mod+J'), 'togglePanel');
-  assert.equal(shortcutConflict(DEFAULT_SHORTCUTS, 'toggleSidebar', 'Mod+Shift+B'), 'openBrowser');
-  assert.equal(shortcutConflict(DEFAULT_SHORTCUTS, 'togglePanel', 'Mod+J'), undefined);
-  assert.equal(shortcutConflict(DEFAULT_SHORTCUTS, 'togglePanel', 'Mod+Alt+9'), undefined);
+  assert.equal(DEFAULT_SHORTCUTS.toggleLeftSidebar, 'Mod+B');
+  assert.equal(DEFAULT_SHORTCUTS.togglePanel, undefined);
+  assert.equal(normalizeShortcuts({ togglePanel: 'Mod+Alt+J' }).toggleToolWindow, 'Mod+Alt+J');
+  assert.equal(normalizeShortcuts({ togglePanel: 'Mod+B' }).toggleToolWindow, DEFAULT_SHORTCUTS.toggleToolWindow);
+  assert.equal(DEFAULT_SHORTCUTS.toggleToolWindow, 'Mod+\\');
+  assert.equal(shortcutConflict(DEFAULT_SHORTCUTS, 'palette', 'Mod+B'), 'toggleLeftSidebar');
+  assert.equal(shortcutConflict(DEFAULT_SHORTCUTS, 'palette', 'Mod+J'), undefined);
+  assert.equal(shortcutConflict(DEFAULT_SHORTCUTS, 'palette', 'Mod+\\'), 'toggleToolWindow');
+  assert.equal(shortcutConflict(DEFAULT_SHORTCUTS, 'palette', 'Mod+Shift+B'), 'openBrowser');
+  assert.equal(shortcutConflict(DEFAULT_SHORTCUTS, 'toggleToolWindow', 'Mod+J'), undefined);
+  assert.equal(shortcutConflict(DEFAULT_SHORTCUTS, 'toggleToolWindow', 'Mod+Alt+9'), undefined);
 });
 
 test('composition and combinations the grammar cannot represent never become bindings', () => {

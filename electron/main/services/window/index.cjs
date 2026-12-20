@@ -39,8 +39,8 @@ const {
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { themeBackground } = require('../../domains/appearance/index.cjs');
 const { publishMenuBarEvent } = require('../menu-bar/events.cjs');
+const { mayAttachBrowserGuest } = require('../../domains/browser/index.cjs');
 const { installCloseToHide, cancelWindowHide } = require('./close-to-hide.cjs');
-const { isAllowedLocalHtmlUrl } = require('../../domains/browser/index.cjs');
 
 const configuredCspSessions = new WeakMap();
 const trustedWebContents = new WeakSet();
@@ -189,18 +189,17 @@ function installRendererSecurity(contents, rendererUrl) {
   });
   /**
    * Only the tool panel's browser may attach a guest: it must use Studio's own
-   * partition, carry no preload and stay sandboxed with node disabled. Anything
+   * pre-approved, initially blank partition, carry no preload and stay sandboxed with node disabled. Anything
    * else (a future stray <webview> in extension UI, a model-driven URL) is
-   * refused before a guest process starts. Local browser targets are limited
-   * to existing, non-protected .html/.htm files.
+   * refused. Only after the bind IPC can the first real navigation begin.
    */
   contents.on('will-attach-webview', (event, webPreferences, params) => {
     const src = String(params?.src || '');
-    const trusted = webPreferences?.partition === 'persist:pi-browser'
+    const trusted = mayAttachBrowserGuest(contents, webPreferences?.partition)
       && !webPreferences?.preload
       && !params?.preload
       && webPreferences?.nodeIntegration !== true;
-    const allowedSource = /^(https?:|about:blank$)/i.test(src) || isAllowedLocalHtmlUrl(src);
+    const allowedSource = src === 'about:blank';
     if (!trusted || !allowedSource) {
       event.preventDefault();
       return;
@@ -282,7 +281,7 @@ function isFullScreenLikeBounds(win) {
 }
 
 /** macOS 在全屏动画开始时就会改变窗口尺寸，等结束事件才让位会压住红黄绿按钮。 */
-function watchWindowFullscreen(win) {
+function watchWindowFullscreen(win, onChange) {
   let fullscreen = win.isFullScreen();
   let fullscreenBounds = fullscreen ? win.getBounds() : null;
   let leavingFullScreen = false;
@@ -292,7 +291,7 @@ function watchWindowFullscreen(win) {
     if (value === fullscreen) return;
     fullscreen = value;
     fullscreenBounds = value ? win.getBounds() : null;
-    win.webContents.send('pi:window-state', { fullscreen });
+    onChange(fullscreen);
   };
   if (process.platform === 'darwin') {
     win.on('resize', () => {
@@ -369,7 +368,7 @@ function createWindow() {
     if (restored.maximized) win.maximize();
     win.show();
   });
-  watchWindowFullscreen(win);
+  watchWindowFullscreen(win, fullscreen => win.webContents.send('pi:window-state', { fullscreen }));
   // 拖动和缩放会连续触发事件：去抖后再写 SQLite，窗口隐藏或退出时立即落盘。
   let boundsTimer = null;
   const scheduleBoundsSave = () => {
@@ -506,4 +505,4 @@ function watchSystemTheme() {
   syncWindowAppearance();
 }
 
-module.exports = { installRendererSecurity, isTrustedStudioWebContents, createWindow, showMainWindow, installMenu, applyAppearance, watchSystemTheme, windowState, trafficLightPosition, trackCompanionWindow };
+module.exports = { installRendererSecurity, isTrustedStudioWebContents, createWindow, showMainWindow, installMenu, applyAppearance, watchSystemTheme, watchWindowFullscreen, windowState, trafficLightPosition, trackCompanionWindow };

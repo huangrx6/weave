@@ -222,6 +222,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
   }
   if (request.endsWith('/studio-extensions.cjs')) {
     return {
+      runtimeExtensionName: id => 'studio-extension:' + id,
       temporarySafeExtensions: () => safeExtensionEntries,
     };
   }

@@ -24,22 +24,22 @@ export type ShortcutGroupId = 'general' | 'toolWindow';
 
 export const SHORTCUT_GROUPS: ReadonlyArray<{ id: ShortcutGroupId; label: string }> = [
   { id: 'general', label: '通用与导航' },
-  { id: 'toolWindow', label: '工具面板' },
+  { id: 'toolWindow', label: '右侧工作区' },
 ];
 
 /** Actions the shell can dispatch. `default` is the shipped binding. */
 export const SHORTCUT_ACTIONS = [
   { id: 'palette', label: '搜索项目或画板', default: 'Mod+K', group: 'general' as ShortcutGroupId },
   { id: 'settings', label: '打开设置', default: 'Mod+,', group: 'general' as ShortcutGroupId },
-  { id: 'toggleSidebar', label: '快速切换抽屉', default: 'Mod+\\', group: 'general' as ShortcutGroupId },
-  { id: 'togglePanel', label: '折叠 / 展开右侧面板', default: 'Mod+J', group: 'general' as ShortcutGroupId },
+  { id: 'toggleLeftSidebar', label: '收起 / 展开左侧边栏', default: 'Mod+B', group: 'general' as ShortcutGroupId },
+
   { id: 'scratchpad', label: '打开草稿纸', default: 'Mod+Shift+N', group: 'general' as ShortcutGroupId },
   { id: 'newChat', label: '新建画板', default: 'Mod+N', group: 'general' as ShortcutGroupId },
   { id: 'prevSession', label: '上一个会话', default: 'Mod+Shift+[', group: 'general' as ShortcutGroupId },
   { id: 'nextSession', label: '下一个会话', default: 'Mod+Shift+]', group: 'general' as ShortcutGroupId },
   { id: 'stopGeneration', label: '停止当前生成', default: 'Mod+.', group: 'general' as ShortcutGroupId },
   { id: 'speechDictation', label: '语音听写', default: 'Mod+E', group: 'general' as ShortcutGroupId },
-  { id: 'toggleToolWindow', label: '打开 / 收起工具面板', default: 'Mod+Alt+\\', group: 'toolWindow' as ShortcutGroupId },
+  { id: 'toggleToolWindow', label: '打开 / 收起右侧工作区', default: 'Mod+\\', group: 'toolWindow' as ShortcutGroupId },
   { id: 'openTerminal', label: '打开终端（优先复用当前项目）', default: 'Mod+`', group: 'toolWindow' as ShortcutGroupId },
   { id: 'openBrowser', label: '新建浏览器标签页', default: 'Mod+Shift+B', group: 'toolWindow' as ShortcutGroupId },
   { id: 'newToolTerminal', label: '新建终端标签页', default: 'Mod+T', group: 'toolWindow' as ShortcutGroupId },
@@ -174,9 +174,19 @@ export function formatShortcutParts(combo: string, platform?: boolean) {
  */
 export function normalizeShortcuts(stored: unknown) {
   const source: Record<string, unknown> = stored && typeof stored === 'object' && !Array.isArray(stored) ? Object.fromEntries(Object.entries(stored)) : {};
+  const hasLegacyDrawerBinding = Object.hasOwn(source, 'toggleSidebar');
   const next: Record<string, string> = {};
   for (const action of SHORTCUT_ACTIONS) {
-    const candidate = normalizeCombo(source[action.id]);
+    let candidate = normalizeCombo(source[action.id]);
+    // Migrate untouched legacy default (`Mod+Alt+\`) when retiring `toggleSidebar` (`Mod+\`).
+    if (action.id === 'toggleToolWindow' && hasLegacyDrawerBinding && candidate === 'Mod+Alt+\\') {
+      candidate = '';
+    }
+    if (action.id === 'toggleToolWindow' && (!candidate || candidate === action.default)) {
+      const previous = normalizeCombo(source.togglePanel);
+      if (previous && previous !== 'Mod+J' && !SHORTCUT_ACTIONS.some(other =>
+        other.id !== action.id && (normalizeCombo(source[other.id]) || other.default) === previous)) candidate = previous;
+    }
     next[action.id] = candidate || action.default;
   }
   return next;

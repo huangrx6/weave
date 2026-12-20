@@ -35,6 +35,7 @@ const {
 } = require('./downloads.cjs');
 const {
   withBrowserOwner,
+  currentBrowserOwner,
   activeBrowserTab,
   controlBrowserTab,
   getBrowserTab,
@@ -204,7 +205,7 @@ function ensureBrowserPartitionReady(partition) {
   const key = normalizePartition(partition);
   installBrowserSessionGuards(key);
   installBrowserDownloads(key);
-  void restoreBrowserExtensions({ partition: key }).catch(() => {});
+  if (!key.includes('pi-chat-')) void restoreBrowserExtensions({ partition: key }).catch(() => {});
   return getBrowserSession(key);
 }
 
@@ -237,6 +238,7 @@ module.exports = {
   INSPECT_MODES,
   VIEWPORT_PRESETS,
   withBrowserOwner,
+  currentBrowserOwner,
   activeBrowserTab,
   beginBrowserActivity,
   beginBrowserSession,

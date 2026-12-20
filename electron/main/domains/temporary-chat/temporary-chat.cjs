@@ -19,7 +19,8 @@ const { getDurableRuntime, sanitizedShellEnv } = require('../../runtime/durable-
 const { openDurableStorage } = require('../../runtime/durable-storage.cjs');
 const durableView = require('../../runtime/view.cjs');
 const { releaseProviderSession } = require('../../runtime/provider-session.cjs');
-const { temporarySafeExtensions } = require('../extensions/index.cjs');
+const { withTemporaryTool } = require('../../core/conversation-owner.cjs');
+const { temporarySafeExtensions, runtimeExtensionName } = require('../extensions/index.cjs');
 const { temporaryRuntimeSelection } = require('../tools/index.cjs');
 const {
   composerCapabilityCatalog,
@@ -187,7 +188,7 @@ function safeExtensionSelectionEntries(desired) {
 }
 
 function syncTemporarySafeExtensions(runtime) {
-  const desired = temporarySafeExtensions();
+  const desired = temporarySafeExtensions().map(entry => ({ ...entry, extension: temporaryExtension(entry.extension) }));
   const desiredExtensions = desired.map((entry) => entry.extension);
   const installed = syncExtensionEntries(runtime, desiredExtensions);
   const installedNames = new Set(installed.map((ext) => ext.name));
@@ -260,6 +261,23 @@ function sameStringList(a = [], b = []) {
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
+// Keep definition identity stable across turns so the Durable registry does
+// not reinstall unchanged tools or wrap a tool multiple times.
+const temporaryDefinitions = new WeakMap();
+function temporaryExtension(extension) {
+  if (!extension.tools?.length || !extension.name.startsWith(runtimeExtensionName(''))) return extension;
+  if (!temporaryDefinitions.has(extension)) {
+    const tools = extension.tools.map(tool => typeof tool.execute !== 'function' ? tool : {
+      ...tool,
+      execute(args, api, ...rest) {
+        return withTemporaryTool(api?.conversationId, () => tool.execute(args, api, ...rest));
+      },
+    });
+    temporaryDefinitions.set(extension, { ...extension, tools });
+  }
+  return temporaryDefinitions.get(extension);
+}
+
 async function resolveTemporaryCapabilities(runtime, durableRuntime, mountedPluginIds = []) {
   if (!durableRuntime?.registry) {
     return syncTemporarySafeExtensions(runtime);
@@ -270,7 +288,7 @@ async function resolveTemporaryCapabilities(runtime, durableRuntime, mountedPlug
     ? (runtime.permissionExtension ??= createTemporaryPermissionsExtension(runtime.durable))
     : undefined;
   const extensions = selection.extensions.map(extension => {
-    if (extension.name !== 'studio-browser-tools') return extension;
+    if (extension.name !== 'studio-browser-tools') return temporaryExtension(extension);
     // Temporary Durable IDs belong to a separate store and may collide with project conversation IDs.
     return runtime.browserTools ??= require('../browser/index.cjs').createBrowserTools(runtime.durable, { temporary: true });
   });
@@ -279,8 +297,12 @@ async function resolveTemporaryCapabilities(runtime, durableRuntime, mountedPlug
     extensions,
     permissionExt,
   );
-  const browserTools = new Map(runtime.browserTools?.tools?.map(tool => [tool.name, tool]));
-  const tools = selection.tools.map(tool => browserTools.get(tool.name) || tool);
+  const installedByName = new Map(installedExtensions.map(extension => [extension.name, extension]));
+  const tools = selection.toolEntries.flatMap(({ extension, tool }) => {
+    const installed = installedByName.get(extension.name);
+    if (installed === extension) return [tool];
+    return installed?.tools?.filter(candidate => candidate.name === tool.name) || [];
+  });
   const instructions = buildHarnessInstructions(tools, harnessProfile);
   const signature = JSON.stringify({
     profileId: selection.profile.id,

@@ -63,6 +63,7 @@ const {
   typeBrowserRef,
   waitBrowser,
   withBrowserOwner,
+  currentBrowserOwner,
 } = require('./service/index.cjs');
 
 function textResult(text, details) {
@@ -152,6 +153,7 @@ const { raceWithAbort } = require('../../core/abortable.cjs');
 
 function createBrowserTools(durable, { temporary = false } = {}) {
   const { defineExtension } = durable;
+  const sessionKey = id => temporary ? 'temporary-durable:' + id : id;
   function defineTool(spec) {
     return durable.defineTool({ ...spec, execute(args, api, context) {
       const owner = require('../../services/tool-window/index.cjs').browserConversationOwner(api.conversationId, temporary);
@@ -172,12 +174,13 @@ function createBrowserTools(durable, { temporary = false } = {}) {
       tabId: Type.Optional(Type.String({ description: 'Tab id when action is focus or close' })),
     }),
     replay: 'safe',
-    async execute(args) {
+    async execute(args, api) {
       ensureAgentBrowser();
       const action = String(args.action || 'list').toLowerCase();
       if (action === 'focus') {
         if (!args.tabId) throw new Error('聚焦标签需要 tabId');
         const tab = await requestFocusBrowserTab(args.tabId);
+        beginBrowserSession(sessionKey(api.conversationId), { tabId: tab.id, ownerKey: currentBrowserOwner()?.key });
         return textResult(`已选择 AI 操作标签：${tab.title || tab.url || tab.id}`, { tab, tabs: listBrowserTabs() });
       }
       if (action === 'close') {
@@ -193,7 +196,7 @@ function createBrowserTools(durable, { temporary = false } = {}) {
 
   const browserOpen = defineTool({
     name: 'browser_open',
-    description: 'Open a page in the conversation’s Studio browser workspace in the background. Returns a compact initial DOM snapshot with [eN] refs. The user can open the workbench and select the live AI browser tab whenever they want to watch or take over.',
+    description: 'Open a page in the conversation’s Studio browser workspace in the background. Returns a compact initial DOM snapshot with [eN] refs. The user can watch a live preview in this conversation and expand it into the side panel to take over.',
     parameters: Type.Object({
       url: Type.String({ description: 'http(s) URL, about:blank, file:// HTML URL, or absolute/relative path to a .html file' }),
       newTab: Type.Optional(Type.Boolean({ description: 'Force a new tab even if URL is already open' })),
@@ -212,7 +215,8 @@ function createBrowserTools(durable, { temporary = false } = {}) {
       const token = beginBrowserActivity({ action: 'open', label: `打开 ${url.slice(0, 48)}` });
       try {
         const tab = await requestOpenBrowserTab(url, { newTab: args.newTab === true });
-        if (tab?.id) {
+        if (tab?.id && !context?.abortSignal?.aborted) {
+          beginBrowserSession(sessionKey(api.conversationId), { tabId: tab.id, ownerKey: currentBrowserOwner()?.key });
           void showBrowserCursorAction(tab.id, { label: `已打开 ${url.slice(0, 48)}`, kind: 'move' });
         }
         const snapshot = tab?.id ? await captureCompactTabSnapshot(tab.id, args.snapshot) : undefined;
@@ -1110,7 +1114,7 @@ function createBrowserTools(durable, { temporary = false } = {}) {
             } catch {
               // Conversation owner lookup is optional in unit tests.
             }
-            beginBrowserSession(api?.conversationId || 'default', { ownerKey });
+            beginBrowserSession(sessionKey(api?.conversationId || 'default'), { ownerKey });
             return;
           }
           if (name !== 'bash') return;
@@ -1124,7 +1128,7 @@ function createBrowserTools(durable, { temporary = false } = {}) {
       }),
       durable.hook(durable.GenerationTask, {
         async afterRun(_run, api) {
-          endBrowserSession(api?.conversationId || 'default');
+          endBrowserSession(sessionKey(api?.conversationId || 'default'));
           return undefined;
         },
       }),

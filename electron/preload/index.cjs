@@ -7,7 +7,7 @@
  * 分组：主题与状态 / 会话 / 文件 / 附件 / 模型 / 设置 / 事件订阅。
  */
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // A tray or menu command can arrive before the workspace has mounted and recovered its drafts.
 const MAX_PENDING_NAVIGATION = 32;
@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('piApi', {
   // 平台是编译期就确定的事实，交给主进程给，渲染层不用靠 navigator 猜。
   platform: process.platform,
   projectDataDir,
+  agentBrowserPreview: (ownerKey, id) => ipcRenderer.invoke('pi:tool-window-preview', ownerKey, id),
   setToolWindowContext: (context) => ipcRenderer.invoke('pi:tool-window-context', context),
   openToolWindow: (request) => ipcRenderer.invoke('pi:tool-window-open', request),
   onToolWindowAction: navigationEvent('pi:tool-window-action'),
@@ -41,6 +42,15 @@ contextBridge.exposeInMainWorld('piApi', {
   hideToolWindow: options => ipcRenderer.invoke('pi:tool-window-hide', options),
   toggleToolWindow: () => ipcRenderer.invoke('pi:tool-window-toggle'),
   setToolWindowShortcuts: (shortcuts) => ipcRenderer.invoke('pi:tool-window-shortcuts', shortcuts),
+  setToolWindowHostMode: (mode) => ipcRenderer.invoke('pi:tool-window-host-mode', mode),
+  toolWindowState: () => ipcRenderer.invoke('pi:tool-window-host-state'),
+  toolWindowCommand: (command) => ipcRenderer.invoke('pi:tool-window-host-command', command),
+  popupToolMenu: (payload) => ipcRenderer.invoke('pi:tool-window-host-popup-menu', payload),
+  onToolWindowState: listener => {
+    const handle = (_event, state) => listener(state);
+    ipcRenderer.on('pi:tool-window-host-state', handle);
+    return () => ipcRenderer.removeListener('pi:tool-window-host-state', handle);
+  },
   toolWindowVisible: () => ipcRenderer.invoke('pi:tool-window-visible'),
   onToolWindowVisibility: listener => {
     const handle = (_event, visible, overlayVisible) => listener(visible, overlayVisible);
@@ -379,7 +389,6 @@ contextBridge.exposeInMainWorld('piApi', {
   browserDownloadOpen: (id) => ipcRenderer.invoke('pi:browser-download-open', id),
   browserDownloadsFolder: () => ipcRenderer.invoke('pi:browser-downloads-folder'),
   browserClearData: (payload) => ipcRenderer.invoke('pi:browser-clear-data', payload),
-  browserPreparePartition: (payload) => ipcRenderer.invoke('pi:browser-partition-prepare', payload || {}),
   browserProfileCreate: (payload) => ipcRenderer.invoke('pi:browser-profile-create', payload || {}),
   browserProfileRemove: (payload) => ipcRenderer.invoke('pi:browser-profile-remove', payload || {}),
   browserCookiesStats: (payload) => ipcRenderer.invoke('pi:browser-cookies-stats', payload || {}),
@@ -448,7 +457,7 @@ contextBridge.exposeInMainWorld('piApi', {
   saveUpload: (payload) => ipcRenderer.invoke('pi:save-upload', payload),
   copyImage: (payload) => ipcRenderer.invoke('pi:copy-image', payload),
   copyRichText: (payload) => ipcRenderer.invoke('pi:copy-rich-text', payload),
-  chooseWorkspace: () => ipcRenderer.invoke('pi:choose-workspace'),
+  chooseWorkspace: file => ipcRenderer.invoke('pi:choose-workspace', file ? webUtils.getPathForFile(file) : undefined),
   models: (cwd) => ipcRenderer.invoke('pi:models', cwd),
   contextPolicy: (payload) => ipcRenderer.invoke('pi:context-policy', payload),
   usageSummary: (payload) => ipcRenderer.invoke('pi:usage-summary', payload),
@@ -551,6 +560,7 @@ contextBridge.exposeInMainWorld('piApi', {
   disposePluginInstall: (token) => ipcRenderer.invoke('pi:plugin-dispose', { token }),
   uninstallPlugin: (payload) => ipcRenderer.invoke('pi:plugin-uninstall', payload),
   setPluginEnabled: (payload) => ipcRenderer.invoke('pi:plugin-set-enabled', payload),
+  pluginArtwork: id => ipcRenderer.invoke('pi:plugin-artwork', id),
   listPlugins: () => ipcRenderer.invoke('pi:plugins-list'),
   pluginMarket: (payload) => ipcRenderer.invoke('pi:plugin-market', payload || {}),
   pluginSources: () => ipcRenderer.invoke('pi:plugin-sources'),
@@ -585,6 +595,23 @@ contextBridge.exposeInMainWorld('piApi', {
   reloadExtensions: (cwd) => ipcRenderer.invoke('pi:extensions-reload', cwd),
   setExtensionEnabled: (payload) => ipcRenderer.invoke('pi:extensions-enable', payload),
   setExtensionTrusted: (payload) => ipcRenderer.invoke('pi:extensions-trust', payload),
+  publishControls: state => ipcRenderer.send('pi:controls', state),
+  onControlAction: listener => {
+    const handler = (_event, action) => listener(action);
+    ipcRenderer.on('pi:control-action', handler);
+    return () => ipcRenderer.removeListener('pi:control-action', handler);
+  },
+  applicationCommand: (action, id, rect) => ipcRenderer.invoke('pi:application-command', action, id, rect),
+  onApplications: (listener) => {
+    const handler = (_event, state) => listener(state);
+    ipcRenderer.on('pi:applications', handler);
+    return () => ipcRenderer.removeListener('pi:applications', handler);
+  },
+  onApplicationReference: (listener) => {
+    const handler = (_event, reference) => listener(reference);
+    ipcRenderer.on('pi:application-reference', handler);
+    return () => ipcRenderer.removeListener('pi:application-reference', handler);
+  },
   extensionsUi: (cwd) => ipcRenderer.invoke('pi:extensions-ui', cwd),
   openExtensionDataView: (payload) => ipcRenderer.invoke('pi:extension-data-view-open', payload),
   closeExtensionDataView: (subscriptionId) => ipcRenderer.invoke('pi:extension-data-view-close', subscriptionId),

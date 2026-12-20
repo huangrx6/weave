@@ -1583,7 +1583,7 @@ export function TerminalPanel({
           {allScripts.length > 0 && <button
             ref={scriptsButtonRef}
             type="button"
-            aria-label="运行快捷命令与项目脚本"
+            aria-label="运行快捷命令与项目脚本" aria-expanded={Boolean(scriptsMenu)} aria-haspopup="menu"
             title={`运行快捷命令与项目脚本（${allScripts.length} 项）`}
             disabled={!running}
             onClick={() => {
@@ -1591,7 +1591,7 @@ export function TerminalPanel({
               if (rect) setScriptsMenu({ x: rect.right - 8, y: rect.bottom + 4 });
             }}
           ><Play /></button>}
-          <button type="button" aria-label="搜索终端输出" title={`搜索终端输出 ${formatShortcut('Mod+F')}`} disabled={connecting || Boolean(error)} onClick={openSearch}><Search /></button>
+          <button type="button" aria-label="搜索终端输出" aria-expanded={searchOpen} title={`搜索终端输出 ${formatShortcut('Mod+F')}`} disabled={connecting || Boolean(error)} onClick={openSearch}><Search /></button>
           <button type="button" aria-label="清屏" title={`清屏 ${formatShortcut('Mod+K')}`} disabled={connecting || Boolean(error)} onClick={clearScreen}><Eraser /></button>
           <button type="button" className="terminal-interrupt" aria-label="中断当前命令" title="中断当前命令（Ctrl+C）" disabled={connecting || status !== 'running' || Boolean(error)} onClick={interrupt}><Square /></button>
           {onNewTerminal && <button type="button" aria-label="新建终端" title={`新建终端 ${formatShortcut(newTerminalShortcut)}`} onClick={onNewTerminal}><Plus /></button>}
@@ -1600,7 +1600,7 @@ export function TerminalPanel({
           <button
             ref={moreButtonRef}
             type="button"
-            aria-label="更多终端操作"
+            aria-label="更多终端操作" aria-expanded={Boolean(moreMenu)} aria-haspopup="menu"
             title="更多"
             onClick={() => {
               const rect = moreButtonRef.current?.getBoundingClientRect();

@@ -20,6 +20,7 @@ import {
   RotateCw,
   Settings2,
   Shield,
+  ShieldCheck,
   Smartphone,
   Square,
   SquareTerminal,
@@ -32,6 +33,7 @@ import {
 } from 'lucide-react';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { errorText } from '../../shared/lib/error-text';
+import { BrowserEnvironmentMenu, type BrowserEnvironment, type EnvironmentOption } from './BrowserEnvironmentMenu';
 import { BrowserBatchTimeline, useBrowserBatchTimeline } from './BrowserBatchTimeline';
 import './styles/browser-panel.css';
 import {
@@ -42,7 +44,6 @@ import {
 } from './browser-target.ts';
 import {
   clearBrowserHistory,
-  clearBrowserProfile,
   BROWSER_CLEAR_DESCRIPTION,
   BROWSER_HISTORY_CLEARED,
   BROWSER_HISTORY_UPDATED,
@@ -77,15 +78,6 @@ type WebviewElement = HTMLElement & {
   addEventListener(type: string, listener: (event: unknown) => void): void;
   removeEventListener(type: string, listener: (event: unknown) => void): void;
 };
-
-function hashWorkspacePartition(key: string): string {
-  let hash = 2166136261;
-  for (let i = 0; i < key.length; i += 1) {
-    hash ^= key.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `persist:pi-browser-ws-${(hash >>> 0).toString(36)}`;
-}
 
 type BrowserViewportOverride = {
   width: number;
@@ -172,7 +164,7 @@ function downloadLabel(item: BrowserDownload) {
 
 function GuestFrame({
   tab,
-  partition,
+  environment,
   zoomPercent,
   appearance,
   onReady,
@@ -181,7 +173,7 @@ function GuestFrame({
   registerView,
 }: {
   tab: BrowserGuestTab;
-  partition: string;
+  environment: BrowserEnvironment;
   zoomPercent: number;
   appearance: 'system' | 'light' | 'dark';
   onReady: (id: string, webContentsId: number | null) => void;
@@ -240,8 +232,26 @@ function GuestFrame({
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return () => {};
-    registerView(tab.id, view);
+    let bound = false;
+    let pending = false;
+    let disposed = false;
     const handleReady = () => {
+      if (!bound) {
+        if (pending) return;
+        pending = true;
+        const webContentsId = view.getWebContentsId?.();
+        if (!webContentsId) return;
+        void window.piApi.browserBindEnvironment({ id: tab.id, ticket: environment.ticket, webContentsId }).then(() => {
+          if (disposed) return;
+          bound = true;
+          registerView(tab.id, view);
+          if (initialSrc.current === 'about:blank') handleReady();
+          else void view.loadURL(initialSrc.current).catch(() => {}); // did-fail-load supplies the reason.
+        }).catch(error => {
+          if (!disposed) onPatch(tab.id, { failed: errorText(error), loading: false });
+        });
+        return;
+      }
       applyViewTuning(view);
       let webContentsId: number | null = null;
       try {
@@ -253,6 +263,7 @@ function GuestFrame({
       onReady(tab.id, webContentsId);
     };
     const handleNavigate = (event: unknown) => {
+      if (!bound) return;
       const detail = event as { url?: string; isMainFrame?: boolean };
       if (detail.isMainFrame === false) return;
       const next = detail.url;
@@ -271,8 +282,9 @@ function GuestFrame({
       });
       if (next !== 'about:blank') onHistory(next, title || next);
     };
-    const handleStart = () => onPatch(tab.id, { loading: true, failed: '' });
+    const handleStart = () => bound && onPatch(tab.id, { loading: true, failed: '' });
     const handleStop = () => {
+      if (!bound) return;
       onPatch(tab.id, { loading: false });
       try {
         const title = view.getTitle() || '';
@@ -289,6 +301,7 @@ function GuestFrame({
       onPatch(tab.id, { failed: detail.errorDescription || '页面加载失败', loading: false });
     };
     const handleTitle = (event: unknown) => {
+      if (!bound) return;
       const detail = event as { title?: string };
       if (typeof detail.title === 'string' && detail.title) onPatch(tab.id, { title: detail.title });
     };
@@ -304,6 +317,7 @@ function GuestFrame({
     view.addEventListener('devtools-opened', handleDevToolsOpened);
     view.addEventListener('devtools-closed', handleDevToolsClosed);
     return () => {
+      disposed = true;
       view.removeEventListener('dom-ready', handleReady);
       view.removeEventListener('did-navigate', handleNavigate);
       view.removeEventListener('did-navigate-in-page', handleNavigate);
@@ -316,12 +330,12 @@ function GuestFrame({
       registerView(tab.id, null);
       onReady(tab.id, null);
     };
-  }, [tab.id, onReady, onPatch, onHistory, registerView]);
+  }, [tab.id, environment.ticket, onReady, onPatch, onHistory, registerView]);
 
   return <Webview
     ref={viewRef}
-    src={initialSrc.current}
-    partition={partition}
+    src="about:blank"
+    partition={environment.partition}
     webpreferences="contextIsolation=yes,sandbox=yes,nodeIntegration=no,plugins=no"
     allowpopups="false"
     className="browser-frame"
@@ -348,7 +362,7 @@ export function BrowserPanel({
   visible,
   autoFocusAddress = true,
   loadRequest,
-  workspaceKey,
+  ownerKey,
   onNewTab,
   libraryRequest,
   onLibraryOpened,
@@ -362,7 +376,7 @@ export function BrowserPanel({
   visible: boolean;
   autoFocusAddress?: boolean;
   loadRequest?: string;
-  workspaceKey?: string;
+  ownerKey: string;
   onNewTab: (url?: string) => void;
   libraryRequest?: { id: string; view: BrowserLibraryView };
   onLibraryOpened?: (id: string) => void;
@@ -375,7 +389,7 @@ export function BrowserPanel({
   const addressInput = useRef<HTMLInputElement>(null);
   const firstShow = useRef(true);
   const [nav, setNav] = useState({ back: false, forward: false });
-  const [menu, setMenu] = useState<'viewport' | 'history' | 'downloads' | 'more' | 'autofill' | null>(null);
+  const [menu, setMenu] = useState<'viewport' | 'history' | 'downloads' | 'more' | 'autofill' | 'environment' | null>(null);
   const [viewportZoomMode, setViewportZoomMode] = useState<ViewportZoomMode>('fit');
   const [viewportDragging, setViewportDragging] = useState(false);
   const [customViewportW, setCustomViewportW] = useState('1280');
@@ -391,7 +405,10 @@ export function BrowserPanel({
     startH: number;
     scale: number;
   } | null>(null);
-  const [history, setHistory] = useState<BrowserHistoryEntry[]>(() => loadBrowserHistory());
+  // A conversation's history must not enter another conversation's suggestions
+  // or the personal browser's durable, app-wide history.
+  const [history, setHistory] = useState<BrowserHistoryEntry[]>([]);
+  const personalHistory = ownerKey.startsWith('independent:');
   const historyButtonRef = useRef<HTMLButtonElement>(null);
   const downloadsButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -400,6 +417,11 @@ export function BrowserPanel({
     if (autoFocusAddress && active.url === 'about:blank' && !libraryRequest) addressInput.current?.focus({ preventScroll: true });
   }, [visible, active.url, libraryRequest, autoFocusAddress]);
   useEffect(() => {
+    if (!personalHistory) {
+      setHistory([]);
+      return;
+    }
+    setHistory(loadBrowserHistory());
     const reset = () => setHistory([]);
     const sync = () => setHistory(loadBrowserHistory());
     const onStorage = (event: StorageEvent) => {
@@ -413,7 +435,7 @@ export function BrowserPanel({
       window.removeEventListener(BROWSER_HISTORY_UPDATED, sync);
       window.removeEventListener('storage', onStorage);
     };
-  }, []);
+  }, [ownerKey, personalHistory]);
   useEffect(() => {
     if (!libraryRequest) return;
     setMenu(libraryRequest.view);
@@ -429,7 +451,10 @@ export function BrowserPanel({
   const [memorySaverEnabled, setMemorySaverEnabled] = useState(false);
   const [memorySaverIdleHours, setMemorySaverIdleHours] = useState(4);
   const [hibernated, setHibernated] = useState(false);
-  const [partition, setPartition] = useState('persist:pi-browser');
+  const [environment, setEnvironment] = useState<BrowserEnvironment | null>(null);
+  const [profiles, setProfiles] = useState<EnvironmentOption[]>([]);
+  const [defaultProfile, setDefaultProfile] = useState('');
+  const [switching, setSwitching] = useState(false);
   const [addressFocused, setAddressFocused] = useState(false);
   type ExternalSession = { sessionId: string; targetId: string; title: string; url: string; attachedAt?: number };
   type SavedPasswordItem = { id: string; origin: string; username: string; note?: string };
@@ -445,9 +470,8 @@ export function BrowserPanel({
     browserAppearance?: string;
     memorySaverEnabled?: boolean;
     memorySaverIdleHours?: number;
-    profileMode?: string;
     activeProfileId?: string;
-    profiles?: Array<{ id: string; partition: string }>;
+    profiles?: EnvironmentOption[];
   }) => {
     if (!prefs) return;
     if (typeof prefs.showFullUrl === 'boolean') setShowFullUrl(prefs.showFullUrl);
@@ -466,19 +490,9 @@ export function BrowserPanel({
     if (typeof prefs.memorySaverIdleHours === 'number' && Number.isFinite(prefs.memorySaverIdleHours)) {
       setMemorySaverIdleHours(prefs.memorySaverIdleHours);
     }
-    if (prefs.profileMode === 'workspace' && workspaceKey) {
-      const nextPart = hashWorkspacePartition(workspaceKey);
-      setPartition(nextPart);
-      void window.piApi.browserPreparePartition?.({ partition: nextPart }).catch(() => {});
-    } else if (Array.isArray(prefs.profiles) && prefs.activeProfileId) {
-      const match = prefs.profiles.find((item) => item.id === prefs.activeProfileId);
-      const nextPart = match?.partition || 'persist:pi-browser';
-      setPartition(nextPart);
-      if (nextPart !== 'persist:pi-browser') {
-        void window.piApi.browserPreparePartition?.({ partition: nextPart }).catch(() => {});
-      }
-    }
-  }, [workspaceKey]);
+    if (prefs.profiles) setProfiles(prefs.profiles);
+    if (prefs.activeProfileId) setDefaultProfile(prefs.activeProfileId);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -522,6 +536,45 @@ export function BrowserPanel({
 
   const [downloads, setDownloads] = useState<BrowserDownload[]>([]);
   const [actionError, setActionError] = useState('');
+  const environmentRequest = useRef(0);
+  const switchEnvironment = useCallback(async (selection?: { profileId: string; origin: string; webContentsId: number }) => {
+    const request = ++environmentRequest.current;
+    setSwitching(true);
+    setActionError('');
+    try {
+      const next = await window.piApi.browserEnvironment({ id, ...selection });
+      if (request !== environmentRequest.current) return;
+      setMenu(null);
+      setContentsId(null);
+      setPage(previous => ({ ...previous, failed: '', loading: false, address: previous.url === 'about:blank' ? '' : previous.url }));
+      setEnvironment(next);
+    } catch (error) {
+      if (request === environmentRequest.current) {
+        setMenu(null);
+        setActionError(errorText(error));
+      }
+    } finally {
+      if (request === environmentRequest.current) setSwitching(false);
+    }
+  }, [id]);
+
+  // Do not mount even a transient default-profile guest while the owner resolves.
+  useEffect(() => {
+    setEnvironment(null);
+    if (!hibernated) void switchEnvironment();
+    return () => { environmentRequest.current++; };
+  }, [switchEnvironment, ownerKey, hibernated]);
+
+  useEffect(() => {
+    if (!environment?.profileId || !profiles.length || !defaultProfile || switching) return;
+    if (!profiles.some(profile => profile.id === environment.profileId) ||
+        (environment.mode === 'personal' && environment.profileId !== defaultProfile)) void switchEnvironment();
+  }, [environment, profiles, defaultProfile, switching, switchEnvironment]);
+
+  useEffect(() => window.piApi.onBrowserEvent(event => {
+    const message = event as { type: string; id?: string };
+    if (message.type === 'site-blocked' && message.id === id) setActionError('已阻止跨站跳转。请先切回独立环境。');
+  }), [id]);
   const [clearing, setClearing] = useState(false);
   const confirmation = useActionConfirmation();
   const [agentControl, setAgentControl] = useState<BrowserAgentControl>({ paused: false, pausedTabs: [] });
@@ -562,15 +615,20 @@ export function BrowserPanel({
   }, []);
 
   const rememberHistory = useCallback((nextUrl: string, title: string) => {
+    if (!personalHistory) {
+      setHistory(items => recordBrowserHistoryVisit(items, { url: nextUrl, title }));
+      return;
+    }
     const next = saveBrowserHistory(recordBrowserHistoryVisit(loadBrowserHistory(), { url: nextUrl, title }));
     setHistory(next);
     window.dispatchEvent(new Event(BROWSER_HISTORY_UPDATED));
-  }, []);
+  }, [personalHistory]);
 
   const clearHistoryEntries = useCallback(() => {
+    if (!personalHistory) return setHistory([]);
     setHistory(clearBrowserHistory());
     window.dispatchEvent(new Event(BROWSER_HISTORY_CLEARED));
-  }, []);
+  }, [personalHistory]);
 
   const updateTab = useCallback((_id: string, patch: Partial<BrowserGuestTab>) => {
     setPage(previous => ({ ...previous, ...patch }));
@@ -587,23 +645,25 @@ export function BrowserPanel({
 
   const navigate = useCallback((id: string, target: string) => {
     const view = guest.current;
-    if (!view) return;
+    if (!view || !contentsId) return;
     const normalized = normalizeBrowserTarget(target) || target;
     if (!/^(https?:\/\/|file:\/\/|about:blank$)/i.test(normalized)) {
       updateTab(id, { failed: '只支持 http(s) 链接或本地 HTML 文件' });
       return;
     }
-    updateTab(id, { failed: '', loading: true, address: normalized === 'about:blank' ? '' : normalized });
-    if (!contentsId) {
-      view.setAttribute('src', normalized);
+    if (environment?.origin && (!/^https?:/i.test(normalized) || new URL(normalized).origin !== environment.origin)) {
+      setActionError('访问其他网站前，请先切回独立环境。');
+      updateTab(id, { address: view.getURL() });
       return;
     }
+    setActionError('');
+    updateTab(id, { failed: '', loading: true, address: normalized === 'about:blank' ? '' : normalized });
     try {
       void view.loadURL(normalized).catch(() => {});
-    } catch {
-      view.setAttribute('src', normalized);
+    } catch (error) {
+      updateTab(id, { failed: errorText(error), loading: false });
     }
-  }, [contentsId, updateTab]);
+  }, [contentsId, updateTab, environment]);
 
   const pageRef = useRef(active);
   pageRef.current = active;
@@ -838,7 +898,7 @@ export function BrowserPanel({
     if (clearing) return;
     const accepted = await confirmation.confirm({
       title: '清除浏览数据？',
-      description: BROWSER_CLEAR_DESCRIPTION,
+      description: personalHistory ? BROWSER_CLEAR_DESCRIPTION : '将清除此对话的登录状态、缓存和站点数据，以及此标签的访问记录。其他对话和已保存的环境不受影响。',
       confirmLabel: '清除数据',
       tone: 'danger',
     });
@@ -846,7 +906,8 @@ export function BrowserPanel({
     setClearing(true);
     setActionError('');
     try {
-      await clearBrowserProfile();
+      await window.piApi.browserClearData({ id });
+      clearHistoryEntries();
       setMenu(null);
     } catch (error) {
       setActionError(errorText(error));
@@ -960,6 +1021,10 @@ export function BrowserPanel({
       return '';
     }
   })();
+  useEffect(() => {
+    setMenu(current => current === 'environment' ? null : current);
+  }, [currentOrigin, visible]);
+  const environmentLabel = environment?.name || (environment?.mode === 'temporary' ? '临时' : '独立');
   const matchingPasswords = currentOrigin
     ? savedPasswords.filter((row) => row.origin === currentOrigin)
     : [];
@@ -1129,6 +1194,13 @@ export function BrowserPanel({
         )}
       </form>
       <div className="browser-toolbar-actions" ref={actionsRef}>
+        {environment && <button type="button" className="browser-environment-trigger"
+          data-granted={environment.origin ? 'true' : undefined}
+          aria-label={`浏览器环境，${environmentLabel}`} title={environment.origin ? `${environment.name} · 仅限 ${environment.origin}` : '浏览器环境'}
+          aria-expanded={menu === 'environment'} aria-haspopup="dialog"
+          onClick={() => { setActionError(''); setMenu(current => current === 'environment' ? null : 'environment'); }}>
+          {environment.origin ? <ShieldCheck aria-hidden="true" /> : <Shield aria-hidden="true" />}<span>{environmentLabel}</span>
+        </button>}
         <button
           type="button"
           className={`${viewportOverride ? 'browser-viewport-pill' : 'icon-button'} ${menu === 'viewport' || viewportOverride ? 'is-active' : ''}`}
@@ -1148,7 +1220,7 @@ export function BrowserPanel({
         </button>
         <button
           type="button"
-          className={`icon-button ${active.devToolsOpen ? 'is-active' : ''}`}
+          className={`icon-button browser-secondary ${active.devToolsOpen ? 'is-active' : ''}`}
           aria-label="网页开发者工具"
           aria-pressed={active.devToolsOpen}
           title={active.devToolsOpen ? '关闭网页开发者工具' : '打开网页开发者工具（控制台、网络）'}
@@ -1185,11 +1257,11 @@ export function BrowserPanel({
           data-status={timeline?.latest}
           onClick={() => { setMenu(null); setTimelineOpen(open => !open); }}
         ><ListChecks aria-hidden="true" /></button>
-        <button ref={historyButtonRef} type="button" className={`icon-button ${menu === 'history' ? 'is-active' : ''}`} aria-label="历史记录" title="历史记录" aria-expanded={menu === 'history'} onClick={() => setMenu((current) => current === 'history' ? null : 'history')}><Clock3 /></button>
-        <button ref={downloadsButtonRef} type="button" className={`icon-button ${menu === 'downloads' ? 'is-active' : ''}`} aria-label="下载" title="下载" aria-expanded={menu === 'downloads'} onClick={() => setMenu((current) => current === 'downloads' ? null : 'downloads')}><Download /></button>
+        <button ref={historyButtonRef} type="button" className={`icon-button browser-secondary ${menu === 'history' ? 'is-active' : ''}`} aria-label="历史记录" title="历史记录" aria-expanded={menu === 'history'} onClick={() => setMenu((current) => current === 'history' ? null : 'history')}><Clock3 /></button>
+        <button ref={downloadsButtonRef} type="button" className={`icon-button browser-secondary ${menu === 'downloads' ? 'is-active' : ''}`} aria-label="下载" title="下载" aria-expanded={menu === 'downloads'} onClick={() => setMenu((current) => current === 'downloads' ? null : 'downloads')}><Download /></button>
         <button
           type="button"
-          className="icon-button"
+          className="icon-button browser-secondary"
           aria-label="在系统浏览器打开"
           title="在系统浏览器打开"
           disabled={!active || !/^https?:\/\//i.test(active.url)}
@@ -1224,13 +1296,26 @@ export function BrowserPanel({
       className="browser-popover"
       role="dialog"
       aria-label={
-        menu === 'viewport' ? '视口尺寸'
+        menu === 'environment' ? '浏览器环境' : menu === 'viewport' ? '视口尺寸'
             : menu === 'history' ? '历史记录'
               : menu === 'downloads' ? '下载'
                 : menu === 'autofill' ? '自动填充账号'
                   : '浏览器菜单'
       }
     >
+      {menu === 'environment' && environment && <BrowserEnvironmentMenu
+        key={currentOrigin}
+        environment={environment}
+        profiles={profiles}
+        origin={currentOrigin}
+        agent={isAgentTab}
+        busy={switching || (!contentsId && !environment.origin)}
+        onManage={onOpenSettings && (() => { setMenu(null); onOpenSettings(); })}
+        onSwitch={profileId => {
+          if (!profileId) void switchEnvironment();
+          else if (contentsId) void switchEnvironment({ profileId, webContentsId: contentsId, origin: currentOrigin });
+        }}
+      />}
       {menu === 'autofill' && <>
         <div className="browser-popover-head">
           <strong>自动填充账号</strong>
@@ -1375,6 +1460,15 @@ export function BrowserPanel({
             <button type="button" className="icon-button" aria-label="放大" title="放大" onClick={() => adjustZoom(10)}><Plus aria-hidden="true" /></button>
           </div>
         </div>
+        <div className="browser-compact-actions">
+          <button type="button" onClick={() => setMenu('history')}><Clock3 />历史记录</button>
+          <button type="button" onClick={() => setMenu('downloads')}><Download />下载</button>
+          <button type="button" disabled={!contentsId} onClick={toggleDevTools}><SquareTerminal />网页开发者工具</button>
+          <button type="button" disabled={!currentOrigin} onClick={() => {
+            setMenu(null);
+            void window.piApi.openLink(active.url, 'external');
+          }}><ExternalLink />在系统浏览器打开</button>
+        </div>
         <button type="button" onClick={() => openGuestTab()}><Plus aria-hidden="true" />新建标签页</button>
         <button type="button" onClick={() => void toggleAgentPause()}>
           <Hand aria-hidden="true" />{agentPaused ? '继续此标签的 AI 操作' : '接管此标签（暂停 AI 操作）'}
@@ -1386,9 +1480,9 @@ export function BrowserPanel({
           <Shield aria-hidden="true" />允许当前站点的脚本求值
         </button>
         <button type="button" onClick={() => { clearHistoryEntries(); setMenu(null); }}>清除历史记录</button>
-        <button type="button" disabled={clearing} onClick={() => void clearProfileData()}>
+        {!environment?.origin && <button type="button" disabled={clearing} onClick={() => void clearProfileData()}>
           <Trash2 aria-hidden="true" />{clearing ? '正在清除…' : '清除浏览器数据'}
-        </button>
+        </button>}
         {onOpenSettings && <button type="button" onClick={() => { setMenu(null); onOpenSettings(); }}>
           <Settings2 aria-hidden="true" />浏览器设置
         </button>}
@@ -1498,10 +1592,10 @@ export function BrowserPanel({
                 <button type="button" className="settings-outline" onClick={() => setHibernated(false)}>恢复页面</button>
               </div>
             ) : (
-              <GuestFrame
-                key={partition}
+              environment && <GuestFrame
+                key={environment.ticket}
                 tab={active}
-                partition={partition}
+                environment={environment}
                 zoomPercent={effectiveZoom}
                 appearance={browserAppearance}
                 onReady={markReady}

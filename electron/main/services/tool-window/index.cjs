@@ -2,32 +2,29 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
-const { app, BaseWindow, Menu, WebContentsView, dialog, ipcMain, powerMonitor, screen, shell } = require('electron');
+const { app, Menu, WebContentsView, dialog, ipcMain, powerMonitor, screen, shell } = require('electron');
 const { DEV, getWindow } = require('../../core/state.cjs');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { resolveBrowserOpenUrl } = require('../../domains/browser/index.cjs');
 const { normalizeExternalHttpUrl } = require('../../core/external-url.cjs');
 const { isAllowedLocalHtmlUrl } = require('../../domains/browser/index.cjs');
-const { installRendererSecurity, showMainWindow, trafficLightPosition, trackCompanionWindow } = require('../window/index.cjs');
+const { installRendererSecurity, showMainWindow } = require('../window/index.cjs');
 const {
-  embeddedToolBounds, detachedToolBounds, restoreDetachedToolBounds, MIN_WIDTH, MIN_HEIGHT,
+  embeddedToolBounds,
 } = require('./bounds.cjs');
 const { TOOL_SHORTCUT_DEFAULTS, matchToolWindowShortcut, matchToolWindowTabAction, normalizeToolShortcuts } = require('./shortcuts.cjs');
 const {
   getFloatingWorkspacePreferences,
-  loadDetachedToolBoundsForDisplay,
   saveDetachedToolBoundsForDisplay,
   setFloatingWorkspacePreferences,
 } = require('./settings.cjs');
 
 const groups = new Set();
-const detachedTitleBar = process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition } : null;
+const independent = new Map();
 let context = { key: 'studio', title: 'Weave' };
 let activeKey = context.key;
 let toolView;
 let host;
-let browserStageWindow;
-let visibleBrowserStage;
 // The agent stage mounted over the panel's content slot; hidden only while a tool-view overlay is open.
 let contentStage;
 let contentStageAnchor;
@@ -37,8 +34,7 @@ let contentStageFreezeAck = null;
 const browserStages = new Map();
 const browserStageHosts = new WeakSet();
 const MAX_ACTIVE_AGENT_STAGES = 4;
-let detachedWindow;
-let windowModeOverride;
+let hostMode = 'space';
 let loading;
 let pendingReveal = false;
 const anchors = new WeakMap();
@@ -55,7 +51,7 @@ function effectiveOwner(owner = context) {
   if (prefs.scopeMode === 'global') {
     return {
       key: 'studio',
-      title: '浮动工作区',
+      title: '工具面板',
       cwd: owner?.cwd || context.cwd,
       sessionId: owner?.sessionId || context.sessionId,
       workspaces: owner?.workspaces || context.workspaces,
@@ -73,12 +69,6 @@ function broadcastFloatingWorkspacePreferences(prefs) {
 
 function resetToolWindowPlacement() {
   saveDetachedToolBoundsForDisplay(null, null);
-  if (detachedWindow && !detachedWindow.isDestroyed?.()) {
-    if (detachedWindow.isMaximized?.()) detachedWindow.unmaximize();
-    if (host && !host.isDestroyed?.()) {
-      detachedWindow.setBounds(defaultDetachedPlacement().bounds);
-    }
-  }
 }
 
 function toolContents() {
@@ -91,11 +81,11 @@ function browserStageFor(contents) {
 }
 
 function isBrowserToolContents(contents) {
-  return Boolean(contents && (contents === toolContents() || browserStageFor(contents)));
+  return Boolean(contents && (contents === toolContents() || independent.get(contents)?.tab.kind === 'browser' || browserStageFor(contents)));
 }
 
 function browserToolContents() {
-  return [toolContents(), ...[...browserStages.values()].map(stage => stage.view.webContents)]
+  return [toolContents(), ...[...independent.keys()].filter(isBrowserToolContents), ...[...browserStages.values()].map(stage => stage.view.webContents)]
     .filter(contents => contents && !contents.isDestroyed());
 }
 
@@ -106,19 +96,13 @@ function assertSender(event, contents) {
 }
 
 function visible() {
-  const window = detachedWindow || (embedded ? host : undefined);
+  const window = embedded ? host : undefined;
   return Boolean(window && !window.isDestroyed() && window.isVisible() && !window.isMinimized());
 }
 
 function stageMountState(stage) {
   if (!stage) return 'parked';
   if (contentStage?.stage === stage) return 'slot';
-  if (
-    visibleBrowserStage === stage
-    && Boolean(browserStageWindow && !browserStageWindow.isDestroyed?.() && browserStageWindow.isVisible?.() && !browserStageWindow.isMinimized?.())
-  ) {
-    return 'window';
-  }
   return 'parked';
 }
 
@@ -143,35 +127,7 @@ function projectAgentTabStates() {
 function ensureSystemLayoutSync() {
   if (systemLayoutSyncInstalled) return;
   systemLayoutSyncInstalled = true;
-  const resyncLayout = () => {
-    if (detachedWindow && !detachedWindow.isDestroyed?.()) {
-      const current = detachedWindow.getNormalBounds?.() || detachedWindow.getBounds?.();
-      const displays = screen?.getAllDisplays?.() || [];
-      const intersectsAny = current && displays.some((d) => {
-        const a = d.workArea;
-        return current.x < a.x + a.width && current.x + current.width > a.x
-          && current.y < a.y + a.height && current.y + current.height > a.y;
-      });
-      if (current && !intersectsAny && displays.length > 0) {
-        const primary = screen.getPrimaryDisplay?.() || displays[0];
-        const clamped = restoreDetachedToolBounds(
-          {
-            x: primary.workArea.x + 24,
-            y: primary.workArea.y + 24,
-            width: Math.min(current.width, primary.workArea.width),
-            height: Math.min(current.height, primary.workArea.height),
-          },
-          primary.workArea,
-        );
-        if (clamped) detachedWindow.setBounds(clamped);
-      }
-      const [w, h] = detachedWindow.getContentSize();
-      toolView?.setBounds({ x: 0, y: 0, width: w, height: h });
-      fitContentStage();
-      return;
-    }
-    fitView();
-  };
+  const resyncLayout = () => fitView();
   for (const eventName of ['display-added', 'display-removed', 'display-metrics-changed']) {
     try { screen?.on?.(eventName, resyncLayout); } catch { /* ignore in unit tests */ }
   }
@@ -198,26 +154,49 @@ function projectGlobalPaused() {
   }
 }
 
+function visibleTabs(group) {
+  return group.tabs.filter(tab => {
+    if (tab.kind !== 'browser') return true;
+    if (tab.agentOwnerKey) return tab.agentOwnerKey === context.key && !tab.parked;
+    return group.context.key !== 'studio' || (tab.originKey || 'studio') === context.key;
+  });
+}
+
 function state() {
+  // Manual workspaces may be shared. A page driven by an agent always belongs
+  // to one conversation, including its title, activity and dormant restore entry.
+  const agentPages = [...groups].flatMap(group => group.tabs.filter(tab => tab.agentOwnerKey === context.key));
+  const ids = new Set(agentPages.map(tab => tab.id));
+  const owned = record => Object.fromEntries(Object.entries(record).filter(([id]) => ids.has(id)));
   return {
-    groups: [...groups],
+    agentPages: agentPages.reverse().map(tab => {
+      const grant = require('../../domains/browser/index.cjs').visibleGrant(tab.id);
+      return grant ? { ...tab, browserGrant: grant } : tab;
+    }),
+    groups: [...groups].map(group => {
+      const tabs = visibleTabs(group);
+      const active = tabs.some(tab => tab.id === group.active) ? group.active : '';
+      return { ...group, tabs, active };
+    }),
     key: activeKey,
-    detached: Boolean(detachedWindow),
-    // Only a window created with native title text hidden can host the renderer wordmark.
-    detachedTitleBar: detachedWindow && detachedTitleBar
-      ? (detachedWindow.isFullScreen?.() ? 'fullscreen' : 'inset') : undefined,
-    alwaysOnTop: Boolean(getFloatingWorkspacePreferences().alwaysOnTop),
+    detached: false,
+    hostMode,
     globalPaused: projectGlobalPaused(),
     closing: pendingHide?.id,
     visible: visible(),
-    agentStageStates: projectAgentStageMountStates(),
-    agentTabStates: projectAgentTabStates(),
+    agentStageStates: owned(projectAgentStageMountStates()),
+    agentTabStates: owned(projectAgentTabStates()),
   };
 }
 
 function publish() {
   syncContentStage();
-  toolContents()?.send('pi:tool-window-state-changed', state());
+  const snapshot = state();
+  toolContents()?.send('pi:tool-window-state-changed', snapshot);
+  const main = host && !host.isDestroyed() ? host : getWindow();
+  if (main && !main.isDestroyed() && !main.webContents.isDestroyed()) {
+    main.webContents.send('pi:tool-window-host-state', snapshot);
+  }
   for (const stage of browserStages.values()) {
     if (!stage.view.webContents.isDestroyed()) stage.view.webContents.send('pi:tool-window-state-changed', browserStageState(stage));
   }
@@ -283,9 +262,9 @@ function resolveWorkspaceName(cwd, workspaces) {
 function normalizeOriginMeta(origin) {
   if (!origin || typeof origin !== 'object') return {};
   const originKey = typeof origin.key === 'string' && origin.key && origin.key !== 'studio'
-    ? origin.key.slice(0, 512)
+    ? origin.key.slice(0, 8192)
     : undefined;
-  const originTitle = typeof origin.title === 'string' && origin.title.trim() && origin.title !== 'Weave' && origin.title !== '浮动工作区'
+  const originTitle = typeof origin.title === 'string' && origin.title.trim() && origin.title !== 'Weave' && !['工具面板', '浮动工作区'].includes(origin.title)
     ? origin.title.trim().slice(0, 120)
     : undefined;
   const originCwd = typeof origin.cwd === 'string' && origin.cwd.trim()
@@ -305,6 +284,7 @@ function normalizeOriginMeta(origin) {
 }
 
 function save(group) {
+  if (group.ephemeral) return;
   getStudioDatabase().setSessionLayout(group.context.key, 'tools', {
     active: group.active,
     tabs: group.tabs.map(({
@@ -347,7 +327,8 @@ function openTab(group, request, { agentOwnerKey, origin } = {}) {
   const { kind } = request;
   const originMeta = normalizeOriginMeta(origin || group.context);
   if (typeof request.tabId === 'string' && request.tabId) {
-    tab = group.tabs.find(item => item.id === request.tabId);
+    tab = group.tabs.find(item => item.id === request.tabId && item.kind === kind && !item.agentOwnerKey
+      && (kind !== 'browser' || item.originKey === originMeta.originKey));
   }
   if (!tab && kind === 'terminal' && request.reuse && !request.remoteHostId) {
     // A global panel may contain shells from other projects and remote hosts.
@@ -372,6 +353,7 @@ function openTab(group, request, { agentOwnerKey, origin } = {}) {
   const url = kind === 'browser' ? browserUrl(requestedUrl, originMeta.originCwd || group.context.cwd) : undefined;
   if (!tab && kind === 'browser' && !request.newTab) {
     tab = group.tabs.find(item => item.kind === 'browser' && item.agentOwnerKey === agentOwnerKey
+      && (agentOwnerKey || item.originKey === originMeta.originKey)
       && (item.url === url || (!request.url && request.library)));
   }
   if (!tab) {
@@ -413,7 +395,7 @@ function sameBounds(a, b) {
 }
 
 function fitView() {
-  if (!toolView || detachedWindow || !host || host.isDestroyed()) return;
+  if (!toolView || !host || host.isDestroyed()) return;
   const bounds = embeddedToolBounds(host.getContentSize(), host.webContents.getZoomFactor(), anchors.get(host));
   if (!sameBounds(toolView.getBounds(), bounds)) toolView.setBounds(bounds);
   fitContentStage();
@@ -449,113 +431,15 @@ function requestHide() {
   publish();
 }
 
-function hideTools({ overlayOnly = false } = {}) {
-  if (overlayOnly && detachedWindow) return;
+function hideTools() {
   pendingReveal = false;
   cancelHide();
-  if (detachedWindow) {
-    detachedWindow.hide();
-    return;
-  }
   if (!embedded || !host || host.isDestroyed()) return;
   embedded = false;
   syncContentStage();
   host.contentView.removeChildView(toolView);
   if (host.isFocused()) host.webContents.focus();
   publishVisibility();
-}
-
-function defaultDetachedPlacement() {
-  const mainBounds = host.getBounds();
-  const { workArea } = screen.getDisplayMatching(mainBounds);
-  return { workArea, bounds: detachedToolBounds(workArea, mainBounds) };
-}
-
-function recordDetachedPlacement(window) {
-  if (!window.isDestroyed() && getFloatingWorkspacePreferences().rememberPlacement) {
-    const bounds = window.getNormalBounds();
-    const display = screen?.getDisplayMatching?.(bounds);
-    saveDetachedToolBoundsForDisplay(display, bounds);
-  }
-}
-
-function createDetachedWindow(prefs) {
-  const initial = defaultDetachedPlacement();
-  const mainDisplay = screen.getDisplayMatching(host.getBounds());
-  const saved = prefs.rememberPlacement ? loadDetachedToolBoundsForDisplay(mainDisplay) : null;
-  const display = saved && screen.getDisplayMatching(saved);
-  const restored = display && restoreDetachedToolBounds(saved, display.workArea);
-  const area = restored ? display.workArea : initial.workArea;
-  const window = new BaseWindow({
-    ...(restored || initial.bounds),
-    minWidth: Math.min(MIN_WIDTH, area.width),
-    minHeight: Math.min(MIN_HEIGHT, area.height),
-    title: 'Weave',
-    ...detachedTitleBar,
-    backgroundColor: host.getBackgroundColor(),
-    autoHideMenuBar: true,
-    show: false,
-  });
-  trackCompanionWindow(window);
-  window.on('enter-full-screen', publish);
-  window.on('leave-full-screen', publish);
-  if (typeof window.setAlwaysOnTop === 'function') {
-    window.setAlwaysOnTop(Boolean(prefs.alwaysOnTop));
-  }
-  const view = toolView;
-  const fitDetachedView = () => {
-    const [width, height] = window.getContentSize();
-    view.setBounds({ x: 0, y: 0, width, height });
-    fitContentStage();
-  };
-  let placementTimer;
-  const savePlacement = () => {
-    clearTimeout(placementTimer);
-    recordDetachedPlacement(window);
-  };
-  const schedulePlacement = () => {
-    clearTimeout(placementTimer);
-    placementTimer = setTimeout(savePlacement, 300);
-  };
-  for (const event of visibilityEvents) window.on(event, publishVisibility);
-  window.on('resize', fitDetachedView);
-  window.on('resize', schedulePlacement);
-  window.on('move', schedulePlacement);
-  window.on('hide', savePlacement);
-  window.on('close', event => {
-    if (app.isQuitting) { savePlacement(); return; }
-    event.preventDefault();
-    hideTools();
-  });
-  window.on('closed', () => {
-    clearTimeout(placementTimer);
-    if (detachedWindow !== window) return;
-    detachedWindow = undefined;
-    publishVisibility();
-  });
-  // Move the existing view so native browser guests and running terminals keep their owners.
-  if (embedded) host.contentView.removeChildView(view);
-  embedded = false;
-  detachedWindow = window;
-  window.contentView.addChildView(view);
-  fitDetachedView();
-}
-
-function closeDetachedWindow() {
-  if (!detachedWindow) return;
-  const window = detachedWindow;
-  recordDetachedPlacement(window);
-  detachedWindow = undefined;
-  syncContentStage();
-  if (!window.isDestroyed?.()) {
-    try { window.contentView.removeChildView(toolView); } catch { /* already detached */ }
-    window.destroy();
-  }
-}
-
-function changeWindowMode(mode) {
-  windowModeOverride = mode;
-  return reveal();
 }
 
 function createToolView(browserStage = false) {
@@ -570,19 +454,53 @@ function createToolView(browserStage = false) {
   return { view, url };
 }
 
+// A floating tab owns a private group. Never persist it as a conversation layout.
+function createIndependentTool(kind, url, actions) {
+  const prefs = getFloatingWorkspacePreferences();
+  if (!prefs.enabled || !['terminal', 'browser'].includes(kind)) throw new Error('请先在控制中心设置启用内置工具');
+  const context = { key: 'independent:' + randomUUID(), title: kind === 'terminal' ? '终端' : '浏览器',
+    cwd: require('./settings.cjs').resolveTerminalStartCwd(undefined, prefs) };
+  const group = { mountId: randomUUID(), ephemeral: true, context, tabs: [], active: '' };
+  const tab = openTab(group, { kind, url });
+  const { view, url: source } = createToolView();
+  const contents = view.webContents;
+  const snapshot = () => ({ groups: [group], key: context.key, detached: false, hostMode: 'space',
+    globalPaused: projectGlobalPaused(), visible: actions.visible() });
+  const refresh = () => { if (!contents.isDestroyed()) contents.send('pi:tool-window-state-changed', snapshot()); };
+  function handle(key, command) {
+    if (key !== context.key || !command || (command.id && command.id !== tab.id)) throw new Error('无效的工具标签');
+    if (command.kind === 'open') {
+      const request = command.request;
+      if (['terminal', 'browser'].includes(request?.kind)) actions.open(request.kind, request.url);
+    } else if (command.kind === 'update') {
+      if (tab.kind === 'browser' && command.url !== undefined) tab.url = browserUrl(command.url);
+      if (typeof command.title === 'string') tab.title = command.title.slice(0, 160);
+      actions.title(tab.title);
+    } else if (command.kind === 'close') actions.close();
+    else if (command.kind === 'hide') actions.hide();
+    else if (command.kind === 'action' && command.action?.kind === 'settings') {
+      showMainWindow().webContents.send('pi:tool-window-action', { kind: 'settings', page: tab.kind });
+    }
+  }
+  independent.set(contents, { view, tab, group, snapshot, handle });
+  contents.once('destroyed', () => independent.delete(contents));
+  void contents.loadURL(source).catch(() => contents.close());
+  return { view, refresh };
+}
+
 /** Tool shortcuts and tab actions work from the panel renderer and from any guest that holds focus, including agent stages. */
 function attachToolShortcuts(contents) {
   const handleShortcut = (event, input, source = contents) => {
-    const stageWinVisible = Boolean(
-      browserStageWindow && !browserStageWindow.isDestroyed?.() && browserStageWindow.isVisible?.() && !browserStageWindow.isMinimized?.(),
-    );
-    if ((!visible() && !stageWinVisible) || !source.isFocused()) return;
+    if (!visible() || !source.isFocused()) return;
     const action = matchToolWindowShortcut(input, toolShortcuts, process.platform);
     if (action) {
       event.preventDefault();
       if (input.isAutoRepeat) return;
       if (action === 'toggleToolWindow') {
-        if (stageWinVisible && contents === visibleBrowserStage?.view.webContents) return browserStageWindow.hide();
+        if (embedded && host && !host.isDestroyed() && !host.webContents.isDestroyed()) {
+          host.webContents.send('pi:tool-window-action', { kind: 'toggle-workbench', ownerKey: context.key });
+          return;
+        }
         return toggleTools();
       }
       if (action === 'newToolTerminal' || action === 'openTerminal') {
@@ -605,17 +523,18 @@ function attachToolShortcuts(contents) {
     const group = groupFor(effectiveOwner(context));
     if (tabAction.type === 'close-active') {
       if (group.active) {
-        closeTabs(group, [group.active]);
+        host?.webContents.send('pi:tool-window-action', { kind: 'close-tool-tab', id: group.active, ownerKey: context.key });
       } else {
         requestHide();
       }
       return;
     }
+    const available = visibleTabs(group);
     if (tabAction.type === 'select-index') {
-      if (group.tabs.length === 0) return;
+      if (available.length === 0) return;
       const target = tabAction.index === 8
-        ? group.tabs[group.tabs.length - 1]
-        : group.tabs[tabAction.index];
+        ? available[available.length - 1]
+        : available[tabAction.index];
       if (!target) return;
       activateToolTab(group, target);
       save(group);
@@ -623,8 +542,8 @@ function attachToolShortcuts(contents) {
       return;
     }
     if (tabAction.type === 'cycle-tab') {
-      const manual = group.tabs.filter(item => !item.agentOwnerKey);
-      const pool = manual.length > 0 ? manual : group.tabs;
+      const manual = available.filter(item => !item.agentOwnerKey);
+      const pool = manual.length > 0 ? manual : available;
       if (pool.length <= 1) return;
       const currentIdx = pool.findIndex(item => item.id === group.active);
       const nextIdx = currentIdx < 0
@@ -667,13 +586,11 @@ function loadView() {
     main.removeListener('closed', close);
     if (toolView !== view) return;
     if (embedded && !main.isDestroyed()) main.contentView.removeChildView(view);
-    closeDetachedWindow();
     toolView = undefined;
     host = undefined;
     loading = undefined;
     embedded = false;
     syncContentStage();
-    windowModeOverride = undefined;
     pendingReveal = false;
     cancelHide();
     for (const group of groups) {
@@ -690,8 +607,12 @@ function loadView() {
   return loading;
 }
 
+function agentContext(tab) {
+  return { key: tab.agentOwnerKey, title: tab.originTitle || 'AI 浏览器', cwd: tab.originCwd, sessionId: tab.originSessionId };
+}
+
 function browserStageState(stage) {
-  const context = { ...stage.group.context, key: stage.tab.agentOwnerKey };
+  const context = agentContext(stage.tab);
   const mountState = stageMountState(stage);
   stage.mountState = mountState;
   const inPanel = mountState === 'slot';
@@ -735,12 +656,10 @@ function unmountContentStage() {
 function syncContentStage() {
   const group = groupByKey(activeKey);
   const tab = group && group.tabs.find(item => item.id === group.active);
-  const stage = tab?.agentOwnerKey ? browserStages.get(tab.id) : undefined;
-  const parent = stage && toolContents() && visible() ? (detachedWindow || host) : undefined;
+  const stage = tab?.agentOwnerKey === context.key && !tab.parked ? browserStages.get(tab.id) : undefined;
+  const parent = stage && toolContents() && visible() ? host : undefined;
   if (contentStage && (contentStage.stage !== stage || contentStage.parent !== parent)) unmountContentStage();
   if (!stage || !parent || contentStage) return;
-  // A stage shown in its standalone window stays there until the tab is explicitly selected again.
-  if (visibleBrowserStage === stage) return;
   contentStage = { stage, parent };
   contentStageHidden = false;
   stage.mountState = 'slot';
@@ -793,6 +712,11 @@ async function setContentStageHidden(hidden) {
 }
 
 function activateToolTab(group, tab) {
+  if (tab.kind === 'browser' && (tab.agentOwnerKey || tab.originKey || group.context.key) !== context.key) {
+    throw new Error('请先切回此网页所属的对话');
+  }
+  delete tab.parked;
+  if (tab.agentOwnerKey) tab.presented = true;
   delete tab.suspended;
   delete tab.interrupted;
   group.active = tab.id;
@@ -805,14 +729,6 @@ function activateToolTab(group, tab) {
   const stage = loadBrowserStage(group, tab);
   void stage.loading.then(() => {
     if (group.active !== tab.id) return;
-    // Selecting the tab is the explicit gesture that takes the stage back from its standalone window.
-    if (visibleBrowserStage === stage) {
-      visibleBrowserStage = undefined;
-      if (browserStageWindow && !browserStageWindow.isDestroyed?.()) {
-        try { browserStageWindow.contentView.removeChildView(stage.view); } catch { /* ignore */ }
-        browserStageWindow.hide();
-      }
-    }
     syncContentStage();
     publish();
   }).catch(() => {});
@@ -835,6 +751,7 @@ function evictIdleParkedStages(excludeTabId) {
 }
 
 function loadBrowserStage(group, tab) {
+  ensureBrowserControlSubscription();
   const existing = browserStages.get(tab.id);
   if (existing) {
     existing.lastActiveAt = Date.now();
@@ -869,62 +786,7 @@ function closeBrowserStage(tabId) {
   if (!stage) return;
   browserStages.delete(tabId);
   if (contentStage?.stage === stage) unmountContentStage();
-  if (visibleBrowserStage === stage) {
-    visibleBrowserStage = undefined;
-    if (browserStageWindow && !browserStageWindow.isDestroyed?.()) {
-      try { browserStageWindow.contentView.removeChildView(stage.view); } catch { /* ignore */ }
-      browserStageWindow.hide();
-    }
-  }
   if (!stage.view.webContents.isDestroyed()) stage.view.webContents.close();
-  if (!browserStages.size && browserStageWindow && !browserStageWindow.isDestroyed?.()) {
-    browserStageWindow.destroy();
-  }
-}
-
-/** Open the agent tab's stage in its own window; the in-panel mount remains the default presentation. */
-async function openBrowserStage(group, tab) {
-  delete tab.suspended;
-  tab.loadGuest = true;
-  // A stage that already runs in the panel must not reload just because it moves to its own window.
-  if (!browserStages.has(tab.id)) tab.loadRequest = randomUUID();
-  const stage = loadBrowserStage(group, tab);
-  await stage.loading;
-  if (browserStages.get(tab.id) !== stage) return;
-  showBrowserStageWindow(stage);
-}
-
-function showBrowserStageWindow(stage) {
-  if (contentStage?.stage === stage) unmountContentStage();
-  if (!browserStageWindow) {
-    const mainWin = getWindow();
-    const refBounds = mainWin && !mainWin.isDestroyed?.() ? mainWin.getBounds() : { x: 0, y: 0, width: 1200, height: 800 };
-    const area = screen.getDisplayMatching(refBounds).workArea;
-    const window = new BaseWindow({ show: false, title: 'AI 浏览器 · Weave', autoHideMenuBar: true,
-      width: Math.min(area.width, 1000), height: Math.min(area.height, 720) });
-    browserStageWindow = window;
-    const fit = () => {
-      const [width, height] = window.getContentSize();
-      visibleBrowserStage?.view.setBounds({ x: 0, y: 0, width, height });
-    };
-    window.on('resize', fit);
-    for (const event of visibilityEvents) window.on(event, publish);
-    window.on('close', event => {
-      if (app.isQuitting) return;
-      event.preventDefault();
-      window.hide();
-    });
-    window.on('closed', () => { browserStageWindow = undefined; visibleBrowserStage = undefined; publish(); });
-  }
-  if (visibleBrowserStage !== stage) {
-    if (visibleBrowserStage) browserStageWindow.contentView.removeChildView(visibleBrowserStage.view);
-    visibleBrowserStage = stage;
-    browserStageWindow.contentView.addChildView(stage.view);
-  }
-  const [width, height] = browserStageWindow.getContentSize();
-  stage.view.setBounds({ x: 0, y: 0, width, height });
-  browserStageWindow.showInactive();
-  publish();
 }
 
 async function browserStageCommand(stage, key, value) {
@@ -932,19 +794,10 @@ async function browserStageCommand(stage, key, value) {
   if (value.kind === 'update' && value.id === stage.tab.id) return command(stage.group.context.key, value);
   const presentation = browserStageState(stage);
   if (!presentation.visible) return;
-  if (value.kind === 'hide') {
-    if (presentation.mountState === 'window' && browserStageWindow && !browserStageWindow.isDestroyed?.()) {
-      return browserStageWindow.hide();
-    }
-    return requestHide();
-  }
+  if (value.kind === 'hide') return requestHide();
   if (value.kind === 'close' && value.id === stage.tab.id) return closeTabs(stage.group, [stage.tab.id]);
   if (value.kind === 'action' && value.action?.kind === 'settings' && value.action.page === 'browser') {
-    if (presentation.mountState === 'window' && browserStageWindow && !browserStageWindow.isDestroyed?.()) {
-      browserStageWindow.hide();
-    } else {
-      hideTools({ overlayOnly: true });
-    }
+    hideTools({ overlayOnly: true });
     showMainWindow().webContents.send('pi:tool-window-action', { ...value.action, ownerKey: context.key });
   }
   if (value.kind === 'action' && value.action?.kind === 'focus-owner') {
@@ -961,7 +814,9 @@ async function browserStageCommand(stage, key, value) {
         sessionId: stage.tab.originSessionId,
       },
     });
-    return openBrowserStage(stage.group, tab);
+    activateToolTab(stage.group, tab);
+    save(stage.group);
+    publish();
   }
 }
 
@@ -971,22 +826,12 @@ async function reveal({ activate = true } = {}) {
   await loadView();
   if (!pendingReveal || !toolContents() || host.isDestroyed()) return;
   pendingReveal = false;
-  const prefs = getFloatingWorkspacePreferences();
-  if ((windowModeOverride || prefs.defaultWindowMode) === 'detached') {
-    if (!detachedWindow) createDetachedWindow(prefs);
-    if (activate) {
-      if (detachedWindow.isMinimized()) detachedWindow.restore();
-      detachedWindow.show();
-    } else if (!detachedWindow.isVisible()) detachedWindow.showInactive();
-  } else {
-    closeDetachedWindow();
-    if (activate) showMainWindow();
-    else if (!host.isVisible()) host.showInactive();
-    if (!embedded) {
-      fitView();
-      host.contentView.addChildView(toolView);
-      embedded = true;
-    }
+  if (activate) showMainWindow();
+  else if (!host.isVisible()) host.showInactive();
+  if (!embedded) {
+    fitView();
+    host.contentView.addChildView(toolView);
+    embedded = true;
   }
   publishVisibility();
   if (activate) toolContents()?.focus();
@@ -1004,21 +849,31 @@ async function openTools(request, owner = context, options = {}) {
   if (effectiveRequest?.kind === 'browser' && typeof effectiveRequest.tabId === 'string' && effectiveRequest.tabId) {
     const existing = group.tabs.find(item => item.id === effectiveRequest.tabId)
       || findToolTab(effectiveRequest.tabId)?.tab;
-    if (existing) {
-      const targetGroup = findToolTab(existing.id)?.group || group;
-      activateToolTab(targetGroup, existing);
+    if (!existing || existing.kind !== 'browser') throw new Error('网页已关闭');
+    if ((existing.agentOwnerKey || existing.originKey || findToolTab(existing.id)?.group.context.key) !== context.key) throw new Error('请先切回此网页所属的对话');
+    let targetGroup = findToolTab(existing.id)?.group || group;
+    // The manual tab scope may have changed since this agent page was created.
+    if (existing.agentOwnerKey && targetGroup !== group) {
+      targetGroup.tabs = targetGroup.tabs.filter(tab => tab !== existing);
+      if (targetGroup.active === existing.id) targetGroup.active = '';
       save(targetGroup);
-      const currentOwner = effectiveOwner(context);
-      if (targetGroup.context.key === currentOwner.key) {
-        activeKey = targetGroup.context.key;
-        await reveal();
-      } else {
-        groupFor(currentOwner);
-        await loadView();
-        publish();
-      }
-      return existing.id;
+      group.tabs.push(existing);
+      const stage = browserStages.get(existing.id);
+      if (stage) stage.group = group;
+      targetGroup = group;
     }
+    activateToolTab(targetGroup, existing);
+    save(targetGroup);
+    const currentOwner = effectiveOwner(context);
+    if (targetGroup.context.key === currentOwner.key) {
+      activeKey = targetGroup.context.key;
+      await reveal();
+    } else {
+      groupFor(currentOwner);
+      await loadView();
+      publish();
+    }
+    return existing.id;
   }
   const tab = effectiveRequest ? openTab(group, effectiveRequest, { origin: owner }) : null;
   if (effectiveRequest?.background) {
@@ -1045,24 +900,29 @@ function findToolTab(id) {
   }
 }
 
-function closeTabs(group, ids, keepId) {
+function closeTabs(group, ids, keepId, parkAgent = false) {
   if (keepId !== undefined && !group.tabs.some(tab => tab.id === keepId)) return;
   const closing = new Set(ids);
   closing.delete(keepId);
   const previous = group.tabs;
-  const tabs = previous.filter(tab => !closing.has(tab.id));
-  if (tabs.length === previous.length) return;
+  if (!previous.some(tab => closing.has(tab.id))) return;
+  const parked = previous.filter(tab => parkAgent && tab.agentOwnerKey && closing.has(tab.id));
+  const tabs = previous.filter(tab => !closing.has(tab.id) || parked.includes(tab));
   let active = group.active;
   if (closing.has(active)) {
     const index = previous.findIndex(tab => tab.id === active);
-    active = previous.slice(0, index).findLast(tab => !closing.has(tab.id) && !tab.agentOwnerKey)?.id
-      ?? tabs.find(tab => !tab.agentOwnerKey)?.id ?? '';
+    const available = visibleTabs(group).filter(tab => !closing.has(tab.id) && !tab.agentOwnerKey);
+    active = available.findLast(tab => previous.indexOf(tab) < index)?.id ?? available[0]?.id ?? '';
   }
   // A failed layout write must leave the user's running terminals available for a retry.
   save({ ...group, tabs, active });
+  for (const tab of parked) tab.parked = true;
   Object.assign(group, { tabs, active });
   for (const tab of previous) {
-    if (tab.agentOwnerKey && closing.has(tab.id)) closeBrowserStage(tab.id);
+    if (tab.kind === 'browser' && closing.has(tab.id)) {
+      const granted = require('../../domains/browser/index.cjs').revokeEnvironment(tab.id, { onlyGrant: parkAgent });
+      if (tab.agentOwnerKey && (!parkAgent || granted)) closeBrowserStage(tab.id);
+    }
     if (toolView && tab.kind === 'terminal' && closing.has(tab.id)) {
       require('../../domains/terminal/index.cjs').closeTerminalForOwner(toolView.webContents.id, tab.id);
     }
@@ -1086,18 +946,17 @@ async function command(key, value) {
     if (value.acknowledged === tab.libraryRequest?.id) delete tab.libraryRequest;
   } else {
     if (key !== activeKey) throw new Error('工具面板已切换到另一个会话');
+    const targets = new Set([value.id, value.keepId, ...(Array.isArray(value.ids) ? value.ids : [])]);
+    if (group.tabs.some(tab => targets.has(tab.id) && tab.agentOwnerKey && tab.agentOwnerKey !== context.key)) {
+      throw new Error('请先切回此网页所属的对话');
+    }
     if (value.kind === 'overlay') return setContentStageHidden(value.open === true);
     if (value.kind === 'open') {
       openTab(group, { ...value.request, newTab: value.request?.kind === 'browser' && !value.request?.url }, { origin: context });
       publish();
       return;
     }
-    if (value.kind === 'start') {
-      group.active = '';
-    } else if (value.kind === 'open-stage-window') {
-      const tab = group.tabs.find(item => item.id === value.id);
-      if (tab?.agentOwnerKey) return openBrowserStage(group, tab);
-    } else if (value.kind === 'activate') {
+    if (value.kind === 'activate') {
       const tab = group.tabs.find(item => item.id === value.id);
       if (!tab) return;
       activateToolTab(group, tab);
@@ -1120,7 +979,7 @@ async function command(key, value) {
         tab.contextLocked = true;
       }
     } else if (value.kind === 'close') return closeTabs(group, [value.id]);
-    else if (value.kind === 'close-tabs' && Array.isArray(value.ids)) return closeTabs(group, value.ids, value.keepId);
+    else if (value.kind === 'close-tabs' && Array.isArray(value.ids)) return closeTabs(group, value.ids, value.keepId, value.parkAgent === true);
     else if (value.kind === 'restart') {
       const tab = group.tabs.find(item => item.kind === 'terminal' && item.id === value.id);
       if (!tab) return;
@@ -1128,17 +987,6 @@ async function command(key, value) {
       tab.id = randomUUID();
       group.active = tab.id;
     } else if (value.kind === 'hide') return requestHide();
-    else if (value.kind === 'detach') return changeWindowMode('detached');
-    else if (value.kind === 'embed') return changeWindowMode('embedded');
-    else if (value.kind === 'toggle-always-on-top') {
-      const next = setFloatingWorkspacePreferences({ alwaysOnTop: !getFloatingWorkspacePreferences().alwaysOnTop });
-      if (detachedWindow && !detachedWindow.isDestroyed?.() && typeof detachedWindow.setAlwaysOnTop === 'function') {
-        detachedWindow.setAlwaysOnTop(Boolean(next.alwaysOnTop));
-      }
-      broadcastFloatingWorkspacePreferences(next);
-      publish();
-      return;
-    }
     else if (value.kind === 'status-detail') {
       if (key !== effectiveOwner(context).key) throw new Error('请先切回此工具所属的对话');
       hideTools({ overlayOnly: true });
@@ -1161,7 +1009,7 @@ async function command(key, value) {
 
 async function dispatchBrowserCommand(command) {
   if (command.type === 'open') {
-    const owner = command.owner ? (groupByKey(command.owner.key)?.context || command.owner) : context;
+    const owner = command.owner || context;
     const target = effectiveOwner(owner);
     const group = groupFor(target.key === 'studio' ? effectiveOwner(context) : target);
     const tab = openTab(
@@ -1190,25 +1038,28 @@ async function dispatchBrowserCommand(command) {
 }
 
 function browserConversationOwner(id, temporary) {
-  const db = getStudioDatabase();
-  if (temporary) {
-    const row = db.db.prepare('SELECT id, title FROM weave_temporary_chats WHERE durable_id = ?').get(id);
-    if (row) return { key: 'temporary:' + row.id, title: row.title };
-  } else {
-    const row = db.getConversation(String(id));
-    if (row) return { key: 'conversation:' + row.publicId, title: row.title, cwd: row.workspace, sessionId: row.publicId };
-  }
+  const owner = require('../../core/conversation-owner.cjs').conversationOwner(id, temporary);
+  if (owner) return owner;
   throw new Error('无法确定浏览器标签所属的会话');
 }
 
 function assertToolTab(event, id, kind) {
+  const own = independent.get(event.sender);
+  if (own) {
+    assertSender(event, own.view.webContents);
+    if (own.tab.id !== id || own.tab.kind !== kind) throw new Error('工具标签已关闭');
+    return { ...own.group.context, isAgentTab: false, independent: true };
+  }
   const match = findToolTab(id);
   if (!match || match.tab.kind !== kind) throw new Error('工具标签已关闭');
   assertSender(event, match.tab.agentOwnerKey ? browserStages.get(id)?.view.webContents : toolContents());
   const { agentOwnerKey } = match.tab;
-  return agentOwnerKey
-    ? { ...match.group.context, key: agentOwnerKey, isAgentTab: true }
-    : { ...match.group.context, isAgentTab: false };
+  const owner = agentOwnerKey ? agentContext(match.tab) : match.group.context;
+  if (kind !== 'browser') return { ...owner, isAgentTab: false };
+  const browserOwnerKey = agentOwnerKey || match.tab.originKey || owner.key;
+  const canGrant = browserOwnerKey === context.key && match.group.active === id && visible() &&
+    (agentOwnerKey ? contentStage?.stage.tab.id === id && !contentStageHidden : activeKey === owner.key);
+  return { ...owner, isAgentTab: Boolean(agentOwnerKey), browserOwnerKey, canGrant };
 }
 
 // A draft becomes the new conversation while its native guests and PTYs stay mounted.
@@ -1220,6 +1071,10 @@ function adoptDraftTools(cwd, publicId, title) {
     // Keep the native webview's ancestor in the same DOM position. Reordering
     // a mounted webview in Chromium destroys and recreates its guest.
     group.context = { ...group.context, key, cwd, sessionId: publicId, title };
+    for (const tab of group.tabs) {
+      if (tab.originKey === oldKey) tab.originKey = key;
+      if (tab.agentOwnerKey === oldKey) tab.agentOwnerKey = key;
+    }
     require('../../domains/browser/index.cjs').adoptBrowserTabs(oldKey, key);
   }
   const globalGroup = groupByKey('studio');
@@ -1250,10 +1105,12 @@ function adoptDraftTools(cwd, publicId, title) {
 function forgetToolWindowOwners(keys) {
   const global = groupByKey('studio');
   if (global && !keys.includes('studio')) {
-    closeTabs(global, global.tabs.filter(tab => keys.includes(tab.agentOwnerKey)).map(tab => tab.id));
+    const removed = global.tabs.filter(tab => tab.kind === 'browser' && keys.includes(tab.agentOwnerKey || tab.originKey));
+    closeTabs(global, removed.map(tab => tab.id));
   }
   for (const key of keys) {
     try { require('../../domains/browser/index.cjs').endBrowserSession(key); } catch { /* ignore */ }
+    void require('../../domains/browser/index.cjs').clearConversationStorage(key).catch(() => {});
     const group = groupByKey(key);
     if (!group) continue;
     for (const tab of group.tabs) {
@@ -1269,7 +1126,8 @@ function forgetToolWindowOwners(keys) {
       activeKey = effectiveOwner(context).key;
     }
   }
-  if (toolView) { groupFor(effectiveOwner(context)); publish(); }
+  groupFor(effectiveOwner(context));
+  publish();
 }
 
 function detectChildCommandsByPpid(pids) {
@@ -1459,18 +1317,41 @@ async function confirmQuitIfToolsActive() {
 }
 
 function registerToolWindowIpc() {
+  ipcMain.handle('pi:tool-window-preview', async (event, ownerKey, id) => {
+    const main = getWindow();
+    assertSender(event, main?.webContents);
+    const stage = browserStages.get(id);
+    const allowed = () => stage && stage.tab.agentOwnerKey === ownerKey && context.key === ownerKey
+      && browserStages.get(id) === stage && stageMountState(stage) === 'parked'
+      && !main.isDestroyed() && main.isVisible() && !main.isMinimized() && getFloatingWorkspacePreferences().enabled;
+    if (!allowed() || stage.capturing || Date.now() - (stage.lastFrame || 0) < 250) return null;
+    stage.lastFrame = Date.now();
+    stage.capturing = true;
+    try {
+      const frame = await require('../../domains/browser/index.cjs').captureAgentPreview(id, ownerKey, stage.view.webContents);
+      return allowed() ? frame : null;
+    } catch {
+      return null; // navigating or closing
+    } finally {
+      stage.capturing = false;
+    }
+  });
   ipcMain.handle('pi:tool-window-context', (event, next) => {
     assertSender(event, getWindow()?.webContents);
     if (typeof next?.key !== 'string' || !next.key || next.key.length > 8192) throw new Error('无效会话');
     const previousEffectiveKey = effectiveOwner(context).key;
+    if (context.key !== next.key) {
+      const current = groupByKey(activeKey);
+      if (current?.context.key === 'studio' && current.tabs.some(tab => tab.id === current.active && tab.kind === 'browser')) {
+        current.active = current.tabs.find(tab => tab.kind !== 'browser')?.id || '';
+      }
+    }
     context = { key: next.key, title: String(next.title || 'Weave'), cwd: next.cwd, sessionId: next.sessionId, workspaces: next.workspaces };
     const target = effectiveOwner(context);
     if (target.key !== previousEffectiveKey) pendingReveal = false;
     activeKey = target.key;
-    if (toolView) {
-      groupFor(target);
-      publish();
-    }
+    groupFor(target);
+    publish();
   });
   ipcMain.handle('pi:tool-window-anchor', (event, rect) => {
     const main = getWindow();
@@ -1491,7 +1372,7 @@ function registerToolWindowIpc() {
   });
   ipcMain.handle('pi:tool-window-popup-menu', (event, payload) => {
     assertSender(event, toolContents());
-    const targetWin = detachedWindow && !detachedWindow.isDestroyed?.() ? detachedWindow : host;
+    const targetWin = host;
     if (!targetWin || targetWin.isDestroyed?.() || !Menu || typeof Menu.buildFromTemplate !== 'function') {
       return { clickedId: null };
     }
@@ -1539,15 +1420,57 @@ function registerToolWindowIpc() {
       });
     });
   });
+  ipcMain.handle('pi:tool-window-host-popup-menu', (event, payload) => {
+    const main = getWindow();
+    assertSender(event, main?.webContents);
+    if (!main || main.isDestroyed?.() || !Menu || typeof Menu.buildFromTemplate !== 'function') {
+      return { clickedId: null };
+    }
+    const items = Array.isArray(payload?.items) ? payload.items : [];
+    if (items.length === 0) return { clickedId: null };
+    const zoom = main.webContents.getZoomFactor?.() || 1;
+    const x = Number.isFinite(payload?.x) ? Math.round(payload.x * zoom) : undefined;
+    const y = Number.isFinite(payload?.y) ? Math.round(payload.y * zoom) : undefined;
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (clickedId) => {
+        if (settled) return;
+        settled = true;
+        resolve({ clickedId });
+      };
+      const template = [];
+      for (const item of items) {
+        if (!item || typeof item !== 'object') continue;
+        if (item.dividerBefore && template.length > 0 && template[template.length - 1].type !== 'separator') {
+          template.push({ type: 'separator' });
+        }
+        if (item.type === 'separator') {
+          template.push({ type: 'separator' });
+          continue;
+        }
+        const id = String(item.id || '');
+        const label = String(item.label || '').slice(0, 120);
+        if (!id || !label) continue;
+        template.push({
+          label,
+          enabled: item.disabled ? false : true,
+          click: () => done(id),
+        });
+      }
+      if (template.length === 0) {
+        done(null);
+        return;
+      }
+      const menu = Menu.buildFromTemplate(template);
+      menu.popup({
+        window: main,
+        ...(x !== undefined && y !== undefined ? { x, y } : {}),
+        callback: () => done(null),
+      });
+    });
+  });
   ipcMain.handle('pi:tool-window-open', (event, request) => {
     assertSender(event, getWindow()?.webContents);
-    // Focus an already detached workspace without opening another tab or
-    // changing the selected group. The keyboard toggle still hides the window.
-    if (!request && detachedWindow && visible()) {
-      detachedWindow.focus();
-      toolContents()?.focus();
-      return;
-    }
     return openTools(request);
   });
   ipcMain.handle('pi:tool-window-hide', (event, options) => {
@@ -1570,6 +1493,36 @@ function registerToolWindowIpc() {
     assertSender(event, getWindow()?.webContents);
     toolShortcuts = normalizeToolShortcuts(next);
   });
+  ipcMain.handle('pi:tool-window-host-mode', (event, mode) => {
+    assertSender(event, getWindow()?.webContents);
+    const next = mode === 'space' ? 'space' : 'split';
+    if (hostMode === next) return;
+    hostMode = next;
+    publish();
+  });
+  ipcMain.handle('pi:tool-window-host-state', (event) => {
+    assertSender(event, getWindow()?.webContents);
+    const owner = effectiveOwner(context);
+    activeKey = owner.key;
+    groupFor(owner);
+    return state();
+  });
+  ipcMain.handle('pi:tool-window-host-command', async (event, value) => {
+    assertSender(event, getWindow()?.webContents);
+    if (!value || typeof value !== 'object') return;
+    const owner = effectiveOwner(context);
+    activeKey = owner.key;
+    groupFor(owner);
+    if (value.kind === 'open' && value.request) {
+      await openTools(value.request, context);
+      return;
+    }
+    if (value.kind === 'hide') {
+      hideTools();
+      return;
+    }
+    return command(activeKey, value);
+  });
   ipcMain.handle('pi:floating-workspace-settings', event => {
     assertSender(event, getWindow()?.webContents);
     return getFloatingWorkspacePreferences();
@@ -1577,30 +1530,14 @@ function registerToolWindowIpc() {
   ipcMain.handle('pi:floating-workspace-set-settings', (event, patch = {}) => {
     assertSender(event, getWindow()?.webContents);
     const next = setFloatingWorkspacePreferences(patch);
-    if (Object.hasOwn(patch ?? {}, 'defaultWindowMode')) windowModeOverride = undefined;
     if (!next.enabled) {
       hideTools();
-    }
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'rememberPlacement')) {
-      if (!next.rememberPlacement) {
-        saveDetachedToolBoundsForDisplay(null, null);
-      } else {
-        if (detachedWindow) recordDetachedPlacement(detachedWindow);
-      }
-    }
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'alwaysOnTop')) {
-      if (detachedWindow && !detachedWindow.isDestroyed?.() && typeof detachedWindow.setAlwaysOnTop === 'function') {
-        detachedWindow.setAlwaysOnTop(Boolean(next.alwaysOnTop));
-      }
-      if (toolView) publish();
     }
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'scopeMode')) {
       const target = effectiveOwner(context);
       activeKey = target.key;
-      if (toolView) {
-        groupFor(target);
-        publish();
-      }
+      groupFor(target);
+      publish();
     }
     broadcastFloatingWorkspacePreferences(next);
     return next;
@@ -1637,6 +1574,11 @@ function registerToolWindowIpc() {
     return visible();
   });
   ipcMain.handle('pi:tool-window-command', (event, key, next) => {
+    const own = independent.get(event.sender);
+    if (own) {
+      assertSender(event, own.view.webContents);
+      return own.handle(key, next);
+    }
     const stage = browserStageFor(event.sender);
     if (stage) {
       assertSender(event, stage.view.webContents);
@@ -1646,18 +1588,30 @@ function registerToolWindowIpc() {
     return command(key, next);
   });
   ipcMain.handle('pi:tool-window-state', event => {
+    const own = independent.get(event.sender);
+    if (own) {
+      assertSender(event, own.view.webContents);
+      return own.snapshot();
+    }
     const stage = browserStageFor(event.sender);
     assertSender(event, stage?.view.webContents || toolContents());
     return stage ? browserStageState(stage) : state();
   });
   ipcMain.handle('pi:tool-window-external', (event, url) => {
+    const own = independent.get(event.sender);
+    if (own) {
+      assertSender(event, own.view.webContents);
+      return shell.openExternal(normalizeExternalHttpUrl(url));
+    }
     assertSender(event, browserStageFor(event.sender)?.view.webContents || toolContents());
     return shell.openExternal(normalizeExternalHttpUrl(url));
   });
 }
 
 module.exports = {
+  createIndependentTool,
   MAX_ACTIVE_AGENT_STAGES,
+  isWorkbenchToggle: input => matchToolWindowShortcut(input, toolShortcuts, process.platform) === 'toggleToolWindow',
   toolContents,
   browserToolContents,
   isBrowserToolContents,

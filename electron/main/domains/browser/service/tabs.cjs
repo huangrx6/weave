@@ -51,7 +51,7 @@ function keepGuestRendering(contents) {
 
 function ownerMatches(tab) {
   const owner = currentBrowserOwner();
-  return tab && (!owner || tab.ownerKey === owner.key);
+  return tab && (!owner || (tab.isAgentTab && tab.ownerKey === owner.key));
 }
 /** @type {Map<number, string>} */
 const byWebContentsId = new Map();
@@ -139,6 +139,19 @@ function resolveBrowserTab(id) {
   const active = activeBrowserTab();
   if (!active) throw new Error('当前没有打开的浏览器标签');
   return active;
+}
+
+// Only the page inside the current agent stage can supply a conversation preview.
+// Do not change focus, inject scripts, persist frames or capture the desktop.
+async function captureAgentPreview(tabId, ownerKey, stageContents) {
+  const tab = getBrowserTab(tabId);
+  if (!tab?.isAgentTab || tab.ownerKey !== ownerKey) return null;
+  const guest = getTabWebContents(tab);
+  if (!guest || guest.hostWebContents !== stageContents) return null;
+  const frame = await guest.capturePage(undefined, { stayHidden: true, stayAwake: true });
+  if (frame.isEmpty() || guest.isDestroyed() || getBrowserTab(tabId)?.webContentsId !== guest.id) return null;
+  const thumb = frame.resize({ width: 512 });
+  return 'data:image/jpeg;base64,' + thumb.toJPEG(76).toString('base64');
 }
 
 function getTabWebContents(entry) {
@@ -277,9 +290,12 @@ function unregisterBrowserTab(id) {
   const entry = getBrowserTab(id);
   if (!entry) return false;
   tabs.delete(entry.id);
-  if (agentActiveByOwner.get(entry.ownerKey) === entry.id) agentActiveByOwner.delete(entry.ownerKey);
+  // A storage switch replaces the document, not the user's pause or AI selection.
+  if (!require('./environments.cjs').replacingGuest(id, entry.webContentsId)) {
+    if (agentActiveByOwner.get(entry.ownerKey) === entry.id) agentActiveByOwner.delete(entry.ownerKey);
+    releaseBrowserTabControl(entry.id);
+  }
   clearTabOutline(entry.id);
-  releaseBrowserTabControl(entry.id);
   if (entry.webContentsId) {
     byWebContentsId.delete(entry.webContentsId);
     agentWebContentsIds.delete(entry.webContentsId);
@@ -318,6 +334,7 @@ async function navigateBrowserTab(id, url) {
   }
   const contents = getTabWebContents(entry);
   if (!contents) throw new Error('浏览器标签尚未就绪');
+  require('./environments.cjs').assertEnvironmentNavigation(contents, target);
   entry.loading = true;
   entry.url = target;
   emit('tab', entry);
@@ -419,6 +436,7 @@ module.exports = {
   adoptBrowserTabs,
   controlBrowserTab,
   getBrowserTab,
+  captureAgentPreview,
   getTabWebContents,
   installBrowserTabWatchers,
   isAgentBrowserWebContents,

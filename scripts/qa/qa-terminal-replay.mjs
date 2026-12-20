@@ -23,9 +23,11 @@ try {
   app = await _electron.launch({ args: [root, '--disable-background-networking', '--proxy-server=http://127.0.0.1:9', '--proxy-bypass-list=<-loopback>'], cwd: workspace, env });
   page = await app.firstWindow(); page.setDefaultTimeout(15000);
   page.on('pageerror', e => result.errors.push(e.message));
-  await page.getByRole('navigation', {name:'主导航'}).waitFor();
-  await app.evaluate(({ ipcMain, dialog }, directory) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
+  await page.locator('.spatial-shell').waitFor();
+  await page.evaluate(cwd => window.piApi.floatingWorkspaceSetSettings({
+    quitPolicy: 'clear', terminalCwdPolicy: 'always-default', defaultTerminalCwd: cwd,
+  }), workspace);
+  await app.evaluate(({ ipcMain }) => {
     globalThis.__terminalDiagnostic = [];
     // Electron private handler map is used only for diagnostics; every call delegates unchanged.
     for (const channel of ['pi:terminal-create']) {
@@ -38,13 +40,11 @@ try {
       });
     }
     ipcMain.on('pi:terminal-resize', (_, payload) => globalThis.__terminalDiagnostic.push({channel:'pi:terminal-resize', payload, start:Date.now()}));
-  }, workspace);
-  await page.getByRole('button', {name:'打开工作区', exact:true}).click();
+  });
   const main = page;
   page = await openToolPanel(app, main);
   page.on('pageerror', error => result.errors.push(error.message));
   const resize = (width, height) => resizeToolHost(app, main, width, height);
-  await page.getByRole('button', {name:'新终端', exact:true}).waitFor();
   await page.evaluate(() => { window.__terminalEvents = []; window.__stopTerminalDiagnostic = window.piApi.onTerminalEvent(event => window.__terminalEvents.push({ ...event, at: Date.now() })); });
   await resize(980, 760);
   await page.evaluate(() => {
@@ -53,7 +53,8 @@ try {
       return /webgl/i.test(type) ? null : original.call(this,type,...args);
     };
   });
-  await page.getByRole('button', {name:'新终端', exact:true}).click();
+  await main.locator('.rw-tab-add').click();
+  await main.locator('.rw-start').getByText('新终端', {exact:true}).click();
   await page.locator('.xterm-helper-textarea').waitFor();
   await page.waitForTimeout(400);
   // A finite background process reproduces asynchronous shell output without any listener or leftover child.
@@ -67,11 +68,8 @@ try {
     result.stages.push({ name, ...state }); await page.screenshot({ path: path.join(output, `${name}.png`), animations: 'disabled' });
   };
   await capture('01-live');
-  const terminal = page.locator('.tool-rail-btn:has(.lucide-square-terminal)').first();
-  const selectOther = async () => {
-    await page.getByRole('button', {name:'新建工具标签页', exact:true}).click();
-    await page.getByRole('menuitem', {name:'打开起始页', exact:true}).click();
-  };
+  const terminal = main.locator('.rw-tab-hit').last();
+  const selectOther = () => main.locator('.rw-tab-hit').first().click();
   const reconnect = async () => {
     const old = await page.locator('.terminal-host .xterm').elementHandle();
     await page.getByRole('button', {name:'重新连接终端', exact:true}).click();

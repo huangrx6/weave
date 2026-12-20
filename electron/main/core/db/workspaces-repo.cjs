@@ -403,10 +403,11 @@ class WorkspacesRepo {
   }
 
   setSessionLayout(owner, surface, layout) {
-    if (typeof owner !== 'string' || owner.length > 8192 || !/^(studio$|draft:.*$|(worktree|conversation|temporary|room):.+$)/u.test(owner)
+    if (typeof owner !== 'string' || owner.length > 8192 || !/^(studio$|draft:.*$|(worktree|conversation|temporary|thread|room):.+$)/u.test(owner)
       || (surface === 'inspector' && !owner.startsWith('conversation:'))
       || !['center', 'tools', 'navigation', 'inspector'].includes(surface)) throw new Error('无效的会话布局');
     if (owner.startsWith('conversation:') && !this.getConversation(owner.slice('conversation:'.length))) return;
+    if (owner.startsWith('thread:') && (surface !== 'tools' || !this.sessionWorkspace(owner))) return;
     if (owner.startsWith('room:') && !this.sessionWorkspace(owner)) return;
     if (owner.startsWith('temporary:') && this.db.prepare('SELECT 1 FROM weave_deleted_temporary_layouts WHERE id = ?').get(owner.slice('temporary:'.length))) return;
     if (owner.startsWith('worktree:')) {

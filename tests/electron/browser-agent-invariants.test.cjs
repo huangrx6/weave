@@ -115,7 +115,7 @@ test('Invariant #1 & #2 (static): AI dispatch & stage loader in tool-window neve
   );
   const dispatchBody = extractFunctionBody(toolWindowSource, 'async function dispatchBrowserCommand(');
   const loadStageBody = extractFunctionBody(toolWindowSource, 'function loadBrowserStage(');
-  const detachedBody = extractFunctionBody(toolWindowSource, 'function createDetachedWindow(');
+  assert.doesNotMatch(toolWindowSource, /function createDetachedWindow\(/);
 
   for (const [label, body] of [['dispatchBrowserCommand', dispatchBody], ['loadBrowserStage', loadStageBody]]) {
     for (const forbidden of [
@@ -135,8 +135,7 @@ test('Invariant #1 & #2 (static): AI dispatch & stage loader in tool-window neve
     }
   }
 
-  assert.equal(/alwaysOnTop\s*:\s*true/.test(detachedBody), false, 'detached floating window must not default to alwaysOnTop');
-  assert.equal(/setVisibleOnAllWorkspaces\s*\(\s*true/.test(detachedBody), false, 'detached floating window must not span all workspaces');
+
 });
 
 test('Invariant #5 (static): AI actions and inspect default to CDP Input.* instead of focus-dependent sendInputEvent', () => {

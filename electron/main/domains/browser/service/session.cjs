@@ -10,6 +10,8 @@ const path = require('node:path');
 const { resolveLocalHtmlAsset, resolveLocalHtmlDocument } = require('../local-html.cjs');
 const { installBrowserNetworkTelemetry, recordNetworkStart } = require('./telemetry.cjs');
 
+const { independentPartition, allowEnvironmentRequest, isRestrictedGuest } = require('./environments.cjs');
+
 const BROWSER_PARTITION = 'persist:pi-browser';
 const ALWAYS_DENIED_PERMISSIONS = new Set([
   'midi',
@@ -30,6 +32,7 @@ const guardedPartitions = new Set();
 
 function normalizePartition(partition) {
   const raw = String(partition || '').trim();
+  if (/^(?:persist:)?pi-chat-[a-f0-9]{64}$/.test(raw)) return raw;
   if (!raw || raw === BROWSER_PARTITION) return BROWSER_PARTITION;
   if (/^persist:pi-browser-[a-z0-9_-]{1,64}$/i.test(raw)) return raw;
   return BROWSER_PARTITION;
@@ -64,7 +67,7 @@ function isBrowserPermissionAllowed(permission, details = {}, requestingContents
   // AI browser pages default-deny all web permission prompts (notifications,
   // camera/mic, geolocation, clipboard, fullscreen, etc.) without affecting
   // manual user browser tabs sharing the same partition.
-  if (isAgentGuestContents(requestingContents)) return false;
+  if (isRestrictedGuest(requestingContents?.id) || isAgentGuestContents(requestingContents)) return false;
   if (ALWAYS_DENIED_PERMISSIONS.has(permission)) return false;
   const media = readMediaPermissions();
   if (permission === 'media') {
@@ -125,8 +128,8 @@ function isManagedBrowserSession(targetSession) {
 function listManagedBrowserSessions() {
   const defaultSession = getBrowserSession(BROWSER_PARTITION);
   const result = [defaultSession];
-  for (const managed of browserSessions.values()) {
-    if (managed && !result.includes(managed)) result.push(managed);
+  for (const [key, managed] of browserSessions) {
+    if (!key.includes('pi-chat-') && managed && !result.includes(managed)) result.push(managed);
   }
   return result;
 }
@@ -141,9 +144,22 @@ function installBrowserSessionGuards(partition = BROWSER_PARTITION) {
   if (guardedPartitions.has(key)) return target;
   guardedPartitions.add(key);
   target.webRequest.onBeforeRequest((details, callback) => {
-    const allowed = isAllowedRequest(details.url, details.resourceType, details.webContentsId);
+    const allowed = allowEnvironmentRequest(key, details)
+      && isAllowedRequest(details.url, details.resourceType, details.webContentsId);
     if (allowed) recordNetworkStart(details);
     callback({ cancel: !allowed });
+  });
+  // Additional policy on every scoped document. In particular, prevent the
+  // guest from creating new background workers that outlive the tab.
+  target.webRequest.onHeadersReceived?.((details, callback) => {
+    if (!isRestrictedGuest(details.webContentsId) || !['mainFrame', 'subFrame'].includes(details.resourceType)) {
+      callback({});
+      return;
+    }
+    const headers = { ...details.responseHeaders };
+    const name = Object.keys(headers).find(key => key.toLowerCase() === 'content-security-policy') || 'Content-Security-Policy';
+    headers[name] = [...(headers[name] || []), "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'self'; frame-src 'self'; worker-src 'none'; form-action 'self'; base-uri 'self'; object-src 'none'"];
+    callback({ responseHeaders: headers });
   });
   installBrowserNetworkTelemetry(target);
   target.setPermissionRequestHandler((contents, permission, callback, details) => {
@@ -297,7 +313,15 @@ async function clearBrowserData(partition = BROWSER_PARTITION) {
   return { ok: true };
 }
 
+async function clearConversationStorage(key) {
+  const partition = independentPartition(key);
+  if (!partition.startsWith('persist:') && !browserSessions.has(partition)) return;
+  const target = getBrowserSession(partition);
+  await Promise.all([target.clearCache(), target.clearStorageData(), target.clearAuthCache()]);
+}
+
 module.exports = {
+  clearConversationStorage,
   BROWSER_PARTITION,
   clearBrowserCookies,
   clearBrowserData,

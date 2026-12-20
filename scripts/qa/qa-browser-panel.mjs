@@ -190,11 +190,11 @@ async function runBrowserPanelQa() {
   await main.locator('.app').waitFor();
   await configureTestModel(main, workspace, origin + '/v1');
   const sessionId = await main.evaluate(async cwd => (await window.piApi.createConversation({ cwd, title: '网页控制台验收' })).id, workspace);
-  await selectTestSession(main, workspace, sessionId);
+  if (!backgroundStage) await selectTestSession(main, workspace, sessionId);
   await main.evaluate(() => window.piApi.browserSetPreferences({showFullUrl:true}));
   if (backgroundStage) {
     await runBrowserBackgroundQa({ app, main, workspace, origin, owner: sessionId, result, placementOnly: stagePlacement,
-      tool: readBrowserTool, selectSession: id => selectTestSession(main, workspace, id) });
+      tool: readBrowserTool });
     return;
   }
   const openEmbeddedPanel = accessibilityOnly || batchBenchmark ? () => main.evaluate(async () => {

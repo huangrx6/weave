@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { WindowBrand } from '../../shared/ui/WindowBrand';
+import type { ToolWindowHostMode } from '../../types/tool-window';
 
 type ToolWindowFrameProps = {
   detached: boolean;
+  hostMode?: ToolWindowHostMode;
   visible: boolean;
   closing?: string;
   bare?: boolean;
@@ -11,7 +13,7 @@ type ToolWindowFrameProps = {
   children: ReactNode;
 };
 
-export function ToolWindowFrame({ detached, visible, closing, bare, titlebar, titlebarActions, children }: ToolWindowFrameProps) {
+export function ToolWindowFrame({ detached, hostMode = 'split', visible, closing, bare, titlebar, titlebarActions, children }: ToolWindowFrameProps) {
   const frame = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!closing || detached) return;
@@ -28,7 +30,8 @@ export function ToolWindowFrame({ detached, visible, closing, bare, titlebar, ti
     return () => { cancelled = true; };
   }, [closing, detached]);
 
-  return <div ref={frame} className="tool-window-frame" data-detached={detached || undefined} data-bare={bare || undefined}
+  return <div ref={frame} className="tool-window-frame" data-detached={detached || undefined}
+    data-host-mode={detached ? 'detached' : hostMode} data-bare={bare || undefined}
     data-open={visible && !closing || undefined}>
     {titlebar && <header className="spatial-header">
       <div className="spatial-header-left"><WindowBrand /></div>

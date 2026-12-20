@@ -1,3 +1,4 @@
+import { TerminalDirectorySettings } from '../tool-window/FloatingWorkspaceSettings';
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   FileUp,
@@ -635,6 +636,7 @@ export function TerminalSettings({
 
       <div className="settings-preference-groups terminal-settings">
         {/* 1. 终端主题与实时预览 */}
+        <TerminalDirectorySettings />
         <PreferenceGroup title="终端主题">
           <SettingRow
             label={previewTone === 'dark' ? '深色主题' : '浅色主题'}

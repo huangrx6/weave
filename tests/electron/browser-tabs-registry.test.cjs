@@ -110,8 +110,8 @@ test('register and list browser tabs with active selection', () => {
 });
 
 test('background conversations list and operate only on their own browser guests', async () => {
-  registerBrowserTab({ id: 'scope:a', ownerKey: 'conversation:a', webContentsId: 111 });
-  registerBrowserTab({ id: 'scope:b', ownerKey: 'temporary:b', webContentsId: 112, active: true });
+  registerBrowserTab({ id: 'scope:a', isAgentTab: true, ownerKey: 'conversation:a', webContentsId: 111 });
+  registerBrowserTab({ id: 'scope:b', isAgentTab: true, ownerKey: 'temporary:b', webContentsId: 112, active: true });
   try {
     await Promise.all([['conversation:a', 'scope:a', 'scope:b'], ['temporary:b', 'scope:b', 'scope:a']].map(
       ([key, own, other]) => withBrowserOwner({ key }, async () => {
@@ -148,7 +148,7 @@ test('closing a handed-over tab releases only its own pause', () => {
 test('Agent tab selection stays independent of the user, and overlapping calls release background rendering', async () => {
   const key = 'conversation:workspace';
   registerBrowserTab({ id: 'workspace:user', ownerKey: key, webContentsId: 121, active: true });
-  registerBrowserTab({ id: 'workspace:agent', ownerKey: key, webContentsId: 122 });
+  registerBrowserTab({ id: 'workspace:agent', isAgentTab: true, ownerKey: key, webContentsId: 122 });
   const guest = { backgroundThrottling: true, isDestroyed: () => false };
   fakeContents.set(122, guest);
   const firstReady = Promise.withResolvers();
@@ -157,6 +157,7 @@ test('Agent tab selection stays independent of the user, and overlapping calls r
   const finishSecond = Promise.withResolvers();
   try {
     const first = withBrowserOwner({ key }, async () => {
+      assert.throws(() => resolveBrowserTab('workspace:user'), /找不到/);
       setActiveBrowserTab('workspace:agent');
       assert.equal(getTabWebContents(resolveBrowserTab()), guest);
       firstReady.resolve();

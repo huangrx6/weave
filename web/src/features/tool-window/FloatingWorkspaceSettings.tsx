@@ -1,47 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, FolderOpen, Keyboard, PanelsTopLeft, RotateCcw } from 'lucide-react';
+import { FolderOpen } from 'lucide-react';
 import { SettingsPageHeader } from '../../shared/settings/SettingsPageHeader';
 import { PreferenceGroup, PreferenceRow } from '../../shared/settings/PreferenceGroup';
 import { SegmentedControl } from '../../shared/settings/SegmentedControl';
-import { publishFloatingWorkspacePrefs } from '../../shell/layout/ToolPanelLauncher';
+import { publishFloatingWorkspacePrefs } from '../../shell/hooks/useToolHost';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import { PageLoading } from '../../shared/ui/PageLoading';
 import { useDeferredEnter } from '../../shared/ui/useDeferredEnter';
 import { errorText } from '../../shared/lib/error-text';
-import type { Preferences } from '../../shared/lib/preferences';
-import { formatShortcut, normalizeShortcuts } from '../../shared/lib/shortcuts';
 import type {
-  FloatingWorkspaceEmptyPanelAction,
-  FloatingWorkspaceLauncherPosition,
   FloatingWorkspacePreferences,
   FloatingWorkspaceQuitPolicy,
   FloatingWorkspaceScopeMode,
   FloatingWorkspaceTerminalCwdPolicy,
-  FloatingWorkspaceWindowMode,
 } from '../../types/tool-window';
 import './styles/floating-workspace-settings.css';
-
-const LAUNCHER_OPTIONS: ReadonlyArray<{ value: FloatingWorkspaceLauncherPosition; label: string }> = [
-  { value: 'statusbar', label: '状态栏' },
-  { value: 'floating', label: '浮动按钮' },
-  { value: 'both', label: '两者' },
-  { value: 'hidden', label: '仅快捷键' },
-];
 
 const CWD_POLICY_OPTIONS: ReadonlyArray<{ value: FloatingWorkspaceTerminalCwdPolicy; label: string }> = [
   { value: 'workspace-first', label: '优先当前项目' },
   { value: 'always-default', label: '始终默认目录' },
-];
-
-const EMPTY_ACTION_OPTIONS: ReadonlyArray<{ value: FloatingWorkspaceEmptyPanelAction; label: string }> = [
-  { value: 'picker', label: '工具起始页' },
-  { value: 'terminal', label: '终端' },
-  { value: 'browser', label: '浏览器' },
-];
-
-const WINDOW_MODE_OPTIONS: ReadonlyArray<{ value: FloatingWorkspaceWindowMode; label: string }> = [
-  { value: 'embedded', label: '主窗口内' },
-  { value: 'detached', label: '独立窗口' },
 ];
 
 const SCOPE_OPTIONS: ReadonlyArray<{ value: FloatingWorkspaceScopeMode; label: string }> = [
@@ -55,30 +32,9 @@ const QUIT_POLICY_OPTIONS: ReadonlyArray<{ value: FloatingWorkspaceQuitPolicy; l
   { value: 'clear', label: '退出并清空' },
 ];
 
-function launcherSummary(position: FloatingWorkspaceLauncherPosition): string {
-  switch (position) {
-    case 'floating': return '浮动按钮入口';
-    case 'both': return '状态栏 + 浮动按钮';
-    case 'hidden': return '仅快捷键唤起';
-    default: return '状态栏入口';
-  }
-}
-
 let cachedFloatingWorkspacePrefs: FloatingWorkspacePreferences | null = null;
 
-export function FloatingWorkspaceSettings({
-  bindings,
-  onOpenToolPanel,
-  onOpenShortcuts,
-  onOpenTerminalSettings,
-  onOpenBrowserSettings,
-}: {
-  bindings: Preferences['shortcuts'];
-  onOpenToolPanel?: () => void;
-  onOpenShortcuts?: () => void;
-  onOpenTerminalSettings?: () => void;
-  onOpenBrowserSettings?: () => void;
-}) {
+function useWorkspaceSettings() {
   const showToast = useSettingsToast();
   const [prefs, setPrefs] = useState<FloatingWorkspacePreferences | null>(cachedFloatingWorkspacePrefs);
   const [cwdDraft, setCwdDraft] = useState(cachedFloatingWorkspacePrefs?.defaultTerminalCwd || '~');
@@ -169,225 +125,110 @@ export function FloatingWorkspaceSettings({
     }
   }
 
-  async function resetPlacement() {
-    const id = ++generation.current;
-    setBusy('reset');
-    try {
-      await window.piApi.floatingWorkspaceResetPlacement();
-      if (id === generation.current) showToast('已重置独立窗口的位置与尺寸');
-    } catch (cause) {
-      if (id === generation.current) showToast(errorText(cause), 'error');
-    } finally {
-      if (id === generation.current) setBusy('');
-    }
-  }
-
-  const active = normalizeShortcuts(bindings);
-  const shortcuts = [
-    { label: '打开 / 收起', keys: formatShortcut(active.toggleToolWindow) },
-    { label: '打开终端', keys: formatShortcut(active.openTerminal) },
-    { label: '新建终端', keys: formatShortcut(active.newToolTerminal) },
-    { label: '新建浏览器标签页', keys: formatShortcut(active.openBrowser) },
-  ];
-
   const disabled = Boolean(busy);
-  const groupsReveal = useDeferredEnter(Boolean(prefs));
   const cwdDirty = (cwdDraft.trim() || '~') !== (prefs?.defaultTerminalCwd || '~');
 
+  return { prefs, busy, disabled, load, patch, cwdDraft, setCwdDraft, cwdDirty, saveTerminalCwd, pickDirectory };
+}
+
+export function TerminalDirectorySettings() {
+  const { prefs, disabled, patch, cwdDraft, setCwdDraft, cwdDirty, saveTerminalCwd, pickDirectory } = useWorkspaceSettings();
+  if (!prefs) return null;
   return (
-    <div className="settings-preference-page preference-controls-aligned fw-settings">
-      <SettingsPageHeader
-        title="工具面板"
-        meta={prefs && (
-          <div className="fw-command-lead">
-            <span className={`fw-live-dot${prefs.enabled ? ' is-on' : ''}`} aria-hidden="true" />
-            <span>
-              {prefs.enabled
-                ? `${launcherSummary(prefs.launcherPosition)} / ${prefs.scopeMode === 'global' ? '全局统一' : '按会话独立'}`
-                : '已停用'}
-            </span>
-          </div>
-        )}
-        actions={prefs && (
-          <div className="fw-command-actions">
+    <PreferenceGroup title="工作目录">
+      <PreferenceRow
+        title="默认终端目录"
+        description="支持 ~ 表示主目录。"
+        controlClassName="preference-field-control"
+        control={(
+          <form
+            className="fw-dir-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveTerminalCwd();
+            }}
+          >
+            <input
+              className="fw-dir-input"
+              value={cwdDraft}
+              disabled={disabled}
+              placeholder="~"
+              aria-label="默认终端目录"
+              spellCheck={false}
+              onChange={(event) => setCwdDraft(event.target.value)}
+            />
             <button
               type="button"
-              className="settings-outline fw-reset-btn"
+              className="fw-icon-outline"
               disabled={disabled}
-              onClick={() => void resetPlacement()}
+              aria-label="选择文件夹"
+              title="选择文件夹"
+              onClick={() => void pickDirectory()}
             >
-              <RotateCcw aria-hidden="true" />
-              重置独立窗口位置
+              <FolderOpen aria-hidden="true" />
             </button>
-            {onOpenToolPanel && (
-              <button
-                type="button"
-                className="settings-save"
-                disabled={disabled || !prefs.enabled}
-                title={prefs.enabled ? '立即打开工具面板' : '请先启用工具面板'}
-                onClick={onOpenToolPanel}
-              >
-                <PanelsTopLeft aria-hidden="true" />
-                打开面板
-              </button>
-            )}
-          </div>
+            <button type="submit" className="settings-outline" disabled={disabled || !cwdDirty}>
+              保存
+            </button>
+          </form>
         )}
       />
+      <PreferenceRow
+        title="终端目录策略"
+        control={(
+          <SegmentedControl
+            label="终端目录策略"
+            value={prefs.terminalCwdPolicy}
+            options={CWD_POLICY_OPTIONS}
+            disabled={disabled}
+            onChange={(value) => void patch({ terminalCwdPolicy: value })}
+          />
+        )}
+      />
+    </PreferenceGroup>
+  );
+}
+
+export function FloatingWorkspaceSettings() {
+  const { prefs, busy, disabled, load, patch } = useWorkspaceSettings();
+  const groupsReveal = useDeferredEnter(Boolean(prefs));
+  return (
+    <div className="settings-preference-page preference-controls-aligned fw-settings">
+      <SettingsPageHeader title="控制中心" actions={
+        <button type="button" className="settings-outline" onClick={() => window.dispatchEvent(new CustomEvent('weave:control-center'))}>打开控制中心</button>
+      } />
 
       {!prefs && busy && (
-        <PageLoading>正在读取工具面板设置…</PageLoading>
+        <PageLoading>正在读取控制中心设置…</PageLoading>
       )}
       {!prefs && !busy && (
         <div className="settings-load-error">
-          <p role="alert">无法读取工具面板设置，请重试。</p>
+          <p role="alert">无法读取控制中心设置，请重试。</p>
           <button type="button" className="settings-outline" onClick={() => void load()}>重新加载</button>
         </div>
       )}
 
       {prefs && (
         <div className={`settings-preference-groups${groupsReveal ? ' settings-async-ready' : ''}`}>
-          <PreferenceGroup title="默认打开">
+          <PreferenceGroup title="控制中心与右侧工作区">
             <PreferenceRow
-              title="默认窗口方式"
-              control={(
-                <SegmentedControl
-                  label="默认窗口方式"
-                  value={prefs.defaultWindowMode}
-                  options={WINDOW_MODE_OPTIONS}
-                  disabled={disabled || !prefs.enabled}
-                  onChange={(value) => void patch({ defaultWindowMode: value })}
-                />
-              )}
-            />
-            <PreferenceRow
-              title="没有标签页时打开"
-              control={(
-                <SegmentedControl
-                  label="没有标签页时打开"
-                  value={prefs.emptyPanelAction}
-                  options={EMPTY_ACTION_OPTIONS}
-                  disabled={disabled || !prefs.enabled}
-                  onChange={(value) => void patch({ emptyPanelAction: value })}
-                />
-              )}
-            />
-          </PreferenceGroup>
-
-          <PreferenceGroup title="显示与入口">
-            <PreferenceRow
-              title="启用工具面板"
+              title="启用内置工具"
+              description="在控制中心启用终端和浏览器，同时启用对话右侧工作区。"
               control={(
                 <Toggle
                   checked={prefs.enabled}
                   disabled={disabled}
-                  label="启用工具面板"
-                  onChange={(checked) => void patch({ enabled: checked }, checked ? '已启用工具面板' : '已停用工具面板')}
+                  label="启用内置工具"
+                  onChange={(checked) => void patch({ enabled: checked }, checked ? '已启用内置工具' : '已停用内置工具')}
                 />
               )}
             />
             <PreferenceRow
-              title="切换按钮位置"
+              title="对话标签页作用域"
+              description="终端和插件可共享布局。浏览器标签和登录状态始终跟随对话，控制中心的悬浮窗单独运行。"
               control={(
                 <SegmentedControl
-                  label="切换按钮位置"
-                  value={prefs.launcherPosition}
-                  options={LAUNCHER_OPTIONS}
-                  disabled={disabled || !prefs.enabled}
-                  onChange={(value) => void patch({ launcherPosition: value })}
-                />
-              )}
-            />
-            <PreferenceRow
-              title="工具快捷键"
-              description={(
-                <span className="fw-shortcut-chips" aria-label="当前快捷键">
-                  {shortcuts.map(item => (
-                    <span key={item.label} className="fw-shortcut-chip">
-                      <span className="fw-shortcut-name">{item.label}</span>
-                      <kbd className="fw-shortcut-kbd">{item.keys}</kbd>
-                    </span>
-                  ))}
-                </span>
-              )}
-              control={onOpenShortcuts && (
-                <button type="button" className="settings-outline fw-shortcut-btn" onClick={onOpenShortcuts}>
-                  <Keyboard aria-hidden="true" />
-                  自定义
-                </button>
-              )}
-            />
-          </PreferenceGroup>
-
-          <PreferenceGroup title="终端与浏览器">
-            <PreferenceRow
-              title="默认终端目录"
-              description="支持 ~ 表示主目录。"
-              controlClassName="preference-field-control"
-              control={(
-                <form
-                  className="fw-dir-form"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void saveTerminalCwd();
-                  }}
-                >
-                  <input
-                    className="fw-dir-input"
-                    value={cwdDraft}
-                    disabled={disabled}
-                    placeholder="~"
-                    aria-label="默认终端目录"
-                    spellCheck={false}
-                    onChange={(event) => setCwdDraft(event.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="fw-icon-outline"
-                    disabled={disabled}
-                    aria-label="选择文件夹"
-                    title="选择文件夹"
-                    onClick={() => void pickDirectory()}
-                  >
-                    <FolderOpen aria-hidden="true" />
-                  </button>
-                  <button type="submit" className="settings-outline" disabled={disabled || !cwdDirty}>
-                    保存
-                  </button>
-                </form>
-              )}
-            />
-            <PreferenceRow
-              title="终端目录策略"
-              control={(
-                <SegmentedControl
-                  label="终端目录策略"
-                  value={prefs.terminalCwdPolicy}
-                  options={CWD_POLICY_OPTIONS}
-                  disabled={disabled}
-                  onChange={(value) => void patch({ terminalCwdPolicy: value })}
-                />
-              )}
-            />
-            {onOpenTerminalSettings && (
-              <button type="button" className="settings-row-link fw-tool-settings-link" aria-label="打开终端设置" onClick={onOpenTerminalSettings}>
-                终端设置<ChevronRight className="settings-row-link-indicator" aria-hidden="true" />
-              </button>
-            )}
-            {onOpenBrowserSettings && (
-              <button type="button" className="settings-row-link fw-tool-settings-link" aria-label="打开浏览器设置" onClick={onOpenBrowserSettings}>
-                浏览器设置<ChevronRight className="settings-row-link-indicator" aria-hidden="true" />
-              </button>
-            )}
-          </PreferenceGroup>
-
-          <PreferenceGroup title="窗口形态与作用域">
-            <PreferenceRow
-              title="标签页作用域"
-              description="全局模式下，所有会话共享标签页。"
-              control={(
-                <SegmentedControl
-                  label="标签页作用域"
+                  label="对话标签页作用域"
                   value={prefs.scopeMode}
                   options={SCOPE_OPTIONS}
                   disabled={disabled}
@@ -398,44 +239,9 @@ export function FloatingWorkspaceSettings({
                 />
               )}
             />
-            <PreferenceRow
-              title="记住独立窗口位置与尺寸"
-              description="按显示器分别保存。"
-              control={(
-                <Toggle
-                  checked={prefs.rememberPlacement}
-                  disabled={disabled}
-                  label="记住独立窗口位置与尺寸"
-                  onChange={(checked) => void patch({ rememberPlacement: checked })}
-                />
-              )}
-            />
-            <PreferenceRow
-              title="独立窗口置顶"
-              control={(
-                <Toggle
-                  checked={prefs.alwaysOnTop}
-                  disabled={disabled}
-                  label="独立窗口置顶"
-                  onChange={(checked) => void patch({ alwaysOnTop: checked }, checked ? '已开启独立窗口置顶' : '已关闭独立窗口置顶')}
-                />
-              )}
-            />
           </PreferenceGroup>
 
-          {/* 4. 运行与退出保护 */}
           <PreferenceGroup title="运行与退出保护">
-            <PreferenceRow
-              title="弹窗打开时自动收起"
-              control={(
-                <Toggle
-                  checked={prefs.autoHideOnDialog}
-                  disabled={disabled}
-                  label="弹窗打开时自动收起"
-                  onChange={(checked) => void patch({ autoHideOnDialog: checked })}
-                />
-              )}
-            />
             <PreferenceRow
               title="退出时存在运行中终端"
               description="同时适用于运行中的隧道。"

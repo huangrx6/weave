@@ -35,7 +35,8 @@ try {
       if (event.type === 'data') window.qaTerminalOutput += event.data;
     });
   });
-  const start = await panel.getByRole('button', { name: '新终端', exact: true }).evaluate(button => {
+  await main.locator('.rw-tab-add').click();
+  const start = await panel.evaluate(() => {
     const start = performance.now();
     const observer = new MutationObserver(() => {
       if (document.querySelector('.terminal-live-state.is-running')?.textContent !== '运行中') return;
@@ -43,9 +44,9 @@ try {
       observer.disconnect();
     });
     observer.observe(document.body, { subtree: true, characterData: true, childList: true, attributes: true });
-    button.click();
     return start;
   });
+  await main.locator('.rw-start').getByText('新终端',{exact:true}).click();
   await panel.waitForFunction(() => window.qaTerminalOutput.includes('STUDIO_QA_PROMPT>'));
   const startup = await panel.evaluate(start => Math.round(performance.now() - start), start);
   await panel.waitForFunction(() => document.activeElement?.classList.contains('xterm-helper-textarea'));

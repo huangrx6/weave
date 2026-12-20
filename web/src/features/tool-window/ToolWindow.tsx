@@ -1,9 +1,9 @@
 import { LoadingState } from '../../shared/ui/LoadingState';
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
-import { AppWindow, Blocks, Bot, CornerUpLeft, Globe, House, Lock, Minus, PanelsTopLeft, Pencil, Plus, RotateCcw, Server, SquareArrowDownLeft, SquareArrowOutUpRight, SquareTerminal, Unlock } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { ActionMenu, type MenuAction } from '../../shared/ui/ActionMenu';
 import { tabCloseActions } from '../../shared/lib/tab-close-actions';
-import { formatShortcut, formatShortcutParts, matchesShortcut, normalizeShortcuts } from '../../shared/lib/shortcuts';
+import { formatShortcut, matchesShortcut, normalizeShortcuts } from '../../shared/lib/shortcuts';
 import { trackDismissFocus } from '../../shared/lib/keyboard-navigation';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import { errorText } from '../../shared/lib/error-text';
@@ -11,17 +11,16 @@ import { SurfaceActiveContext } from '../../shared/lib/surface-visibility';
 import { applyWindowAppearance, loadPreferences, resolveTheme, savePreferences, setActivePreferences, type Preferences } from '../../shared/lib/preferences';
 import { resolveEffectiveTerminalThemeId } from '../terminal/terminal-themes';
 import { isLocalBrowserUrl } from '../browser/browser-target';
-import type { AgentTabStateProjection, ToolTab, ToolWindowCommand, ToolWindowGroup, ToolWindowNativeMenuItem, ToolWindowState } from '../../types/tool-window';
+import type { AgentTabStateProjection, ToolTab, ToolWindowCommand, ToolWindowGroup, ToolWindowHostMode, ToolWindowNativeMenuItem, ToolWindowState } from '../../types/tool-window';
 import type { ExtensionUiSnapshot } from '../../types/extension-types';
-import type { RemoteHost } from '../../types/remote-hosts';
 import { useExtensionUiSnapshot } from '../extensions/use-extension-ui';
 import type { ExtensionNotice } from '../extensions/ExtensionSlot';
 import { createToolStateReceiver } from './tool-content-transition';
 import { ToolWindowFrame } from './ToolWindowFrame';
 import { ToolTabList } from './ToolTabList';
-import { ToolSidebar } from './ToolSidebar';
-import { loadSidebarPinned, partitionSidebarItems, saveSidebarPinned } from './tool-sidebar-model';
+import { partitionSidebarItems } from './tool-sidebar-model';
 import { isToolViewOverlayPresent } from './tool-view-overlay';
+
 import './styles/tool-window.css';
 
 const loadTerminalPanel = () => import('../terminal/TerminalPanel').then(module => ({ default: module.TerminalPanel }));
@@ -44,26 +43,16 @@ function workspaceShortName(cwd?: string, workspaces?: Array<{ name: string; pat
   return parts[parts.length - 1] || normalized;
 }
 
-function Shortcut({ keys }: { keys: string[] }) {
-  return <span className="tool-shortcut" aria-hidden="true">
-    {keys.map((key, index) => <kbd key={`${key}-${index}`}>{key}</kbd>)}
-  </span>;
-}
-
 type WindowPreferences = {
   preferences: Preferences;
   onFontSizeChange: (size: number) => void;
 };
-type ToolMenu = { kind: 'add'; anchor: HTMLButtonElement } | { kind: 'tabs'; anchor: HTMLButtonElement; tabId: string };
+type ToolMenu = { anchor: HTMLButtonElement; tabId: string };
 
 export function ToolWindow() {
   const [state, setState] = useState<ToolWindowState>();
   const [preferences, setPreferences] = useState(loadPreferences);
   const toast = useSettingsToast();
-  const pickerVisible = state?.visible && state.groups.some(group => group.context.key === state.key && !group.active);
-  useEffect(() => {
-    if (pickerVisible) void loadTerminalPanel().catch(() => {});
-  }, [pickerVisible]);
   useEffect(trackDismissFocus, []);
   useLayoutEffect(() => {
     document.documentElement.dataset.windowFullscreen = String(state?.detachedTitleBar === 'fullscreen');
@@ -117,26 +106,11 @@ export function ToolWindow() {
       <AgentBrowserStage state={state} />
     </ToolWindowFrame>;
   }
-  const embedFromTitlebar = Boolean(state?.detached && state?.detachedTitleBar && state?.key);
-  return <ToolWindowFrame detached={Boolean(state?.detached)} visible={Boolean(state?.visible)} closing={state?.closing}
-    titlebar={Boolean(state?.detachedTitleBar)}
-    titlebarActions={embedFromTitlebar ? (
-      <button
-        type="button"
-        className="icon-button tool-titlebar-action"
-        title="移回主窗口"
-        aria-label="移回主窗口"
-        onClick={() => {
-          if (!state?.key) return;
-          void window.toolWindowApi.command(state.key, { kind: 'embed' })
-            .catch(error => toast(errorText(error), 'error'));
-        }}
-      >
-        <SquareArrowDownLeft aria-hidden="true" />
-      </button>
-    ) : undefined}>{state?.groups.map(group =>
+  const hostMode: ToolWindowHostMode = 'space';
+  return <ToolWindowFrame detached={false} hostMode={hostMode} visible={Boolean(state?.visible)} closing={state?.closing}
+    titlebar={false}>{state?.groups.map(group =>
     <ToolGroup key={group.mountId} group={group} selected={group.context.key === state.key}
-      visible={state.visible} detached={state.detached} hideWindowControls={embedFromTitlebar} globalPaused={Boolean(state.globalPaused)}
+      visible={state.visible} globalPaused={Boolean(state.globalPaused)}
       agentTabStates={state.agentTabStates}
       preferences={preferences} onFontSizeChange={onFontSizeChange} />
   )}</ToolWindowFrame>;
@@ -153,29 +127,12 @@ function AgentBrowserStage({ state }: { state: ToolWindowState }) {
   }, [context.key, toast]);
   const title = useCallback((title: string) => command({ kind: 'update', id: tab.id, title }), [command, tab.id]);
   const url = useCallback((url: string) => command({ kind: 'update', id: tab.id, url }), [command, tab.id]);
-  const originTag = tab.originWorkspaceName || tab.originTitle;
-  const stageTitle = originTag ? `${originTag} · ${tab.customTitle || tab.title}` : (tab.customTitle || tab.title);
-  const jumpOwnerKey = tab.originKey || tab.agentOwnerKey;
-  const canJump = canJumpToOwner(jumpOwnerKey);
-  // Inside the panel the tab strip belongs to the panel renderer; the stage only renders the page.
-  // The standalone window keeps a minimal header: the OS traffic lights close (hide) it.
   const inPanel = Boolean(state.stageInPanel);
   return <section className="tool-group" aria-label="AI 浏览器">
-    {!inPanel && <header className="tool-tabs">
-      <span className="tool-stage-title" title={stageTitle}><Bot aria-hidden="true" /><span>{stageTitle}</span></span>
-      <div className="tool-window-controls">
-        {canJump && jumpOwnerKey && (
-          <button type="button" className="icon-button tool-placement-button" title={tab.originTitle ? `跳转到所属会话「${tab.originTitle}」` : '跳转到所属会话'} aria-label="跳转到所属会话"
-            onClick={() => command({ kind: 'action', action: { kind: 'focus-owner', targetOwnerKey: jumpOwnerKey, cwd: tab.originCwd } })}>
-            <CornerUpLeft aria-hidden="true" /><span>所属会话</span>
-          </button>
-        )}
-      </div>
-    </header>}
     <div className="tool-content" data-stage-active={inPanel && visible || undefined}>
       <Suspense fallback={<LoadingState className="tool-message" variant="section">正在打开浏览器…</LoadingState>}>
         <BrowserPanel id={tab.id} url={tab.url || 'about:blank'} visible={visible} autoFocusAddress={false} loadRequest={tab.loadRequest}
-          workspaceKey={context.cwd || context.key} onTitleChange={title} onUrlChange={url}
+          ownerKey={context.key} onTitleChange={title} onUrlChange={url}
           onNewTab={url => command({ kind: 'open', request: { kind: 'browser', url, newTab: !url } })}
           onOpenSettings={() => command({ kind: 'action', action: { kind: 'settings', page: 'browser' } })}
           onClose={() => command({ kind: 'close', id: tab.id })} />
@@ -184,23 +141,20 @@ function AgentBrowserStage({ state }: { state: ToolWindowState }) {
   </section>;
 }
 
-function ToolGroup({ group, selected, visible, detached, hideWindowControls = false, globalPaused, agentTabStates, ...appearance }: WindowPreferences & {
-  group: ToolWindowGroup; selected: boolean; visible: boolean; detached: boolean; hideWindowControls?: boolean; globalPaused: boolean;
+function ToolGroup({ group, selected, visible, globalPaused, agentTabStates, ...appearance }: WindowPreferences & {
+  group: ToolWindowGroup; selected: boolean; visible: boolean; globalPaused: boolean;
   agentTabStates?: Record<string, AgentTabStateProjection>;
 }) {
   const { tabs, active, context } = group;
   const [menu, setMenu] = useState<ToolMenu | null>(null);
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
-  const [remoteHosts, setRemoteHosts] = useState<RemoteHost[]>([]);
-  const [sidebarPinned, setSidebarPinned] = useState<boolean>(() => loadSidebarPinned());
   const [lastBrowserTabId, setLastBrowserTabId] = useState<string>('');
   const [lastTerminalTabId, setLastTerminalTabId] = useState<string>('');
   const [terminalHeaderSlot, setTerminalHeaderSlot] = useState<HTMLDivElement | null>(null);
   const shortcuts = normalizeShortcuts(appearance.preferences.shortcuts);
   const menuId = useId();
   const focusTerminal = useRef<() => void>(() => {});
-  const returnTab = useRef('');
   const toast = useSettingsToast();
   const shown = selected && visible;
   const isGlobalGroup = context.key === 'studio';
@@ -210,13 +164,6 @@ function ToolGroup({ group, selected, visible, detached, hideWindowControls = fa
     if (activeTab?.kind === 'browser') setLastBrowserTabId(activeTab.id);
     if (activeTab?.kind === 'terminal') setLastTerminalTabId(activeTab.id);
   }, [activeTab?.id, activeTab?.kind]);
-  const toggleSidebarPinned = useCallback(() => {
-    setSidebarPinned(prev => {
-      const next = !prev;
-      saveSidebarPinned(next);
-      return next;
-    });
-  }, []);
   const extensionSnapshotCwd = context.cwd
     || activeTab?.originCwd
     || tabs.find(tab => tab.kind === 'extension' && tab.originCwd)?.originCwd
@@ -230,14 +177,6 @@ function ToolGroup({ group, selected, visible, detached, hideWindowControls = fa
     return set;
   }, [tabs]);
   const showOriginBadges = isGlobalGroup || distinctOriginCwds.size > 1;
-  useEffect(() => {
-    if (!shown) return;
-    let alive = true;
-    void window.piApi.remoteHostsList?.()
-      .then((res) => { if (alive && Array.isArray(res?.hosts)) setRemoteHosts(res.hosts); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [shown, menu?.kind, active]);
   const command = useCallback((value: ToolWindowCommand) => {
     void window.toolWindowApi.command(context.key, value).catch(error => toast(errorText(error), 'error'));
   }, [context.key, toast]);
@@ -272,7 +211,7 @@ function ToolGroup({ group, selected, visible, detached, hideWindowControls = fa
       el.closest('.tool-group')?.removeEventListener('transitionend', schedule);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [activeIsAgentStage, shown, active, sidebarPinned]);
+  }, [activeIsAgentStage, shown, active]);
   const menuOpen = menu !== null;
   const [portalOverlayOpen, setPortalOverlayOpen] = useState(false);
   useEffect(() => {
@@ -335,7 +274,7 @@ function ToolGroup({ group, selected, visible, detached, hideWindowControls = fa
       if (event.defaultPrevented || event.isComposing || editingTabId || document.querySelector('dialog[open]')) return;
       if (matchesShortcut(event, shortcuts.toggleToolWindow)) {
         event.preventDefault();
-        command({ kind: 'hide' });
+        command({ kind: 'action', action: { kind: 'toggle-workbench' } });
         return;
       }
       const reuse = matchesShortcut(event, shortcuts.openTerminal);
@@ -357,31 +296,13 @@ function ToolGroup({ group, selected, visible, detached, hideWindowControls = fa
       }
       if (active && event.target instanceof Element &&
         (event.target.closest('.xterm, input, textarea, [contenteditable="true"]') || document.querySelector('.tool-content:not([hidden]) .browser-popover'))) return;
-      if (!active && tabs.some(tab => tab.id === returnTab.current)) command({ kind: 'activate', id: returnTab.current });
-      else command({ kind: 'hide' });
+      command({ kind: 'hide' });
       event.preventDefault();
     };
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
-  }, [active, command, editingTabId, pendingCloseTabId, selected, shortcuts, tabs, visible]);
+  }, [active, command, editingTabId, pendingCloseTabId, selected, shortcuts, visible]);
 
-  const remoteHostActions: MenuAction[] = remoteHosts.map((host, idx) => ({
-    id: `remote-host:${host.id}`,
-    label: `SSH · ${host.name}`,
-    icon: Server,
-    dividerBefore: idx === 0,
-    run: () => command({ kind: 'open', request: { kind: 'terminal', remoteHostId: host.id, title: host.name } }),
-  }));
-  const tools: MenuAction[] = [
-    { id: 'terminal', label: '新终端', icon: SquareTerminal, shortcut: formatShortcutParts(shortcuts.newToolTerminal),
-      run: () => command({ kind: 'open', request: { kind: 'terminal' } }) },
-    { id: 'browser', label: '新浏览器标签页', icon: Globe, shortcut: formatShortcutParts(shortcuts.openBrowser),
-      run: () => command({ kind: 'open', request: { kind: 'browser' } }) },
-    ...snapshot.items.filter(item => item.slot === 'tool.view' && (item.view?.scope !== 'session' || context.sessionId))
-      .map(item => ({ id: item.id, label: item.title, icon: AppWindow, iconUrl: item.iconDataUrl,
-        run: () => command({ kind: 'open', request: { kind: 'extension', panelId: item.id, title: item.title } }) })),
-    ...remoteHostActions,
-  ];
   const requestCloseTab = useCallback((tabId: string) => {
     const target = tabs.find(item => item.id === tabId);
     const status = target?.agentOwnerKey ? agentTabStates?.[tabId] : undefined;
@@ -417,36 +338,26 @@ function ToolGroup({ group, selected, visible, detached, hideWindowControls = fa
       ...(target ? [{
         id: 'rename',
         label: '重命名标签页',
-        icon: Pencil,
         run: () => setEditingTabId(target.id),
       }] : []),
       ...(target?.customTitle ? [{
         id: 'reset-title',
         label: '恢复默认名称',
-        icon: RotateCcw,
         run: () => command({ kind: 'rename', id: target.id, title: '' }),
       }] : []),
       ...(canJump && ownerKey ? [{
         id: 'jump-owner',
         label: target?.originTitle ? `跳转到「${target.originTitle}」` : '跳转到所属会话',
-        icon: CornerUpLeft,
         run: () => command({
           kind: 'action',
           action: { kind: 'focus-owner', targetOwnerKey: ownerKey, cwd: target?.originCwd },
         }),
-      }] : []),
-      ...(target?.agentOwnerKey ? [{
-        id: 'open-stage-window',
-        label: '在单独窗口中打开',
-        icon: SquareArrowOutUpRight,
-        run: () => command({ kind: 'open-stage-window', id: target.id }),
       }] : []),
       ...(canLock && target ? [{
         id: 'toggle-context-lock',
         label: target.contextLocked
           ? '解除项目锁定（跟随当前项目）'
           : `锁定到项目「${lockLabel || '当前项目'}」`,
-        icon: target.contextLocked ? Unlock : Lock,
         run: () => command({ kind: 'toggle-context-lock', id: target.id }),
       }] : []),
       ...tabCloseActions(tabs, targetTabId, (ids, keepId) => {
@@ -466,49 +377,9 @@ function ToolGroup({ group, selected, visible, detached, hideWindowControls = fa
     ];
   }, [agentTabStates, command, context.cwd, currentWorkspaceName, requestCloseTab, tabs]);
 
-  const tabActions: MenuAction[] = menu?.kind === 'tabs' ? buildTabActionsFor(menu.tabId) : [];
-
-  const openNativeOrFallbackMenu = useCallback((kind: 'add' | 'tabs', anchor: HTMLButtonElement, tabId = active) => {
-    const addItems: MenuAction[] = active
-      ? [...tools, {
-        id: 'start', label: '打开起始页', icon: House, dividerBefore: true,
-        run: () => { if (active) returnTab.current = active; command({ kind: 'start' }); },
-      }]
-      : tools;
-    const actionItems = kind === 'add' ? addItems : buildTabActionsFor(tabId);
-    // 仅在 AI 浏览器原生 WebContentsView 覆盖内容区时改用系统原生菜单，避免被原生视图遮挡；
-    // 常规标签（终端、普通浏览器、扩展、起始页）保留自定义主题 ActionMenu（含图标与快捷键）。
-    const popup = activeIsAgentStage ? window.toolWindowApi?.popupMenu : undefined;
-    if (popup && actionItems.length > 0) {
-      const rect = anchor.getBoundingClientRect();
-      const nativeItems: ToolWindowNativeMenuItem[] = actionItems.map(item => ({
-        id: item.id,
-        label: item.label,
-        dividerBefore: item.dividerBefore,
-        disabled: item.disabled,
-      }));
-      void popup({ x: rect.left, y: rect.bottom + 2, items: nativeItems }).then((res) => {
-        if (!res?.clickedId) return;
-        actionItems.find(item => item.id === res.clickedId)?.run();
-      }).catch(() => {});
-      return;
-    }
-    setMenu(current => (
-      kind === 'add' && current?.kind === 'add'
-        ? null
-        : (kind === 'add' ? { kind: 'add', anchor } : { kind: 'tabs', tabId, anchor })
-    ));
-  }, [active, activeIsAgentStage, buildTabActionsFor, command, tools]);
+  const tabActions: MenuAction[] = menu ? buildTabActionsFor(menu.tabId) : [];
 
   const pendingCloseTab = pendingCloseTabId ? tabs.find(tab => tab.id === pendingCloseTabId) : undefined;
-
-  const panelIconUrls = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const item of snapshot.items) {
-      if (item.slot === 'tool.view' && item.iconDataUrl) map.set(item.id, item.iconDataUrl);
-    }
-    return map;
-  }, [snapshot.items]);
 
   const sidebarPartition = useMemo(
     () => partitionSidebarItems(tabs, active, lastBrowserTabId, agentTabStates),
@@ -529,66 +400,34 @@ function ToolGroup({ group, selected, visible, detached, hideWindowControls = fa
     command({ kind: 'activate', id: tab.id });
   }, [active, command]);
 
-  const resumeAgentTab = useCallback((tabId: string) => {
-    void window.piApi.browserControlPause?.(globalPaused ? { paused: false } : { paused: false, tabId }).catch(() => {});
-  }, [globalPaused]);
+  const openTabMenu = useCallback((tabId: string, anchor: HTMLButtonElement) => {
+    const actionItems = buildTabActionsFor(tabId);
+    // An agent browser occupies a native view above the renderer.
+    const popup = activeIsAgentStage ? window.toolWindowApi?.popupMenu : undefined;
+    if (popup && actionItems.length > 0) {
+      const rect = anchor.getBoundingClientRect();
+      const nativeItems: ToolWindowNativeMenuItem[] = actionItems.map(item => ({
+        id: item.id,
+        label: item.label,
+        dividerBefore: item.dividerBefore,
+        disabled: item.disabled,
+      }));
+      void popup({ x: rect.left, y: rect.bottom + 2, items: nativeItems }).then((res) => {
+        if (!res?.clickedId) return;
+        actionItems.find(item => item.id === res.clickedId)?.run();
+      }).catch(() => {});
+      return;
+    }
+    setMenu({ tabId, anchor });
+  }, [activeIsAgentStage, buildTabActionsFor]);
 
-  const toggleHint = formatShortcut(shortcuts.toggleToolWindow);
   const newBrowserHint = formatShortcut(shortcuts.openBrowser);
-  const placementLabel = detached ? '移回主窗口' : '弹出为独立窗口';
-  const activeToolIconUrl = activeTab?.kind === 'extension' && activeTab.panelId
-    ? panelIconUrls.get(activeTab.panelId)
-    : undefined;
-  const ActiveToolIcon = !activeTab
-    ? PanelsTopLeft
-    : activeTab.kind === 'terminal'
-      ? SquareTerminal
-      : activeTab.kind === 'extension'
-        ? Blocks
-        : activeTab.agentOwnerKey
-          ? Bot
-          : Globe;
-  const activeStageTitle = activeTab ? (activeTab.customTitle || activeTab.title) : '工具起始页';
 
-  const renderWindowControls = () => {
-    if (hideWindowControls) return null;
-    const controls = (
-      <div className="tool-window-controls" role="group" aria-label="面板窗口控制">
-        <button type="button" className="icon-button" title={placementLabel} aria-label={placementLabel}
-          onClick={() => command({ kind: detached ? 'embed' : 'detach' })}>
-          {detached ? <SquareArrowDownLeft aria-hidden="true" /> : <SquareArrowOutUpRight aria-hidden="true" />}
-        </button>
-        {!detached && (
-          <button type="button" className="icon-button" title={`收起工具面板 (${toggleHint})`} aria-label="收起工具面板" onClick={() => command({ kind: 'hide' })}><Minus/></button>
-        )}
-      </div>
-    );
-    const hasLeadingActions = activeTab?.kind === 'terminal';
-    return <div className={`tool-panel-controls-group${hasLeadingActions ? ' has-divider' : ''}`}>{controls}</div>;
-  };
+  const showStageHeader = (sidebarPartition.isBrowserActive && !context.key.startsWith('independent:')) || activeTab?.kind === 'terminal';
 
   return <section className="tool-group" hidden={!selected} {...(!selected && { inert: '' })} aria-label={context.title} data-menu-open={menu ? true : undefined}>
-    <ToolSidebar
-      entries={sidebarPartition.entries}
-      pinned={sidebarPinned}
-      editingId={editingTabId}
-      showOriginBadges={showOriginBadges}
-      currentCwd={context.cwd}
-      panelIconUrls={panelIconUrls}
-      menuId={menuId}
-      addMenuOpen={menu?.kind === 'add'}
-      onTogglePinned={toggleSidebarPinned}
-      onAddClick={anchor => openNativeOrFallbackMenu('add', anchor)}
-      onSelectTab={selectToolTab}
-      onCloseTab={requestCloseTab}
-      onResumeAgent={resumeAgentTab}
-      onTabMenu={(tabId, anchor) => openNativeOrFallbackMenu('tabs', anchor, tabId)}
-      onStartRename={id => setEditingTabId(id)}
-      onCommitRename={commitTabRename}
-      onCancelRename={() => setEditingTabId(null)}
-    />
     <div className="tool-stage">
-      <header
+      {showStageHeader && <header
         className="tool-tabs tool-stage-header"
         data-mode={sidebarPartition.isBrowserActive ? 'browser' : activeTab?.kind === 'terminal' ? 'terminal' : 'tool'}
       >
@@ -603,7 +442,7 @@ function ToolGroup({ group, selected, visible, detached, hideWindowControls = fa
               currentCwd={context.cwd}
               agentTabStates={agentTabStates}
               onClose={requestCloseTab}
-              onMenu={(tabId, anchor) => openNativeOrFallbackMenu('tabs', anchor, tabId)}
+              onMenu={openTabMenu}
               onStartRename={id => setEditingTabId(id)}
               onCommitRename={commitTabRename}
               onCancelRename={() => setEditingTabId(null)}
@@ -619,32 +458,15 @@ function ToolGroup({ group, selected, visible, detached, hideWindowControls = fa
               <Plus aria-hidden="true" />
             </button>
           </div>
-        ) : activeTab?.kind !== 'terminal' ? (
-          <div className="tool-stage-crumb">
-            <span className="tool-stage-crumb-icon" aria-hidden="true">
-              {activeToolIconUrl ? <img src={activeToolIconUrl} alt="" /> : <ActiveToolIcon />}
-            </span>
-            <span className="tool-stage-crumb-title" title={activeStageTitle}>{activeStageTitle}</span>
-            {activeTab?.contextLocked && activeTab.originWorkspaceName && (
-              <span className="tool-stage-crumb-badge" title={`已锁定项目：${activeTab.originWorkspaceName}`}>
-                <Lock aria-hidden="true" />
-                <span>{activeTab.originWorkspaceName}</span>
-              </span>
-            )}
-          </div>
         ) : null}
         <div
           className="tool-stage-terminal-slot"
           ref={setTerminalHeaderSlot}
           hidden={activeTab?.kind !== 'terminal'}
         />
-        {renderWindowControls()}
-      </header>
-      {shown && menu && <ActionMenu id={menuId} className={menu.kind === 'tabs' ? 'tool-tabs-menu tab-close-menu' : 'tool-tabs-menu'} placement="below" anchor={menu.anchor}
-        label={menu.kind === 'add' ? '新建工具标签页' : '标签页操作'} onClose={() => setMenu(null)} items={menu.kind === 'tabs' ? tabActions : active ? [...tools, {
-          id: 'start', label: '打开起始页', icon: House, dividerBefore: true,
-          run: () => { if (active) returnTab.current = active; command({ kind: 'start' }); },
-        }] : tools} />}
+      </header>}
+      {shown && menu && <ActionMenu id={menuId} className="tool-tabs-menu tab-close-menu" placement="below" anchor={menu.anchor}
+        label="标签页操作" onClose={() => setMenu(null)} items={tabActions} />}
       {pendingCloseTab && (
         <div className="tool-inline-confirm-bar" role="alertdialog" aria-label="关闭运行中的 AI 标签">
           <span className="tool-inline-confirm-text">
@@ -658,58 +480,6 @@ function ToolGroup({ group, selected, visible, detached, hideWindowControls = fa
       )}
       {selected && <div id="pi-tool-toast-bar" className="tool-top-toast-bar" />}
       <div className="tool-stage-body">
-      {!active && (() => {
-        const builtinTools = tools.filter(item => item.id === 'terminal' || item.id === 'browser');
-        const pluginTools = tools.filter(item => item.id !== 'terminal' && item.id !== 'browser' && !item.id?.startsWith('remote-host:'));
-        const hostTools = tools.filter(item => Boolean(item.id?.startsWith('remote-host:')));
-        return <section className="tool-picker" aria-label="工具起始页">
-          <div className="tool-picker-stage">
-            <div className="tool-picker-group">
-              <h2 className="tool-picker-heading">内置工具</h2>
-              <div className="tool-picker-primary-grid">
-                {builtinTools.map(({ id, label, icon: Icon, shortcut, run }) => (
-                  <button key={id} type="button" className="tool-picker-card is-primary" onClick={run}>
-                    <span className="tool-picker-emblem" aria-hidden="true">{Icon && <Icon />}</span>
-                    <span className="tool-picker-copy">
-                      <strong>{label}</strong>
-                      <span>{id === 'terminal' ? '在当前项目打开交互终端' : '浏览网页与本地服务'}</span>
-                    </span>
-                    {shortcut && <Shortcut keys={shortcut} />}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {pluginTools.length > 0 && (
-              <div className="tool-picker-group">
-                <h2 className="tool-picker-heading">已安装插件</h2>
-                <div className="tool-picker-plugin-grid">
-                  {pluginTools.map(({ id, label, icon: Icon, iconUrl, run }) => (
-                    <button key={id} type="button" className="tool-picker-card" onClick={run}>
-                      <span className="tool-picker-emblem" aria-hidden="true">
-                        {iconUrl ? <img src={iconUrl} alt="" /> : Icon && <Icon />}
-                      </span>
-                      <strong>{label}</strong>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            {hostTools.length > 0 && (
-              <div className="tool-picker-group">
-                <h2 className="tool-picker-heading">远程主机</h2>
-                <div className="tool-picker-plugin-grid">
-                  {hostTools.map(({ id, label, icon: Icon, run }) => (
-                    <button key={id} type="button" className="tool-picker-card" onClick={run}>
-                      <span className="tool-picker-emblem" aria-hidden="true">{Icon && <Icon />}</span>
-                      <strong>{label.replace(/^SSH · /, '')}</strong>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </section>;
-      })()}
       {activeIsAgentStage && <div className="tool-content tool-agent-stage-slot" ref={stageSlot} aria-hidden="true">
         {stageFreeze && <img className="tool-agent-stage-freeze" src={stageFreeze} alt="" />}
       </div>}
@@ -779,7 +549,6 @@ function ToolContent({ context, tab, snapshot, selected, keepRenderer, active, t
     appTone: resolveTheme(p.theme),
   });
   const terminalCwd = tab.originCwd || context.cwd || '';
-  const browserWorkspaceKey = tab.originCwd || context.cwd || context.key;
   const extensionCwd = tab.contextLocked ? (tab.originCwd || context.cwd) : (context.cwd || tab.originCwd);
   const extensionSessionId = tab.contextLocked ? (tab.originSessionId || context.sessionId) : (context.sessionId || tab.originSessionId);
   return <div className="tool-content" hidden={!selected} {...(!selected && { inert: '' })} data-browser-live={tab.kind === 'browser' || undefined}>
@@ -829,7 +598,7 @@ function ToolContent({ context, tab, snapshot, selected, keepRenderer, active, t
         onOpenSettings={() => command({ kind: 'action', action: { kind: 'settings', page: 'terminal' } })}
         onOpenFile={path => command({ kind: 'action', action: { kind: 'file', path } })} onOpenUrl={openTerminalUrl}/>}
       {tab.kind === 'browser' && <BrowserPanel id={tab.id} url={tab.url || 'about:blank'} visible={active}
-        workspaceKey={browserWorkspaceKey}
+        ownerKey={tab.originKey || context.key}
         onTitleChange={title} onUrlChange={url} onNewTab={browser} onClose={close}
         onOpenSettings={() => command({ kind: 'action', action: { kind: 'settings', page: 'browser' } })}
         libraryRequest={tab.libraryRequest} onLibraryOpened={acknowledged}/>}
@@ -841,7 +610,8 @@ function ToolContent({ context, tab, snapshot, selected, keepRenderer, active, t
           sessionId={extensionSessionId} presentation="page" onSendPrompt={prompt} onNotify={notify}
           onOpenSettings={page => command({ kind: 'action', action: { kind: 'settings', page: page || 'extensions' } })}
           onOpenPanel={panelId => {
-            const detail = snapshot.items.find(item => item.id === panelId && item.slot === 'status.detail');
+            const detail = snapshot.items.find(item => item.id === panelId
+              && (item.slot === 'session.detail' || item.view?.scope === 'global'));
             command(detail ? { kind: 'status-detail', panelId } : { kind: 'open', request: { kind: 'extension', panelId } });
           }}/>
           : snapshot.syncedAt ? <div className="tool-message" role="status">此插件在当前会话中不可用</div>

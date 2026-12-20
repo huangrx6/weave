@@ -106,7 +106,7 @@ test('IME events remain native and cannot record or cancel; valid combos suppres
 
 test('conflicting and bare keys preserve bindings; modifiers and repeated keys do not save', () => {
   const h = harness(); h.start();
-  h.key('j', { ctrlKey: true }); assert.match(h.toasts.at(-1)[0], /已被/);
+  h.key('b', { ctrlKey: true }); assert.match(h.toasts.at(-1)[0], /已被/);
   h.key('g'); assert.deepEqual(h.toasts.at(-1), ['请使用带修饰键的有效组合。', 'error']);
   h.key('Control', { ctrlKey: true });
   h.key('g', { ctrlKey: true, repeat: true });

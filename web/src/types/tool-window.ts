@@ -13,12 +13,16 @@ export type ToolWindowRequest =
   | { kind: 'terminal'; tabId?: string; reuse?: boolean; remoteHostId?: string; title?: string }
   | { kind: 'extension'; panelId: string; title?: string };
 
+export type ToolWindowHostMode = 'split' | 'space';
+
 export type ToolWindowAction =
   | { kind: 'file'; path: string }
   | { kind: 'prompt'; text: string; submit: boolean }
   | { kind: 'temporary'; options: { prompt?: string; title?: string; autoSubmit?: boolean } }
   | { kind: 'settings'; page: ExtensionSettingsPage | 'terminal' | 'browser' }
-  | { kind: 'focus-owner'; targetOwnerKey: string; cwd?: string };
+  | { kind: 'focus-owner'; targetOwnerKey: string; cwd?: string }
+  | { kind: 'toggle-workbench' }
+  | { kind: 'close-tool-tab'; id: string };
 
 export type ToolTab = {
   id: string;
@@ -38,6 +42,8 @@ export type ToolTab = {
   loadGuest?: boolean;
   loadRequest?: string;
   agentOwnerKey?: string;
+  browserGrant?: { name: string; origin: string };
+  presented?: boolean;
   interrupted?: boolean;
   libraryRequest?: { id: string; view: 'history' | 'downloads' };
 };
@@ -48,7 +54,7 @@ export type ToolWindowGroup = {
   tabs: ToolTab[];
   active: string;
 };
-export type AgentStageMountState = 'slot' | 'parked' | 'window';
+export type AgentStageMountState = 'slot' | 'parked';
 export type AgentTabStatusKind = 'idle' | 'running' | 'paused' | 'needs_you' | 'done' | 'error';
 export type AgentTabStateProjection = {
   state: AgentTabStatusKind;
@@ -73,12 +79,14 @@ export type ToolWindowState = {
   visible: boolean;
   closing?: string;
   detached: boolean;
+  hostMode?: ToolWindowHostMode;
   detachedTitleBar?: 'inset' | 'fullscreen';
   alwaysOnTop?: boolean;
   globalPaused?: boolean;
   browserStage?: boolean;
   stageInPanel?: boolean;
   mountState?: AgentStageMountState;
+  agentPages?: ToolTab[];
   agentStageStates?: Record<string, AgentStageMountState>;
   agentTabStates?: Record<string, AgentTabStateProjection>;
 };
@@ -86,15 +94,14 @@ export type ToolWindowState = {
 export type ToolWindowCommand =
   | { kind: 'open'; request: ToolWindowRequest }
   | { kind: 'activate' | 'close' | 'restart'; id: string }
-  | { kind: 'close-tabs'; ids: string[]; keepId?: string }
+  | { kind: 'close-tabs'; ids: string[]; keepId?: string; parkAgent?: boolean }
   | { kind: 'rename'; id: string; title: string }
   | { kind: 'toggle-context-lock'; id: string }
   | { kind: 'update'; id: string; title?: string; url?: string; acknowledged?: string }
   | { kind: 'action'; action: ToolWindowAction }
   | { kind: 'status-detail'; panelId: string }
   | { kind: 'overlay'; open: boolean }
-  | { kind: 'open-stage-window'; id: string }
-  | { kind: 'start' | 'hide' | 'detach' | 'embed' | 'toggle-always-on-top' };
+  | { kind: 'hide' };
 
 export type QuitConfirmTerminalItem = {
   id: string;

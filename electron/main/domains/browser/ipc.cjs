@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const { assertToolTab, browserToolContents, isBrowserToolContents } = require('../../services/tool-window/index.cjs');
 const { getWindow } = require('../../core/state.cjs');
 const { dialog, ipcMain, shell, webContents } = require('electron');
+const { prepareEnvironment, bindEnvironment, isBoundGuest, revokeProfile, clearablePartition } = require('./service/environments.cjs');
+const { getBrowserPreferences } = require('./service/settings.cjs');
 const { readBatchTimeline, subscribeBatchTimeline } = require('./service/batch-timeline.cjs');
 const { getBrowserTab, getTabWebContents } = require('./service/tabs.cjs');
 const {
@@ -118,16 +120,25 @@ function registerBrowserIpc() {
   });
 
   ipcMain.handle('pi:browser-clear-data', async (event, payload) => {
-    assertBrowserHost(event);
-    const partition = payload?.partition || (payload?.profileId ? resolveProfilePartition(payload.profileId) : undefined);
-    return clearBrowserData(partition);
+    const main = assertBrowserHost(event);
+    if (event.sender !== main.webContents) {
+      assertToolTab(event, payload?.id, 'browser');
+      return clearBrowserData(clearablePartition(event.sender, payload.id));
+    }
+    return clearBrowserData(payload?.partition || resolveProfilePartition(payload?.profileId || 'default'));
   });
 
-  ipcMain.handle('pi:browser-partition-prepare', (event, payload = {}) => {
+  ipcMain.handle('pi:browser-environment', (event, payload) => {
     assertBrowserHost(event);
-    const partition = payload?.partition || resolveProfilePartition(payload?.profileId);
-    ensureBrowserPartitionReady(partition);
-    return { ok: true, partition };
+    const owner = assertToolTab(event, payload?.id, 'browser');
+    const { profiles, activeProfileId } = getBrowserPreferences();
+    return prepareEnvironment(event.sender, owner, payload, profiles, activeProfileId, ensureBrowserPartitionReady);
+  });
+
+  ipcMain.handle('pi:browser-bind-environment', (event, payload) => {
+    assertBrowserHost(event);
+    const owner = assertToolTab(event, payload?.id, 'browser');
+    return bindEnvironment(event.sender, owner, payload, webContents.fromId(Number(payload.webContentsId)));
   });
 
   ipcMain.handle('pi:browser-profile-create', (event, payload = {}) => {
@@ -141,6 +152,7 @@ function registerBrowserIpc() {
     assertBrowserHost(event);
     const result = removeBrowserProfile(payload?.id);
     if (result.removed?.partition) {
+      revokeProfile(result.removed.id);
       await clearBrowserData(result.removed.partition).catch(() => {});
     }
     return { ok: true, preferences: getBrowserAdvancedSettings() };
@@ -189,7 +201,7 @@ function registerBrowserIpc() {
     const win = assertBrowserHost(event);
     const owner = assertToolTab(event, payload?.id, 'browser');
     const guest = webContents.fromId(Number(payload.webContentsId));
-    if (guest?.getType() !== 'webview' || guest.hostWebContents !== event.sender) throw new Error('浏览器页签来源无效');
+    if (!isBoundGuest(payload.id, guest) || guest.hostWebContents !== event.sender) throw new Error('浏览器页签来源无效');
     const tab = registerBrowserTab({
       ...(payload && typeof payload === 'object' ? payload : {}),
       windowId: win.id,

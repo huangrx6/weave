@@ -24,7 +24,7 @@ import { BrowserAutofillSettings } from './BrowserAutofillSettings';
 import { BrowserExtensionSettings } from './BrowserExtensionSettings';
 import {
   ACTION_OPTIONS, APPEARANCE_OPTIONS, DECISION_OPTIONS, DEFAULT_MEDIA_PERMISSIONS, DEFAULT_PROFILES,
-  LINK_TARGET_OPTIONS, MEDIA_PERMISSION_ITEMS, PROFILE_MODE_OPTIONS, ZOOM_OPTIONS,
+  LINK_TARGET_OPTIONS, MEDIA_PERMISSION_ITEMS, ZOOM_OPTIONS,
   emptyPrefs, labelForAction, labelForDecision,
   type BrowserMediaPermissions, type BrowserPreferences, type BrowserProfile,
   type CookieStats, type ExtensionRow, type ExternalTarget, type PasswordRow, type SitePolicy,
@@ -238,7 +238,7 @@ export function BrowserSettings({ onOpenBrowser }: { onOpenBrowser?: (url?: stri
   async function createProfile(dismiss: ModalDismiss) {
     const name = profileNameDraft.trim();
     if (!name) {
-      showToast('请输入配置文件名称', 'error');
+      showToast('请输入环境名称', 'error');
       return;
     }
     const id = ++generation.current;
@@ -259,7 +259,7 @@ export function BrowserSettings({ onOpenBrowser }: { onOpenBrowser?: (url?: stri
       await dismiss(() => {
         setProfileDialogOpen(false);
         setProfileNameDraft('');
-        showToast(`已创建配置文件「${name}」`);
+        showToast(`已创建环境「${name}」`);
       });
     } catch (cause) {
       if (id === generation.current) showToast(errorText(cause), 'error');
@@ -270,8 +270,8 @@ export function BrowserSettings({ onOpenBrowser }: { onOpenBrowser?: (url?: stri
 
   async function removeProfile(profile: BrowserProfile) {
     const accepted = await confirmation.confirm({
-      title: `删除配置文件「${profile.name}」？`,
-      description: '将删除该配置文件及其隔离存储的 Cookie 和登录状态，无法恢复。',
+      title: `删除环境「${profile.name}」？`,
+      description: '将删除该环境及其隔离存储的 Cookie 和登录状态，无法恢复。',
       confirmLabel: '删除配置',
       tone: 'danger',
     });
@@ -291,7 +291,7 @@ export function BrowserSettings({ onOpenBrowser }: { onOpenBrowser?: (url?: stri
         setPrefs(next);
         void refreshCookieStats(next.profiles || DEFAULT_PROFILES);
       }
-      showToast(`已删除配置文件「${profile.name}」`);
+      showToast(`已删除环境「${profile.name}」`);
     } catch (cause) {
       if (id === generation.current) showToast(errorText(cause), 'error');
     } finally {
@@ -302,7 +302,7 @@ export function BrowserSettings({ onOpenBrowser }: { onOpenBrowser?: (url?: stri
   async function clearProfileCookies(profile: BrowserProfile) {
     const accepted = await confirmation.confirm({
       title: `清除「${profile.name}」的所有 Cookie？`,
-      description: '清除后需要重新登录该配置文件中访问过的网站，不影响历史记录与已保存密码。',
+      description: '清除后需要重新登录该环境中访问过的网站，不影响历史记录与已保存密码。',
       confirmLabel: '清除 Cookie',
       tone: 'danger',
     });
@@ -670,29 +670,16 @@ export function BrowserSettings({ onOpenBrowser }: { onOpenBrowser?: (url?: stri
             />
           </PreferenceGroup>
 
-          {/* 3. 会话配置文件与 Cookie */}
+          {/* 3. 会话环境与 Cookie */}
           <PreferenceGroup
-            title="会话与 Cookie"
-            description="为不同工作场景隔离登录状态与 Cookie，支持导入 JSON / Netscape cookies.txt。"
+            title="浏览器环境"
+            description="控制中心使用默认环境。线程和临时对话各自独立，需要已有登录状态时，在地址栏旁选择环境，仅授权当前网站。"
             actions={(
               <button type="button" className="settings-outline" disabled={disabled} onClick={() => setProfileDialogOpen(true)}>
-                <Plus aria-hidden="true" />添加配置文件
+                <Plus aria-hidden="true" />添加环境
               </button>
             )}
           >
-            <PreferenceRow
-              title="新标签页配置文件策略"
-              description="独立模式下，各工作区的 Cookie 互不共享。"
-              control={(
-                <SegmentedControl
-                  label="新标签页配置文件策略"
-                  value={(prefs.profileMode || 'shared') as 'shared' | 'workspace'}
-                  options={PROFILE_MODE_OPTIONS}
-                  disabled={disabled}
-                  onChange={(value) => void patch({ profileMode: value })}
-                />
-              )}
-            />
             <div className="browser-profile-list">
               {profiles.map((profile) => {
                 const isActive = profile.id === activeProfile.id;
@@ -702,7 +689,7 @@ export function BrowserSettings({ onOpenBrowser }: { onOpenBrowser?: (url?: stri
                   <div key={profile.id} className="browser-profile-card">
                     <div className="browser-profile-copy">
                       <strong>{profile.name}</strong>
-                      {isActive && <span className="browser-profile-badge">当前默认</span>}
+                      {isActive && <span className="browser-profile-badge">控制中心默认</span>}
                       {profile.builtIn && <span className="browser-profile-meta">内置</span>}
                       <small title={stats?.domains?.slice(0, 3).map(d => d.domain).join('、') || undefined}>
                         <Cookie aria-hidden="true" />
@@ -740,8 +727,8 @@ export function BrowserSettings({ onOpenBrowser }: { onOpenBrowser?: (url?: stri
                         <button
                           type="button"
                           className="icon-button browser-icon-danger"
-                          title={`删除配置文件「${profile.name}」`}
-                          aria-label={`删除配置文件 ${profile.name}`}
+                          title={`删除环境「${profile.name}」`}
+                          aria-label={`删除环境 ${profile.name}`}
                           disabled={disabled}
                           onClick={() => void removeProfile(profile)}
                         >
@@ -1018,8 +1005,8 @@ export function BrowserSettings({ onOpenBrowser }: { onOpenBrowser?: (url?: stri
 
       {profileDialogOpen && (
         <SettingsDialog
-          title="添加浏览器配置文件"
-          action="创建配置"
+          title="添加浏览器环境"
+          action="创建环境"
           busyAction="正在创建…"
           busy={busy === 'profile'}
           loading={false}
@@ -1029,7 +1016,7 @@ export function BrowserSettings({ onOpenBrowser }: { onOpenBrowser?: (url?: stri
         >
           <div className="settings-form-grid browser-settings-dialog-form">
             <label>
-              <span>配置文件名称</span>
+              <span>环境名称</span>
               <input
                 required
                 autoFocus

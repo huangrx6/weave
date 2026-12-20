@@ -119,9 +119,8 @@
   border-radius: var(--radius-control);
   color: var(--faint);
 }
-.terminal-toolbar-actions > button:hover { background: var(--surface-hover); color: var(--text); }
 .terminal-toolbar-actions > button.terminal-interrupt:not(:disabled) { color: var(--warning); }
-.terminal-toolbar-actions > button.terminal-interrupt:not(:disabled):hover { background: var(--warning-soft); color: var(--warning); }
+.terminal-toolbar-actions > button.terminal-interrupt:not(:disabled):hover { color: var(--warning); }
 .terminal-toolbar-actions > button:disabled {
   opacity: .42;
   cursor: default;
@@ -287,8 +286,7 @@
 .terminal-panel.has-custom-theme .terminal-cwd-copy:hover .terminal-cwd-prefix {
   color: var(--terminal-fg);
 }
-.terminal-panel.has-custom-theme .terminal-toolbar-actions > button:hover {
-  background: color-mix(in srgb, var(--terminal-fg) 12%, transparent);
+.terminal-panel.has-custom-theme .terminal-toolbar-actions > button:where(:enabled):hover {
   color: var(--terminal-fg);
 }
 .terminal-panel.has-custom-theme .terminal-search input {
@@ -402,7 +400,6 @@
   cursor: pointer;
 }
 .terminal-error-close:hover {
-  background: var(--surface-hover);
   color: var(--text);
 }
 .terminal-error-close svg {
@@ -582,7 +579,6 @@
   font-weight: var(--weight-medium);
 }
 .terminal-panel.is-embedded .terminal-toolbar-actions > button.terminal-hibernate-btn.is-wake {
-  background: var(--accent-soft);
   color: var(--accent);
 }
 .terminal-panel.is-embedded .terminal-toolbar-actions > button.terminal-hibernate-btn svg {

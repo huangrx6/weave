@@ -104,7 +104,6 @@
 }
 .browser-icon-danger:hover:not(:disabled) {
   color: var(--error);
-  background: var(--error-soft);
 }
 
 /* Profiles & Cookies */
@@ -356,10 +355,6 @@
 }
 .browser-vault-icon-btn {
   color: var(--muted);
-}
-.browser-vault-icon-btn:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--surface-hover);
 }
 .browser-pagination {
   display: flex;
@@ -883,7 +878,6 @@
 .browser-library-delete:hover:not(:disabled),
 .browser-library-delete:focus-visible:not(:disabled) {
   color: var(--error);
-  background: var(--error-soft);
 }
 .browser-library-more {
   display: flex;
