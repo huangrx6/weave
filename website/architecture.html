@@ -124,13 +124,20 @@
             <p>Node.js 22.19+ 与 pnpm 即可在本地启动完整桌面开发环境与自动化测试。</p>
           </header>
           <div class="doc-copy">
+            <h3 id="branches">选择要运行的版本</h3>
+            <ul>
+              <li><strong>复现已发布版本</strong>　从 <a href="https://github.com/huangrx6/weave/releases">Releases</a> 找到对应安装包和源码标签。</li>
+              <li><strong>查看已合入的代码</strong>　<a href="https://github.com/huangrx6/weave/tree/main">main</a> 是默认分支，可能包含尚未打包的改动。</li>
+              <li><strong>参与开发</strong>　从 <a href="https://github.com/huangrx6/weave/tree/dev">dev</a> 启动工作台。提交前可<a href="https://github.com/huangrx6/weave/compare/main...dev">比较 dev 与 main</a>，核对本次改动范围。</li>
+            </ul>
+            <p>官网与手册在主仓库的 <code>website/</code> 中维护。网站改动合入 <code>main</code> 后，GitHub Actions 将该目录发布到 Pages。<a href="https://huangrx6.github.io/weave-plugins/#faq">插件市场</a>由独立仓库构建，更新桌面官网不会发布插件包。</p>
             <h3>常用本地开发与校验命令</h3>
             <div class="code-block">
               <div class="code-head"><span>终端命令</span><button class="code-copy" type="button">复制</button></div>
               <pre><code># 获取源码并安装依赖
-git clone https://github.com/huangrx6/weave.git
+git clone --branch dev https://github.com/huangrx6/weave.git
 cd weave
-pnpm install
+pnpm install --frozen-lockfile
 
 # 启动本地热更新桌面应用（开发数据与正式版隔离）
 pnpm dev
@@ -144,7 +151,7 @@ git diff --check
 # 校验官网与多页面文档（零死链、零溢出、亮暗主题与静态回退）
 pnpm run qa:website
 
-# 启动或构建移动端远控 PWA / Go 中继
+# 启动或构建移动端远控 PWA
 pnpm run dev:remote-web
 pnpm run build:remote-web</code></pre>
             </div>
