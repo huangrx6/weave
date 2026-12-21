@@ -90,32 +90,62 @@
   font: var(--font-description);
 }
 .answer-files strong { color: var(--text); font: var(--font-label); font-weight: var(--weight-semibold); }
-.answer-files header button { margin-left: auto; color: var(--spatial-accent, var(--accent)); }
+.answer-file-count {
+  padding: 0 6px;
+  border-radius: var(--radius-round);
+  background: var(--surface-hover);
+  font-variant-numeric: tabular-nums;
+}
+.answer-file-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+.answer-files .answer-file-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) 6px;
+  color: var(--wb-blue);
+  font: var(--font-label);
+  border-radius: var(--radius-control);
+}
+.answer-files .answer-file-actions button:hover { background: var(--board-wash); }
+.answer-file-actions button svg { width: var(--icon-sm); height: var(--icon-sm); }
+.answer-file-actions button[aria-expanded=true] svg { transform: rotate(180deg); }
 .answer-files nav { margin-top: 8px; }
 .answer-files nav button:hover { color: var(--spatial-accent, var(--accent)); }
 .answer-file-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
-  gap: 4px 10px;
-  margin-top: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
-.answer-file-grid > * {
+/* Four files fit in two balanced rows, with room for longer document titles. */
+@container board-answer (min-width: 500px) {
+  .answer-file-grid:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.answer-files .answer-file-grid > * {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 8px;
-  padding: 8px;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) 10px;
   text-align: left;
   border-radius: var(--radius-control);
-  font: var(--weight-regular) var(--text-item)/1.5 var(--font);
+  font: var(--font-item);
+  font-weight: var(--weight-regular);
+  background: var(--surface-subtle);
   color: var(--text-2);
 }
+.answer-files .answer-file-grid > button { color: var(--wb-navy); cursor: pointer; }
+.answer-files .answer-file-grid > button:is(:hover,:focus-visible) { background: var(--board-wash); color: var(--wb-blue); }
+.answer-file-grid .studio-file-icon { width: var(--icon-md); height: var(--icon-md); }
+.answer-file-grid .lucide-arrow-up-right { width: var(--icon-sm); height: var(--icon-sm); flex: none; opacity: 0; margin-left: auto; }
+.answer-file-grid button:is(:hover,:focus-visible) .lucide-arrow-up-right { opacity: 1; }
 .answer-file-grid span { text-wrap: balance; }
-.answer-file-grid button { color: var(--wb-navy); cursor: pointer; }
-.answer-file-grid button:is(:hover,:focus-visible) { background: var(--board-wash); color: var(--wb-blue); }
-.answer-file-grid svg.lucide { width: 17px; height: 17px; color: var(--wb-blue); flex: none; }
-.answer-file-grid svg.lucide-folder { color: var(--wb-orange); }
-.answer-file-grid svg.lucide-arrow-up-right { width: 13px; opacity: .65; margin-left: auto; }
 .answer-file-grid span, .answer-files nav button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .answer-file-grid small { margin-left: auto; flex: none; font-size: var(--text-caption); }
 .answer-file-grid small[data-change=added] { color: var(--success); }

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createServer } from 'vite';
 import { checkBoardTables } from './fixtures/board-tables.mjs';
+import { checkBoardFiles } from './fixtures/board-files.mjs';
 import { checkBoardFlow } from './fixtures/board-flow.mjs';
 import { checkBoardMarks } from './fixtures/board-marks.mjs';
 import { checkProgress } from './fixtures/board-progress.mjs';
@@ -71,6 +72,7 @@ try {
     await page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled', clip });
   };
   await checkBoardTables(page, parseOpenUI, shot);
+  await checkBoardFiles(page, output);
   await checkBoardFlow(page, parseOpenUI, shot);
   await checkProgress(page, output, parseOpenUI(searchExample), parseOpenUI(partialSearchExample, { streaming: true }));
   await checkBoardMarks(page, project, shot);

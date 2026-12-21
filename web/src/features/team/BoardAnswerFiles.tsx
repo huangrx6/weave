@@ -1,8 +1,11 @@
-import { Fragment, useState } from 'react';
-import { ArrowUpRight, ChevronRight, FileCode2, Folder } from 'lucide-react';
+import { Fragment, useId, useState } from 'react';
+import { ArrowUpRight, ChevronDown, ChevronRight } from 'lucide-react';
+import { FileKindIcon, FolderKindIcon } from '../../shared/files/FileKindIcon';
 import { InkMark } from './BoardMarks';
 import type { TeamThreadDiffFile } from '../../types/team';
 import { summarizeLiveBoardProgress, type ReadingToolActivity } from './board-reading';
+
+const PREVIEW_LIMIT = 6;
 
 export type BoardChanges = {
   targets: { path: string; label: string }[];
@@ -19,6 +22,7 @@ export function BoardAnswerFiles({ changes, tools, preview, targets = [], onOpen
 }) {
   const [all, showAll] = useState(false);
   const [folder, setFolder] = useState('');
+  const gridId = useId();
   const files = changes?.files || [];
   const grouped = files.length > 0;
   const base = grouped && targets.some(t => t.path.startsWith(folder)) ? folder : '';
@@ -50,10 +54,19 @@ export function BoardAnswerFiles({ changes, tools, preview, targets = [], onOpen
     return count ? { added: '新增', modified: '修改', deleted: '删除' }[status] + ' ' + count : '';
   }).filter(Boolean);
   const visible = [...entries.entries()].sort(([, a], [, b]) => Number(!!a.label) - Number(!!b.label));
+  const remaining = visible.length - PREVIEW_LIMIT;
+  const collapsible = preview && remaining > 0;
   return <section className="answer-files" aria-label="本轮涉及的文件">
     <header><strong><InkMark kind="underline">涉及的文件</InkMark></strong>
+      {!grouped && <span className="answer-file-count">{visible.length}</span>}
       {grouped && <span>本轮编辑文件的当前差异 · {counts.join(' · ')}</span>}
-      {changes && grouped && <button type="button" onClick={() => changes.open(files[0].path)}>查看变更</button>}
+      {(grouped || collapsible) && <div className="answer-file-actions">
+        {changes && grouped && <button type="button" onClick={() => changes.open(files[0].path)}>查看变更</button>}
+        {collapsible && <button type="button" onClick={() => showAll(v => !v)}
+          aria-expanded={all} aria-controls={gridId}>
+          {all ? '收起' : `展开其余 ${remaining} 项`}<ChevronDown aria-hidden="true" />
+        </button>}
+      </div>}
     </header>
     {files.length > 0 && (!preview || base) && <nav aria-label="改动文件路径">
       <button type="button" onClick={() => setFolder('')}>全部文件</button>
@@ -62,10 +75,10 @@ export function BoardAnswerFiles({ changes, tools, preview, targets = [], onOpen
         <ChevronRight size={12} />{part}
       </button>)}
     </nav>}
-    <div className="answer-file-grid">
-      {visible.slice(0, preview && !all ? 6 : undefined).map(([name, { file, count, label, path }]) => {
+    <div className="answer-file-grid" id={gridId}>
+      {visible.slice(0, collapsible && !all ? PREVIEW_LIMIT : undefined).map(([name, { file, count, label, path }]) => {
         const directory = !label;
-        const icon = directory ? <Folder /> : <FileCode2 />;
+        const icon = directory ? <FolderKindIcon path={base + name} expanded={false} /> : <FileKindIcon path={path || label} />;
         const parts = (label || name).split(/(?<=[./_-])(?=.)/);
         const body = <>{icon}<span>{parts.map((part, i) =>
           <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</span>{directory && <small>{count}</small>}
@@ -77,8 +90,6 @@ export function BoardAnswerFiles({ changes, tools, preview, targets = [], onOpen
         if (!directory) return <div key={name} title={path || '没有可预览的项目路径'}>{body}</div>;
         return <button key={name} type="button" title={name} onClick={() => setFolder(base + name + '/')}>{body}</button>;
       })}
-      {preview && visible.length > 6 && <button type="button" onClick={() => showAll(v => !v)}
-        aria-expanded={all}>{all ? '收起' : '另有 ' + (visible.length - 6) + ' 项'}</button>}
     </div>
   </section>;
 }

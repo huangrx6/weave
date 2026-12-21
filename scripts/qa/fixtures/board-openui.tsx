@@ -64,7 +64,7 @@ async function reviewPlan(withAnswer = false) {
   const { ToastProvider } = await import('../../../web/src/shared/ui/Toast');
   const title = '为接口添加缓存和过期检查';
   const detail = {
-    thread: { id: 'review', title, displayState: 'needs_you', internalSubstate: 'awaiting_plan' },
+    thread: { id: 'review', workspace: '/project', title, displayState: 'needs_you', internalSubstate: 'awaiting_plan' },
     children: [],
     events: [
       ...(withAnswer ? [
