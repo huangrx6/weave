@@ -337,13 +337,19 @@ function cacheHitRatioForEvent(event) {
 
 const MIN_TPS_DURATION_MS = 50;
 const MIN_DECODE_DURATION_MS = 500;
-const MAX_REASONABLE_TPS = 10_000;
+const BUFFERED_DECODE_RATIO = 0.5;
+const BUFFERED_DECODE_TPS_THRESHOLD = 400;
+const MAX_REASONABLE_TPS = 2_000;
 
 /**
  * 过滤极短耗时和离群吞吐样本。
  *
- * 历史记录里可能存在因单包/网关突发返回（decode_ms 极短，如 100–300ms）被极短解码耗时除出的
- * 数百至数万 tok/s 假峰值；若解码耗时不足 500ms 则改按总耗时折算，超出合理上限或总耗时不足 50ms 的样本直接忽略。
+ * 历史记录里可能存在两类假峰值：
+ * 1. 单包/网关突发返回（decode_ms < 500ms）被极短解码耗时除出假峰值；
+ * 2. 思考模型隐式推理或网关攒包：大部分耗时落在首字前（decode_ms / duration_ms < 0.5），
+ *    总 output_tokens 却包含首字前产生的推理 token，若除以偏短的尾部解码耗时（如 501ms）
+ *    会把速率虚高数倍至数千 tok/s。
+ * 两类情况均改按总耗时（outputTokens / durationMs）折算；超出合理上限或总耗时不足 50ms 的样本直接忽略。
  */
 function sanitizeTpsSample({ tps, durationMs, ttftMs, outputTokens }) {
   const rawTps = Math.max(0, Number(tps) || 0);
@@ -352,8 +358,13 @@ function sanitizeTpsSample({ tps, durationMs, ttftMs, outputTokens }) {
   const hasTtft = ttftMs !== null && ttftMs !== undefined && Number.isFinite(Number(ttftMs));
   if (hasTtft && dur > 0) {
     const decodeMs = dur - Math.max(0, Number(ttftMs));
-    if (decodeMs < MIN_DECODE_DURATION_MS) {
-      const out = Math.max(0, Number(outputTokens) || 0);
+    const decodeRatio = decodeMs / dur;
+    const out = Math.max(0, Number(outputTokens) || 0);
+    const impliedDecodeTps = decodeMs > 0 && out > 0 ? out / (decodeMs / 1_000) : rawTps;
+    const likelyHiddenReasoningOrBuffered =
+      decodeMs < MIN_DECODE_DURATION_MS
+      || (decodeRatio < BUFFERED_DECODE_RATIO && Math.max(rawTps, impliedDecodeTps) > BUFFERED_DECODE_TPS_THRESHOLD);
+    if (likelyHiddenReasoningOrBuffered) {
       if (out <= 0 || dur < MIN_TPS_DURATION_MS) return 0;
       const fallback = out / (dur / 1_000);
       return Number.isFinite(fallback) && fallback <= MAX_REASONABLE_TPS ? fallback : 0;

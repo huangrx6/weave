@@ -283,18 +283,31 @@ function createSession(id) {
 }
 
 const MIN_TPS_DURATION_MS = 50;
-const MAX_REASONABLE_TPS = 10_000;
+const MIN_DECODE_DURATION_MS = 500;
+const BUFFERED_DECODE_RATIO = 0.5;
+const BUFFERED_DECODE_TPS_THRESHOLD = 400;
+const MAX_REASONABLE_TPS = 2_000;
 
 function requestRate(request) {
   if (!request || !request.output) return 0;
   const totalMs = nonNegative(request.durationMs);
   if (totalMs < MIN_TPS_DURATION_MS) return 0;
-  const decodeMs = totalMs - nonNegative(request.ttftMs);
-  // 非流式或单包到达时 ttftMs ≈ durationMs，相减会坍缩到极短耗时产生几十万 tok/s 假峰值；
-  // 解码阶段不足 50ms 时回退到总耗时计算。
-  const effectiveMs = decodeMs >= MIN_TPS_DURATION_MS ? decodeMs : totalMs;
-  const tps = request.output / (effectiveMs / 1_000);
-  return Number.isFinite(tps) && tps <= MAX_REASONABLE_TPS ? tps : 0;
+  const totalTps = request.output / (totalMs / 1_000);
+  const hasTtft = request.ttftMs !== undefined && request.ttftMs !== null && Number.isFinite(Number(request.ttftMs));
+  if (hasTtft) {
+    const decodeMs = totalMs - nonNegative(request.ttftMs);
+    const decodeRatio = decodeMs / totalMs;
+    if (decodeMs >= MIN_DECODE_DURATION_MS) {
+      const decodeTps = request.output / (decodeMs / 1_000);
+      // 思考模型隐式推理或网关攒包时，大部分耗时落在首字前（decodeRatio < 0.5）却把推理 token 计入 output，
+      // 仅按尾部短解码耗时相除会虚高至数千 tok/s；此时改按总耗时折算。
+      const chosen = decodeRatio < BUFFERED_DECODE_RATIO && decodeTps > BUFFERED_DECODE_TPS_THRESHOLD
+        ? totalTps
+        : decodeTps;
+      return Number.isFinite(chosen) && chosen <= MAX_REASONABLE_TPS ? chosen : 0;
+    }
+  }
+  return Number.isFinite(totalTps) && totalTps <= MAX_REASONABLE_TPS ? totalTps : 0;
 }
 
 function estimateRequestRate(request, durationMs) {

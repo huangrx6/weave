@@ -618,3 +618,83 @@ test('avgCacheHitRatio includes zero-hit misses for cache-capable models and fil
     cleanup();
   }
 });
+
+test('hidden-reasoning / buffered-tail requests with decodeMs >= 500ms fall back to total duration instead of inflated peakTps', () => {
+  const { db, cleanup } = createTempDb();
+  try {
+    const conv = db.insertConversation({
+      id: '402',
+      workspace: '/tmp/stats-reasoning',
+      kind: 'durable',
+      title: '隐式推理假峰值过滤测试',
+    });
+    // Real-world reasoning model case: 7195ms hidden thinking + 501ms visible dump, 2961 total output tokens
+    // Raw tps = 5911.1 tok/s -> must fall back to 2961 / 7.696s = 384.7 tok/s
+    handleCompletedModelRequest({
+      requestId: 'reasoning-tail-501ms',
+      at: 1_760_000_300_000,
+      finishedAt: 1_760_000_307_696,
+      conversationId: String(conv.id),
+      status: 'done',
+      providerId: 'opencode-go',
+      modelId: 'muse-ember-1.1',
+      tps: 5911.1,
+      ttftMs: 7_195.1,
+      durationMs: 7_696.0,
+      input: 2_049,
+      output: 2_961,
+      cacheRead: 0,
+      cacheWrite: 0,
+      cost: 0,
+    }, { database: db, allCatalogs: [], broadcast: false });
+
+    // Normal long-context prefill (decodeRatio = 0.22, decodeTps = 150 <= 400): must keep true decodeTps=150
+    handleCompletedModelRequest({
+      requestId: 'long-context-normal',
+      at: 1_760_000_320_000,
+      finishedAt: 1_760_000_329_000,
+      conversationId: String(conv.id),
+      status: 'done',
+      providerId: 'opencode-go',
+      modelId: 'deepseek-v4.1-flash',
+      tps: 150,
+      ttftMs: 7_000,
+      durationMs: 9_000,
+      input: 120_000,
+      output: 300,
+      cacheRead: 0,
+      cacheWrite: 0,
+      cost: 0,
+    }, { database: db, allCatalogs: [], broadcast: false });
+
+    // Genuinely sustained fast decode (decodeRatio = 0.85, decodeTps = 600): must keep 600
+    handleCompletedModelRequest({
+      requestId: 'genuinely-fast-sustained',
+      at: 1_760_000_340_000,
+      finishedAt: 1_760_000_342_000,
+      conversationId: String(conv.id),
+      status: 'done',
+      providerId: 'fast-asic',
+      modelId: 'flash-fast',
+      tps: 600,
+      ttftMs: 300,
+      durationMs: 2_000,
+      input: 1_000,
+      output: 1_020,
+      cacheRead: 0,
+      cacheWrite: 0,
+      cost: 0,
+    }, { database: db, allCatalogs: [], broadcast: false });
+
+    const page = queryRequestEventsPage({ conversationId: conv.publicId }, { database: db });
+    const byId = new Map(page.items.map((item) => [item.requestId, item]));
+    assert.equal(byId.get('reasoning-tail-501ms').tps, 384.7);
+    assert.equal(byId.get('long-context-normal').tps, 150);
+    assert.equal(byId.get('genuinely-fast-sustained').tps, 600);
+
+    const summary = readConversationMetricsSummary({ conversationId: conv.publicId }, { database: db });
+    assert.equal(summary.peakTps, 600);
+  } finally {
+    cleanup();
+  }
+});
