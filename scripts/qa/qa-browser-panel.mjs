@@ -7,7 +7,7 @@ import { runBrowserExtractQa, serveBrowserExtractFixture } from './fixtures/brow
 import { fieldDiscoveryFrame, runFieldDiscoveryQa, serveFieldDiscoveryFixture } from './fixtures/browser-field-discovery.mjs';
 import { runOrderPagesQa, serveOrderPagesFixture } from './fixtures/browser-order-pages.mjs';
 import { runOrderBatchesQa, serveOrderBatchesFixture } from './fixtures/browser-order-batches.mjs';
-import { runBrowserBackgroundQa, serveBrowserBackgroundFixture } from './fixtures/browser-background.mjs';
+import { seedBrowserThreads, runBrowserBackgroundQa, serveBrowserBackgroundFixture } from './fixtures/browser-background.mjs';
 import { frameForm, frameNames, verifyFrameActions } from './fixtures/browser-frame-actions.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -190,23 +190,31 @@ async function runBrowserPanelQa() {
   await main.locator('.app').waitFor();
   await configureTestModel(main, workspace, origin + '/v1');
   const sessionId = await main.evaluate(async cwd => (await window.piApi.createConversation({ cwd, title: '网页控制台验收' })).id, workspace);
-  if (!backgroundStage) await selectTestSession(main, workspace, sessionId);
+  if (accessibilityOnly) await seedBrowserThreads(app, workspace, { [sessionId]: '框架交互验收' });
+  else if (!backgroundStage) await selectTestSession(main, workspace, sessionId);
   await main.evaluate(() => window.piApi.browserSetPreferences({showFullUrl:true}));
   if (backgroundStage) {
     await runBrowserBackgroundQa({ app, main, workspace, origin, owner: sessionId, result, placementOnly: stagePlacement,
       tool: readBrowserTool });
     return;
   }
-  const openEmbeddedPanel = accessibilityOnly || batchBenchmark ? () => main.evaluate(async () => {
-    await window.piApi.floatingWorkspaceSetSettings({ defaultWindowMode: 'embedded' });
-    if (!await window.piApi.toolWindowVisible()) await window.piApi.toggleToolWindow();
-  }) : undefined;
-  page = await openToolPanel(app, main, openEmbeddedPanel); await page.emulateMedia({ reducedMotion: 'reduce' }); page.setDefaultTimeout(20000); page.on('pageerror', error => result.errors.push(error.message));
-  await page.getByRole('button', { name: '新浏览器标签页', exact: true }).click();
-  await page.locator('webview').waitFor();
-  const attributes = await page.locator('webview').evaluate(view => ({ partition: view.getAttribute('partition'), prefs: view.getAttribute('webpreferences'), popups: view.getAttribute('allowpopups') }));
-  assert.equal(attributes.partition, 'persist:pi-browser'); assert.match(attributes.prefs, /nodeIntegration=no/); assert.equal(attributes.popups, 'false');
-  await loaded('about:blank');
+  if (accessibilityOnly) {
+    const { tab } = await readBrowserTool(sessionId, 'browser_open', { url: origin + '/native-frames', snapshot: false });
+    const hostUrl = await app.evaluate(({ webContents }, id) => webContents.fromId(id).hostWebContents.getURL(), tab.webContentsId);
+    page = main.context().pages().find(candidate => candidate.url() === hostUrl);
+    assert.ok(page, 'Expected an agent browser stage');
+  } else {
+    const openEmbeddedPanel = batchBenchmark ? () => main.evaluate(async () => {
+      await window.piApi.floatingWorkspaceSetSettings({ defaultWindowMode: 'embedded' });
+      if (!await window.piApi.toolWindowVisible()) await window.piApi.toggleToolWindow();
+    }) : undefined;
+    page = await openToolPanel(app, main, openEmbeddedPanel); await page.emulateMedia({ reducedMotion: 'reduce' }); page.setDefaultTimeout(20000); page.on('pageerror', error => result.errors.push(error.message));
+    await page.getByRole('button', { name: '新浏览器标签页', exact: true }).click();
+    await page.locator('webview').waitFor();
+    const attributes = await page.locator('webview').evaluate(view => ({ partition: view.getAttribute('partition'), prefs: view.getAttribute('webpreferences'), popups: view.getAttribute('allowpopups') }));
+    assert.equal(attributes.partition, 'persist:pi-browser'); assert.match(attributes.prefs, /nodeIntegration=no/); assert.equal(attributes.popups, 'false');
+    await loaded('about:blank');
+  }
   const actionRef = async name => {
     const snapshot = await readBrowserTool(sessionId, 'browser_snapshot', { viewportOnly: true });
     const ref = Object.keys(snapshot.refs).find(key => snapshot.refs[key].name === name);
@@ -257,7 +265,7 @@ async function runBrowserPanelQa() {
     return;
   }
 
-  await navigate(`${origin}/native-frames`);
+  if (!accessibilityOnly) await navigate(`${origin}/native-frames`);
   await loaded(`${origin}/native-frames`);
   const ax = args => readBrowserTool(sessionId, 'browser_snapshot', { mode: 'ax', ...args });
   const findRef = (snapshot, predicate) => {
@@ -310,7 +318,9 @@ async function runBrowserPanelQa() {
     document.body.append(cover);
   })()`);
   await assert.rejects(runClick(crossButton), /遮挡/);
+  await assert.rejects(readBrowserTool(sessionId, 'browser_hover', { ref: crossButton }), /遮挡/);
   await runInGuest("document.querySelector('#native-cover').remove()");
+  await readBrowserTool(sessionId, 'browser_hover', { ref: crossButton, snapshot: false });
   await runClick(crossButton);
   await setSitePolicy(crossSiteOrigin, 'act', 'deny');
   await assert.rejects(readBrowserTool(sessionId, 'browser_press', { key: 'Enter' }), /拒绝 act/);

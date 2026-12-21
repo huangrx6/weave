@@ -6,6 +6,7 @@
 
 'use strict';
 
+const { setTimeout: delay } = require('node:timers/promises');
 const { readNativeRef, sameNativeDocument, withNativeFrame } = require('./accessibility.cjs');
 const { batchFailureCode, createBatchTrace, traceBatchPhase } = require('./action-batch-trace.cjs');
 const { ENABLED_TARGET_ACTIONS, validateBatchSteps } = require('./action-batch-validation.cjs');
@@ -271,6 +272,8 @@ async function waitBrowser(tabId, options = {}) {
   const textIncludes = String(options.textIncludes || '').trim();
   const textGone = String(options.textGone || '').trim();
   const networkIdle = options.networkIdle === true;
+  const delayOnly = !ref && !selector && !urlIncludes && !textIncludes && !textGone && !networkIdle;
+  if (delayOnly && !(options.timeoutMs > 0)) throw new Error('请提供等待条件或 timeoutMs');
   const waitDesc = textIncludes
     ? `等待「${textIncludes.slice(0, 24)}」`
     : textGone
@@ -281,31 +284,52 @@ async function waitBrowser(tabId, options = {}) {
           ? `等待跳转 ${urlIncludes.slice(0, 28)}`
           : networkIdle
             ? '等待网络空闲'
-            : `等待元素 ${ref}`;
+            : ref ? `等待元素 ${ref}` : `等待 ${timeoutMs}ms`;
   return withTabAction(tabId, 'wait', async (id) => {
     await showBrowserCursorAction(id, { label: waitDesc, kind: 'move', idleMs: Math.min(timeoutMs + 1000, 12_000) });
     const started = Date.now();
+    if (delayOnly) {
+      await delay(timeoutMs, undefined, { signal: options.signal });
+      assertNotPaused(id);
+      const { url, title } = resolveBrowserTab(id);
+      return { ok: true, tabId: id, url, title, waitedMs: Date.now() - started };
+    }
     let idleSince = 0;
     let lastError = '等待超时';
     while (Date.now() - started < timeoutMs) {
+      assertNotPaused(id);
+      options.signal?.throwIfAborted();
       const live = resolveBrowserTab(id);
       if (networkIdle) {
         const inflight = getInflightRequestCount(live.webContentsId);
         if (inflight > 0 || live.loading) {
           idleSince = 0;
-          lastError = `仍有 ${inflight} 个在途请求`;
-          await sleep(80);
+          lastError = inflight
+            ? `仍有 ${inflight} 个在途请求，持续轮询的页面请改用 selector 或 textIncludes 等待目标内容`
+            : '页面仍在加载';
+          await delay(80, undefined, { signal: options.signal });
           continue;
         }
-        if (!idleSince) idleSince = Date.now();
+        if (!idleSince) {
+          idleSince = Date.now();
+          lastError = '网络尚未连续空闲 280ms';
+        }
         if (Date.now() - idleSince < 280) {
-          await sleep(80);
+          await delay(80, undefined, { signal: options.signal });
           continue;
         }
       }
+      const contents = ref && getTabWebContents(live);
+      const native = ref && readNativeRef(contents, ref);
+      if (native) {
+        await withNativeFrame(contents, id, native, 'read', async frame => {
+          const node = await frame.resolve(native);
+          await frame.call(node, 'function () { return { stale: !this.isConnected }; }');
+        });
+      }
       const { entry, result } = await runInTab(id, `(() => {
         ${FIND_REF_HELPER}
-        const ref = ${JSON.stringify(ref)};
+        const ref = ${JSON.stringify(native ? '' : ref)};
         const selector = ${JSON.stringify(selector)};
         const urlIncludes = ${JSON.stringify(urlIncludes)};
         const textIncludes = ${JSON.stringify(textIncludes)};
@@ -330,7 +354,7 @@ async function waitBrowser(tabId, options = {}) {
         return { ok: true, url: location.href, title: document.title || '' };
       })()`);
       if (result?.ok) {
-        if (ref) await flashHighlight(id, ref, '已出现', 'move');
+        if (ref && !native) await flashHighlight(id, ref, '已出现', 'move');
         return {
           ok: true,
           tabId: entry.id,
@@ -340,7 +364,7 @@ async function waitBrowser(tabId, options = {}) {
         };
       }
       lastError = result?.error || lastError;
-      await sleep(80);
+      await delay(80, undefined, { signal: options.signal });
     }
     throw browserActionError('browser_wait_timeout', `${lastError}（${timeoutMs}ms）`);
   }, { action: 'wait', label: waitDesc });

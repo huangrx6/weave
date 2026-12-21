@@ -213,7 +213,10 @@ test('captureBrowserScreenshot falls back to CDP when capturePage stalls and abo
       origin: 'http://localhost:3000',
       framesInSubtree: [],
     },
-    capturePage: () => new Promise(() => {}), // Simulates Electron capturePage hanging indefinitely on a hidden tab.
+    capturePage: (_rect, options) => {
+      assert.deepEqual(options, { stayHidden: true, stayAwake: true });
+      return new Promise(() => {});
+    },
     debugger: {
       isAttached: () => attached,
       attach: () => { attached = true; },

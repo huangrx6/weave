@@ -1,4 +1,5 @@
 /** Chromium accessibility snapshots and trusted pointer input for a Studio guest. */
+const { pointerPositions, isComboValue } = require('./pointer-hit.cjs');
 const { withFrameCdp } = require('./cdp.cjs');
 const { assertFrameSiteActionAllowed, assertSiteActionAllowed, frameOrigin } = require('./site-policy.cjs');
 const { paginationControl } = require('./pagination-control.cjs');
@@ -79,14 +80,38 @@ function assertFrameAccess(cdp, frame, action) {
   }
 }
 
-function assertFocusedFrameAct(contents) {
+// A parked guest may report the main frame as focused even when its active
+// element is an iframe. Follow the DOM focus chain before sending keys.
+async function focusedDocument(cdp) {
+  let frame = cdp.root;
+  while (true) {
+    const node = await describeElement(cdp, frame, `(() => {
+      let el = document.activeElement;
+      while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+      return el;
+    })()`);
+    if (!node || !['IFRAME', 'FRAME'].includes(node.nodeName)) return frame;
+    const child = cdp.frames.get(node.frameId);
+    if (!child || child.parentId !== frame.id) throw staleReference();
+    assertFrameAccess(cdp, child, 'read');
+    frame = child;
+  }
+}
+
+async function assertFocusedFrameAct(contents, tabId) {
   const main = contents.mainFrame;
   const active = contents.focusedFrame;
-  if (!active || active === main) return;
-  for (let frame = active; frame && frame !== main; frame = frame.parent) {
-    assertFrameSiteActionAllowed(main.origin, frame.origin, 'read');
+  if (active && active !== main) {
+    for (let frame = active; frame && frame !== main; frame = frame.parent) {
+      assertFrameSiteActionAllowed(main.origin, frame.origin, 'read');
+    }
+    assertFrameSiteActionAllowed(main.origin, active.origin, 'act');
   }
-  assertFrameSiteActionAllowed(main.origin, active.origin, 'act');
+  if (main.frames?.length) {
+    await withFrameCdp(contents, tabId, {}, async cdp => {
+      assertFrameAccess(cdp, await focusedDocument(cdp), 'act');
+    });
+  }
 }
 
 function sameNativeDocument(left, right) {
@@ -121,6 +146,10 @@ async function withNativeFrame(contents, tabId, record, action, work, { paginati
     // The scoped CDP session owns the renderer's handles throughout the call.
     return work({
       assertAccess,
+      async isFocused() {
+        assertAccess();
+        return (await focusedDocument(cdp)).id === frame.id;
+      },
       async dispatchKey(event) {
         assertAccess();
         return cdp.send(frame.session, 'Input.dispatchKeyEvent', event);
@@ -218,20 +247,26 @@ async function intersectsViewport(cdp, frame, nodeId, layouts) {
 }
 
 async function readSelector(cdp, frame, selector, pagination = false) {
-  const { executionContextId } = await cdp.send(frame.session, 'Page.createIsolatedWorld', {
-    frameId: frame.id, worldName: 'pi-studio-accessibility',
-  });
   const arg = JSON.stringify(selector);
   const expression = pagination
     ? `(${paginationControl.toString()})(${arg}, ${Boolean(frame.parentId)}, ${pagination === 'load_more'}).node || null` : `document.querySelector(${arg})`;
+  const node = await describeElement(cdp, frame, expression);
+  if (!node) throw new Error(pagination ? '下一页控件已变化或无法点击' : '原生无障碍快照找不到匹配 selector 的元素');
+  return node.backendNodeId;
+}
+
+async function describeElement(cdp, frame, expression) {
+  const { executionContextId } = await cdp.send(frame.session, 'Page.createIsolatedWorld', {
+    frameId: frame.id, worldName: 'pi-studio-accessibility',
+  });
   const { result, exceptionDetails } = await cdp.send(frame.session, 'Runtime.evaluate', {
     expression, contextId: executionContextId,
   });
   if (exceptionDetails) throw new Error('原生无障碍快照的 selector 无效');
-  if (!result.objectId) throw new Error(pagination ? '下一页控件已变化或无法点击' : '原生无障碍快照找不到匹配 selector 的元素');
+  if (!result.objectId) return null;
   try {
     const { node } = await cdp.send(frame.session, 'DOM.describeNode', { objectId: result.objectId });
-    return node.backendNodeId;
+    return node;
   } finally {
     await cdp.send(frame.session, 'Runtime.releaseObject', { objectId: result.objectId }).catch(() => {});
   }
@@ -358,6 +393,9 @@ async function captureAccessibilitySnapshot(contents, options) {
     if (Object.values(refs).some(ref => ref.states?.some(status => status.startsWith('read-')))) {
       warnings.push('部分 iframe 需要按框自身来源授权读取，详见 iframe 条目');
     }
+    if (Object.values(refs).some(ref => ref.role === 'combobox' && ref.states?.includes('expanded'))) {
+      warnings.push('虚拟下拉列表的无障碍选项可能不完整。若选项缺失或不可点击，请用 dom_lite 快照获取页面上的选项编号。');
+    }
     return {
       url: contents.getURL(), title: contents.getTitle(), mode: 'ax', viewportOnly: options.viewportOnly,
       tree, refs, truncated, warnings,
@@ -386,9 +424,7 @@ async function frameBoundaries(cdp, session) {
   return boundaries;
 }
 
-function pointInParent(point, { quad, viewport }) {
-  const u = point.x / viewport.clientWidth;
-  const v = point.y / viewport.clientHeight;
+function pointOnQuad(quad, u, v) {
   const [x1, y1, x2, y2, x3, y3, x4, y4] = quad;
   const dx1 = x2 - x3;
   const dx2 = x4 - x3;
@@ -415,7 +451,7 @@ async function nodeForPoint(cdp, session, point) {
 
 async function routePoint(cdp, boundaries, point) {
   for (const boundary of boundaries) {
-    point = pointInParent(point, boundary);
+    point = pointOnQuad(boundary.quad, point.x / boundary.viewport.clientWidth, point.y / boundary.viewport.clientHeight);
     if (!point) return null;
     const hit = await nodeForPoint(cdp, boundary.parent.session, point);
     if (hit?.frameId !== boundary.parent.id || hit.backendNodeId !== boundary.nodeId) return null;
@@ -454,7 +490,7 @@ async function openPointerTarget(cdp, frame, nodeId, selector, loadMore) {
           for (let node = hit; node; node = parent(node)) {
             if (node === this || node.control === this) return { tag, clickable: true, destinationOrigin: pager?.destinationOrigin };
           }
-          return { tag, clickable: false };
+          return { tag, clickable: (${isComboValue.toString()})(this, hit) };
         }`,
       });
       if (result.value?.stale) throw staleReference();
@@ -469,7 +505,16 @@ async function openPointerTarget(cdp, frame, nodeId, selector, loadMore) {
   };
 }
 
-async function clickFramePointer(cdp, state, frame, record, { button, doubleClick, beforeInput, beforePress, onInput, selector, loadMore }) {
+function* pointerCandidates(quads) {
+  for (const quad of quads) {
+    for (const [x, y] of pointerPositions) {
+      const point = pointOnQuad(quad, x, y);
+      if (point) yield point;
+    }
+  }
+}
+
+async function dispatchFramePointer(cdp, state, frame, record, { hoverOnly, button, doubleClick, beforeInput, beforePress, onInput, selector, loadMore }) {
   const assertTrustedTarget = () => {
     resolveReference(state, cdp.frames, record);
     assertFrameAccess(cdp, cdp.root, 'act');
@@ -481,7 +526,7 @@ async function clickFramePointer(cdp, state, frame, record, { button, doubleClic
   const target = await openPointerTarget(cdp, frame, record.nodeId, selector, loadMore);
   // Detaching the scoped CDP session releases handles even when the click replaces its renderer.
   const targetState = await target.check(record.nodeId);
-  if (targetState?.tag === 'select') throw new Error('原生下拉框请使用普通 DOM 快照和选择工具');
+  if (!hoverOnly && targetState?.tag === 'select') throw new Error('原生下拉框请使用普通 DOM 快照和选择工具');
   // Bring frame owners into view from outside to inside before computing the pointer path.
   const owners = [];
   for (let node = frame; node.parentId;) {
@@ -496,8 +541,7 @@ async function clickFramePointer(cdp, state, frame, record, { button, doubleClic
   }
   await cdp.send(frame.session, 'DOM.scrollIntoViewIfNeeded', { backendNodeId: record.nodeId });
   const { quads } = await cdp.send(frame.session, 'DOM.getContentQuads', { backendNodeId: record.nodeId });
-  for (const [x1, y1, x2, y2, x3, y3, x4, y4] of quads) {
-    const point = { x: (x1 + x2 + x3 + x4) / 4, y: (y1 + y2 + y3 + y4) / 4 };
+  for (const point of pointerCandidates(quads)) {
     const belongsToTarget = async () => {
       const hit = await nodeForPoint(cdp, frame.session, point);
       return hit?.frameId === frame.id && (await target.check(hit.backendNodeId))?.clickable;
@@ -507,7 +551,12 @@ async function clickFramePointer(cdp, state, frame, record, { button, doubleClic
     if (!topPoint) continue;
     assertTrustedTarget();
     beforeInput();
-    await cdp.send(cdp.rootSession, 'Input.dispatchMouseEvent', { type: 'mouseMoved', ...topPoint });
+    // A parked guest has no window compositor to forward input to an
+    // out-of-process child. Dispatch in its own viewport after checking the
+    // complete hit path through all frame owners above it.
+    const localPoint = { x: Math.round(point.x), y: Math.round(point.y) };
+    await cdp.send(frame.session, 'Input.dispatchMouseEvent', { type: 'mouseMoved', ...localPoint });
+    if (hoverOnly) return { ok: true, ...topPoint, tag: targetState.tag, name: record.name, frameOrigin: frameOrigin(frame.securityOrigin) };
     if (beforePress) await beforePress();
     const afterMove = await routePoint(cdp, await frameBoundaries(cdp, frame.session), point);
     if (!afterMove || Math.hypot(topPoint.x - afterMove.x, topPoint.y - afterMove.y) > 1 || !await belongsToTarget()) {
@@ -516,10 +565,10 @@ async function clickFramePointer(cdp, state, frame, record, { button, doubleClic
     for (let clickCount = 1; clickCount <= (doubleClick ? 2 : 1); clickCount += 1) {
       assertTrustedTarget();
       beforeInput();
-      const event = { button, clickCount, ...afterMove };
+      const event = { button, clickCount, ...localPoint };
       if (clickCount === 1) onInput?.('unknown');
-      await cdp.send(cdp.rootSession, 'Input.dispatchMouseEvent', { type: 'mousePressed', ...event });
-      await cdp.send(cdp.rootSession, 'Input.dispatchMouseEvent', { type: 'mouseReleased', ...event });
+      await cdp.send(frame.session, 'Input.dispatchMouseEvent', { type: 'mousePressed', ...event });
+      await cdp.send(frame.session, 'Input.dispatchMouseEvent', { type: 'mouseReleased', ...event });
       onInput?.('dispatched');
     }
     return { ok: true, ...afterMove, tag: targetState.tag, name: record.name, frameOrigin: frameOrigin(frame.securityOrigin) };
@@ -527,12 +576,12 @@ async function clickFramePointer(cdp, state, frame, record, { button, doubleClic
   throw Object.assign(new Error('目标元素被页面或 iframe 上的浮层遮挡，或者无法接收点击'), { code: 'browser_target_blocked' });
 }
 
-async function clickNativeReference(contents, tabId, record, options) {
+async function dispatchNativePointer(contents, tabId, record, options) {
   const state = referenceState(contents);
   if (record.nodeId === null) throw new Error('iframe 编号用于框内快照，请使用框内控件的编号点击');
   return withFrameCdp(contents, tabId, { includeIframes: record.isChild }, cdp => {
     const frame = resolveReference(state, cdp.frames, record);
-    return clickFramePointer(cdp, state, frame, record, options);
+    return dispatchFramePointer(cdp, state, frame, record, options);
   });
 }
 
@@ -550,7 +599,7 @@ async function clickNativePagination(contents, tabId, frameReference, selector, 
       frameId: frame.id, loaderId: frame.loaderId, origin: frame.securityOrigin, isChild: Boolean(frame.parentId),
       nodeId, revision, name: '下一页',
     };
-    await clickFramePointer(cdp, state, frame, record, { ...options, button: 'left', doubleClick: false, selector });
+    await dispatchFramePointer(cdp, state, frame, record, { ...options, button: 'left', doubleClick: false, selector });
     return anchor;
   });
 }
@@ -588,6 +637,6 @@ async function refreshPaginationFrame(contents, tabId, anchor, allocateRef) {
 }
 
 module.exports = {
-  assertFocusedFrameAct, captureAccessibilitySnapshot, clickNativePagination, clickNativeReference, readNativeRef, refreshPaginationFrame, sameNativeDocument,
+  assertFocusedFrameAct, captureAccessibilitySnapshot, clickNativePagination, dispatchNativePointer, readNativeRef, refreshPaginationFrame, sameNativeDocument,
   withNativeFrame, withScreenshotFrameAccess,
 };

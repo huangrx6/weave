@@ -60,6 +60,21 @@ try {
       assert.equal(overflow, false, selector);
       assert.deepEqual(clipped, [], selector);
       if (selector === '.thread-picker') {
+        const toast = await dialog.evaluate(el => {
+          const layer = document.createElement('div');
+          layer.className = 'pi-toast-layer settings-toast-layer';
+          layer.popover = 'manual';
+          layer.textContent = '保存成功';
+          el.append(layer);
+          try {
+            layer.showPopover();
+            const style = getComputedStyle(layer);
+            return [style.display, style.backgroundColor];
+          } finally {
+            layer.remove();
+          }
+        });
+        assert.deepEqual(toast, ['grid', 'rgba(0, 0, 0, 0)'], 'Toast must not inherit the picker panel surface');
         const nav = dialog.locator('.thread-picker-body:not(:has(> .model-picker-right)) > nav');
         if (await nav.count()) assert.ok(await nav.evaluate(el => el.offsetHeight === el.parentElement.clientHeight),
           'Without tuning controls the model list should fill the available height');

@@ -425,7 +425,7 @@ async function captureViewportScreenshotCdp(contents, tabId, options = {}) {
   const shot = await withScopedCdp(contents, tabId, (dbg) => withTimeout(
     dbg.sendCommand('Page.captureScreenshot', params),
     10_000,
-    '页面截图超时，请确认浏览器标签页正在响应',
+    '页面截图超时，两个截图通道均未返回画面。请用 browser_snapshot 确认页面内容，或展开右侧面板后重试',
     options.signal,
   ));
   if (!shot?.data) throw new Error('CDP 页面截图返回空数据');

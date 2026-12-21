@@ -27,7 +27,7 @@
 }
 .thread-picker:has([data-locked=true]) { width: var(--dialog-picker-width); height: var(--dialog-picker-height); }
 .thread-picker::backdrop { background: var(--scrim); }
-.thread-picker > div { display: flex; flex-direction: column; height: 100%; background: var(--dialog-surface); }
+.thread-picker > .thread-picker-content { display: flex; flex-direction: column; height: 100%; background: var(--dialog-surface); }
 .thread-picker :is(header, footer) { flex: none; display: flex; align-items: center; gap: 8px; padding: var(--dialog-header-inset) var(--space-4); }
 .thread-picker header { min-height: var(--dialog-header-height); font: var(--font-subtitle); justify-content: space-between; }
 .thread-picker footer { flex-wrap: wrap; min-height: 56px; justify-content: flex-end; }

@@ -130,6 +130,8 @@ const elementSemantics = `
     if (tag === 'textarea') return 'textbox';
     if (tag === 'select') return 'combobox';
     if (tag === 'img') return 'image';
+    // Virtual selects keep a small ARIA mirror, while clicks go to the rendered rows.
+    if (tag === 'div' && el.matches?.('.ant-select-item-option, .rc-select-item-option')) return 'option';
     if (/^h[1-6]$/.test(tag)) return 'heading';
     if (tag === 'nav') return 'navigation';
     if (tag === 'main') return 'main';
@@ -507,7 +509,16 @@ function buildSnapshotScript(options = {}) {
   function boxOf(el) {
     try {
       const style = window.getComputedStyle(el);
-      if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return null;
+      if (style.display === 'none' || style.visibility === 'hidden') return null;
+      // Ant selects render the current value in a sibling while the transparent
+      // combobox input remains the actual pointer and keyboard target.
+      if (Number(style.opacity) === 0) {
+        if (el.tagName !== 'INPUT' || el.getAttribute('role') !== 'combobox') return null;
+        const trigger = el.closest('.ant-select-selector, .rc-select-selector');
+        if (!trigger?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return null;
+        const box = el.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 ? box : null;
+      }
       if (style.display !== 'contents' && typeof el.checkVisibility === 'function') {
         if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return null;
       }
@@ -546,7 +557,7 @@ function buildSnapshotScript(options = {}) {
   function a11yInteresting(el) {
     const role = roleOf(el);
     const tag = el.tagName.toLowerCase();
-    if (interesting.has(tag)) return true;
+    if (interesting.has(tag) || role === 'option') return true;
     if (el.getAttribute('role')) return true;
     if (el.tabIndex >= 0) return true;
     if (el.isContentEditable) return true;
@@ -638,17 +649,18 @@ function buildSnapshotScript(options = {}) {
       return null;
     }
 
-    const clickableLeaf = !interesting.has(tag) && !el.getAttribute('role') && isClickablePointerLeaf(el);
+    const semanticRole = roleOf(el);
+    const clickableLeaf = semanticRole !== 'option' && !interesting.has(tag) && !el.getAttribute('role') && isClickablePointerLeaf(el);
     const isInteractiveNode = interactiveTags.has(tag)
       || clickableLeaf
       || el.tabIndex >= 0
       || el.isContentEditable
-      || ['link', 'button', 'textbox', 'checkbox', 'radio', 'combobox', 'listbox', 'option', 'menuitem', 'menuitemradio', 'tab', 'switch', 'slider', 'searchbox', 'spinbutton'].includes(roleOf(el));
+      || ['link', 'button', 'textbox', 'checkbox', 'radio', 'combobox', 'listbox', 'option', 'menuitem', 'menuitemradio', 'tab', 'switch', 'slider', 'searchbox', 'spinbutton'].includes(semanticRole);
     const keep = interactiveOnly
       ? (isInteractiveNode || /^h[1-3]$/.test(tag) || tag === 'dialog')
       : mode === 'a11y'
         ? a11yInteresting(el)
-        : (interesting.has(tag) || tag === 'dialog' || Boolean(el.getAttribute('role')) || el.tabIndex >= 0 || el.isContentEditable || clickableLeaf);
+        : (interesting.has(tag) || semanticRole === 'option' || tag === 'dialog' || Boolean(el.getAttribute('role')) || el.tabIndex >= 0 || el.isContentEditable || clickableLeaf);
 
     // When viewportOnly is enabled, still traverse through containers so on-screen descendants are captured.
     const onScreen = !viewportOnly || depth === 0 || tag === 'option' || inViewport(rect);
@@ -676,7 +688,7 @@ function buildSnapshotScript(options = {}) {
     }
 
     const children = [];
-    const role = clickableLeaf ? 'button' : roleOf(el);
+    const role = clickableLeaf ? 'button' : semanticRole;
     const isContainerOnly = ['body', 'nav', 'main', 'header', 'footer', 'section', 'article', 'form', 'list', 'group'].includes(role)
       || ['body', 'nav', 'main', 'header', 'footer', 'section', 'article', 'form'].includes(tag);
 
@@ -695,12 +707,14 @@ function buildSnapshotScript(options = {}) {
     const name = isContainerOnly ? (el.getAttribute('aria-label') || '') : nameOf(el);
     const value = valueOf(el);
     const states = [];
-    if (el.disabled || el.getAttribute('aria-disabled') === 'true') states.push('disabled');
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true'
+      || (role === 'option' && el.matches?.('.ant-select-item-option-disabled, .rc-select-item-option-disabled'))) states.push('disabled');
     if (el.checked) states.push('checked');
     if (el.readOnly) states.push('readonly');
     if (el.getAttribute('aria-expanded') === 'true') states.push('expanded');
     if (el.getAttribute('aria-pressed') === 'true') states.push('pressed');
-    if (el.getAttribute('aria-selected') === 'true' || (el.tagName === 'OPTION' && el.selected)) states.push('selected');
+    if (el.getAttribute('aria-selected') === 'true' || (el.tagName === 'OPTION' && el.selected)
+      || (role === 'option' && el.matches?.('.ant-select-item-option-selected, .rc-select-item-option-selected'))) states.push('selected');
     if (mode === 'a11y' && el.getAttribute('aria-required') === 'true') states.push('required');
 
     refs[ref] = {
@@ -1186,7 +1200,7 @@ async function captureApprovedScreenshot(contents, options) {
   let image;
   try {
     image = await withTimeout(
-      rect ? contents.capturePage(rect) : contents.capturePage(),
+      contents.capturePage(rect, { stayHidden: true, stayAwake: true }),
       captureTimeoutMs,
       '页面截图超时，正在尝试备用截图通道',
       options.signal,

@@ -493,21 +493,22 @@ async function pressNativeReference(contents, tabId, record, parsed, options) {
     assertNotPaused(tabId);
     frame.assertAccess();
     const expected = result.path.reduce((parent, index) => parent?.frames[index], contents.mainFrame);
-    const remainsFocused = () => {
+    const remainsFocused = async () => {
       const focused = contents.focusedFrame;
+      if (record.isChild && (!focused || focused === contents.mainFrame)) return frame.isFocused();
       return focused && expected?.frameTreeNodeId === focused.frameTreeNodeId
         && frameOrigin(focused.origin) === frameOrigin(record.origin);
     };
-    if (!remainsFocused()) {
+    if (!await remainsFocused()) {
       throw browserActionError('browser_frame_focus_changed', '键盘焦点已离开目标 iframe，已停止发送按键');
     }
-    assertFocusedFrameAct(contents);
+    frame.assertAccess();
     options.trace?.setInput('unknown');
     await frame.dispatchKey(down);
     options.trace?.setInput('dispatched');
     // Tab and page handlers can move focus. Dispatch no further events when
     // focus has moved to another frame after keydown.
-    if (remainsFocused()) {
+    if (await remainsFocused()) {
       assertNotPaused(tabId);
       await frame.dispatchKey(up);
     }
@@ -551,7 +552,7 @@ async function pressBrowserKey(tabId, key, options = {}) {
     let cdpDispatched = false;
     if (!native && canUseCdpInput(contents)) {
       await withAgentInputFlag(contents, async () => {
-        assertFocusedFrameAct(contents);
+        await assertFocusedFrameAct(contents, id);
         try {
           await sendBrowserKeyEventsCdp(contents, id, parsed);
           cdpDispatched = true;
@@ -562,7 +563,7 @@ async function pressBrowserKey(tabId, key, options = {}) {
       });
     }
     if (!native && !cdpDispatched) {
-      assertFocusedFrameAct(contents);
+      await assertFocusedFrameAct(contents, id);
       await runInTab(id, `(() => {
         const target = document.activeElement || document.body || document.documentElement;
         const init = {

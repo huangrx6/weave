@@ -27,6 +27,15 @@ import type { ActivityEntry } from '../conversation/transcript/turn-content';
 import '../conversation/styles/narrative-workstream.css';
 import '../conversation/styles/execution-trace.css';
 
+const browserActions: Record<string, string> = {
+  browser_open: '打开网页', browser_navigate: '网页导航', browser_tabs: '管理标签页',
+  browser_snapshot: '读取页面结构', browser_screenshot: '网页截图', browser_click: '点击网页元素',
+  browser_hover: '悬停网页元素', browser_type: '填写网页', browser_select: '选择选项',
+  browser_wait: '等待网页', browser_press: '网页按键', browser_scroll: '滚动网页',
+  browser_network: '查看网络请求', browser_console: '查看控制台', browser_inspect: '检查网页元素',
+  browser_batch: '批量操作网页', browser_drag: '拖动网页元素', browser_viewport: '调整浏览区域',
+};
+
 export interface RoomToolCallItem {
   id: string;
   name: string;
@@ -359,8 +368,10 @@ export function parseRoomToolDisplay(
   if (icon === 'web') {
     return {
       icon,
-      prefix: isRunning ? '正在访问' : '已访问',
-      detail: compactText((args && (args.url || args.query)) || detail || cleanedSummary, 64) || undefined,
+      prefix: browserActions[lower] || (lower.startsWith('browser_') ? '浏览器操作'
+        : isRunning ? '正在访问' : tc.status === 'failed' ? '访问网页' : '已访问'),
+      detail: compactText(args?.url || args?.query || args?.ref || args?.selector
+        || (args?.networkIdle ? '网络空闲' : '') || detail || cleanedSummary, 64) || undefined,
     };
   }
 

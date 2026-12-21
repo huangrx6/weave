@@ -1,5 +1,6 @@
 'use strict';
 
+const { pointerPositions, isComboValue } = require('./pointer-hit.cjs');
 const {
   assertNotPaused,
   beginBrowserActivity,
@@ -196,10 +197,8 @@ const COMPUTE_TOP_POINT_HELPER = `
   const computeTopViewportPoint = (el) => {
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
-    const cx = rect.left + Math.min(rect.width / 2, Math.max(4, rect.width - 4));
-    const cy = rect.top + Math.min(rect.height / 2, Math.max(4, rect.height - 4));
-    let topX = cx;
-    let topY = cy;
+    let topX = rect.left;
+    let topY = rect.top;
     let curWin = el.ownerDocument?.defaultView || window;
     while (curWin && curWin !== window) {
       const frame = curWin.frameElement;
@@ -241,28 +240,27 @@ const COMPUTE_TOP_POINT_HELPER = `
       }
       return hit;
     };
-    topX = Math.round(topX);
-    topY = Math.round(topY);
     const vw = window.innerWidth || document.documentElement?.clientWidth || 0;
     const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
-    const inViewport = topX >= 0 && topY >= 0 && topX < vw && topY < vh;
-    const hit = inViewport ? hitDeep(document, topX, topY) : null;
-    const hittable = Boolean(
-      hit && hit.tagName !== 'IFRAME' && (
-        hit === el
-        || (typeof el.contains === 'function' && el.contains(hit))
-        || hit.closest?.('label')?.control === el
-      )
-    );
-    return {
-      cx,
-      cy,
-      topX,
-      topY,
-      hittable,
-      inViewport,
-      blocker: hit && !hittable ? hit.localName + (hit.id ? '#' + hit.id.slice(0, 80) : '') : '',
-    };
+    let fallback = null;
+    for (const [u, v] of ${JSON.stringify(pointerPositions)}) {
+      const x = Math.round(topX + rect.width * u);
+      const y = Math.round(topY + rect.height * v);
+      const inViewport = x >= 0 && y >= 0 && x < vw && y < vh;
+      const hit = inViewport ? hitDeep(document, x, y) : null;
+      const hittable = Boolean(hit && hit.tagName !== 'IFRAME' && (
+        hit === el || el.contains(hit) || hit.closest?.('label')?.control === el
+        || (${isComboValue.toString()})(el, hit)
+      ));
+      const point = {
+        cx: rect.left + rect.width * u, cy: rect.top + rect.height * v,
+        topX: x, topY: y, hittable, inViewport,
+        blocker: hit && !hittable ? hit.localName + (hit.id ? '#' + hit.id.slice(0, 80) : '') : '',
+      };
+      if (hittable) return point;
+      if (!fallback?.inViewport) fallback = point;
+    }
+    return fallback;
   };
 `;
 

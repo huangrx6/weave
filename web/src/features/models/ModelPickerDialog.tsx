@@ -69,7 +69,7 @@ export function ModelPickerDialog({ title, navigation, navScrollTop, heading, so
   return createPortal(<dialog className="thread-picker" aria-label={title} ref={dialogRef} onKeyDown={onKeyDown}
     onCancel={e => { e.preventDefault(); if (!saving) onClose(); }}
     onClick={e => { if (e.target === e.currentTarget && !saving) onClose(); }}>
-    <div>
+    <div className="thread-picker-content">
       <header><strong>{title}</strong>
         <button type="button" className="icon-button" disabled={saving} aria-label="关闭" onClick={onClose}><X size={16} /></button>
       </header>

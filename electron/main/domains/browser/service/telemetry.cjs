@@ -205,6 +205,14 @@ function attachWebContentsTelemetry(contents) {
 
 function installBrowserNetworkTelemetry(browserSession) {
   if (!browserSession?.webRequest) return;
+  // An EventSource response stays open by design. Keep it in the network log
+  // until it finishes, but stop waiting once the SSE handshake succeeds.
+  browserSession.webRequest.onResponseStarted?.((details) => {
+    const pending = inflightRequests.get(details.id);
+    if (!pending || details.statusCode !== 200) return;
+    const type = Object.entries(details.responseHeaders || {}).find(([key]) => key.toLowerCase() === 'content-type');
+    pending.eventStream = /^text\/event-stream(?:\s*;|$)/i.test(String(type?.[1] || '').trim());
+  });
   browserSession.webRequest.onCompleted((details) => {
     recordNetworkComplete(details);
   });
@@ -276,7 +284,7 @@ function getInflightRequestCount(webContentsId) {
   if (!Number.isSafeInteger(id) || id <= 0) return 0;
   let count = 0;
   for (const item of inflightRequests.values()) {
-    if (item.webContentsId === id) count += 1;
+    if (item.webContentsId === id && !item.eventStream) count += 1;
   }
   return count;
 }

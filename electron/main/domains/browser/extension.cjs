@@ -733,7 +733,7 @@ function createBrowserTools(durable, { temporary = false } = {}) {
 
   const browserWait = defineTool({
     name: 'browser_wait',
-    description: 'Wait until a CSS selector or ref appears, URL contains text, page text appears (textIncludes), loading text disappears (textGone), or network becomes idle (networkIdle).',
+    description: 'Wait until a CSS selector or ref appears, URL contains text, page text appears (textIncludes), loading text disappears (textGone), or network becomes idle (networkIdle ignores established event streams). Prefer a visible condition on polling pages. timeoutMs alone waits for that duration.',
     parameters: Type.Object({
       tabId: Type.Optional(Type.String()),
       ref: Type.Optional(Type.String()),
@@ -745,12 +745,9 @@ function createBrowserTools(durable, { temporary = false } = {}) {
       timeoutMs: Type.Optional(Type.Number({ minimum: 100, maximum: 60000 })),
     }),
     replay: 'safe',
-    async execute(args) {
+    async execute(args, _api, context) {
       ensureAgentBrowser();
-      if (!args.ref && !args.selector && !args.urlIncludes && !args.textIncludes && !args.textGone && args.networkIdle !== true) {
-        throw new Error('请提供 selector、ref、urlIncludes、textIncludes、textGone 或 networkIdle');
-      }
-      const result = await waitBrowser(args.tabId, args);
+      const result = await waitBrowser(args.tabId, { ...args, signal: context?.abortSignal });
       return textResult(`等待完成（${result.waitedMs}ms） ${result.url || ''}`.trim(), result);
     },
   });

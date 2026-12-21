@@ -335,11 +335,17 @@ function buildAgentCursorStatusScript(label = 'AI 思考下一步…') {
 }
 
 function buildOverlayVisibilityScript(visible) {
-  return `(() => {
+  return `(async () => {
     const host = document.getElementById('pi-agent-overlay-root');
     if (host) host.style.visibility = ${visible ? "'visible'" : "'hidden'"};
     const badge = document.getElementById('pi-browser-highlight-label');
     if (badge) badge.style.visibility = ${visible ? "'visible'" : "'hidden'"};
+    const highlights = document.getElementById('pi-browser-highlight-style')?.sheet;
+    if (highlights) highlights.disabled = ${!visible};
+    // capturePage copies the last composited frame, not the current DOM.
+    if (${!visible} && (host || badge || highlights)) {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
     return { ok: true, visible: ${visible ? 'true' : 'false'} };
   })()`;
 }

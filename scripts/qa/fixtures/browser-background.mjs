@@ -26,12 +26,7 @@ export function serveBrowserBackgroundFixture(url, response) {
   return true;
 }
 
-export async function runBrowserBackgroundQa({ app, main, owner, workspace, origin, result, tool, placementOnly }) {
-  const href = path => `${origin}/background-stage/${path}`;
-  const setup = patch => main.evaluate(value => window.piApi.floatingWorkspaceSetSettings(value), patch);
-  const isVisible = () => main.evaluate(() => window.piApi.toolWindowVisible());
-  const other = await main.evaluate(async cwd => (await window.piApi.createConversation({ cwd, title: '浏览器前台验收' })).id, workspace);
-  const titles = { [owner]: '网页测试甲', [other]: '网页测试乙' };
+export async function seedBrowserThreads(app, workspace, titles) {
   await app.evaluate(({ app }, {workspace, titles}) => {
     const require = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
     const db = require('./electron/main/core/studio-db.cjs').getStudioDatabase().db;
@@ -42,6 +37,15 @@ export async function runBrowserBackgroundQa({ app, main, owner, workspace, orig
         VALUES(?,?,?,?,?,'ready','answered','standalone',?,?,?)`).run('qa-' + id, workspace, ++seq, title, title, now, now, id);
     }
   }, {workspace, titles});
+}
+
+export async function runBrowserBackgroundQa({ app, main, owner, workspace, origin, result, tool, placementOnly }) {
+  const href = path => `${origin}/background-stage/${path}`;
+  const setup = patch => main.evaluate(value => window.piApi.floatingWorkspaceSetSettings(value), patch);
+  const isVisible = () => main.evaluate(() => window.piApi.toolWindowVisible());
+  const other = await main.evaluate(async cwd => (await window.piApi.createConversation({ cwd, title: '浏览器前台验收' })).id, workspace);
+  const titles = { [owner]: '网页测试甲', [other]: '网页测试乙' };
+  await seedBrowserThreads(app, workspace, titles);
   await main.reload();
   await main.locator('.spatial-shell').waitFor();
   await setup({scopeMode: 'per-session'});

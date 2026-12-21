@@ -1,6 +1,6 @@
 'use strict';
 
-const { clickNativeReference, readNativeRef } = require('./accessibility.cjs');
+const { dispatchNativePointer, readNativeRef } = require('./accessibility.cjs');
 const { traceBatchPhase } = require('./action-batch-trace.cjs');
 const { flashHighlight, showBrowserCursorAction } = require('./action-overlay.cjs');
 const {
@@ -112,7 +112,7 @@ async function clickBrowserRef(tabId, ref, options = {}) {
     const contents = getTabWebContents(entry);
     const native = readNativeRef(contents, target);
     if (native) {
-      const element = await withAgentInputFlag(contents, () => clickNativeReference(contents, id, native, {
+      const element = await withAgentInputFlag(contents, () => dispatchNativePointer(contents, id, native, {
         button: buttonName, doubleClick, beforeInput: () => assertNotPaused(id), onInput: trace?.setInput,
       }));
       const alive = !contents.isDestroyed();
@@ -210,11 +210,24 @@ async function hoverBrowserRef(tabId, ref, options = {}) {
   const target = String(ref || '').trim();
   if (!target) throw new Error('需要 ref（先 browser_snapshot）');
   return withTabAction(tabId, 'act', async (id) => {
+    const tab = resolveBrowserTab(id);
+    const guest = getTabWebContents(tab);
+    const native = readNativeRef(guest, target);
+    if (native) {
+      const element = await withAgentInputFlag(guest, () => dispatchNativePointer(guest, id, native, {
+        hoverOnly: true, beforeInput: () => assertNotPaused(id),
+      }));
+      void showBrowserCursorAction(id, { label: '悬停', kind: 'move', x: element.x, y: element.y }).catch(() => {});
+      return {
+        ok: true, tabId: id, url: tab.url, ref: target, element,
+        snapshot: await maybeSnapshot(tab, options.snapshot, { ...ACTION_SNAPSHOT_OPTIONS, mode: 'ax', tabId: id }),
+      };
+    }
     await flashHighlight(id, target, options.label || '悬停', 'move');
     const { entry, contents, result } = await runInTab(id, `(() => {
       ${FIND_REF_HELPER}
       let el = findPiRef(${JSON.stringify(target)});
-      if (!el) return { ok: false, error: '找不到元素，请重新 snapshot' };
+      if (!el) return { ok: false, code: 'browser_ref_stale', error: '元素引用已失效，请重新 browser_snapshot' };
       if (el.tagName === 'LABEL' && el.control) el = el.control;
       el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
       const rect = el.getBoundingClientRect();
@@ -235,7 +248,7 @@ async function hoverBrowserRef(tabId, ref, options = {}) {
         y: Math.round(cy),
       };
     })()`);
-    if (!result?.ok) throw new Error(result?.error || '悬停失败');
+    if (!result?.ok) throw browserActionError(result?.code, result?.error || '悬停失败');
     // Also send a CDP mouseMoved so CSS :hover selectors genuinely activate even while unfocused/parked.
     try {
       if (canUseCdpInput(contents)) {

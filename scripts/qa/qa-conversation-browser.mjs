@@ -11,6 +11,16 @@ const root = fileURLToPath(new URL('../../.qa/', import.meta.url));
 await mkdir(root, { recursive: true });
 const dir = await mkdtemp(root + 'conversation-browser-');
 const server = createServer((req, res) => {
+  if (req.url === '/events') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+    res.write('data: ready\n\n');
+    return;
+  }
+  if (req.url === '/pending') {
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.write('pending');
+    return;
+  }
   if (req.url === '/redirect') {
     res.writeHead(302, { Location: 'http://127.0.0.1:' + server.foreignPort + '/redirected' }).end();
     return;
@@ -18,7 +28,28 @@ const server = createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html>
     <title>${req.url === '/other' ? '第二个网页' : '本地页面测试'}</title><style>body{font:24px system-ui;padding:7%;background:#eaf1ff;color:#164898}
     button{font:inherit;padding:12px 24px;border:0;border-radius:8px;color:white;background:#315ce8}</style>
-    <h1>本地页面测试</h1><button onclick="document.body.style.background='#caf2dd';this.textContent='已完成'">开始检查</button>`);
+    <h1>本地页面测试</h1><button onclick="document.body.style.background='#caf2dd';this.textContent='已完成'">开始检查</button>
+    <style>.target{position:relative;display:inline-block;margin:8px}
+      .target>span{position:absolute;inset:0;background:white}
+      .target>input{width:150px;height:40px;pointer-events:none}
+    </style>
+    <div class="target el-select__wrapper" onmouseenter="if(event.isTrusted) document.body.dataset.hover='yes'"
+        onclick="if(event.isTrusted) document.body.dataset.picks+='x'">
+      <input role="combobox" aria-label="模型" aria-expanded="false"><span class="el-select__placeholder">请选择</span>
+    </div>
+    <div class="target"><button onclick="document.body.dataset.partial+='x'">部分遮挡</button><span style="inset-inline:35%"></span></div>
+    <div class="target"><button>完全遮挡</button><span onclick="document.body.dataset.wrong='yes'"></span></div>
+    <div class="target ant-select" onclick="if(event.isTrusted) document.body.dataset.arrow='yes'">
+      <div class="ant-select-selector" style="position:relative">
+        <input role="combobox" aria-label="选择引擎" style="opacity:0;width:150px;height:40px">
+        <span class="ant-select-selection-item" style="position:absolute;inset:0">引擎</span>
+      </div>
+      <span class="ant-select-arrow" style="pointer-events:none">
+        <img alt="展开引擎" width="15" height="15" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E">
+      </span>
+    </div>
+    <div class="ant-select-item-option ant-select-item-option-selected">选中项</div>
+    <script>document.body.dataset.picks='';document.body.dataset.partial=''</script>`);
 });
 let app, page;
 try {
@@ -76,6 +107,45 @@ try {
   }, before);
   assert.equal(await page.evaluate(handle => document.activeElement === handle, focus), true);
   assert.equal(await page.evaluate(id => window.piApi.agentBrowserPreview('temporary:other', id), tab.id), null);
+  const guest = script => app.evaluate(({ webContents }, { id, script }) =>
+    webContents.fromId(id).executeJavaScript(script), { id: tab.webContentsId, script });
+  for (const mode of ['ax', 'dom_lite']) {
+    const { refs } = await tool('browser_snapshot', { mode });
+    const find = name => Object.entries(refs).find(([, item]) => item.name === name)[0];
+    const ref = find('模型');
+    if (mode === 'ax') {
+      await tool('browser_wait', { ref, timeoutMs: 2000 });
+      await tool('browser_hover', { ref, snapshot: false });
+      assert.equal(await guest('document.body.dataset.hover'), 'yes');
+      assert.equal(await guest('document.body.dataset.picks'), '');
+    }
+    await tool('browser_click', { ref, snapshot: false });
+    await tool('browser_click', { ref: find('部分遮挡'), snapshot: false });
+    await assert.rejects(tool('browser_click', { ref: find('完全遮挡'), snapshot: false }), /遮挡/);
+    if (mode === 'dom_lite') {
+      assert.equal(refs[find('选择引擎')].role, 'combobox');
+      assert.equal(refs[find('选中项')].role, 'option');
+      assert.deepEqual(refs[find('选中项')].states, ['selected']);
+      await tool('browser_click', { ref: find('展开引擎'), snapshot: false });
+      assert.equal(await guest('document.body.dataset.arrow'), 'yes');
+    }
+    const shot = await tool('browser_screenshot', { clean: mode === 'ax' });
+    assert.ok(shot.width > 0 && shot.height > 0);
+  }
+  assert.deepEqual(await guest('[document.body.dataset.picks,document.body.dataset.partial,!!document.body.dataset.wrong]'), ['xx','xx',false]);
+  const timed = await tool('browser_wait', { timeoutMs: 150 });
+  assert.ok(timed.waitedMs >= 145);
+  await assert.rejects(tool('browser_wait', {}), /等待条件/);
+  await guest(`new Promise(resolve => {
+    window.events = new EventSource('/events');
+    events.onmessage = () => resolve(true);
+  })`);
+  await tool('browser_wait', { networkIdle: true, timeoutMs: 2000 });
+  await guest(`window.request = new AbortController(); fetch('/pending', {signal: request.signal}).then(r => r.status)`);
+  await assert.rejects(tool('browser_wait', { networkIdle: true, timeoutMs: 600 }), /在途请求/);
+  await guest('request.abort(); events.close()');
+  await tool('browser_wait', { networkIdle: true, timeoutMs: 2000 });
+  console.log('AX hover, select values, pointer coverage, parked screenshots, timed waits and stream-aware idle passed.');
   if (process.env.WEAVE_QA_SCREEN) await page.screenshot({ path: root + 'workbench-live.png', scale: 'css' });
   await tool('browser_tabs', { action: 'close', tabId: other.tab.id });
   await button('最小化预览').click();
