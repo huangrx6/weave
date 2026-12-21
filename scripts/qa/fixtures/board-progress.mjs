@@ -165,7 +165,9 @@ export async function checkCallSummary(progress) {
   const summary = await progress.locator('.progress-buckets').innerText();
   // 48 calls include 17 edits to two distinct files and 31 commands.
   assert.match(summary, /改动 2/);
-  assert.ok(summary.includes(edit) && summary.includes('test_stage2_todos_privacy.py'));
+  const files = await progress.locator('.progress-bucket strong').filter({ hasText: '改动' }).getAttribute('title') || summary;
+  assert.ok(files.includes(edit) && files.includes('test_stage2_todos_privacy.py'));
+  assert.doesNotMatch(files, /private|pnpm/);
   assert.match(summary, /命令 31 次/);
   assert.doesNotMatch(summary, /private|pnpm/);
 }

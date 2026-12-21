@@ -557,7 +557,7 @@
   --wb-marker: #334c66;
   --step-done-paper: #20473c;
   --wb-tape: #343844;
-  --wb-dot: #414858;
+  --wb-dot: rgb(255 255 255 / 13%);
   --sketch-ink: #c8c8cf;
   --sketch-ink-muted: #5e5e66;
   --sketch-card-bg: #1b1b1d;

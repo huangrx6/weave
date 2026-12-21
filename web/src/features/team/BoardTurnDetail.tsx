@@ -28,6 +28,7 @@ import {
   shouldReleaseFollowOnWheel,
 } from '../conversation/transcript/chat-scroll';
 import { TurnWhiteboard } from './TurnWhiteboard';
+import { BoardCodeReview } from './BoardCodeReview';
 import { BoardReading, ReadingOriginals, type BoardReview } from './BoardReading';
 import type { ProgressTodo } from './board-progress';
 import { formatDisambiguatedFilePills, isReadingDiagramPending, latestReadingDiagram } from './board-reading';
@@ -58,7 +59,7 @@ const statusLabels: Record<BoardRound['status'], string> = {
   stopped: '已停止', interrupted: '已中断', cancelled: '已取消', empty: '本轮没有可绘制的回复',
 };
 
-const views: Record<BoardDetailView, string> = { diagram: '图解', full: '对话原文' };
+const views: Record<BoardDetailView, string> = { diagram: '图解', full: '对话原文', review: '代码审查' };
 type View = BoardDetailView;
 type Scene = BoardCanvasScene | BoardWidget | BoardHtmlCard;
 function modeName(scene?: Scene | null) {
@@ -105,7 +106,9 @@ export function BoardTurnDetail({
   initialView: View;
 }) {
   const { dialogRef, onKeyDown } = useModalDialog();
-  const [view, setView] = useState<View>(initialView);
+  const [requested, setView] = useState<View>(initialView);
+  const reports = round.codeReviews;
+  const view = requested === 'review' && !reports?.length ? 'diagram' : requested;
   const [fullscreen, setFullscreen] = useState(false);
   const id = useId();
   const fullScrollRef = useRef<HTMLDivElement>(null);
@@ -358,7 +361,15 @@ export function BoardTurnDetail({
       onKeyDown={onKeyDown} onContextMenu={e => e.stopPropagation()}
       onDoubleClick={e => e.stopPropagation()}
       onClick={e => { e.stopPropagation(); if (e.target === e.currentTarget) close(); }}
-      onCancel={e => { e.preventDefault(); if (fullscreen) setFullscreen(false); else close(); }}>
+      onCancel={e => {
+        e.preventDefault();
+        const toggle = e.currentTarget.querySelector<HTMLButtonElement>(
+          '.board-detail-body:not([hidden]) > .turn-activity .progress-toggle[aria-expanded=true]',
+        );
+        if (toggle) toggle.click();
+        else if (fullscreen) setFullscreen(false);
+        else close();
+      }}>
       <div className="board-detail-shell">
         <header className="board-detail-header">
           <strong className="board-detail-title" title={fullPrompt}>{title}</strong>
@@ -370,7 +381,7 @@ export function BoardTurnDetail({
               <span>{round.drawing?.imageStatus === 'generating' ? '生成配图中' : '生成图解中'}</span>
             </span>
           )}
-          {view !== 'full' && records.length > 1 && (
+          {view === 'diagram' && records.length > 1 && (
             <Select className="board-revisions" label="绘图历史" leadingIcon={<History size={14} />}
               value={active ? '' : selected} onChange={setSelected}
               options={[
@@ -382,7 +393,7 @@ export function BoardTurnDetail({
               ]} />
           )}
           <div className="board-detail-view-tabs" role="tablist" aria-label="本轮内容">
-            {BOARD_DETAIL_VIEW_ORDER.map(key => <button key={key} type="button" role="tab"
+            {BOARD_DETAIL_VIEW_ORDER.filter(key => key !== 'review' || reports?.length).map(key => <button key={key} type="button" role="tab"
               aria-selected={view === key} tabIndex={view === key ? 0 : -1}
               id={id + key} aria-controls={id + key + '-panel'} onClick={() => setView(key)}
               onKeyDown={e => {
@@ -412,15 +423,7 @@ export function BoardTurnDetail({
         </header>
         <div hidden={view !== 'diagram'} role="tabpanel" id={id + 'diagram-panel'} aria-labelledby={id + 'diagram'}
           className="board-detail-body" data-view="diagram">
-          {(!visible || preferOpenUI) ? <TurnWhiteboard
-            key={round.turnId || round.id}
-            threadId={threadId}
-            answerId={round.turnId}
-            hasDiagram={Boolean(latestReading)}
-            generating={drawingActive}
-            onRegenerate={!live && !drawingActive ? onRegenerate : undefined}
-          >
-            <BoardReading turnEvent={turnEvent} cwd={cwd}
+          {(!visible || preferOpenUI) ? <BoardReading turnEvent={turnEvent} cwd={cwd}
               changes={changes && { ...changes, open: path => { close(); changes.open(path); } }}
               threadId={threadId}
               images={images}
@@ -430,6 +433,7 @@ export function BoardTurnDetail({
               plan={plan}
               review={review}
               onReview={() => setView('full')}
+              onCodeReview={() => setView('review')}
               cardState={active ? round.drawing?.cardState : undefined}
               onSource={jump}
               onOpenFile={onOpenFile ? (path) => { close(); onOpenFile(path); } : undefined}
@@ -439,8 +443,20 @@ export function BoardTurnDetail({
               } : undefined}
               onRegenerate={onRegenerate}
               regenerating={regenerating}
+              renderViewport={(page, activity) => <>
+                <TurnWhiteboard
+                  key={round.turnId || round.id}
+                  threadId={threadId}
+                  answerId={round.turnId}
+                  hasDiagram={Boolean(latestReading)}
+                  generating={drawingActive}
+                  onRegenerate={!live && !drawingActive ? onRegenerate : undefined}
+                >
+                  {page}
+                </TurnWhiteboard>
+                {activity && <div className="turn-activity">{activity}</div>}
+              </>}
             />
-          </TurnWhiteboard>
             : <div className="board-detail-diagram-stage">
             <BoardDiagramViewport
               key={selected || revision || visible.kind}
@@ -461,6 +477,10 @@ export function BoardTurnDetail({
             />
           </div>}
         </div>
+        {!!reports?.length && <div hidden={view !== 'review'} role="tabpanel" id={id + 'review-panel'}
+          aria-labelledby={id + 'review'} className="board-detail-body" data-view="review">
+          <BoardCodeReview reports={reports} changes={changes && { ...changes, open: path => { close(); changes.open(path); } }} />
+        </div>}
         <div hidden={view !== 'full'} role="tabpanel" id={id + 'full-panel'} aria-labelledby={id + 'full'}
           className="board-detail-full-stage">
           <div

@@ -455,3 +455,10 @@ test('v61 migration strips legacy readingSnapshots from weave_team_thread_events
     migrated.close();
   }
 });
+
+test('anchored code reviews do not enter drawing prompts or invalidate answer diagrams', () => {
+  const answer = { id: 'a', content: '完成了本轮代码修改。', resolved: true, payload: {} };
+  const review = { id: 'r', kind: 'system_notice', content: '这是独立审查的结论。', payload: { answerEventId: 'a', reviewVerdict: 'approved' } };
+  assert.deepEqual(diagramInputFor(answer, [review]), diagramInputFor(answer));
+  assert.deepEqual(sourcesFor(answer, [review]), sourcesFor(answer, []));
+});

@@ -6,12 +6,13 @@ import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createServer } from 'vite';
+import { checkBoardReport } from './fixtures/board-report.mjs';
 import { checkBoardTables } from './fixtures/board-tables.mjs';
 import { checkBoardFiles } from './fixtures/board-files.mjs';
 import { checkBoardFlow } from './fixtures/board-flow.mjs';
 import { checkBoardMarks } from './fixtures/board-marks.mjs';
 import { checkProgress } from './fixtures/board-progress.mjs';
-import { checkBoardReview } from './fixtures/board-review.mjs';
+import { checkBoardReview, checkBoardCodeReview } from './fixtures/board-review.mjs';
 import { checkComponents, checkInsights, partialSearchExample, searchExample } from './fixtures/board-components.mjs';
 import { readDeepSeekResponse } from './fixtures/board-deepseek.mjs';
 import { checkTabs } from './fixtures/board-tabs.mjs';
@@ -71,6 +72,7 @@ try {
     const clip = box ? { x: 0, y: 0, width: page.viewportSize().width, height: Math.min(page.viewportSize().height, Math.ceil(box.y + box.height + 20)) } : undefined;
     await page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled', clip });
   };
+  await checkBoardReport(page, output);
   await checkBoardTables(page, parseOpenUI, shot);
   await checkBoardFiles(page, output);
   await checkBoardFlow(page, parseOpenUI, shot);
@@ -317,8 +319,9 @@ note = Callout("info", "把第二个向量拉长一倍", "前两行的夹角相�
     }
   }
   await checkBoardReview(page, output);
+  await checkBoardCodeReview(page, output);
   assert.deepEqual(errors, []);
-  console.log('OpenUI passed: streaming, branches, comparisons, paged steps, keyboard, follow-up, sorting, filtering, paging, tabs, forms, notices, code, check reports, metrics, six chart views, narrow, detail, fullscreen, plan review.');
+  console.log('OpenUI passed: streaming, branches, comparisons, paged steps, keyboard, follow-up, sorting, filtering, paging, tabs, forms, notices, code, check reports, metrics, six chart views, narrow, detail, fullscreen, plan and code review.');
 } catch (error) {
   console.error(error);
   const page = browser?.contexts()[0]?.pages()[0];

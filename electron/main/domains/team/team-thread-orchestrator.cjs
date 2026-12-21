@@ -18,6 +18,7 @@
  *    winner delivery, startup crash recovery, and cascade process-group cleanup.
  */
 
+const { randomUUID } = require('node:crypto');
 const { getConversationTitleSettings } = require('../../core/app-settings.cjs');
 const { readableRoleMentions } = require('../subagents/index.cjs');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
@@ -2103,12 +2104,15 @@ async function triggerThreadAutoReview(threadId, { reviewerBotId = '', signal = 
   const thread = getThread(threadId);
   if (!thread) throw new Error('线程不存在');
   const startedAt = Date.now();
+  const reviewId = randomUUID();
+  // Pin the snapshot before any async work. Another answer may arrive during review.
+  const anchor = latestTurnEvent(thread.id, 'agent_turn');
   const emitReviewProgress = (progress) => {
     emitTeamChange({
       workspace: thread.workspace,
       kind: 'thread',
       id: thread.id,
-      reviewProgress: { startedAt, ...progress },
+      reviewProgress: { reviewId, answerEventId: anchor?.id, startedAt, ...progress },
     });
   };
 
@@ -2204,7 +2208,14 @@ async function triggerThreadAutoReview(threadId, { reviewerBotId = '', signal = 
       const jsonMatch = text.match(/\{[\s\S]*\}/);
       if (jsonMatch) parsed = JSON.parse(jsonMatch[0]);
     } catch {
-      parsed = null;
+      // Manual reports can contain braces in prose before the JSON block.
+      // Keep the stricter acceptance path for automated delivery.
+      if (!candidateCwd) {
+        const blocks = [...text.matchAll(/^```json[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gim)];
+        if (blocks.length === 1) {
+          try { parsed = JSON.parse(blocks[0][1]); } catch { /* Keep the text report. */ }
+        }
+      }
     }
 
     if (!text.trim()) throw new Error('审查智能体未返回结果');
@@ -2215,11 +2226,11 @@ async function triggerThreadAutoReview(threadId, { reviewerBotId = '', signal = 
     const notes = Array.isArray(parsed?.notes) ? parsed.notes : [];
     const blocking = (!!candidateCwd && !Array.isArray(parsed?.notes)) ||
       notes.some(n => n?.severity === 'must_fix' || (candidateCwd && !['suggestion', 'question'].includes(n?.severity)));
-    let savedCount = 0;
+    const reviewNotes = [];
     for (const n of notes.slice(0, 24)) {
       if (!n?.body) continue;
       try {
-        saveReviewAnnotation({
+        const { filePath, startLine, endLine, severity, body } = saveReviewAnnotation({
           scopeKind: 'team_thread',
           scopeId: thread.id,
           targetKind: 'diff_line',
@@ -2231,12 +2242,13 @@ async function triggerThreadAutoReview(threadId, { reviewerBotId = '', signal = 
           authorId: reviewer.id,
           body: String(n.body),
         });
-        savedCount += 1;
+        reviewNotes.push({ filePath, startLine, endLine, severity, body });
       } catch {
         // Skip invalid annotation entries.
       }
     }
 
+    const savedCount = reviewNotes.length;
     const summary = String(parsed?.summary || text.slice(0, 2000) || 'AI 审查已完成').trim();
     updateThread(thread.id, { reviewVerdict: verdict });
     appendThreadEvent(thread.id, {
@@ -2244,6 +2256,11 @@ async function triggerThreadAutoReview(threadId, { reviewerBotId = '', signal = 
       content: `[AI 审查 · ${reviewer.name}] ${verdict === 'approved' ? '审查通过' : verdict === 'changes_requested' ? '建议修改' : '已批注'}${savedCount > 0 ? `（写入 ${savedCount} 条批注）` : ''}：${summary}`,
       payload: {
         reviewVerdict: verdict,
+        reviewId,
+        answerEventId: anchor?.id,
+        reviewNotes,
+        findingsCount: notes.length,
+        mustFixCount: notes.filter(n => n?.severity === 'must_fix').length,
         notesCount: savedCount,
         reviewerName: reviewer.name,
         summary,
@@ -2251,9 +2268,11 @@ async function triggerThreadAutoReview(threadId, { reviewerBotId = '', signal = 
       resolved: true,
     });
     emitTeamChange({ workspace: thread.workspace, kind: 'thread', id: thread.id });
-    return { ok: true, verdict, summary, blocking, notesCount: savedCount, thread: getThread(thread.id) };
-  } finally {
     emitReviewProgress({ active: false, stage: 'done' });
+    return { ok: true, reviewId, verdict, summary, blocking, notesCount: savedCount, thread: getThread(thread.id) };
+  } catch (error) {
+    emitReviewProgress({ active: false, stage: 'failed', detail: '审查未完成，请返回代码变更重新发起。' });
+    throw error;
   }
 }
 

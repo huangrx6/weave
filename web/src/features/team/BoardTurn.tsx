@@ -10,7 +10,7 @@ import type { ProgressTodo } from './board-progress';
 import { isReadingDiagramPending, latestReadingDiagram } from './board-reading';
 import { EmptyDrawing } from './BoardDrawingPen';
 import { BoardTurnDetail } from './BoardTurnDetail';
-import { resolveBoardDetailInitialView } from './board-detail-view';
+import { resolveBoardDetailInitialView, type BoardDetailView } from './board-detail-view';
 import { outlineScene } from './board-outline';
 import { useToast } from '../../shared/ui/Toast';
 import { canDrawRound, canReferenceRound, drawingNotice, type BoardRound } from './board';
@@ -280,6 +280,8 @@ function BoardCardMenu({
 
 export function BoardTurn({
   round,
+  onLocateReview,
+  reviewProgress,
   threadId,
   cwd,
   title,
@@ -311,6 +313,8 @@ export function BoardTurn({
   needsAttention,
 }: {
   round: BoardRound;
+  onLocateReview?: () => void;
+  reviewProgress?: import('../../types/team').TeamReviewProgress;
   threadId: string;
   cwd?: string;
   title: string;
@@ -345,7 +349,11 @@ export function BoardTurn({
   const [images, setImages] = useState<Record<string, string>>({});
   const [attaching, setAttaching] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [openBoard, setOpenBoard] = useState(false);
+  const [requestedView, setRequestedView] = useState<BoardDetailView>();
+  const report = round.codeReviews?.at(-1);
+  const reviewLabel = reviewProgress ? (reviewProgress.stage === 'failed' ? '审查未完成' : '审查中')
+    : report?.mustFix ? '审查 · ' + report.mustFix + ' 项必改'
+      : report?.verdict === 'approved' ? '审查通过' : '审查 · ' + report?.label;
   const [regenerating, setRegenerating] = useState(false);
   const [menu, setMenu] = useState<CardMenuState | null>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -462,12 +470,12 @@ export function BoardTurn({
     // Finish on the conclusion, without moving the canvas or a reader who
     // scrolled back. The diagram can sit under a scaled graph transform.
     const el = scrollRef.current;
-    if (el?.querySelector('.sketch-conclusion')) {
-      el.scrollTop = el.scrollHeight;
+    if (el?.querySelector('.board-sketch[data-report], .board-sketch > .sketch-conclusion')) {
+      el.scrollTop = 0;
       return;
     }
     const result = el?.querySelector<HTMLElement>('.reading-openui-preview, .reading-answer');
-    if (!el || !result || !el.scrollTop) return;
+    if (!el || !result) return;
     const box = el.getBoundingClientRect();
     if (!box.height) return;
     const delta = (result.getBoundingClientRect().top - box.top) * el.offsetHeight / box.height;
@@ -516,7 +524,8 @@ export function BoardTurn({
     return () => { disposed = true; observer.disconnect(); };
   }, [threadId, round.turnId, ids]);
 
-  const singleLineTitle = (title || round.prompt || '未命名节点').replace(/\s+/g, ' ').trim() || title;
+  const singleLineTitle = (title || round.prompt || '未命名节点')
+    .replace(/^\s*#{1,6}\s+/, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/\s+/g, ' ').trim() || title;
 
   // Only the page scrolls. Keep the same scroll host (and reading position)
   // when the solver finishes before the artist or a decision takes over.
@@ -615,10 +624,14 @@ export function BoardTurn({
       </h3>
       {round.turnId && (!frame || preferOpenUI) && (
         <button type="button" className="turn-whiteboard-link" title="打开白板，写字或画图"
-          onClick={e => { e.stopPropagation(); setOpenBoard(true); setExpanded(true); }}>
+          onClick={e => { e.stopPropagation(); setRequestedView('diagram'); setExpanded(true); }}>
           <PencilLine size={13} />白板
         </button>
       )}
+      {onLocateReview && <button className="turn-code-review" type="button" data-verdict={reviewProgress ? 'running' : report?.verdict}
+        title="定位 AI 代码审查节点" onClick={onLocateReview}>
+        <span aria-hidden />{reviewLabel}
+      </button>}
       {(drawingBusy || attentionLabel) && (
         <div className="turn-status-group">
           {drawingBusy && (
@@ -708,7 +721,7 @@ export function BoardTurn({
     {expanded && (
       <BoardTurnDetail changes={changes} title={singleLineTitle} plan={planPreview} review={review} round={round} turnEvent={turnEvent} threadId={threadId}
         cwd={cwd} live={live} liveTodos={liveTodos} explicitFiles={explicitFiles} extractedPaths={extractedPaths} images={images}
-        initialView={openBoard ? 'diagram' : resolveBoardDetailInitialView({
+        initialView={requestedView ?? resolveBoardDetailInitialView({
           needsAttention,
           blueprint: blueprint && !planPreview,
           hasVisual: true,
@@ -720,7 +733,7 @@ export function BoardTurn({
         onOpenFile={onOpenFile} onRemoveFile={removeAttachedFile}
         onRegenerate={round.turnId ? () => void regenerateDiagram() : undefined}
         regenerating={drawingBusy}
-        footer={footer} close={() => { setExpanded(false); setOpenBoard(false); }}>
+        footer={footer} close={() => { setExpanded(false); setRequestedView(undefined); }}>
         {children}
       </BoardTurnDetail>
     )}

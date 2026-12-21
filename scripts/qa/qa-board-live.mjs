@@ -257,9 +257,15 @@ try {
   assert.equal(await status.count(), 0);
   await restored.getByText('已定稿', { exact: true }).waitFor();
   await restored.locator('.sketch-conclusion').getByText('按范围接入').waitFor();
+  await restored.locator('.sketch-full[open] .sketch-answer').waitFor();
+  await restored.getByText('回答详情').click();
   assert.equal(await restored.locator('.sketch-answer').isVisible(), false);
-  await restored.getByText('查看完整回答').click();
+  await restored.getByText('回答详情').click();
   await restored.locator('.sketch-answer').waitFor();
+  await page.locator('.turn-card .turn-heading').last().click();
+  const dialog = page.locator('.board-detail-modal');
+  await dialog.locator('.sketch-full[open] .sketch-answer').waitFor();
+  await dialog.locator('.board-detail-close').click();
   await reloadSketch('partial');
   await restored.locator('.sketch-story').getByText('保留两条路径').waitFor();
   await restored.getByText(/画板定稿达到输出上限 · 以下为主模型原文/).waitFor();

@@ -32,7 +32,7 @@ export function TeamChangedFileRow({ file, onSelect, annotations = 0, selected }
       <span className={`t2-file-status is-${file.status}`}>{letter}</span>
       <span className="t2-file-identity">
         <FileKindIcon path={file.path} />
-        <FileName name={name} className="t2-file-name" />
+        <FileName keepTail name={name} className="t2-file-name" />
         {separator > 0 && <span className="t2-file-directory"><bdi dir="ltr">{file.path.slice(0, separator)}</bdi></span>}
       </span>
       {annotations > 0 && (

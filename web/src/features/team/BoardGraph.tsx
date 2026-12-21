@@ -294,12 +294,12 @@ export function BoardGraph({ items, label, navigation, live, comparison, turns }
           const hidden = !!visible && !visible.has(box.id);
           const position = { width: box.width, left: box.x + 24, top: box.y + 24 };
           if (turns) return <article key={box.id} className="board-node turn-card" data-node-id={box.id}
-            data-kind="turn" data-current={box.id === turns.current} data-selected={box.id === turns.selected}
-            data-in-context={turns.includedIds ? String(turns.includedIds.has(box.id)) : undefined}
+            data-kind={item.kind ?? "turn"} data-current={box.id === turns.current} data-selected={box.id === turns.selected}
+            data-in-context={item.kind !== 'review' && turns.includedIds ? String(turns.includedIds.has(box.id)) : undefined}
             aria-label={item.title} hidden={hidden}
             onClick={e => {
               if ((e.target as Element).closest('button,input,textarea,a,[data-scene-element]')) return;
-              if ((e.metaKey || e.ctrlKey) && turns.onToggleContext) {
+              if (item.kind !== 'review' && (e.metaKey || e.ctrlKey) && turns.onToggleContext) {
                 e.preventDefault();
                 turns.onToggleContext(box.id);
                 return;

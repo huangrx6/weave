@@ -1,5 +1,5 @@
 import { Paper, SectionTitle } from './BoardNotebook';
-import { InkMark, InkOutline, SketchBadge } from './BoardMarks';
+import { InkOutline, SketchBadge } from './BoardMarks';
 import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, CircleAlert, Files, FlaskConical, Layers3, List, Maximize2, Minimize2, Waypoints } from 'lucide-react';
@@ -58,7 +58,7 @@ function StepPath({ panels, current, select, id }: {
   </div>;
 }
 
-export function AnswerPanels({ panels, sequence = false }: { panels: Panel[]; sequence?: boolean }) {
+export function AnswerPanels({ panels, sequence = false, report }: { panels: Panel[]; report?: boolean; sequence?: boolean }) {
   const id = useId();
   const sketch = useCanvasStyle() === 'sketch';
   const [focus, setFocus] = useState<number>();
@@ -66,7 +66,7 @@ export function AnswerPanels({ panels, sequence = false }: { panels: Panel[]; se
   const long = sequence && panels.length > 4;
   const focused = long && allSteps ? undefined
     : focus !== undefined && focus < panels.length ? focus : long ? 0 : undefined;
-  const comparison = panels.length === 2 && /^(之前|原来|旧版|改动前|修改前|调整前|before)$/i.test(panels[0].title)
+  const comparison = !report && panels.length === 2 && /^(之前|原来|旧版|改动前|修改前|调整前|before)$/i.test(panels[0].title)
     && /^(之后|现在|新版|改动后|修改后|调整后|after)$/i.test(panels[1].title);
   const showPath = sequence && focused !== undefined;
   return <>
@@ -86,10 +86,10 @@ export function AnswerPanels({ panels, sequence = false }: { panels: Panel[]; se
         const Expand = focused === i ? Minimize2 : Maximize2;
         return <section className="answer-panel" id={id + i} data-tone={tone} key={i} data-focused={focused === i || undefined}
           hidden={focused !== undefined && focused !== i}>
-          {!sequence && <Paper />}
+          {!report && !sequence && <Paper />}
           <h4>{sequence ? (sketch ? <SketchBadge number={i + 1} /> : <span className="step-index">{i + 1}</span>)
             : <Icon aria-hidden="true" />}
-            <span className="panel-title"><InkMark kind="highlight">{title}</InkMark></span>
+            <span className="panel-title">{title}</span>
             {panels.length > 1 && !(long && showPath) && <button type="button" className="answer-focus" aria-pressed={focused === i}
               aria-label={(focused === i ? '显示全部 · ' : '单独查看 · ') + title}
               title={focused === i ? '显示全部' : '单独查看'}
@@ -110,7 +110,7 @@ export function AnswerPanels({ panels, sequence = false }: { panels: Panel[]; se
   </>;
 }
 
-export function MarkdownAnswer({ text, preview, executed, live = false }: { text: string; preview: boolean; executed?: boolean; live?: boolean }) {
+export function MarkdownAnswer({ text, preview, executed, report, live = false }: { report?: boolean; text: string; preview: boolean; executed?: boolean; live?: boolean }) {
   const layout = useMemo(() => answerLayout(text), [text]);
   const render = (value: string) => <Markdown codeChrome={!preview} streaming={live}>{value}</Markdown>;
   if (!layout) {
@@ -120,6 +120,6 @@ export function MarkdownAnswer({ text, preview, executed, live = false }: { text
   }
   return <div className="answer-composition">
     {layout.intro && <AnswerHeadline><div className="answer-intro">{render(layout.intro)}</div></AnswerHeadline>}
-    <AnswerPanels panels={layout.panels.map(({ title, body }) => ({ title, body: render(body) }))} sequence={layout.sequence} />
+    <AnswerPanels panels={layout.panels.map(({ title, body }) => ({ title, body: render(body) }))} report={report} sequence={!report && layout.sequence} />
   </div>;
 }

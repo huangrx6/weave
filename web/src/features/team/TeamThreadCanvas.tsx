@@ -39,6 +39,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -126,6 +127,14 @@ type TraceToolItem = {
 const USER_MESSAGE_COLLAPSE_MAX_HEIGHT = 136;
 const USER_MESSAGE_COLLAPSE_HYSTERESIS = 16;
 
+// Mount on first visit. While hidden, keep this thread's last committed subtree
+// (including scroll/expansion state) and skip projecting updates until shown.
+const ThreadPanelContent = memo(function ThreadPanelContent({
+  active, children,
+}: { active: boolean; children: () => ReactNode }) {
+  return active ? children() : null;
+}, (_previous, next) => !next.active);
+
 function ChatUserMessageBody({
   threadId,
   eventId,
@@ -184,6 +193,7 @@ function ChatUserMessageBody({
     const measure = () => {
       raf = 0;
       const fullHeight = node.getBoundingClientRect().height;
+      if (!fullHeight) return; // An inactive panel has no layout box.
       setOverflow(fullHeight > USER_MESSAGE_COLLAPSE_MAX_HEIGHT + USER_MESSAGE_COLLAPSE_HYSTERESIS);
     };
     measure();
@@ -350,7 +360,7 @@ export function TeamThreadCanvas({
   const [sending, setSending] = useState(false);
   const [busyAction, setBusyAction] = useState('');
   const [reviewProgress, setReviewProgress] = useState<TeamReviewProgress | null>(null);
-  const [reviewResult, setReviewResult] = useState<{ verdict: string; summary: string; notesCount: number } | null>(null);
+  const [reviewResult, setReviewResult] = useState<{ reviewId: string; verdict: string; summary: string; notesCount: number } | null>(null);
   const [escalationDrafts, setEscalationDrafts] = useState<Record<string, string>>({});
   const [conflictReport, setConflictReport] = useState<TeamMergeConflictReport | null>(null);
   const [traceOpenMap, setTraceOpenMap] = useState<Record<string, boolean>>({});
@@ -533,7 +543,8 @@ export function TeamThreadCanvas({
         return;
       }
       if (event?.id === threadId && event?.reviewProgress) {
-        setReviewProgress(event.reviewProgress.active ? event.reviewProgress : null);
+        const progress = event.reviewProgress;
+        setReviewProgress(prev => prev?.reviewId === progress.reviewId ? { ...prev, ...progress } : progress);
         return;
       }
       if (event?.id === threadId && event?.drawingProgress?.answerEventId) {
@@ -633,19 +644,27 @@ export function TeamThreadCanvas({
 
   const loaded = !!thread;
 
-  // Failed answers without a trace are rendered once, in the error banner.
+  const jumpHighlight = useRef<{ node: HTMLElement; timer: number } | null>(null);
+  const clearJumpHighlight = useCallback(() => {
+    const current = jumpHighlight.current;
+    if (!current) return;
+    window.clearTimeout(current.timer);
+    current.node.classList.remove('is-jump-highlight');
+    jumpHighlight.current = null;
+  }, []);
+  useLayoutEffect(() => clearJumpHighlight, [activeTab, threadId, clearJumpHighlight]);
+
   function flashJumpTarget(node: HTMLElement) {
-    node.classList.remove('is-jump-highlight');
-    void node.offsetWidth;
+    clearJumpHighlight();
     node.classList.add('is-jump-highlight');
-    window.setTimeout(() => node.classList.remove('is-jump-highlight'), 1600);
+    jumpHighlight.current = { node, timer: window.setTimeout(clearJumpHighlight, 1600) };
   }
 
   function revealChatTurn(id: string, focusText?: string) {
     const feed = feedRef.current;
     const container = document.getElementById('turn-error-' + id) || document.getElementById('turn-' + id);
     if (!feed || !container || !feed.contains(container)) return false;
-    let target: HTMLElement = container;
+    let target = container.querySelector<HTMLElement>(':scope > .t2-msg-user-bubble') ?? container;
     const needle = focusText?.trim().toLowerCase();
     if (needle) {
       const candidates = Array.from(container.querySelectorAll<HTMLElement>('p, li, h1, h2, h3, h4, td, th, blockquote, pre'));
@@ -661,10 +680,14 @@ export function TeamThreadCanvas({
     }
     const reduced = document.documentElement.dataset.reducedMotion === 'true'
       || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Skip intermediate turns on a long jump. Derive pinning from the destination,
+    // since scrollTop still points at the previous turn when a smooth scroll starts.
+    const box = target.getBoundingClientRect();
+    const delta = box.top - feed.getBoundingClientRect().top + (box.height - feed.clientHeight) / 2;
+    const nextPinned = feed.scrollHeight - feed.clientHeight - Math.max(0, feed.scrollTop + delta) < 64;
     programmaticScrollRef.current = true;
-    target.scrollIntoView({ block: 'center', behavior: reduced ? 'instant' : 'smooth' });
+    target.scrollIntoView({ block: 'center', behavior: reduced || Math.abs(delta) > feed.clientHeight ? 'instant' : 'smooth' });
     flashJumpTarget(target);
-    const nextPinned = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 64;
     pinnedToBottomRef.current = nextPinned;
     setPinnedToBottom(nextPinned);
     window.requestAnimationFrame(() => {
@@ -767,19 +790,21 @@ export function TeamThreadCanvas({
       setChatOutlineActive(userNodes.length - 1);
       return;
     }
-    const anchorY = el.getBoundingClientRect().top + 96;
-    let active = 0;
-    for (let i = 0; i < userNodes.length; i += 1) {
-      if (userNodes[i].getBoundingClientRect().top <= anchorY) {
-        active = i;
-      } else {
-        break;
-      }
+    // Match the center used by revealChatTurn, even for a collapsed question.
+    const anchorY = el.getBoundingClientRect().top + el.clientHeight / 2;
+    // User messages appear in outline order. Find the last one above the anchor.
+    let low = 0;
+    let high = userNodes.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (userNodes[mid].getBoundingClientRect().top <= anchorY) low = mid + 1;
+      else high = mid;
     }
-    setChatOutlineActive(active);
+    setChatOutlineActive(Math.max(0, low - 1));
   }, []);
 
   function handleFeedScroll() {
+    if (activeTab !== 'chat') return;
     const el = feedRef.current;
     if (!el) return;
     const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -788,7 +813,7 @@ export function TeamThreadCanvas({
     syncChatOutlineFromScroll(el, dist <= 32);
     if (programmaticScrollRef.current) return;
     if (dist <= 32) {
-      setPinned(true);
+      if (el.scrollTop >= prevTop) setPinned(true);
       return;
     }
     // Only unpin when the user actually scrolls upward (e.g. scrollbar drag or
@@ -957,21 +982,20 @@ export function TeamThreadCanvas({
     }
   }
 
+  function locateReview(reviewId: string) {
+    setBoardFocusRequest({ id: 'review:' + reviewId, seq: Date.now() });
+    switchTab('board');
+  }
+
   async function handleAutoReview() {
     if (!thread || busyAction) return;
     setBusyAction('review');
     setReviewResult(null);
-    setReviewProgress({
-      active: true,
-      stage: 'preparing',
-      filesCount: diff?.files?.length || 0,
-      detail: '正在整理代码变更…',
-      startedAt: Date.now(),
-    });
+    setReviewProgress(null);
     try {
       const res = await window.piApi.teamThreadReview(thread.id);
       const verdictText = res.verdict === 'approved' ? '审查通过' : res.verdict === 'changes_requested' ? '建议修改' : '已批注';
-      setReviewResult({ verdict: res.verdict, summary: res.summary, notesCount: res.notesCount });
+      setReviewResult({ reviewId: res.reviewId, verdict: res.verdict, summary: res.summary, notesCount: res.notesCount });
       if (res.notesCount > 0) {
         toast.success(`AI 代码初审完成：${verdictText}（已写入 ${res.notesCount} 条批注）`);
       } else if (res.verdict === 'approved') {
@@ -983,7 +1007,7 @@ export function TeamThreadCanvas({
     } catch (cause) {
       toast.error(errorText(cause));
     } finally {
-      setReviewProgress(null);
+      setReviewProgress(prev => prev?.stage === 'failed' ? prev : null);
       setBusyAction('');
     }
   }
@@ -2037,12 +2061,12 @@ export function TeamThreadCanvas({
           <button
             type="button"
             className={`t2-icon-btn t2-corner-btn${busyAction === 'review' ? ' is-busy' : ''}`}
-            disabled={Boolean(busyAction) || isRunning}
-            aria-label={busyAction === 'review' ? '正在 AI 审查' : 'AI 审查'}
-            title={busyAction === 'review' ? (reviewProgress?.detail || '正在进行 AI 代码初审…') : 'AI 代码初审'}
-            onClick={() => void handleAutoReview()}
+            disabled={!reviewProgress?.active && (Boolean(busyAction) || isRunning)}
+            aria-label={reviewProgress?.active ? '定位正在进行的 AI 审查' : 'AI 审查'}
+            title={reviewProgress?.active ? '在画板中查看审查进度' : 'AI 代码初审'}
+            onClick={() => reviewProgress?.active ? locateReview(reviewProgress.reviewId) : void handleAutoReview()}
           >
-            {busyAction === 'review' ? (
+            {busyAction === 'review' || reviewProgress?.active ? (
               <LoadingIndicator size={14} />
             ) : (
               <Sparkles size={14} />
@@ -2314,46 +2338,49 @@ export function TeamThreadCanvas({
 
           {thread.kind !== 'race_group' && detail && (
             <div className="board-panel" hidden={activeTab !== 'board'}>
-              <BoardView
-                key={detail.thread.id}
-                modelPicker={modelPicker}
-                detail={detail}
-                busy={!!busyAction || sending}
-                liveTodos={liveBoardTodos}
-                diff={diff}
-                onOpenFile={onOpenFile && (path => onOpenFile(path, detail.runtimeLocation?.cwd))}
-                onOpenDiff={path => { setSelectedDiffFile(path ?? ''); switchTab('diff'); }}
-                onOpenChat={(eventId) => {
-                  pendingChatTurn.current = eventId || '';
-                  enteredChatViaCardRef.current = Boolean(eventId);
-                  setChatBranchTargetId(eventId || '');
-                  switchTab('chat');
-                }}
-                onInspectRequests={inspectTurnRequests}
-                onDecide={handleReplyEscalation}
-                onOpenChildThread={childId => openChildThread(childId, 'board')}
-                onApprovePlan={handleApprovePlan}
-                onRetry={retryThread}
-                retryLabel={retryActionLabel}
-                focusRequest={boardFocusRequest}
-                onStop={isRunning ? handleStop : undefined}
-                onDeleteRound={handleDeleteRound}
-                onResolvePermission={handleResolvePermission}
-                onSendFeedback={async message => {
-                  if (sending) return null;
-                  setSending(true);
-                  try {
-                    const result = await window.piApi.teamThreadSend(thread.id, message);
-                    await loadDetail(true);
-                    return result.event.id;
-                  } catch (cause) {
-                    toast.error(errorText(cause));
-                    return null;
-                  } finally {
-                    setSending(false);
-                  }
-                }}
-              />
+              <ThreadPanelContent active={activeTab === 'board'}>{() => (
+                <BoardView
+                  key={detail.thread.id}
+                  modelPicker={modelPicker}
+                  detail={detail}
+                  busy={!!busyAction || sending}
+                  liveTodos={liveBoardTodos}
+                  diff={diff}
+                  onOpenFile={onOpenFile && (path => onOpenFile(path, detail.runtimeLocation?.cwd))}
+                  onOpenDiff={path => { setSelectedDiffFile(path ?? ''); switchTab('diff'); }}
+                  onOpenChat={(eventId) => {
+                    pendingChatTurn.current = eventId || '';
+                    enteredChatViaCardRef.current = Boolean(eventId);
+                    setChatBranchTargetId(eventId || '');
+                    switchTab('chat');
+                  }}
+                  onInspectRequests={inspectTurnRequests}
+                  onDecide={handleReplyEscalation}
+                  onOpenChildThread={childId => openChildThread(childId, 'board')}
+                  onApprovePlan={handleApprovePlan}
+                  onRetry={retryThread}
+                  retryLabel={retryActionLabel}
+                  focusRequest={boardFocusRequest}
+                  reviewProgress={reviewProgress}
+                  onStop={isRunning ? handleStop : undefined}
+                  onDeleteRound={handleDeleteRound}
+                  onResolvePermission={handleResolvePermission}
+                  onSendFeedback={async message => {
+                    if (sending) return null;
+                    setSending(true);
+                    try {
+                      const result = await window.piApi.teamThreadSend(thread.id, message);
+                      await loadDetail(true);
+                      return result.event.id;
+                    } catch (cause) {
+                      toast.error(errorText(cause));
+                      return null;
+                    } finally {
+                      setSending(false);
+                    }
+                  }}
+                />
+              )}</ThreadPanelContent>
             </div>
           )}
           {thread.kind === 'race_group' ? (
@@ -2410,6 +2437,7 @@ export function TeamThreadCanvas({
               loading={diffLoading}
               reviewProgress={reviewProgress}
               reviewResult={reviewResult}
+              onLocateReview={locateReview}
               onDismissReviewResult={() => setReviewResult(null)}
               selectedFilePath={selectedDiffFile}
               onSelectFilePath={setSelectedDiffFile}
@@ -2419,8 +2447,9 @@ export function TeamThreadCanvas({
                 switchTab('chat');
               }}
             />
-          ) : (
-            <div className="t2-chat-shell">
+          ) : null}
+          {thread.kind !== 'race_group' && (
+            <div className="t2-chat-shell" hidden={activeTab !== 'chat'}>
               {activeChatBranch && (
                 <div className="t2-chat-branch-bar" role="status">
                   <div className="t2-chat-branch-info">
@@ -2444,7 +2473,7 @@ export function TeamThreadCanvas({
 
               {/* Render the current failure once, following its turn. */}
               <div className="t2-chat-feed-wrap">
-                {chatOutlineItems.length >= 2 && (
+                {activeTab === 'chat' && chatOutlineItems.length >= 2 && (
                   <ConversationOutline
                     items={chatOutlineItems}
                     activeIndex={chatOutlineActive}
@@ -2458,7 +2487,9 @@ export function TeamThreadCanvas({
                       <p>发送一条指令开始执行，或直接描述需要改动的文件与目标。</p>
                     </div>
                   ) : (
-                    visibleEvents.map(renderEvent)
+                    <ThreadPanelContent active={activeTab === 'chat'}>
+                      {() => visibleEvents.map(renderEvent)}
+                    </ThreadPanelContent>
                   )}
                   {showFailure && !inlineFailureTurnId && (
                     <div
@@ -2503,7 +2534,7 @@ export function TeamThreadCanvas({
               )}
 
               {/* Bottom Unified Rich Composer */}
-              <TeamRichComposer
+              {activeTab === 'chat' && <TeamRichComposer
                 ref={composerRef}
                 scope={`chat:${thread.id}`}
                 cwd={cwd}
@@ -2524,7 +2555,7 @@ export function TeamThreadCanvas({
                 footerExtra={modelPicker}
                 onStop={isRunning ? handleStop : undefined}
                 onSubmit={handleSendMessage}
-              />
+              />}
             </div>
           )}
         </div>

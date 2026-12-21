@@ -1059,7 +1059,7 @@ declare global {
       teamThreadDiscardWorktree(threadId: string, options?: { force?: boolean; markSettled?: boolean }): Promise<{ ok: boolean; thread: import('./team').TeamThread }>;
       teamThreadVerify(threadId: string, options?: { command?: string }): Promise<import('./team').WorktreeVerifyResult>;
       teamThreadRunCmd(threadId: string, command: string): Promise<import('./team').WorktreeCommandResult>;
-      teamThreadReview(threadId: string, options?: { reviewerBotId?: string }): Promise<{ ok: boolean; verdict: string; summary: string; notesCount: number; thread: import('./team').TeamThread }>;
+      teamThreadReview(threadId: string, options?: { reviewerBotId?: string }): Promise<{ ok: boolean; reviewId: string; verdict: string; summary: string; notesCount: number; thread: import('./team').TeamThread }>;
       teamWorktreeSetupStatus(cwd: string): Promise<import('./team').WorktreeSetupStatus>;
       teamTrustWorktreeSetup(cwd: string, trusted?: boolean): Promise<import('./team').WorktreeSetupStatus>;
       teamThreadTerminalAttach(threadId: string, options?: { lastSequence?: number | null }): Promise<import('./team').TeamThreadTerminalState>;

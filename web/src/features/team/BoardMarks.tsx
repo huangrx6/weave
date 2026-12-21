@@ -89,9 +89,11 @@ export function InkMark({ kind, children }: { kind: RoughAnnotationType; childre
     if (!svg || !el || !block) return;
     let last = '';
     const draw = () => {
-      const scale = svg.getScreenCTM()?.a;
-      if (!scale || !el.isConnected) return;
+      // The marker SVG is one CSS pixel wide. Its screen width gives us
+      // the board zoom without a separate SVG transformation query.
       const origin = svg.getBoundingClientRect();
+      const scale = origin.width;
+      if (!scale || !el.isConnected) return;
       const lines = Array.from(el.getClientRects()).filter(r => r.width && r.height).map(r => ({
         x: (r.left - origin.left) / scale, y: (r.top - origin.top) / scale,
         w: r.width / scale, h: r.height / scale,
@@ -127,7 +129,9 @@ export function InkMark({ kind, children }: { kind: RoughAnnotationType; childre
       });
     };
     draw();
-    const observer = new ResizeObserver(draw);
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width) draw();
+    });
     observer.observe(block);
     return () => observer.disconnect();
   }, [kind, children, style]);

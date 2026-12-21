@@ -145,8 +145,9 @@
 .answer-file-grid .studio-file-icon { width: var(--icon-md); height: var(--icon-md); }
 .answer-file-grid .lucide-arrow-up-right { width: var(--icon-sm); height: var(--icon-sm); flex: none; opacity: 0; margin-left: auto; }
 .answer-file-grid button:is(:hover,:focus-visible) .lucide-arrow-up-right { opacity: 1; }
-.answer-file-grid span { text-wrap: balance; }
-.answer-file-grid span, .answer-files nav button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.answer-file-grid > *:only-child { grid-column: 1 / -1; width: fit-content; max-width: 100%; }
+.answer-file-grid > * > span:not(.studio-filename) { text-wrap: balance; }
+.answer-file-grid > * > span:not(.studio-filename), .answer-files nav button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .answer-file-grid small { margin-left: auto; flex: none; font-size: var(--text-caption); }
 .answer-file-grid small[data-change=added] { color: var(--success); }
 .answer-file-grid small[data-change=modified] { color: var(--warning); }

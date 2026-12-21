@@ -1,3 +1,6 @@
+import { CodeReviewNode } from './BoardCodeReview';
+import { reviewNodes } from './board-code-review';
+import type { TeamReviewProgress } from '../../types/team';
 import { InkOutline } from './BoardMarks';
 import { NotebookChoice, SectionTitle } from './BoardNotebook';
 import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
@@ -121,6 +124,7 @@ type BoardViewProps = {
   liveTodos?: ProgressTodo[];
   onRetry: (target?: { userEventId?: string; answerEventId?: string }) => Promise<void>;
   retryLabel?: string;
+  reviewProgress?: TeamReviewProgress | null;
   focusRequest?: { id: string; seq: number } | null;
   onStop?: (answerEventId?: string) => Promise<void>;
   onDeleteRound?: (input: {
@@ -149,6 +153,7 @@ export function BoardView({
   onApprovePlan,
   onRetry,
   retryLabel,
+  reviewProgress,
   focusRequest,
   onStop,
   onDeleteRound,
@@ -200,6 +205,8 @@ export function BoardView({
   const activeRunningRound = ambiguous ? undefined : isRoundLive(selected) ? selected : runningRounds.at(-1);
   const steering = !target && customContextIds === null && activeRunningRound?.turnId ? activeRunningRound : undefined;
   const origin = target ? rounds.find(r => r.id === target.roundId && r.turnId === target.answerEventId) : steering ?? round;
+  const reviewPaths = useMemo(() => new Set(diff?.threadId === detail.thread.id
+    ? diff.files.map(file => file.path) : []), [diff, detail.thread.id]);
   const eventsById = useMemo(() => new Map(detail.events.map(e => [e.id, e])), [detail.events]);
   const pending = board.decisions.find(d => d.id === gate.eventId);
   const ownerId = pending && detail.events.find(e => e.id === pending.id)?.payload.answerEventId;
@@ -556,7 +563,11 @@ export function BoardView({
     </div>
   ) : undefined;
 
+  const reviews = reviewNodes(rounds, reviewProgress);
+  const latestReviews = new Map(reviews.map(node => [node.owner, node]));
+  const locate = (id: string) => { setChoice({ id }); setFocus({ id }); };
   const items: GraphItem[] = rounds.map(r => {
+    const reviewNode = latestReviews.get(r.id);
     const current = r.id === round.id;
     const gateOwner = gate.kind === 'plan' ? r === taskOwner : r === decisionOwner;
     const title = readableComposerReferences(r.initialPrompt || r.prompt || board.intent.prompt || board.intent.title);
@@ -579,7 +590,9 @@ export function BoardView({
     return { id: r.id, parents: r.parentId ? [r.parentId] : [], title,
       body: <BoardTurn key={r.id} threadId={detail.thread.id} cwd={detail.runtimeLocation?.cwd || detail.thread.workspace} round={r} live={roundLive}
         liveTodos={roundLive ? liveTodos : undefined}
-        changes={{ ...nodeFiles, open: onOpenDiff }}
+        changes={{ ...nodeFiles, reviewPaths, open: onOpenDiff }}
+        reviewProgress={reviewNode?.progress}
+        onLocateReview={reviewNode && (() => locate(reviewNode.id))}
         turnEvent={turnEvent}
         title={title} onOpenFile={onOpenFile} onSource={() => onOpenChat(r.turnId || r.id)}
         onInspectRequests={turnEvent && onInspectRequests ? () => onInspectRequests(turnEvent) : undefined}
@@ -659,6 +672,15 @@ export function BoardView({
       </BoardTurn> };
   });
 
+  for (const node of reviews) {
+    const title = 'AI 代码审查 · 第 ' + node.roundNumber + ' 轮 / 第 ' + node.number + ' 次';
+    items.push({
+      id: node.id, parents: [node.owner], kind: 'review', title,
+      body: <CodeReviewNode node={node} onBack={() => locate(node.owner)}
+        changes={{ reviewPaths, open: onOpenDiff }} />,
+    });
+  }
+
   return <div className="board-canvas" onKeyDown={e => {
     if ((e.target as Element).closest('.board-context-drawer')) return;
     if (e.key === 'Escape' && !e.nativeEvent.isComposing && !e.defaultPrevented && !editingStickyId && !document.querySelector('dialog[open]')) {
@@ -678,11 +700,11 @@ export function BoardView({
         onToggleContext: toggleContextRound,
         controls: <BoardDrawToggle iconOnly />,
       }}
-      navigation={rounds.length === 1 ? <span className="turn-count">1 轮</span> :
-        <Select label="定位画板" title="按问题定位画板" value="" placeholder={rounds.length + ' 轮'}
-          onChange={id => { setChoice({ id }); setFocus({ id }); }}
-          options={items.map(({ id, title }, index) => ({
-            value: id, label: (index + 1) + ' · ' + title, title,
+      navigation={items.length === 1 ? <span className="turn-count">1 轮</span> :
+        <Select label="定位画板" title="定位问答或代码审查" value="" placeholder={rounds.length + ' 轮' + (reviews.length ? ' · ' + reviews.length + ' 次审查' : '')}
+          onChange={locate}
+          options={items.map(({ id, title, kind }, index) => ({
+            value: id, label: kind === 'review' ? title : (index + 1) + ' · ' + title, title,
             description: id === round.id ? '当前轮' : undefined,
           }))} />} />
     {drawingSettings && <BoardDrawMenu position={drawingSettings} onClose={() => setDrawingSettings(undefined)} />}

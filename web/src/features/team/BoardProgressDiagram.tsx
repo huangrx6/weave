@@ -1,5 +1,5 @@
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -34,10 +34,20 @@ export function BoardProgressDiagram({ todos, tools, live, activity, activityFil
 
   const hasTasks = taskSteps.length > 0;
   const hasTools = summary.totalCalls > 0;
-  if (!hasTasks && !hasTools && !activity) return null;
-
   const done = taskSteps.filter(s => s.state === 'done').length;
   const currentTask = taskSteps.find(s => s.state === 'running');
+  const taskList = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    const list = taskList.current;
+    const current = list?.querySelector<HTMLElement>('[data-state=running]');
+    if (!list || !current) return;
+    // Scroll only the checklist, never the surrounding card or canvas.
+    const bottom = current.offsetTop + current.offsetHeight;
+    if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+    else if (current.offsetTop < list.scrollTop) list.scrollTop = current.offsetTop;
+  }, [expanded, currentTask?.key, docked]);
+
+  if (!hasTasks && !hasTools && !activity) return null;
   const failedTask = taskSteps.some(s => s.state === 'failed');
   const stopped = !live && (activity === '执行中断' || activity === '已停止' || activity === '已取消');
   const isError = !stopped && (failedTask || activity === '执行失败');
@@ -62,7 +72,7 @@ export function BoardProgressDiagram({ todos, tools, live, activity, activityFil
     || (live && activity ? activity : undefined)
     || (expanded && hasTools ? '执行记录' : summary.summaryLine || activity || '执行记录');
 
-  const subtitle = docked ? activityFile || activeForm || currentTask?.label || summary.summaryLine
+  const subtitle = docked ? activityFile || activeForm || currentTask?.label || (!expanded && summary.summaryLine)
     : live && !activeForm && activityFile
     ? activityFile
     : expanded && hasTools ? `共 ${summary.totalCalls} 次调用`
@@ -80,8 +90,8 @@ export function BoardProgressDiagram({ todos, tools, live, activity, activityFil
   // The drawer already includes the full task list. Keep the last calls
   // alongside it, even if the turn also has a plan.
   const showTasks = hasTasks && !docked;
-  const steps = showTasks ? taskSteps : callSteps;
-  const start = showTasks ? progressStart(steps) : Math.max(0, callSteps.length - 3);
+  const steps = showTasks ? taskSteps : docked ? callSteps.filter(step => step.state !== 'failed') : callSteps;
+  const start = showTasks ? progressStart(steps) : Math.max(0, steps.length - 3);
   const trail = steps.length > 0 && (
     <ol className="ink-progress" data-calls={!showTasks || undefined} aria-label={showTasks ? '当前任务' : '最近操作'}>
       {steps.slice(start, start + 5).map(step => {
@@ -100,11 +110,9 @@ export function BoardProgressDiagram({ todos, tools, live, activity, activityFil
       data-live={live || undefined}
       data-expanded={expanded || undefined}
       aria-label="执行进度"
-      onBlur={e => {
-        if (docked && !e.currentTarget.contains(e.relatedTarget)) setExpanded(false);
-      }}
       onKeyDown={e => {
         if (!docked || !expanded || e.key !== 'Escape') return;
+        e.preventDefault();
         e.stopPropagation();
         setExpanded(false);
         e.currentTarget.querySelector('button')?.focus({ preventScroll: true });
@@ -122,8 +130,9 @@ export function BoardProgressDiagram({ todos, tools, live, activity, activityFil
           {subtitle && <span className="progress-subtitle">{subtitle}</span>}
         </span>
         <span className="progress-badges">
-          {hasTasks && live && currentTask && !isError && (
+          {hasTasks && live && (
             <span className="progress-chip">
+              <span className="progress-meter" aria-hidden="true"><span style={{ width: (100 * done / taskSteps.length) + '%' }} /></span>
               任务 {done}/{taskSteps.length}
             </span>
           )}
@@ -140,45 +149,47 @@ export function BoardProgressDiagram({ todos, tools, live, activity, activityFil
       {!docked && showTrail && !expanded && trail}
       {expanded && canExpand && (
         <div className="progress-drawer" id={drawerId} data-scroll={docked ? '' : undefined} tabIndex={docked ? 0 : undefined}>
-          {docked && trail}
-          {summary.failedItems.length > 0 && (
-            <div className="progress-failures">
-              <ul aria-label="失败记录">
-                {summary.failedItems.map(item => (
-                  <li key={item.key}>
-                    <CircleAlert size={12} aria-hidden="true" />
-                    <span>{item.label}失败</span>
-                    {item.target && <code>{item.target}</code>}
-                  </li>
-                ))}
-              </ul>
-              {summary.failedCount > summary.failedItems.length &&
-                <small>另有 {summary.failedCount - summary.failedItems.length} 次失败</small>}
+          {hasTasks && (
+            <div className="progress-tasks">
+              <strong className="progress-section-title">任务清单</strong>
+              <ol ref={taskList} className="progress-task-list" aria-label="任务清单" data-scroll={docked ? '' : undefined}>
+                {taskSteps.map(step => {
+                  const StatusIcon = statusIcons[step.state];
+                  return (
+                    <li key={step.key} data-state={step.state} aria-label={step.label + '，' + statusLabels[step.state]}>
+                      <StatusIcon size={13} aria-hidden="true" />
+                      <span className="progress-task-label">{step.label}</span>
+                      {step.state !== 'done' && <span className="progress-task-state">{statusLabels[step.state]}</span>}
+                    </li>
+                  );
+                })}
+              </ol>
             </div>
           )}
 
-          {hasTasks && (
-            <ol className="progress-task-list" aria-label="任务清单">
-              {taskSteps.map(step => {
-                const StatusIcon = statusIcons[step.state];
-                return (
-                  <li key={step.key} data-state={step.state}>
-                    <StatusIcon size={13} aria-hidden="true" />
-                    <span className="progress-task-label">{step.label}</span>
-                    <span className="progress-task-state">{statusLabels[step.state]}</span>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-
-          {hasTools && (
+          {hasTools && <div className="progress-operations">
+            {(hasTasks || docked) && <strong className="progress-section-title">执行记录</strong>}
+            {summary.failedItems.length > 0 && (
+              <div className="progress-failures">
+                <ul aria-label="失败记录">
+                  {summary.failedItems.map(item => (
+                    <li key={item.key}>
+                      <CircleAlert size={12} aria-hidden="true" />
+                      <span>{item.label}失败</span>
+                      {item.target && <code>{item.target}</code>}
+                    </li>
+                  ))}
+                </ul>
+                {summary.failedCount > summary.failedItems.length &&
+                  <small>另有 {summary.failedCount - summary.failedItems.length} 次失败</small>}
+              </div>
+            )}
             <div className="progress-buckets">
               {summary.editCount > 0 && (
                 <div className="progress-bucket">
                   <FileCode2 size={13} aria-hidden="true" />
-                  <strong>{summary.editedFiles.length ? `改动 ${summary.editedFiles.length} 个文件` : `编辑 ${summary.editCount} 次`}</strong>
-                  {summary.editedFiles.length > 0 && (
+                  <strong title={docked && summary.editedFiles.length ? summary.editedFiles.join('、') : undefined}>{summary.editedFiles.length ? `改动 ${summary.editedFiles.length} 个文件` : `编辑 ${summary.editCount} 次`}</strong>
+                  {!docked && summary.editedFiles.length > 0 && (
                     <span className="progress-bucket-files" title={summary.editedFiles.join(', ')}>
                       {summary.editedFiles.slice(0, 5).join('、')}
                       {summary.editedFiles.length > 5 ? ` 等 ${summary.editedFiles.length} 个文件` : ''}
@@ -201,7 +212,8 @@ export function BoardProgressDiagram({ todos, tools, live, activity, activityFil
                 </div>
               )}
             </div>
-          )}
+            {docked && trail}
+          </div>}
         </div>
       )}
     </section>

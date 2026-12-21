@@ -519,8 +519,10 @@ export type TeamAttentionSnapshot = {
 };
 
 export type TeamReviewProgress = {
+  reviewId: string;
+  answerEventId?: string;
   active: boolean;
-  stage: 'preparing' | 'reviewing' | 'reading' | 'thinking' | 'writing' | 'saving' | 'done';
+  stage: 'preparing' | 'reviewing' | 'reading' | 'thinking' | 'writing' | 'saving' | 'done' | 'failed';
   reviewerName?: string;
   filesCount?: number;
   detail?: string;

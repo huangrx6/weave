@@ -1,4 +1,5 @@
 import {
+  ArrowUpRight,
   CheckCircle2,
   FileCode2,
   GitBranch,
@@ -29,6 +30,7 @@ export function TeamThreadDiffView({
   loading,
   reviewProgress,
   reviewResult,
+  onLocateReview,
   onDismissReviewResult,
   selectedFilePath,
   onSelectFilePath,
@@ -39,7 +41,8 @@ export function TeamThreadDiffView({
   diff: TeamThreadDiff | null;
   loading: boolean;
   reviewProgress?: TeamReviewProgress | null;
-  reviewResult?: { verdict: string; summary: string; notesCount: number } | null;
+  onLocateReview: (reviewId: string) => void;
+  reviewResult?: { reviewId: string; verdict: string; summary: string; notesCount: number } | null;
   onDismissReviewResult?: () => void;
   selectedFilePath?: string;
   onSelectFilePath?: (filePath: string) => void;
@@ -269,7 +272,8 @@ export function TeamThreadDiffView({
   return (
     <div className="t2-diff-shell">
       {reviewProgress?.active ? (
-        <div className="t2-diff-review-banner is-running" role="status" aria-live="polite">
+        <button className="t2-diff-review-banner is-running" type="button"
+          onClick={() => onLocateReview(reviewProgress.reviewId)} title="在画板中定位审查节点">
           <LoadingIndicator size={13} />
           <span className="t2-diff-review-title">
             AI 代码初审{reviewProgress.reviewerName ? ` · ${reviewProgress.reviewerName}` : ''}
@@ -282,7 +286,8 @@ export function TeamThreadDiffView({
             {reviewProgress.chars && reviewProgress.chars > 0 ? ` · ${reviewProgress.chars.toLocaleString()} 字` : ''}
             {` · ${formatElapsed(reviewElapsedSec)}`}
           </span>
-        </div>
+          <span className="t2-diff-review-jump">查看审查节点<ArrowUpRight size={14} /></span>
+        </button>
       ) : reviewResult ? (
         <div
           className={`t2-diff-review-banner is-done${reviewResult.verdict === 'approved' ? ' is-approved' : ''}`}
@@ -295,6 +300,9 @@ export function TeamThreadDiffView({
           <span className="t2-diff-review-detail" title={reviewResult.summary}>
             {reviewResult.summary}
           </span>
+          <button type="button" className="t2-diff-review-action" onClick={() => onLocateReview(reviewResult.reviewId)}>
+            查看审查节点
+          </button>
           {reviewResult.notesCount > 0 && (
             <button
               type="button"

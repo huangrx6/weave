@@ -635,3 +635,32 @@ test('a network failure and explicit resume keep the previous drawing and seed t
   assert.equal(resumed.payload.boardSketch.nodes[0].text, '已核对');
   assert.equal(resumed.payload.boardSketch.conclusion.quote, '全部核对成功。');
 });
+
+test('reports separate the request from cited changes and outstanding checks', async () => {
+  const snapshots = [];
+  const director = startLiveBoard({
+    question: '复审后修复任务状态', signal: new AbortController().signal, publish: scene => snapshots.push(scene),
+  }, async ({ push, phase }) => {
+    if (phase === 'sketch') push('{"op":"title","style":"report","text":"任务状态复审"}\n');
+    if (phase === 'final') {
+      push('{"op":"layout","style":"report","title":"办结状态"}\n');
+      push('{"op":"point","id":"p1","kind":"change","heading":"办结","text":"完成后更新总任务","source":1,"quote":"伪造引用"}\n');
+      push('{"op":"point","id":"p2","kind":"next","heading":"待验证","text":"还需复测","source":2}\n');
+      push('{"op":"point","id":"p3","kind":"check","heading":"通过","text":"复测通过","source":99}\n');
+      push('{"op":"point","id":"p4","kind":"invented","heading":"注意","text":"尚未复测","source":2}\n');
+      push('{"op":"point","id":"p5","kind":"finding","heading":"历史现象","text":"完成状态错误","source":3}\n');
+      push('{"op":"point","id":"p9","kind":"change","heading":"越界","text":"不应出现","source":1}\n');
+      push('{"op":"conclude","text":"改动尚待复测","source":2}\n');
+    }
+  }, 'fixture/artist');
+  await next();
+  assert.equal(snapshots.at(-1).layout, 'report');
+  assert.equal(snapshots.at(-1).fromAnswer, false);
+  director.seal();
+  const result = await director.finalize('已更新总任务。\n\n尚未复测。\n\n此前完成状态错误。', new AbortController().signal, () => {});
+  assert.equal(result.layout, 'report');
+  assert.deepEqual(result.points.map(p => [p.kind, p.quote]), [
+    ['change', '已更新总任务。'], ['next', '尚未复测。'], [undefined, '尚未复测。'], ['finding', '此前完成状态错误。'],
+  ]);
+  assert.equal(result.conclusion.quote, '尚未复测。');
+});

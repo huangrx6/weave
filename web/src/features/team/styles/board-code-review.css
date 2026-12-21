@@ -1,0 +1,194 @@
+.turn-code-review, .code-review-verdict {
+  --review-ink: var(--accent);
+  --review-paper: var(--accent-soft);
+}
+:is(.turn-code-review, .code-review-verdict)[data-verdict=approved] {
+  --review-ink: var(--success);
+  --review-paper: var(--success-soft);
+}
+:is(.turn-code-review, .code-review-verdict)[data-verdict=changes] {
+  --review-ink: var(--error);
+  --review-paper: var(--error-soft);
+}
+.turn-header button.turn-code-review, .code-review-verdict {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: var(--radius-round);
+  color: var(--review-ink);
+  background: var(--review-paper);
+  font: var(--font-label);
+}
+.turn-code-review > span {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: var(--radius-round);
+}
+.board-reading button.code-review-preview {
+  display: grid;
+  gap: 10px;
+  justify-content: stretch;
+  width: 100%;
+  pointer-events: auto;
+  padding: 15px 12px;
+  border: 0;
+  border-top: 1px dashed var(--board-rule, var(--divider));
+  background: transparent;
+  text-align: left;
+  font: var(--font-body);
+  color: var(--text);
+  cursor: pointer;
+}
+.board-reading button.code-review-preview:is(:hover, :focus-visible) {
+  background: var(--board-wash);
+  color: var(--text);
+}
+.code-review-heading, .code-review > header, .code-review nav, .code-review article header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  color: var(--muted);
+  font: var(--font-label);
+  overflow-wrap: anywhere;
+}
+.code-review-heading strong { color: var(--text); font: var(--font-subtitle); }
+:root:not([data-canvas-style=minimal]) .code-review-preview strong {
+  font-family: var(--wb-hand);
+  color: var(--wb-navy);
+}
+.code-review-heading b { color: var(--error); font: var(--font-label); }
+.code-review-more {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  margin-left: auto;
+  color: var(--accent);
+}
+.code-review-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.code-review {
+  width: min(100%, 860px);
+  margin: 12px auto;
+  color: var(--text);
+  font: var(--font-body);
+  overflow-wrap: anywhere;
+}
+.code-review > header { justify-content: space-between; margin-bottom: 16px; }
+.code-review > header .pi-select { width: auto; }
+.code-review-summary { line-height: var(--leading-relaxed); }
+.code-review > .code-review-heading {
+  border-top: 1px solid var(--divider);
+  padding-top: 20px;
+  margin: 24px 0 12px;
+}
+.code-review > p { color: var(--muted); }
+.code-review nav { gap: 6px; margin-bottom: 10px; }
+.code-review :is(nav button, button.code-review-more, button.code-review-file) {
+  font: var(--font-label);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: var(--radius-control);
+  padding: 5px 9px;
+}
+.code-review nav button { color: var(--muted); }
+.code-review nav button span { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.code-review nav button[aria-pressed=true], .code-review :is(nav button, button.code-review-more, button.code-review-file):hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.code-review article { padding: 16px 0; border-top: 1px solid var(--divider); }
+.code-review article header { margin-bottom: 8px; gap: 8px; }
+:is(.code-review article, .code-review-highlight) strong[data-severity] {
+  font: var(--font-label);
+  border-radius: var(--radius-inner);
+  padding: 3px 7px;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+:is(.code-review article, .code-review-highlight) strong[data-severity=must_fix] { color: var(--error); background: var(--error-soft); }
+:is(.code-review article, .code-review-highlight) strong[data-severity=question] { color: var(--warning); background: var(--warning-soft); }
+.code-review .code-review-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  text-align: left;
+}
+.code-review .code-review-file span { font: var(--font-code); overflow-wrap: anywhere; }
+.code-review .code-review-file :is(svg,b) { flex: none; }
+.code-review article button.code-review-file { padding: 3px 5px; color: var(--accent); }
+
+.code-review-highlight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font: var(--font-label);
+}
+.code-review-highlight strong { flex: none; }
+.code-review-highlight span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.code-review-highlight span:not(:last-child) { flex: none; max-width: 36%; font: var(--font-code); color: var(--muted); }
+.code-review-highlight span:last-child { flex: 1; }
+
+.review-node > .turn-header {
+  justify-content: flex-start;
+  color: var(--muted);
+  font: var(--font-label);
+}
+.review-node .turn-header > svg { color: var(--accent); }
+.review-node .turn-header strong { color: var(--text); font: var(--font-subtitle); }
+:root:not([data-canvas-style=minimal]) .review-node .turn-header strong {
+  color: var(--wb-navy);
+  font-family: var(--wb-hand);
+}
+.review-node .turn-header button { margin-left: auto; color: var(--accent); }
+.review-node-content {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+  padding: 6px 16px 18px;
+  border-top: 1px solid var(--divider);
+}
+.review-node .code-review p { color: var(--text); }
+.review-node .code-review > header { margin-bottom: 12px; }
+.review-node .code-review > .code-review-heading { margin-top: 18px; padding-top: 16px; }
+.review-node .code-review article { padding: 12px 0; }
+.review-node .code-review-file { justify-content: start; }
+.review-node-error { color: var(--error); font: var(--font-body); }
+.review-activity { margin: 18px 0; }
+.review-activity time { margin-left: auto; font: var(--font-code); }
+.review-activity ol { margin: 32px 0; padding: 0; }
+.review-activity li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  align-items: start;
+  gap: 14px;
+  min-height: 62px;
+  padding-bottom: 24px;
+  font: var(--font-item);
+  color: var(--muted);
+}
+.review-activity li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 9px;
+  top: 24px;
+  bottom: 6px;
+  border-left: 1px dashed var(--border);
+}
+.review-activity li[data-step=past] svg { color: var(--success); }
+.review-activity li[data-step=current] { color: var(--accent); }
+.review-activity li p { margin-top: 6px; font: var(--font-body); color: var(--text); }

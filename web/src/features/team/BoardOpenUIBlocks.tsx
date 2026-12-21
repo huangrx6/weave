@@ -3,7 +3,7 @@ import { defineComponent, useIsStreaming, useTriggerAction, type ComponentRender
 import { ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, ChartLine, ChevronLeft, ChevronRight, Columns2, GitFork, Maximize2, PanelTop, Search } from 'lucide-react';
 import { z } from 'zod/v4';
 import { Markdown } from '../../shared/markdown/Markdown';
-import { InkMark, InkOutline } from './BoardMarks';
+import { InkOutline } from './BoardMarks';
 import { orderedRows, type BoardColumn } from './board-table';
 import { BoardTrend } from './BoardTrend';
 import type { ChartSeries } from './board-trend';
@@ -113,7 +113,7 @@ export function BoardTable({ props, renderNode }: ComponentRenderProps<TableInpu
             const selected = sort?.column === i;
             const Icon = !selected ? ArrowUpDown : sort.descending ? ArrowDown : ArrowUp;
             const sortable = column.type !== 'action' && !column.data.some(v => v != null && typeof v === 'object');
-            const label = <InkMark kind="highlight">{column.label}</InkMark>;
+            const label = column.label;
             return <th key={i} scope="col" data-type={column.type}
               aria-sort={selected ? sort.descending ? 'descending' : 'ascending' : undefined}>
               {sortable ? <button type="button" title="升序、降序、恢复原序" onClick={() => {

@@ -1,0 +1,103 @@
+/* Keep the notebook accent on the section label. The decision and its
+   supporting evidence share the same reading order at every card width. */
+.board-reading .board-sketch[data-report] {
+  & > header { margin-bottom: 12px; }
+  & .report-draft {
+    border-top: 1px solid var(--divider);
+    padding-top: 12px;
+  }
+  & .sketch-answer .answer-panels[data-layout=topics] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    & > .answer-panel {
+      background: none;
+      border: none;
+      margin: 0;
+      padding: 0;
+      box-shadow: none;
+      & .answer-focus { margin-right: 0; }
+    }
+  }
+}
+:root:not([data-canvas-style=minimal]) .board-reading .board-sketch[data-report] > header strong {
+  font-size: var(--text-heading);
+}
+.board-report, .report-draft {
+  min-width: 0;
+  pointer-events: auto;
+  user-select: text;
+  color: var(--text);
+  & summary { list-style: none; cursor: pointer; }
+  & summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
+.board-report {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 20px;
+  &:empty { display: none; }
+  & strong, & summary > span { text-wrap: pretty; }
+  & details[open] > summary .lucide-chevron-down { rotate: 180deg; }
+  & .sketch-cite { font: var(--font-body); line-height: var(--leading-relaxed); }
+}
+.report-conclusion > summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  & strong { font: var(--font-heading); line-height: var(--leading-relaxed); }
+  & span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    font: var(--font-label);
+    color: var(--text-2);
+  }
+  &:hover span { color: var(--accent); }
+}
+.report-points, .report-input { display: grid; gap: 8px; }
+.report-input > strong { font: var(--font-heading); margin-bottom: 6px; }
+.report-input > div, .report-point {
+  background: var(--surface-subtle);
+  border-radius: var(--radius-control);
+}
+.report-point > summary, .report-input > div {
+  display: grid;
+  grid-template-columns: 16px 8em minmax(0, 1fr) 14px;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 11px 14px;
+  font: var(--font-body);
+  line-height: var(--leading-relaxed);
+  & strong, & span:first-child { font-weight: var(--weight-semibold); }
+  & svg { align-self: start; margin-top: 4px; color: var(--muted); }
+  & svg:first-child { color: var(--accent); }
+}
+.report-input > div { grid-template-columns: 9em minmax(0, 1fr); }
+.report-point {
+  &[data-kind=check] > summary svg:first-child { color: var(--badge-teal); }
+  &:is([data-kind=next], [data-kind=finding]) > summary svg:first-child { color: var(--wb-orange); }
+  &:is(:hover, [open]) > summary svg:last-child { color: var(--accent); }
+  & .sketch-cite { margin: 0 20px 14px 42px; }
+}
+.report-draft {
+  grid-column: 1 / -1;
+  & > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font: var(--font-label);
+    color: var(--text-2);
+    & span { color: var(--muted); }
+  }
+  &:not([open]) > summary svg { rotate: -90deg; }
+  &[open] > summary { margin-bottom: 12px; }
+}
+@container (max-width: 560px) {
+  .report-point > summary {
+    grid-template-columns: 16px minmax(0, 1fr) 14px;
+    & span { grid-row: 2; grid-column: 1 / -1; }
+  }
+  .report-input > div { grid-template-columns: minmax(0, 1fr); }
+}

@@ -85,3 +85,63 @@ async function reviewPlan(withAnswer = false) {
   </div></ToastProvider>);
 }
 Object.assign(window, { reviewPlan });
+
+async function codeReview(phase = 'diff') {
+  const { TeamThreadDiffView } = await import('../../../web/src/features/team/TeamThreadDiffView');
+  await import('../../../web/src/features/team/styles/team-threads.css');
+  const { BoardView } = await import('../../../web/src/features/team/BoardView');
+  const { ToastProvider } = await import('../../../web/src/shared/ui/Toast');
+  const title = '为录音列表添加缓存和过期检查';
+  const filePath = 'src/recordings/cache.ts';
+  const detail = {
+    thread: { id: 'review', workspace: '/project', title, displayState: 'ready' },
+    children: [],
+    events: [
+      { id: 'q', kind: 'user_message', content: title, resolved: true, payload: {} },
+      { id: 'a', kind: 'agent_turn', content: '已为录音列表加入 5 分钟缓存。过期后重新请求列表，切换工作区时保留各自的分页位置。', resolved: true, payload: { userEventId: 'q' } },
+      { id: 'old', kind: 'system_notice', createdAt: 1800000000000, content: '', resolved: true, payload: {
+        reviewVerdict: 'commented', reviewerName: '独立审查', summary: '需覆盖过期边界。', notesCount: 1,
+      } },
+      { id: 'new', kind: 'system_notice', createdAt: 1800000600000, content: '', resolved: true, payload: {
+        reviewId: 'run-2', answerEventId: 'a', reviewVerdict: 'changes_requested', reviewerName: '独立审查',
+        summary: '缓存命中与过期逻辑已通过测试。切换工作区后仍可能读到上一空间的录音列表，合并前需要隔离缓存。', notesCount: 3,
+        reviewNotes: [
+          { filePath: 'tests/recordings.test.ts', startLine: 56, severity: 'suggestion', body: '补充一条跨工作区切换的回归测试，验证返回原工作区后仍能命中缓存。' },
+          { filePath, startLine: 38, endLine: 44, severity: 'must_fix', body: '缓存键只使用了页码。请把 `workspaceId` 加入缓存键，并在退出工作区时清理旧条目。' },
+          { filePath, startLine: 72, severity: 'question', body: '用户手动刷新时，是否应该跳过缓存，直接获取最新列表？' },
+        ],
+      } },
+    ],
+  } as import('../../../web/src/types/team').TeamThreadDetail;
+  const diff = { threadId: 'review', files: [{ path: filePath, status: 'modified', added: 5, removed: 1, binary: false }], patch: '' } as import('../../../web/src/types/team').TeamThreadDiff;
+  const progress = { active: true, stage: 'reading', reviewId: 'run-2', reviewerName: '独立审查',
+    filesCount: 2, answerEventId: 'a', startedAt: Date.now() - 32000, detail: '正在查阅相关代码…' } as const;
+  if (phase !== 'done') detail.events.pop();
+  const unexpected = async () => { throw new Error('Unexpected execution'); };
+  root.render(<ToastProvider><div className="spatial-shell" style={{ display: 'flex', height: '100vh' }}>
+    <div className="board-panel" hidden={phase === 'diff'}>
+    <BoardView key="code-review" detail={detail} busy={false} diff={diff} modelPicker={null}
+      focusRequest={phase === 'focus' ? { id: 'review:run-2', seq: 1 } : undefined}
+      reviewProgress={phase === 'done' ? null : progress}
+      onApprovePlan={unexpected} onResolvePermission={unexpected} onRetry={unexpected} onSendFeedback={unexpected}
+      onOpenChat={unexpected} onOpenDiff={path => { document.body.dataset.reviewFile = path; }}
+      onOpenChildThread={unexpected} onDecide={unexpected} />
+    </div>
+    {phase === 'diff' && <TeamThreadDiffView thread={detail.thread} diff={diff} loading={false}
+      reviewProgress={progress} onLocateReview={id => { if (id === 'run-2') void codeReview('focus'); }}
+      onSubmittedBatch={unexpected} onRefreshDiff={unexpected} />}
+  </div></ToastProvider>);
+}
+
+async function longFile() {
+  const { BoardAnswerFiles } = await import('../../../web/src/features/team/BoardAnswerFiles');
+  const path = 'tests/unit/access/test_stage4_shares_assignments_download_ban.py';
+  const targets = [{ path, label: path }];
+  root.render(<div className="spatial-shell" style={{ display: 'block', padding: 20 }}>
+    <div className="board-graph"><article className="board-reading" data-preview="true">
+      <BoardAnswerFiles preview tools={[]} targets={targets} changes={{ targets,
+        files: [{ path, status: 'added', added: 1, removed: 0, binary: false }], open: path => actions.push(path) }} />
+    </article></div>
+  </div>);
+}
+Object.assign(window, { codeReview, longFile });

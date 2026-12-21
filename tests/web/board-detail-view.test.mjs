@@ -6,7 +6,7 @@ import {
 } from '../../web/src/features/team/board-detail-view.ts';
 
 test('detail view tab order is fixed and deterministic', () => {
-  assert.deepEqual(BOARD_DETAIL_VIEW_ORDER, ['diagram', 'full']);
+  assert.deepEqual(BOARD_DETAIL_VIEW_ORDER, ['diagram', 'full', 'review']);
 });
 
 test('resolveBoardDetailInitialView enforces strict priority: attention/blueprint -> visual/active diagram -> full text', () => {

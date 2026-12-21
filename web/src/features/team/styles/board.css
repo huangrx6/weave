@@ -262,7 +262,7 @@
   border-radius: var(--radius-control);
   padding: 5px 8px;
 }
-.board-node [data-scroll]:not(.turn-content-scroll) {
+.board-node [data-scroll]:not(.turn-content-scroll, .review-node-content, .progress-drawer, .progress-task-list) {
   overflow: auto;
   max-height: 125px;
   padding: 8px;
@@ -485,7 +485,7 @@
 
 /* The timeline owns its previews. Opening one gives its annotations an independent camera. */
 .board-graph[data-turns="true"] .board-viewport {
-  background-image: radial-gradient(color-mix(in srgb, var(--muted) 20%, transparent) 1px, transparent 1.1px);
+  background-image: radial-gradient(var(--board-grid-dot) 1px, transparent 1.1px);
 }
 .board-graph[data-turns="true"] .board-toolbar { padding-block: 7px; }
 .board-graph[data-turns="true"] .board-edges { max-width: none; }
@@ -705,7 +705,7 @@
   position: relative;
   width: 100%;
   min-width: 0;
-  background-image: radial-gradient(color-mix(in srgb, var(--muted) 17%, transparent) .8px, transparent 1px);
+  background-image: radial-gradient(var(--board-grid-dot) .8px, transparent 1px);
   background-size: 20px 20px;
   border-radius: var(--radius-control);
 }
@@ -1834,7 +1834,7 @@
   border-radius: 0;
   border: 0;
   background-color: var(--board-canvas);
-  background-image: radial-gradient(color-mix(in srgb, var(--muted) 22%, transparent) 1px, transparent 1.1px);
+  background-image: radial-gradient(var(--board-grid-dot) 1px, transparent 1.1px);
   cursor: grab;
   touch-action: none;
   user-select: none;

@@ -283,7 +283,12 @@ export function SpatialStudioShell({
     if (!settingsOpen && !sameBoard && !await beforeLeave()) return;
     const go = () => { onAccepted?.(); navigate(next); };
     if (settingsOpen) await onCloseSettings({ restoreFocus: false, navigate: go });
-    else await changeStudioPage('workspace', go);
+    else if (sameBoard) {
+      // Switching tabs keeps the same workspace. Avoid capturing both long
+      // views and invalidate any pending transition to a different route.
+      cancelStudioPageTransition();
+      go();
+    } else await changeStudioPage('workspace', go);
   }, [settingsOpen, onCloseSettings, navigate, beforeLeave, pageKey]);
   const visitSettings = useCallback(async () => { if (!await beforeLeave()) return;
     onOpenSettings();

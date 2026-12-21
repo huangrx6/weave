@@ -1,6 +1,6 @@
-export type BoardDetailView = 'diagram' | 'full';
+export type BoardDetailView = 'diagram' | 'full' | 'review';
 
-export const BOARD_DETAIL_VIEW_ORDER: readonly BoardDetailView[] = ['diagram', 'full'];
+export const BOARD_DETAIL_VIEW_ORDER: readonly BoardDetailView[] = ['diagram', 'full', 'review'];
 
 /**
  * 节点详情弹窗默认进入菜单的固定优先级规则：

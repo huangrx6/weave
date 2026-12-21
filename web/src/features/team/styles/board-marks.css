@@ -1,5 +1,5 @@
 /* All dimensions are in the unscaled board coordinate system. */
-.board-reading .ink-mark {
+:is(.board-reading, .review-node) .ink-mark {
   position: relative;
   isolation: isolate;
   color: inherit;

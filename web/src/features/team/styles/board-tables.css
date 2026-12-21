@@ -29,14 +29,14 @@
     font-variant-numeric: tabular-nums;
   }
   & :is(.board-table-grid, .markdown-table-scroll) th {
-    --marker-color: var(--table-wash);
     background: none;
-    color: var(--table-accent);
-    font: var(--weight-semibold) var(--text-subtitle)/1.5 var(--wb-hand);
+    color: var(--text);
+    font: var(--font-item);
     white-space: normal;
     overflow-wrap: anywhere;
     border-bottom: none;
   }
+  & .answer-table th[aria-sort] { color: var(--table-accent); }
   & .answer-table th button { color: inherit; font: inherit; text-align: inherit; }
   & .answer-table th:not([aria-sort]) button:not(:hover, :focus-visible) > svg { opacity: .48; }
   & :is(.board-table-grid, .markdown-table-scroll) :is(th, td) { padding: 10px 14px; }
@@ -56,7 +56,17 @@
   }
   @container openui-board (max-width: 560px) {
     & .answer-table :is(th, td) { padding: 7px 9px; }
-    & .answer-table th button { gap: 3px; font-size: var(--text-body); }
+    & .answer-table th[aria-sort] { color: var(--table-accent); }
+  & .answer-table th button { gap: 3px; font-size: var(--text-body); }
     & .answer-table th button > svg { width: 12px; height: 12px; }
+  }
+}
+:root[data-theme=dark]:not([data-canvas-style=minimal]) .board-reading {
+  & :is(.board-table-grid, .markdown-table-scroll) {
+    background: var(--surface-subtle);
+    border-color: var(--divider);
+    & th { background: none; border-bottom: 1px solid var(--board-border-strong); }
+    & :is(td + td, th + th) { border-left: none; }
+    & > .ink-outline { opacity: 0; }
   }
 }

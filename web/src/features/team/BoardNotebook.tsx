@@ -9,7 +9,7 @@ import { InkMark, InkOutline } from './BoardMarks';
 export function SectionTitle({ children }: { children: ReactNode }) {
   if (useCanvasStyle() !== 'sketch') return <>{children}</>;
   return <span className="notebook-title">
-    <InkMark kind="highlight">{children}</InkMark>
+    <InkMark kind="underline">{children}</InkMark>
   </span>;
 }
 
@@ -42,11 +42,4 @@ export function NotebookChoice({ selected, index }: { selected: boolean; index: 
     </svg>
     {!selected && String.fromCharCode(65 + index)}
   </span>;
-}
-
-export function NotebookRule() {
-  if (useCanvasStyle() !== 'sketch') return null;
-  return <svg className="notebook-rule" aria-hidden="true" viewBox="0 0 420 8" preserveAspectRatio="none">
-    <path d="M2 5Q62 2 142 4T277 4Q350 2 418 4" vectorEffect="non-scaling-stroke" />
-  </svg>;
 }

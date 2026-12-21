@@ -78,7 +78,7 @@ function sourcesFor(event, related) {
     if (fenced % 2) code = !code;
   }
   for (const e of related) {
-    if (e.payload.answerEventId !== event.id) continue;
+    if (e.payload.answerEventId !== event.id || e.payload.reviewVerdict) continue;
     if (['plan_proposal', 'child_receipt', 'system_notice'].includes(e.kind)) add(e.id, e.content);
   }
   return sources;
@@ -98,7 +98,7 @@ function diagramInputFor(event, related = []) {
 
   const relatedItems = [];
   for (const e of related) {
-    if (!e || e.payload?.answerEventId !== event.id) continue;
+    if (!e || e.payload?.answerEventId !== event.id || e.payload.reviewVerdict) continue;
     if (!['plan_proposal', 'child_receipt', 'system_notice'].includes(e.kind)) continue;
     const rawRel = typeof e.content === 'string' ? e.content.trim() : '';
     if (!rawRel) continue;

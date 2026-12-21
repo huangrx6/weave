@@ -20,7 +20,7 @@
   & .answer-path-tools > span:has(.notebook-title) { color: var(--wb-ink); }
   & .answer-panels[data-layout=steps] .panel-title,
   & .sketch-story .sketch-point strong, & .sketch-subjects .sketch-subject strong {
-    font: var(--weight-semibold) var(--text-subtitle)/1.5 var(--wb-hand);
+    font: var(--font-subtitle);
   }
   & .sketch-story .sketch-point strong { margin-bottom: 6px; }
   @container (min-width: 670px) {
@@ -30,7 +30,7 @@
       & .sketch-point summary { line-height: var(--leading-relaxed); }
     }
   }
-  & .sketch-ref { color: var(--wb-blue); }
+  & .sketch-ref { color: var(--muted); }
   & .sketch-point[open] .sketch-ref { display: inline-block; rotate: 180deg; }
   & .sketch-cite {
     padding: 2px 0 2px 14px;
@@ -41,19 +41,9 @@
   & .sketch-check > div { padding-left: 14px; }
   & .sketch-conclusion {
     padding-top: 0;
-    & b { font: var(--weight-semibold) var(--text-heading)/var(--leading-body) var(--wb-hand); }
+    & b { font: var(--font-subtitle); line-height: var(--leading-relaxed); }
   }
-  & .sketch-full > summary { color: var(--wb-blue); }
-  & .notebook-rule {
-    display: block;
-    margin: 6px 0 12px -44px;
-    width: calc(100% + 44px);
-    height: 8px;
-    fill: none;
-    stroke: var(--board-rule);
-    stroke-width: 1.2;
-    stroke-dasharray: 6 5;
-  }
+  & .sketch-full > summary { color: var(--text-2); }
 }
 .notebook-title {
   position: relative;
@@ -303,4 +293,50 @@
     &:enabled:active { translate: 1px 1px; box-shadow: none; }
   }
   & .answer-map-detail { border: 0; border-left: 2px solid var(--wb-gold); border-radius: 0; background: none; }
+}
+
+/* On dark paper the outlines, tape and folded corners compete with the
+   text. Use one quiet surface, keeping colour on controls and meaningful marks. */
+:root[data-theme=dark]:not([data-canvas-style=minimal]) .board-reading {
+  --wb-navy: var(--text);
+  --wb-ink: var(--text);
+  --wb-paper: var(--board-surface-elevated);
+  & .board-sketch > header strong, & .answer-lead h3,
+  & .answer-path-tools > span { font: var(--font-heading); }
+  & .notebook-paper {
+    background: var(--surface-subtle);
+    border-radius: var(--radius-control);
+    &::before, &::after { content: none; }
+    & > :is(.ink-outline, .notebook-tape) { display: none; }
+  }
+  & :is(.answer-panel, .answer-notice, .sketch-aside, .sketch-experiment):has(> .notebook-paper) {
+    padding: 14px 16px;
+    margin-top: 0;
+    background-image: none;
+  }
+  & .board-sketch .sketch-details .sketch-aside { margin-top: 0; }
+  & .ink-badge path:first-of-type { opacity: 0; }
+  & .ink-badge path:not(:first-of-type) { opacity: .34; }
+  & .answer-panels[data-layout=steps] .answer-panel .step-trail { opacity: .28; }
+  & :is(.answer-path-tools, .sketch-choices, .answer-chart-tools, .answer-map-paths, .answer-code) button:has(> .ink-outline) {
+    background: var(--surface-subtle);
+    border-radius: var(--radius-control);
+    & > .ink-outline { display: none; }
+    &:hover, &[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
+  }
+  & .sketch-subject .sketch-glyph path:first-child { opacity: .5; }
+  & .sketch-subject .sketch-glyph path:last-child { opacity: 0; }
+  & .sketch-conclusion .ink-mark > svg { opacity: .4; }
+  & .sketch-link svg { color: var(--muted); }
+  & .sketch-replacement { background: none; }
+  & .answer-flow-node:not(:hover, :focus-visible, [data-selected]) {
+    background: var(--surface-subtle);
+    & .ink-outline { opacity: .22; }
+  }
+  & .answer-flow-node-role { color: var(--text-2); }
+  & .answer-flow-edge-label:not([data-active]) > span { color: var(--text); background: var(--board-surface-elevated); }
+  & .answer-flow-edge:not([data-active]) path, & .answer-flow-arrow:not(.is-active) {
+    stroke: var(--muted);
+    stroke-width: 1.4;
+  }
 }

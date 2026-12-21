@@ -71,18 +71,26 @@
   grid-template-columns: minmax(0, 1fr);
   container-type: size;
 }
+.board-detail-body[data-view="diagram"] {
+  container-type: size;
+}
+.board-detail-body > .turn-activity {
+  padding: 6px var(--board-detail-gutter) 8px;
+}
 .turn-activity {
-  position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 12px;
+  min-width: 0;
+  column-gap: 10px;
   padding: 6px 6px 0;
   border-top: 1px solid var(--divider);
   font: var(--font-label);
   cursor: default;
 }
 .turn-activity .notebook-status {
-  flex: none;
+  grid-row: 2;
+  grid-column: 2;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -90,7 +98,8 @@
   white-space: nowrap;
 }
 .board-graph .turn-activity .ink-latest {
-  flex: none;
+  grid-row: 2;
+  grid-column: 3;
   color: var(--accent);
   white-space: nowrap;
 }
@@ -188,17 +197,17 @@
     padding-inline: 4px;
   }
   & :is(.answer-timeline, .answer-insight, .answer-kpi, .answer-map) h4 {
-    color: var(--wb-blue);
-    font: var(--weight-semibold) var(--text-heading)/1.4 var(--wb-hand);
+    color: var(--text);
+    font: var(--font-subtitle);
   }
-  & .answer-flow-head h4 { color: var(--wb-blue); font: var(--weight-semibold) var(--text-heading)/1.4 var(--wb-hand); }
+  & .answer-flow-head h4 { color: var(--text); font: var(--font-subtitle); }
   & .answer-flow-head h4 svg, & .answer-flow-meta { display: none; }
   & .answer-flow-dir-btn { border: 0; background: none; font: var(--font-label); }
   & .answer-flow-dir-btn:hover { background: var(--surface-hover); }
   & .answer-flow-node { border-color: transparent; }
   & .answer-flow-node .ink-outline { color: var(--node-tone); opacity: .68; }
   & .answer-flow-node:is(:hover, :focus-visible, [data-selected]) .ink-outline { opacity: 1; }
-  & .answer-flow-node-title { font: var(--weight-semibold) var(--text-subtitle)/1.45 var(--wb-hand); }
+  & .answer-flow-node-title { font: var(--font-item); color: var(--text); }
   & .answer-flow-edge:not([data-active]) path { stroke: var(--text-2); stroke-width: 1.8; }
   & .answer-flow-arrow {
     fill: none;
@@ -502,7 +511,7 @@
   & .sketch-subject .board-doodle { width: min(88px, 68%); }
   & .sketch-subject { gap: 6px; }
   & .sketch-symbol { width: 48px; height: 45px; }
-  & .sketch-note { font: var(--font-label); color: var(--text-2); margin-top: 3px; }
+  & .sketch-note { font: var(--font-body); color: var(--text); margin-top: 6px; }
 }
 .sketch-data[data-ordered] tbody td:first-child {
   color: var(--wb-blue);
@@ -709,12 +718,26 @@
 }
 .sketch-conclusion {
   grid-column: 1 / -1;
-  padding: 6px 0 0 44px;
-  & summary > svg { position: absolute; width: 36px; left: -44px; top: -4px; color: var(--wb-orange); }
+  padding: 6px 0 0 32px;
+  margin-bottom: 18px;
+  & summary > svg { position: absolute; width: 24px; left: -32px; top: 0; color: var(--wb-orange); }
   & b { font: var(--font-heading); }
 }
 .sketch-full {
-  & > summary { font: var(--font-label); color: var(--text-2); width: fit-content; padding-block: 5px; }
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--divider);
+  & > summary {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    font: var(--font-label);
+    color: var(--text-2);
+    width: fit-content;
+    padding-block: 5px;
+  }
+  &:not([open]) > summary svg { rotate: -90deg; }
+  &[open] > summary { margin-bottom: 6px; }
   & > summary:hover { color: var(--wb-blue); }
 }
 @container (max-width: 560px) {
@@ -735,7 +758,7 @@
     & .sketch-subjects { margin-block: 8px; }
     & .sketch-subject {
       display: grid;
-      grid-template-columns: min(68px, 8cqi) minmax(0, max-content);
+      grid-template-columns: min(46px, 6cqi) minmax(0, max-content);
       justify-content: center;
       padding-inline: 12%;
       gap: 2px 6px;
@@ -745,7 +768,7 @@
     & .sketch-subject > span { align-self: start; width: auto; font: var(--font-label); }
     & .sketch-subjects .sketch-subject :is(.board-doodle, .sketch-symbol) { grid-row: 1 / span 2; width: 100%; }
     & .sketch-link { width: 20%; left: 90%; top: 4px; text-align: center; }
-    & .sketch-details { row-gap: 8px; }
+    & .sketch-details { row-gap: 16px; }
     & .sketch-details:has(> .sketch-experiment) {
       grid-template-columns: minmax(0, 36fr) minmax(0, 64fr);
       column-gap: 24px;

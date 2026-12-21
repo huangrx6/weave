@@ -60,6 +60,12 @@ export async function checkBoardMarks(page, project, shot) {
   assert.equal(await shell.locator('.sketch-choices [aria-pressed=true] .ink-outline path').count(), 1, 'outline only, no hatching');
   await shot('marks-story');
   await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
+  const lead = await shell.locator('.sketch-conclusion').boundingBox();
+  const subjects = await shell.locator('.sketch-subjects').boundingBox();
+  assert.ok(lead.y + lead.height <= subjects.y);
+  assert.equal(await shell.locator('.sketch-full').getAttribute('open'), null, 'Only an identical one-line answer is redundant');
+  assert.equal(await shell.locator('.sketch-story .ink-mark[data-mark=highlight]').count(), 0);
+  assert.equal(await shell.locator('.sketch-experiment .notebook-tape').isVisible(), false);
   await shot('marks-story-dark');
   await page.evaluate(() => document.documentElement.dataset.theme = 'light');
   await shell.evaluate(el => { el.style.transform = 'scale(.68)'; el.style.transformOrigin = 'top left'; });
@@ -95,7 +101,7 @@ export async function checkBoardMarks(page, project, shot) {
   await shot('marks-revision-dark');
   await page.evaluate(() => document.documentElement.dataset.theme = 'light');
   await page.evaluate(() => document.documentElement.dataset.canvasStyle = 'minimal');
-  await shell.locator('.notebook-paper,.ink-mark,.ink-badge,.ink-outline,.notebook-rule').first().waitFor({ state: 'detached' });
+  await shell.locator('.notebook-paper,.ink-mark,.ink-badge,.ink-outline').first().waitFor({ state: 'detached' });
   assert.equal(await shell.locator('.sketch-choices [aria-pressed=true]').textContent(), '64 维');
   assert.equal(await shell.locator('.sketch-story details[open]').count(), 1);
   await page.evaluate(() => delete document.documentElement.dataset.canvasStyle);

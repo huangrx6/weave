@@ -21,3 +21,9 @@ code.studio-path {
 }
 .studio-filename > span { overflow: hidden; text-overflow: ellipsis; }
 .studio-filename > span + span { flex: none; max-width: min(8ch, 50%); }
+
+.studio-filename.keep-tail > span + span {
+  max-width: 48%;
+  direction: rtl;
+  text-align: left;
+}

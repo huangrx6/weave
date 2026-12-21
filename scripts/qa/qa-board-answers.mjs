@@ -52,6 +52,13 @@ try {
     ({ title, status: i < 2 ? 'done' : i === 2 ? 'in_progress' : 'pending' })) });
   add('md', 3, '普通回答');
   turn('md', 1, question, '同等相关度下，最近编辑的笔记优先。\n\n## 排序规则\n- 先匹配标题\n- 再按编辑时间排序\n\n## 例外情况\n没有编辑记录时，保留原有顺序。\n\n## 验证结果\n同名笔记测试通过。离线场景还未验证。\n\n## 相关文件\n- `search.ts` 排序逻辑\n- `index.ts` 索引入口', 0, { steps });
+  add('final', 30, '定稿详情');
+  turn('final', 1, '## 笔记搜索复审 **修复同步与排序**',
+    '搜索排序与离线同步已更新。\n\n## 排序规则\n- 标题完全匹配的笔记排在前面。\n- 相关度相同时，优先显示最近编辑的笔记。\n\n## 离线同步\n- 离线编辑保留本地时间。\n- 恢复连接后，重新合并索引。\n\n## 验证结果\n同名笔记和离线编辑回归测试通过。多设备冲突待验证。', 0,
+    { steps, boardDirected: true, readingVersion: 2, boardSketch: {
+      title: '笔记搜索复审', nodes: [], notes: [], finalized: true,
+      conclusion: { text: '两项回归通过，多设备冲突待验证。', quote: '同名笔记和离线编辑回归测试通过。多设备冲突待验证。' },
+    } });
   add('flow', 4, '检索流程');
   turn('flow', 1, '从输入关键词到返回结果会经过哪些步骤？',
     '```openui\nroot = Card([hdr, flow])\nhdr = CardHeader("检索流程")\nflow = Steps([StepsItem("提取关键词", "按空格分隔输入。"), StepsItem("匹配笔记", "查找标题和正文。"), StepsItem("按时间排序", "同分时优先显示最近编辑的笔记。")])\n```', 0);
@@ -194,7 +201,7 @@ try {
   await progress.locator('.progress-task-list li[data-state=running]').waitFor();
   assert.equal(await progress.locator('.progress-task-list li[data-state=idle]').count(), 1);
   assert.equal(await progress.locator('.progress-failures li').count(), 1);
-  assert.match(await progress.locator('.progress-buckets strong[title]').getAttribute('title'), /1 次失败/);
+  assert.match(await progress.locator('.progress-buckets strong[title*=失败]').getAttribute('title'), /1 次失败/);
   assert.doesNotMatch(await progress.innerText(), /pnpm/);
   await shot('calls');
   // Use the real renderer subscription. A late packet must not extinguish the third checkmark.
@@ -220,7 +227,10 @@ try {
   const activity = page.locator('.turn-card .turn-activity');
   const scroll = page.locator('.turn-content-scroll');
   const draw = (seq, count, step) => wire(seq, 4, {
-    steps: [...steps, step], boardDirected: true, readingVersion: 2,
+    steps: [...steps, tool('edit', 'notes.ts', 'failed-edit', 'failed'), step],
+    todos: [...todos, '校验离线缓存', '核对空搜索结果', '复查历史笔记', '同步索引文档', '运行搜索回归测试']
+      .map((title, i) => ({ title, status: i < 8 ? 'completed' : 'in_progress' })),
+    boardDirected: true, readingVersion: 2,
     liveSketch: { title: '笔记搜索 · 同名笔记按编辑时间排序', fromAnswer: true, nodes: [], notes: [], layout: 'steps',
       points: Array.from({ length: count }, (_, i) => ({
         id: 'p' + i, heading: '第 ' + (i + 1) + ' 组 · 搜索「项目周报」',
@@ -248,7 +258,12 @@ try {
   await toggle.click();
   await activity.getByRole('list', { name: '最近操作' }).waitFor();
   assert.equal(await scroll.evaluate(el => el.scrollTop), 30);
-  assert.equal((await activity.boundingBox()).y, bar.y);
+  const expanded = await activity.boundingBox();
+  assert.ok(Math.abs(expanded.y + expanded.height - bar.y - bar.height) < 1);
+  const reduced = await scroll.boundingBox();
+  assert.ok(reduced.y + reduced.height <= expanded.y + 1 && reduced.height < body.height);
+  assert.ok(await activity.locator('.progress-task-list').evaluate(el =>
+    el.querySelector('[data-state=running]').getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom + 1));
   const captureProgress = name => page.locator('.turn-card').screenshot({
     path: path.join(out, name + '.png'), scale: 'css', animations: 'disabled',
   });
@@ -267,6 +282,25 @@ try {
   await atEnd();
   await latest.waitFor({ state: 'detached' });
   await captureProgress('progress-latest');
+  await page.locator('.turn-card .turn-heading').click();
+  const dock = detail.locator('.turn-activity');
+  await dock.getByText('正在编排').waitFor();
+  assert.equal(await detail.locator('.wb-viewport .progress-diagram, .wb-viewport .notebook-status').count(), 0);
+  await dock.locator('.progress-toggle').click();
+  for (const full of [false, true]) {
+    if (full) await detail.locator('.board-detail-fullscreen').click();
+    await dock.locator('.progress-drawer').waitFor();
+    const view = await detail.locator('.wb-viewport').boundingBox();
+    const footer = await dock.boundingBox();
+    const panel = await detail.locator('.board-detail-body[data-view=diagram]').boundingBox();
+    assert.ok(Math.abs(view.y + view.height - footer.y) < 1);
+    assert.ok(Math.abs(footer.y + footer.height - panel.y - panel.height) < 1);
+    assert.ok(footer.height < panel.height / 2);
+    await shot(full ? 'progress-fullscreen' : 'progress-detail');
+  }
+  await page.keyboard.press('Escape');
+  await dock.locator('.progress-drawer').waitFor({ state: 'detached' });
+  await detail.locator('.board-detail-close').click();
   await open('无计划执行', 'dark');
   await progress.locator('.progress-chip.is-danger').waitFor();
   await shot('tools');
@@ -288,6 +322,18 @@ try {
   await checkCallSummary(history);
   await shot('calls-expanded-fullscreen');
   await page.keyboard.press('Escape');
+  await open('定稿详情', 'dark');
+  const final = page.locator('.turn-card');
+  await final.locator('.report-conclusion summary').waitFor();
+  await final.locator('.sketch-full[open] .answer-panel').nth(2).waitFor();
+  assert.doesNotMatch(await final.locator('.turn-heading').innerText(), /##|\*\*/);
+  await final.screenshot({ path: path.join(out, 'answer-expanded.png'), scale: 'css', animations: 'disabled' });
+  await final.locator('.turn-heading').click();
+  await detail.locator('.report-conclusion summary').click();
+  await detail.locator('.report-conclusion blockquote').waitFor();
+  await detail.locator('.sketch-full[open] .answer-panel').nth(2).waitFor();
+  assert.equal(await detail.locator('.turn-activity, .sketch-excerpt').count(), 0);
+  await detail.locator('.board-detail-close').click();
   await open('普通回答', 'dark');
   await page.locator('.answer-panel').nth(3).waitFor();
   await shot('markdown');

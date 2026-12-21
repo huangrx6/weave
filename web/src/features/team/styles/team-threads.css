@@ -1833,7 +1833,7 @@
 }
 
 /* ---------- Chat Feed & Steering Composer ---------- */
-.t2-chat-shell {
+.t2-chat-shell:not([hidden]) {
   position: relative;
   flex: 1;
   min-height: 0;
@@ -1991,9 +1991,11 @@
 }
 .t2-msg-source > strong { color: var(--accent); }
 .t2-chat-feed [id^="turn-"] { scroll-margin-top: 16px; }
-.t2-chat-feed .is-jump-highlight {
+.t2-chat-feed .is-jump-highlight:not(.t2-msg-user-bubble) {
   border-radius: var(--radius-control);
   background: var(--accent-tint);
+}
+.t2-chat-feed .is-jump-highlight {
   box-shadow: 0 0 0 2px var(--accent-soft-border);
   transition: background 320ms ease, box-shadow 320ms ease;
 }
@@ -3647,3 +3649,20 @@
   .pi-side-drawer[data-page] .t2-inspector-scroll { display: flex; flex-direction: column; }
   .pi-side-drawer[data-page] .t2-inspector-scroll > * { flex: none; }
 }
+
+button.t2-diff-review-banner {
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  border: 0;
+  border-bottom: 1px solid var(--accent-soft-border);
+  cursor: pointer;
+}
+.t2-diff-review-jump {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+}
+button.t2-diff-review-banner:is(:hover, :focus-visible) .t2-diff-review-jump { text-decoration: underline; }

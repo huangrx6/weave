@@ -18,7 +18,7 @@
   overscroll-behavior: contain;
   cursor: default;
   background-color: var(--wb-canvas);
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--wb-dot) 72%, transparent) 1px, transparent 1px);
+  background-image: radial-gradient(circle, var(--board-grid-dot) 1px, transparent 1px);
 }
 .wb-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .wb-page { position: relative; isolation: isolate; }

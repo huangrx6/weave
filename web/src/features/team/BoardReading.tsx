@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowRight, ChevronRight, FileCode2, RotateCcw, ShieldAlert, StickyNote } from 'lucide-react';
+import { CodeReviewPreview } from './BoardCodeReview';
+import { isReportSketch } from './BoardReport';
 import { BoardSketch, SketchStatus, type LiveSketch } from './BoardSketch';
 import { Paper } from './BoardNotebook';
 import { BoardInkPen } from './BoardInk';
@@ -285,6 +287,7 @@ export function BoardReading({
   plan,
   review,
   onReview,
+  onCodeReview,
   cardState,
   onSource,
   onOpenFile,
@@ -306,6 +309,7 @@ export function BoardReading({
   plan?: ReactNode;
   review?: BoardReview;
   onReview?: () => void;
+  onCodeReview?: () => void;
   cardState?: BoardCardState;
   onSource?: Jump;
   onOpenFile?: (path: string) => void;
@@ -316,6 +320,7 @@ export function BoardReading({
   const picture = [...(round.userImages || []), ...(round.drawing?.assets || [])].find(asset => images?.[asset.assetId]);
   const image = picture && images?.[picture.assetId];
   const events = round.attempts || [];
+  const report = round.codeReviews?.at(-1);
   const answer = events.at(-1);
   const evidence = (round.evidence || []).filter(e => !review || e.id !== review.gate.eventId);
   const delivered = evidence.slice().reverse().find(e => e.payload.delivery);
@@ -369,10 +374,11 @@ export function BoardReading({
   // A legacy presentation or an explicit redraw already owns the whole
   // scene. Never append it to a second title, intro and set of subjects.
   const sketch = !plan && !delivered && !latestDiagram?.scene && !(drawing?.opening && (prose || latestTools.length || review)) ? drawing : undefined;
+  const useReport = !!sketch && isReportSketch(sketch, round.prompt);
   const answerBlock = prose ? (
     <WhiteboardBlock id={'answer-' + (answer?.id || round.id)} className="reading-answer">
       <div className="reading-answer-body">
-        <MarkdownAnswer text={prose} preview={preview} live={live} executed={Boolean(latestTools.length || todos?.length)} />
+        <MarkdownAnswer report={useReport} text={prose} preview={preview} live={live} executed={Boolean(latestTools.length || todos?.length)} />
       </div>
     </WhiteboardBlock>
   ) : null;
@@ -465,9 +471,8 @@ export function BoardReading({
     {preview && review?.decision ? review.decision : review && onReview && <ReviewPreview review={review} onReview={onReview} />}
     {delivered && <Result delivery={delivered.payload.delivery as Delivery} showFiles={Boolean(onSource)} />}
     {plan}
-    {!docked && progress}
     {sketch ? (
-      <BoardSketch key={round.id} scene={sketch} live={live}
+      <BoardSketch key={round.id} scene={sketch} live={live} report={useReport}
         directed={directed}
         onRegenerate={!observing && !review ? onRegenerate : undefined}
         ask={onCardAction && (prompt => onCardAction({ action: 'branch', label: prompt, prompt }))}
@@ -484,12 +489,14 @@ export function BoardReading({
       <span>{readableComposerReferences(note.text)}</span>
     </aside>)}
     {preview && (diagramStreaming || sketch?.finishing) && !review && <BoardInkPen />}
+    {report && onCodeReview && <CodeReviewPreview report={report} onOpen={onCodeReview} />}
     {!plan && !delivered && <BoardAnswerFiles targets={changes?.targets ?? boardToolFiles(turnEvent, cwd || '')} onOpenFile={onOpenFile} changes={changes} tools={tools} preview={preview} />}
 
     {!preview && threadId && answer?.id && !live && (
       <EvolutionBar threadId={threadId} answerId={answer.id} refreshKey={revision} />
     )}
     {!review && !displayText && !latestDiagram && !work && !plan && !evidence.length && !pending && <p>本轮没有公开回答。</p>}
+    {!docked && progress}
     {earlier.map((a, i) => <PreviousAttempt key={a.id} event={a} index={i} prompt={round.prompt} />)}
     {(preview ? delivered || latestDiagram ? [] : evidence.slice(-1) : evidence).map(e => <section className="reading-evidence" key={e.id} data-source={e.id}>
       <header><strong>{label(e)}</strong><time>{time(e.createdAt)}</time></header>

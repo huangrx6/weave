@@ -166,7 +166,6 @@ export async function recordLiveBoard({ app, page, call, output, cwd, model, dra
       await sheet.or(card).first().waitFor();
       if (!await sheet.isVisible()) await card.click();
     }
-    if (await sheet.locator('.sketch-full').count()) await sheet.locator('.sketch-full summary').first().click();
     await sheet.locator('.sketch-answer').waitFor({ timeout: 8000 });
     report.underlineWidth = await sheet.locator('.sketch-finish').evaluateAll(marks => marks[0]?.offsetWidth || 0);
     report.reopened = !!await sheet.locator('.sketch-subject').count()

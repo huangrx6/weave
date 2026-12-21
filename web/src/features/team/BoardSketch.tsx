@@ -1,11 +1,13 @@
+import { ChevronDown } from 'lucide-react';
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { readableComposerReferences } from '../conversation/composer/references';
 import { orderSketchRows } from './board-reading';
 import { Markdown } from '../../shared/markdown/Markdown';
 import { PencilGlyph } from './BoardDrawingPen';
+import { BoardReport, ReportTitle } from './BoardReport';
 import { BoardFlow, type BoardFlowData } from './BoardFlow';
 import { BoardChecks, type SketchCheck } from './BoardChecks';
-import { NotebookRule, NotebookStatus, Paper, SectionTitle } from './BoardNotebook';
+import { NotebookStatus, Paper, SectionTitle } from './BoardNotebook';
 import { InkMark, InkOutline, SketchBadge } from './BoardMarks';
 import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
 import { inkConnector, Revision } from './BoardInk';
@@ -37,9 +39,9 @@ type Subject = { id: string; text: string; detail: string; icon: keyof typeof ma
 export type LiveSketch = {
   checks?: SketchCheck[];
   finishing?: boolean; finalized?: boolean; finalIssue?: 'length';
-  layout?: 'steps' | 'compare' | 'outline';
+  layout?: 'steps' | 'compare' | 'outline' | 'report';
   flow?: Pick<BoardFlowData, 'nodes' | 'edges'>;
-  points?: { id: string; heading: string; text: string; quote: string }[];
+  points?: { id: string; kind?: 'finding' | 'change' | 'check' | 'next'; heading: string; text: string; quote: string }[];
   conclusion?: { text: string; quote: string };
   probes?: string[];
   sourceOnly?: boolean; opening?: boolean; revisionPending?: boolean;
@@ -104,7 +106,7 @@ function useInkSteps(target: LiveSketch, live: boolean) {
     }, Math.max(0, nextStroke.current - performance.now()));
     return () => window.clearTimeout(timer);
   }, [target, shown, live]);
-  return shown;
+  return live ? shown : target;
 }
 
 function reducedMotion() {
@@ -217,7 +219,7 @@ function Story({ scene }: { scene: LiveSketch }) {
     {scene.points?.map(({ id, heading, text, quote }, i) =>
       <Annotation key={id} quote={quote}>
         <strong>{sketch ? scene.layout === 'steps' && <SketchBadge number={i + 1} /> : <i>{i + 1}</i>}
-          <InkMark kind="highlight">{heading}</InkMark></strong>
+          {heading}</strong>
         <span>{text}</span>
       </Annotation>)}
   </div>;
@@ -225,7 +227,6 @@ function Story({ scene }: { scene: LiveSketch }) {
 
 function Takeaway({ scene }: { scene: LiveSketch }) {
   return scene.conclusion && <div className="sketch-conclusion">
-      <NotebookRule />
       <Annotation quote={scene.conclusion.quote}>
         <svg viewBox="0 0 36 32" aria-hidden="true">
           <path className="ink-contour" pathLength="1" d="M6 5 Q3 26 30 20 M22 13 L32 20 24 28"/>
@@ -254,8 +255,8 @@ export function SketchStatus({ scene, live, directed, writing, completed, status
   </NotebookStatus>;
 }
 
-export function BoardSketch({ scene: target, live, status, completed, directed, children, prompt, prose, ask, onRegenerate }: {
-  scene: LiveSketch; live: boolean; status?: ReactNode; completed: boolean; directed: boolean;
+export function BoardSketch({ scene: target, live, status, completed, directed, report, children, prompt, prose, ask, onRegenerate }: {
+  scene: LiveSketch; live: boolean; report?: boolean; status?: ReactNode; completed: boolean; directed: boolean;
   children: ReactNode; prompt: string; prose: string; ask?: (prompt: string) => void;
   onRegenerate?: () => void;
 }) {
@@ -268,6 +269,8 @@ export function BoardSketch({ scene: target, live, status, completed, directed, 
   const writing = Boolean(children);
   const checking = Boolean(scene.checks?.length);
   const composed = (scene.finishing || scene.finalized || (directed && live && writing && !!prose));
+  // A one-line answer can be identical to the takeaway already visible above.
+  const repeated = completed && scene.finalized && prose.trim() === scene.conclusion?.text;
   const fallback = completed && directed && !composed && writing;
   // Only the new partial snapshot is grounded in the final answer. Older
   // saved sketches can still contain annotations about a superseded step.
@@ -276,24 +279,18 @@ export function BoardSketch({ scene: target, live, status, completed, directed, 
   const split = writing && !composed && !fallback && (hasTable || hasNotes) && prose.length <= 480
     && !/```|~~~|\n\s*\||!\[|(?:^|\n)#{1,4}\s.*\n[\s\S]*\n#{1,4}\s/.test(prose);
   const ref = useReflow(JSON.stringify([scene.nodes.map(n => n.id), ordered.map(r => r.id), split, hasNotes, writing, checking, scene.layout, scene.points?.length, scene.flow?.nodes.length]));
-  return <section className="board-sketch" ref={ref} data-writing={writing || undefined}
-    data-source-only={scene.sourceOnly || undefined} data-settled={(!live && !scene.finishing) || undefined}
-    data-story={hasStory || undefined}
-    data-finishing={scene.finishing || undefined} data-finalized={scene.finalized || undefined} aria-label="本轮画板">
-    <header>
-      <strong><SectionTitle>{scene.title || (scene.opening ? '你的提问' : '已知条件')}</SectionTitle></strong>
-      {status}
-    </header>
+  const subjects = <>
     {scene.opening && <Opening prompt={prompt} />}
     {scene.nodes.length > 0 && <div className="sketch-subjects" data-count={scene.nodes.length}>
       {scene.nodes.map(node => <SubjectMark key={node.id} node={node} focus={scene.focus === node.id} />)}
     </div>}
-    <div className="sketch-details" data-split={split || undefined} data-table={hasTable || undefined} data-checking={checking || undefined}>
+  </>;
+  const materials = <>
       {hasTable && <div className="sketch-data board-table-grid" data-ordered={ordered !== rows || undefined}>
         <InkOutline shape="table" seed={62} />
         <table aria-label="题面数据">
           <thead><tr>{scene.columns?.map((name, index) =>
-            <th key={index} scope="col"><InkMark kind="highlight">{name}</InkMark></th>)}</tr></thead>
+            <th key={index} scope="col">{name}</th>)}</tr></thead>
           <tbody>{ordered.map(row => <tr key={row.id}>
             {row.cells.map((value, index) => <td key={index}><Revision before={row.before?.[index]} value={value} /></td>)}
           </tr>)}</tbody>
@@ -311,13 +308,27 @@ export function BoardSketch({ scene: target, live, status, completed, directed, 
       {checking && <BoardChecks checks={scene.checks!} />}
       {!writing && scene.probes?.map(probe => <div key={probe} className="sketch-question"><strong><InkMark kind="underline">想一想</InkMark></strong>{probe}</div>)}
       {hasStory && scene.flow && <BoardFlow title="流程关系" {...scene.flow} ask={ask} streaming={live || !!scene.finishing} />}
-      {hasStory && !!scene.points?.length && <Story scene={scene} />}
-      {hasStory && <Takeaway scene={scene} />}
-      {composed && !hasStory && prose && <div className="sketch-excerpt">
+  </>;
+  const hasDraft = (scene.nodes.length || hasTable || hasNotes || checking || (hasStory && scene.flow))
+    && (!live || scene.fromAnswer || hasTable || hasNotes || checking);
+  return <section className="board-sketch" ref={ref} data-report={report || undefined} data-writing={writing || undefined}
+    data-source-only={scene.sourceOnly || undefined} data-settled={(!live && !scene.finishing) || undefined}
+    data-story={hasStory || undefined}
+    data-finishing={scene.finishing || undefined} data-finalized={scene.finalized || undefined} aria-label="本轮画板">
+    <header>
+      <strong>{report ? <ReportTitle scene={scene} live={live} completed={completed} /> : <SectionTitle>{scene.title || (scene.opening ? '你的提问' : '已知条件')}</SectionTitle>}</strong>
+      {status}
+    </header>
+    {!report && hasStory && <Takeaway scene={scene} />}
+    {report ? <BoardReport scene={scene} live={live} completed={completed} hasBody={writing} /> : subjects}
+    <div className="sketch-details" data-split={(!report && split) || undefined} data-table={(!report && hasTable) || undefined} data-checking={checking || undefined}>
+      {!report && materials}
+      {!report && hasStory && !!scene.points?.length && <Story scene={scene} />}
+      {!report && composed && !completed && !hasStory && prose && <div className="sketch-excerpt">
         <Markdown streaming>{prose.replace(/^#{1,6}[^\n]*\n+/, '').slice(0, 120) + (prose.length > 120 ? '…' : '')}</Markdown>
       </div>}
-      {writing && composed && <details className="sketch-full">
-        <summary>{live ? '查看回答原文' : '查看完整回答'}</summary>
+      {writing && composed && <details className="sketch-full" open={(completed && !repeated) || (report && live)}>
+        <summary><ChevronDown size={14} aria-hidden="true" />{completed && !repeated ? '回答详情' : '回答原文'}</summary>
         <div className="sketch-answer">{children}</div>
       </details>}
       {writing && !composed && <div className="sketch-answer">
@@ -327,8 +338,13 @@ export function BoardSketch({ scene: target, live, status, completed, directed, 
             title="用当前绘图模型重新生成图解，保留主模型原文">重新生成图解</button>}
         </div>}
         {children}
-        {completed && <ConclusionStroke animate={startedLive} />}
+        {completed && !report && <ConclusionStroke animate={startedLive} />}
       </div>}
+      {report && !!hasDraft && <details className="report-draft">
+        <summary><ChevronDown size={14} aria-hidden="true" />过程草图<span>含提问和中间记录</span></summary>
+        {subjects}
+        <div className="sketch-details">{materials}</div>
+      </details>}
     </div>
   </section>;
 }

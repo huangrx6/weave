@@ -1,3 +1,4 @@
+import { readCodeReview, type CodeReview } from './board-code-review.ts';
 import { publicAttempt } from './board-reading.ts';
 import type { BoardAsset, BoardDrawing, BoardFileRef, TeamPlanNode, TeamThreadDetail, TeamThreadDisplayState } from '../../types/team';
 
@@ -84,6 +85,7 @@ export type BoardRound = {
   supplements?: { id: string; text: string; queued: boolean }[];
   attempts?: TeamThreadDetail['events'];
   evidence?: TeamThreadDetail['events'];
+  codeReviews?: CodeReview[];
   id: string;
   prompt: string;
   turnId?: string;
@@ -258,6 +260,7 @@ export function projectRounds(events: TeamThreadDetail['events']) {
   const rounds: BoardRound[] = [];
   const byQuestion = new Map<string, BoardRound>();
   const byAnswer = new Map<string, BoardRound>();
+  const byTurn = new Map<number, BoardRound>();
   const grouped = new Map<string, string>();
   const answered = new Set<string>();
   const inputs = new Map<string, string[]>();
@@ -320,6 +323,15 @@ export function projectRounds(events: TeamThreadDetail['events']) {
       continue;
     }
     if (event.kind === 'child_receipt' || event.kind === 'system_notice') {
+      const report = readCodeReview(event);
+      if (report) {
+        // Only old notices without an anchor use the preceding turn. Never
+        // reassign a deleted or unloaded answer to the current branch.
+        const target = typeof data.answerEventId === 'string' ? byAnswer.get(data.answerEventId)
+          : byTurn.get(event.turnNo) ?? rounds.at(-1);
+        if (target) (target.codeReviews ??= []).push(report);
+        continue;
+      }
       const owner = typeof data.answerEventId === 'string' ? byAnswer.get(data.answerEventId)
         : typeof data.childThreadId === 'string' ? plans.get(data.childThreadId) : undefined;
       if (owner) (owner.evidence ??= []).push(event);
@@ -341,6 +353,7 @@ export function projectRounds(events: TeamThreadDetail['events']) {
     (round.attempts ??= []).push(publicAttempt(event));
     round.turnId = event.id;
     byAnswer.set(event.id, round);
+    if (event.turnNo) byTurn.set(event.turnNo, round);
     const steps = Array.isArray(data.steps) ? data.steps : [];
     const tail = steps.at(-1);
     const pending = data.streaming || event.resolved === false;

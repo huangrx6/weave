@@ -866,10 +866,37 @@ test('独立审查按指定角色运行并隔离会话，失效的审查角色�
     assert.match(prompt, /version = 5/);
     return { status: 'completed', summary: '{"verdict":"approved","summary":"审核完成"}' };
   });
+  const updates = [];
+  const { onTeamStateChanged } = require('../../electron/main/domains/team/team-thread-orchestrator.cjs');
+  t.after(onTeamStateChanged(event => {
+    if (event.id === thread.id && event.reviewProgress) updates.push(event.reviewProgress);
+  }));
   await assert.rejects(triggerThreadAutoReview(thread.id, { reviewerBotId: 'missing' }), /已不存在/);
+  assert.equal(updates.at(-1).stage, 'failed');
+  updates.length = 0;
   const result = await triggerThreadAutoReview(thread.id, { reviewerBotId: reviewer.id });
   assert.equal(result.verdict, 'approved');
   assert.equal(calls, 1);
+  const events = listThreadEvents(thread.id);
+  assert.equal(events.at(-1).payload.answerEventId, events.find(e => e.kind === 'agent_turn').id);
+  assert.ok(result.reviewId);
+  assert.equal(events.at(-1).payload.reviewId, result.reviewId);
+  assert.equal(updates[0].stage, 'preparing');
+  assert.equal(updates.at(-1).stage, 'done');
+  assert.ok(updates.every(update => update.reviewId === result.reviewId &&
+    update.answerEventId === events.at(-1).payload.answerEventId));
+  const note = { filePath: 'app.js', startLine: 1, endLine: 2, severity: 'must_fix', body: '核对版本' };
+  const report = { verdict: 'changes_requested', summary: '待修正', notes: [note] };
+  setThreadExecutorForTest(async () => ({
+    status: 'completed', summary: '检查 {a,b} 文件。\n```json\n' + JSON.stringify(report) + '\n```',
+  }));
+  const reviewed = await triggerThreadAutoReview(thread.id, { reviewerBotId: reviewer.id });
+  assert.equal(reviewed.verdict, 'changes_requested');
+  assert.notEqual(reviewed.reviewId, result.reviewId);
+  const saved = listThreadEvents(thread.id).at(-1).payload;
+  assert.equal(saved.mustFixCount, 1);
+  assert.equal(saved.summary, '待修正');
+  assert.deepEqual(saved.reviewNotes, [note]);
 });
 
 for (const scenario of ['success', 'review rejected', 'late blocker', 'target changed', 'test failed']) {

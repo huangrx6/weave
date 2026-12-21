@@ -8,9 +8,16 @@ export function PathLabel({ path, className = '' }: { path: string; className?: 
 }
 
 /** Keep the extension visible when a long file name has to be shortened. */
-export function FileName({ name, className = '' }: { name: string; className?: string }) {
+export function FileName({ name, className = '', keepTail = false }: { name: string; className?: string; keepTail?: boolean }) {
   const dot = name.lastIndexOf('.');
   const hasExtension = dot > Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1;
+  // Split by code point so a surrogate pair cannot straddle the ellipsis.
+  const chars = Array.from(name);
+  if (keepTail && chars.length > 18) {
+    return <span className={`studio-filename keep-tail ${className}`.trim()}>
+      <span>{chars.slice(0, -12).join('')}</span><span><bdi dir="ltr">{chars.slice(-12).join('')}</bdi></span>
+    </span>;
+  }
   return <span className={`studio-filename ${className}`.trim()}>
     <span>{hasExtension ? name.slice(0, dot) : name}</span>
     {hasExtension && <span>{name.slice(dot)}</span>}

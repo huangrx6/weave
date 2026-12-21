@@ -1,6 +1,7 @@
 import { Fragment, useId, useState } from 'react';
 import { ArrowUpRight, ChevronDown, ChevronRight } from 'lucide-react';
 import { FileKindIcon, FolderKindIcon } from '../../shared/files/FileKindIcon';
+import { FileName } from '../../shared/files/PathLabel';
 import { InkMark } from './BoardMarks';
 import type { TeamThreadDiffFile } from '../../types/team';
 import { summarizeLiveBoardProgress, type ReadingToolActivity } from './board-reading';
@@ -10,6 +11,7 @@ const PREVIEW_LIMIT = 6;
 export type BoardChanges = {
   targets: { path: string; label: string }[];
   files: TeamThreadDiffFile[];
+  reviewPaths?: ReadonlySet<string>;
   open: (path?: string) => void;
 };
 
@@ -80,14 +82,16 @@ export function BoardAnswerFiles({ changes, tools, preview, targets = [], onOpen
         const directory = !label;
         const icon = directory ? <FolderKindIcon path={base + name} expanded={false} /> : <FileKindIcon path={path || label} />;
         const parts = (label || name).split(/(?<=[./_-])(?=.)/);
-        const body = <>{icon}<span>{parts.map((part, i) =>
-          <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</span>{directory && <small>{count}</small>}
+        const body = <>{icon}{preview && label && (file || Array.from(label).length > 28)
+          ? <FileName keepTail name={label} />
+          : <span>{parts.map((part, i) =>
+            <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</span>}{directory && <small>{count}</small>}
           {file && <small data-change={file.status}>{({ added: '新增', modified: '修改', deleted: '删除' })[file.status]}</small>}</>;
         if (file && changes) return <button key={name} type="button" title={file.path} aria-label={'查看变更 ' + file.path}
           onClick={() => changes.open(file.path)}>{body}</button>;
         if (path && onOpenFile) return <button key={name} type="button" title={path} aria-label={'查看文件 ' + path}
           onClick={() => onOpenFile(path)}>{body}<ArrowUpRight aria-hidden="true" /></button>;
-        if (!directory) return <div key={name} title={path || '没有可预览的项目路径'}>{body}</div>;
+        if (!directory) return <div key={name} title={path || label}>{body}</div>;
         return <button key={name} type="button" title={name} onClick={() => setFolder(base + name + '/')}>{body}</button>;
       })}
     </div>
