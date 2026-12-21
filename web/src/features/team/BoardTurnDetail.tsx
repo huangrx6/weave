@@ -112,6 +112,8 @@ export function BoardTurnDetail({
   const fullReadingRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(live);
   const lastScrollTopRef = useRef(0);
+  const programmaticScrollRef = useRef(false);
+  const programmaticClearRafRef = useRef(0);
   const pendingJumpRef = useRef(false);
   const prevLiveRef = useRef(live);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
@@ -134,6 +136,11 @@ export function BoardTurnDetail({
       lastScrollTopRef.current = el.scrollTop;
       return;
     }
+    programmaticScrollRef.current = true;
+    if (programmaticClearRafRef.current) {
+      cancelAnimationFrame(programmaticClearRafRef.current);
+      programmaticClearRafRef.current = 0;
+    }
     const reduced = document.documentElement.dataset.reducedMotion === 'true'
       || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (smooth && !reduced) {
@@ -142,6 +149,15 @@ export function BoardTurnDetail({
       el.scrollTop = targetTop;
     }
     lastScrollTopRef.current = el.scrollTop;
+    programmaticClearRafRef.current = requestAnimationFrame(() => {
+      programmaticClearRafRef.current = 0;
+      programmaticScrollRef.current = false;
+      if (fullScrollRef.current) lastScrollTopRef.current = fullScrollRef.current.scrollTop;
+    });
+  }, []);
+
+  useEffect(() => () => {
+    if (programmaticClearRafRef.current) cancelAnimationFrame(programmaticClearRafRef.current);
   }, []);
 
   const jump = (eventId: string) => {
@@ -231,7 +247,16 @@ export function BoardTurnDetail({
   const mentionedFiles = useMemo(() => formatDisambiguatedFilePills(extractedPaths), [extractedPaths]);
   const showEmptyStatus = !review && !answerText && !live && !hasTrace;
 
-  const streamSig = `${live ? 1 : 0}:${answerText.length}:${thinking.length}:${processSteps.length}:${toolCalls.map(t => `${t.id}:${t.status}:${t.output?.length ?? 0}`).join(',')}`;
+  const stepsScore = processSteps.reduce((sum, step) => {
+    if (step.kind === 'tool') {
+      return sum
+        + (step.summary?.length ?? 0)
+        + (step.output?.length ?? 0)
+        + (step.status?.length ?? 0);
+    }
+    return sum + (step.text?.length ?? 0);
+  }, processSteps.length * 17);
+  const streamSig = `${live ? 1 : 0}:${answerText.length}:${thinking.length}:${stepsScore}:${toolCalls.map(t => `${t.id}:${t.status}:${t.summary?.length ?? 0}:${t.output?.length ?? 0}`).join(',')}`;
 
   // When a turn begins streaming while the modal is already open, resume auto-follow
   // unless the user is scrolled up reading earlier content.
@@ -251,8 +276,7 @@ export function BoardTurnDetail({
     }
   }, [live, syncJumpButton]);
 
-  // Keep the full transcript view pinned to the live streaming tail on content updates
-  // and when switching into the full view while streaming.
+  // Keep the full transcript view pinned to the live streaming tail synchronously before paint.
   useLayoutEffect(() => {
     if (view !== 'full' || !live || pendingJumpRef.current) return;
     const el = fullScrollRef.current;
@@ -264,32 +288,22 @@ export function BoardTurnDetail({
     }
   }, [view, live, streamSig, fullscreen, scrollFullToBottom, syncJumpButton]);
 
-  // Observe layout reflows (Markdown blocks, thinking disclosure, code blocks, images)
-  // so auto-follow stays locked smoothly to the bottom at native frame rate.
+  // Pin synchronously inside ResizeObserver (which runs pre-paint) so layout reflows
+  // never paint a stale frame and snap one frame later.
   useEffect(() => {
     if (view !== 'full' || !live) return;
     const inner = fullReadingRef.current;
     if (!inner || typeof ResizeObserver === 'undefined') return;
-    let raf = 0;
     const observer = new ResizeObserver(() => {
       if (pendingJumpRef.current) return;
       if (!followingRef.current) {
         syncJumpButton(fullScrollRef.current, true, false);
         return;
       }
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        if (followingRef.current && !pendingJumpRef.current) {
-          scrollFullToBottom(false);
-        }
-      });
+      scrollFullToBottom(false);
     });
     observer.observe(inner);
-    return () => {
-      observer.disconnect();
-      if (raf) cancelAnimationFrame(raf);
-    };
+    return () => observer.disconnect();
   }, [view, live, scrollFullToBottom, syncJumpButton]);
 
   const handleFullWheel = useCallback((event: ReactWheelEvent<HTMLDivElement>) => {
@@ -298,6 +312,7 @@ export function BoardTurnDetail({
     if (!el) return;
     const nested = nestedScrollableConsumesWheel(event.target, el, event.deltaY);
     if (shouldReleaseFollowOnWheel({ deltaX: event.deltaX, deltaY: event.deltaY, nestedScrollable: nested })) {
+      programmaticScrollRef.current = false;
       setFollowing(false);
     }
   }, [live, setFollowing]);
@@ -314,6 +329,7 @@ export function BoardTurnDetail({
       clientWidth: el.clientWidth,
       offsetWidth: el.offsetWidth,
     })) {
+      programmaticScrollRef.current = false;
       setFollowing(false);
     }
   }, [live, setFollowing]);
@@ -323,7 +339,7 @@ export function BoardTurnDetail({
     if (!el) return;
     const prevTop = lastScrollTopRef.current;
     lastScrollTopRef.current = el.scrollTop;
-    if (!live) return;
+    if (!live || programmaticScrollRef.current) return;
     const nextFollowing = resolveLiveFollow(followingRef.current, prevTop, el);
     if (nextFollowing !== followingRef.current) {
       followingRef.current = nextFollowing;

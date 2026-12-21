@@ -1674,6 +1674,10 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scroll-behavior: auto;
+  scrollbar-gutter: stable;
   padding: 20px var(--board-detail-gutter) 28px;
   display: flex;
   flex-direction: column;
