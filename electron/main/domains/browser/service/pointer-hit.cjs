@@ -1,6 +1,16 @@
-// Probe the center first, then the inner corners of the same target. Coordinates
-// are fractions so transformed AX quads and DOM boxes share the same strategy.
-const pointerPositions = [[.5, .5], [.2, .2], [.8, .2], [.2, .8], [.8, .8]];
+// Shared by the serialized DOM probe and native accessibility quads.
+function* pointerPositions(width, height, clipped) {
+  yield [.5, .5];
+  yield* [[.2, .2], [.8, .2], [.2, .8], [.8, .8]];
+  // Overlay scrollbars can cover most of a clipped control without changing
+  // clientWidth/clientHeight. Check the inner edges, always with a hit test.
+  if (clipped && width > 2 && height > 2) {
+    yield [1 / width, .5];
+    yield [1 - 1 / width, .5];
+    yield [.5, 1 / height];
+    yield [.5, 1 - 1 / height];
+  }
+}
 
 // Serialized into the guest. Some select widgets place their visible value over
 // the input. Only accept that value within the same single-input trigger.

@@ -19,14 +19,15 @@ const agentActiveByOwner = new Map();
 const renderingLeases = new WeakMap();
 
 function withBrowserOwner(owner, action) {
-  const scope = { owner, guests: new Set(), finished: false };
+  const scope = { owner, guests: new Map(), finished: false };
   return browserOwner.run(scope, async () => {
     try {
       return await action();
     } finally {
       scope.finished = true;
-      for (const guest of scope.guests) {
+      for (const [guest, frames] of scope.guests) {
         const lease = renderingLeases.get(guest);
+        if (frames && --lease.frames === 0 && !guest.isDestroyed()) guest.endFrameSubscription();
         if (--lease.users > 0) continue;
         renderingLeases.delete(guest);
         if (!guest.isDestroyed()) guest.backgroundThrottling = lease.previous;
@@ -37,17 +38,26 @@ function withBrowserOwner(owner, action) {
 
 function currentBrowserOwner() { return browserOwner.getStore()?.owner; }
 
-function keepGuestRendering(contents) {
+function keepGuestRendering(contents, frames) {
   const scope = browserOwner.getStore();
-  if (!scope || scope.finished || scope.guests.has(contents) || typeof contents.backgroundThrottling !== 'boolean') return;
+  if (!scope || scope.finished || typeof contents.backgroundThrottling !== 'boolean') return;
   let lease = renderingLeases.get(contents);
   if (!lease) {
-    lease = { users: 0, previous: contents.backgroundThrottling };
+    lease = { users: 0, frames: 0, previous: contents.backgroundThrottling };
     contents.backgroundThrottling = false;
     renderingLeases.set(contents, lease);
   }
-  lease.users++;
-  scope.guests.add(contents);
+  if (!scope.guests.has(contents)) {
+    lease.users++;
+    scope.guests.set(contents, false);
+  }
+  // A detached stage can still composite at 1 Hz with JS throttling disabled.
+  // Request dirty frames only during input/capture. No pixels are retained.
+  if (frames && !scope.guests.get(contents) && contents.beginFrameSubscription) {
+    if (!lease.frames) contents.beginFrameSubscription(true, () => {});
+    lease.frames++;
+    scope.guests.set(contents, true);
+  }
 }
 
 function ownerMatches(tab) {
@@ -163,12 +173,12 @@ async function captureAgentPreview(tabId, ownerKey, stageContents) {
   });
 }
 
-function getTabWebContents(entry) {
+function getTabWebContents(entry, { frames = false } = {}) {
   if (!entry?.webContentsId) return null;
   try {
     const contents = webContents.fromId(entry.webContentsId);
     if (!contents || contents.isDestroyed()) return null;
-    keepGuestRendering(contents);
+    keepGuestRendering(contents, frames);
     return contents;
   } catch {
     return null;

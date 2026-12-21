@@ -272,6 +272,13 @@ test('CDP input primitives dispatch expected Input.* events and auto-detach scop
 
   await dispatchCdpMouseMove(fakeContents, 'tab_cdp_in', 40, 50);
   assert.equal(attached, false);
+  const start = calls.length;
+  await assert.rejects(dispatchCdpMouseClick(fakeContents, 'tab_cdp_in', 40, 50, {
+    beforePress: () => { throw new Error('overlay appeared'); },
+    onInput: () => assert.fail('input should not be marked as dispatched'),
+  }), /overlay appeared/);
+  assert.deepEqual(calls.slice(start).filter(c => c.op === 'cdp').map(c => c.params.type), ['mouseMoved']);
+  assert.equal(attached, false);
   await dispatchCdpMouseClick(fakeContents, 'tab_cdp_in', 100, 120, { button: 'left', doubleClick: true });
   assert.equal(attached, false);
   await dispatchCdpMouseDrag(fakeContents, 'tab_cdp_in', { sx: 10, sy: 20, dx: 90, dy: 80 });

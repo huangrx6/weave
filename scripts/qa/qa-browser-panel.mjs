@@ -1,4 +1,5 @@
-/** Real Electron guest QA. Build first. Targeted modes include --order-pages, --field-discovery, --extract-benchmark, --actions-only and --batch-timeline. */
+/** Real Electron guest QA. Build first. Targeted modes include --pointer-benchmark, --order-pages, --field-discovery, --extract-benchmark, --actions-only and --batch-timeline. */
+import { pointerPage, verifyPointerActions } from './fixtures/browser-pointer.mjs';
 import { hideToolPanel, openToolPanel } from './fixtures/tool-panel.mjs';
 import { configureTestModel, selectTestSession } from './fixtures/isolated-desktop.mjs';
 import { runBrowserBatchBenchmark, serveBrowserBatchBenchmark } from './fixtures/browser-batch-benchmark.mjs';
@@ -17,8 +18,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron } from 'playwright-core';
+const pointerBenchmark = process.argv.includes('--pointer-benchmark');
 const accessibilityOnly = process.argv.includes('--accessibility-only');
 const actionsOnly = process.argv.includes('--actions-only');
+const stageTest = pointerBenchmark || accessibilityOnly || actionsOnly;
 const batchBenchmark = process.argv.includes('--batch-benchmark');
 const batchTimeline = process.argv.includes('--batch-timeline');
 const extractBenchmark = process.argv.includes('--extract-benchmark');
@@ -32,7 +35,7 @@ if ((batchBenchmark || extractBenchmark) && (!Number.isInteger(iterations) || it
   throw new Error('--iterations must be an integer from 1 to 100');
 }
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const output = path.join(root, '.qa', stagePlacement ? 'browser-stage-placement' : backgroundStage ? 'browser-background-stage' : orderBatches ? 'browser-order-batches' : orderPages ? 'browser-order-pages' : fieldDiscovery ? 'browser-field-discovery' : extractBenchmark ? 'browser-extract-benchmark' : batchBenchmark ? 'browser-batch-benchmark'
+const output = path.join(root, '.qa', pointerBenchmark ? 'browser-pointer' : stagePlacement ? 'browser-stage-placement' : backgroundStage ? 'browser-background-stage' : orderBatches ? 'browser-order-batches' : orderPages ? 'browser-order-pages' : fieldDiscovery ? 'browser-field-discovery' : extractBenchmark ? 'browser-extract-benchmark' : batchBenchmark ? 'browser-batch-benchmark'
   : batchTimeline ? 'browser-batch-timeline' : accessibilityOnly ? 'browser-accessibility' : actionsOnly ? 'browser-actions' : 'browser-panel');
 await mkdir(output, { recursive: true });
 const profile = mkdtempSync(path.join(tmpdir(), 'pi-studio-browser-qa-'));
@@ -72,6 +75,7 @@ const server = createServer((request, response) => {
   if (request.url === '/slow') { heldResponse = response; return; }
   if (request.url === '/missing-fixture.json') { response.writeHead(404).end(); return; }
   response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  if (request.url === '/pointer') return response.end(pointerPage);
   if (request.url === '/native-frames') {
     response.end(`<!doctype html><title>Native AX frame fixture</title>
       <style>iframe { display: block; width: 380px; height: 120px; margin: 16px; } #native-cross { transform: scale(.9); }</style>
@@ -190,7 +194,7 @@ async function runBrowserPanelQa() {
   await main.locator('.app').waitFor();
   await configureTestModel(main, workspace, origin + '/v1');
   const sessionId = await main.evaluate(async cwd => (await window.piApi.createConversation({ cwd, title: '网页控制台验收' })).id, workspace);
-  if (accessibilityOnly) await seedBrowserThreads(app, workspace, { [sessionId]: '框架交互验收' });
+  if (stageTest) await seedBrowserThreads(app, workspace, { [sessionId]: '框架交互验收' });
   else if (!backgroundStage) await selectTestSession(main, workspace, sessionId);
   await main.evaluate(() => window.piApi.browserSetPreferences({showFullUrl:true}));
   if (backgroundStage) {
@@ -198,8 +202,8 @@ async function runBrowserPanelQa() {
       tool: readBrowserTool });
     return;
   }
-  if (accessibilityOnly) {
-    const { tab } = await readBrowserTool(sessionId, 'browser_open', { url: origin + '/native-frames', snapshot: false });
+  if (stageTest) {
+    const { tab } = await readBrowserTool(sessionId, 'browser_open', { url: origin + (pointerBenchmark ? '/pointer' : '/native-frames'), snapshot: false });
     const hostUrl = await app.evaluate(({ webContents }, id) => webContents.fromId(id).hostWebContents.getURL(), tab.webContentsId);
     page = main.context().pages().find(candidate => candidate.url() === hostUrl);
     assert.ok(page, 'Expected an agent browser stage');
@@ -265,7 +269,15 @@ async function runBrowserPanelQa() {
     return;
   }
 
-  if (!accessibilityOnly) await navigate(`${origin}/native-frames`);
+  if (pointerBenchmark) {
+    await loaded(origin + '/pointer');
+    for (const actionClass of ['read', 'act']) {
+      await main.evaluate(policy => window.piApi.browserSitePolicyUpsert(policy), { originPattern: origin, actionClass, decision: 'allow' });
+    }
+    await verifyPointerActions({ runInGuest, call: (name, args) => executeBrowserTool(sessionId, name, args), result });
+    return;
+  }
+  if (!stageTest) await navigate(`${origin}/native-frames`);
   await loaded(`${origin}/native-frames`);
   const ax = args => readBrowserTool(sessionId, 'browser_snapshot', { mode: 'ax', ...args });
   const findRef = (snapshot, predicate) => {
@@ -379,7 +391,10 @@ async function runBrowserPanelQa() {
     return;
   }
 
-  await navigate(`${origin}/click-safety`);
+  const visitActionPage = url => actionsOnly
+    ? readBrowserTool(sessionId, 'browser_navigate', { url, snapshot: false })
+    : navigate(url);
+  await visitActionPage(`${origin}/click-safety`);
   await loaded(`${origin}/click-safety`);
   const originalRef = await actionRef('Original action');
   await assert.rejects(runClick(originalRef), /遮挡/);
@@ -396,7 +411,7 @@ async function runBrowserPanelQa() {
   assert.equal((await clickWithSnapshot()).snapshot.delta.mode, 'unchanged');
   result.checks.push('action diffs restart when the previous snapshot used different filters');
 
-  await navigate(`${origin}/click-safety-next`);
+  await visitActionPage(`${origin}/click-safety-next`);
   await loaded(`${origin}/click-safety-next`);
   await runInGuest("document.querySelector('#cover').remove()");
   const replacementRef = await actionRef('Replacement action');
@@ -416,7 +431,7 @@ async function runBrowserPanelQa() {
   assert.equal(await runInGuest("document.querySelector('#action').dataset.clicked"), undefined);
   result.checks.push('old refs fail after navigation to another page and after reloading the same URL');
 
-  await navigate(`${origin}/batch-actions`);
+  await visitActionPage(`${origin}/batch-actions`);
   await loaded(`${origin}/batch-actions`);
   const runBatch = (steps, options) => readBrowserTool(sessionId, 'browser_batch', { steps, snapshot: false, ...options });
   const buttonTarget = name => ({ role: 'button', name });

@@ -437,7 +437,7 @@ function createBrowserTools(durable, { temporary = false } = {}) {
       }
       const entry = resolveBrowserTab(args.tabId);
       assertSiteActionAllowed(entry.url, 'read');
-      const contents = getTabWebContents(entry);
+      const contents = getTabWebContents(entry, { frames: true });
       if (!contents) throw new Error('浏览器标签尚未就绪，请先 browser_open 或等待页面加载');
       const hideOverlay = args.clean !== false;
       let rect;

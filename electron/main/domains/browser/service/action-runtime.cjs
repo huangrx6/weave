@@ -195,22 +195,38 @@ const COMMIT_NATIVE_SELECT_HELPER = `
 `;
 
 const COMPUTE_TOP_POINT_HELPER = `
-  const computeTopViewportPoint = (el) => {
+  const computeTopViewportPoint = (el, fixedPoint) => {
     if (el.closest(${JSON.stringify(CLOSED_POPUP)})) return null;
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     let topX = rect.left;
     let topY = rect.top;
     let curWin = el.ownerDocument?.defaultView || window;
+    let left = rect.left, top = rect.top, right = rect.right, bottom = rect.bottom;
+    const clip = (win) => {
+      left = Math.max(0, left);
+      top = Math.max(0, top);
+      right = Math.min(win.innerWidth, right);
+      bottom = Math.min(win.innerHeight, bottom);
+    };
+    clip(curWin);
     while (curWin && curWin !== window) {
       const frame = curWin.frameElement;
       if (!frame) break;
       const fr = frame.getBoundingClientRect();
       const cs = (frame.ownerDocument?.defaultView || window).getComputedStyle(frame);
-      topX += fr.left + (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0);
-      topY += fr.top + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.paddingTop) || 0);
-      curWin = frame.ownerDocument?.defaultView;
+      const dx = fr.left + (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0);
+      const dy = fr.top + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.paddingTop) || 0);
+      topX += dx;
+      topY += dy;
+      left += dx;
+      right += dx;
+      top += dy;
+      bottom += dy;
+      curWin = frame.ownerDocument.defaultView;
+      clip(curWin);
     }
+    if (right <= left || bottom <= top) return null;
     const hitDeep = (root, x, y) => {
       if (!root || typeof root.elementFromPoint !== 'function') return null;
       let hit = root.elementFromPoint(x, y);
@@ -245,9 +261,12 @@ const COMPUTE_TOP_POINT_HELPER = `
     const vw = window.innerWidth || document.documentElement?.clientWidth || 0;
     const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
     let fallback = null;
-    for (const [u, v] of ${JSON.stringify(pointerPositions)}) {
-      const x = Math.round(topX + rect.width * u);
-      const y = Math.round(topY + rect.height * v);
+    const width = right - left;
+    const height = bottom - top;
+    const positions = (${pointerPositions.toString()})(width, height, width < rect.width || height < rect.height);
+    for (const [u, v] of positions) {
+      const x = fixedPoint ? fixedPoint.topX : Math.floor(left + width * u);
+      const y = fixedPoint ? fixedPoint.topY : Math.floor(top + height * v);
       const inViewport = x >= 0 && y >= 0 && x < vw && y < vh;
       const hit = inViewport ? hitDeep(document, x, y) : null;
       const hittable = Boolean(hit && hit.tagName !== 'IFRAME' && (
@@ -255,11 +274,11 @@ const COMPUTE_TOP_POINT_HELPER = `
         || (${isComboValue.toString()})(el, hit)
       ));
       const point = {
-        cx: rect.left + rect.width * u, cy: rect.top + rect.height * v,
+        cx: rect.left + x - topX, cy: rect.top + y - topY,
         topX: x, topY: y, hittable, inViewport,
         blocker: hit && !hittable ? hit.localName + (hit.id ? '#' + hit.id.slice(0, 80) : '') : '',
       };
-      if (hittable) return point;
+      if (fixedPoint || hittable) return point;
       if (!fallback?.inViewport) fallback = point;
     }
     return fallback;
@@ -326,6 +345,7 @@ function withTabAction(tabId, actionClass, work, meta = {}) {
         label: meta.label || '',
       });
     try {
+      if (actionClass === 'act') getTabWebContents(live, { frames: true });
       return await work(live.id);
     } finally {
       if (token !== null) endBrowserActivity(token);

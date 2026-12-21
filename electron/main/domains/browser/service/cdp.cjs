@@ -521,6 +521,7 @@ async function dispatchCdpMouseClick(contents, tabId, x, y, options = {}) {
   const buttonMask = button === 'right' ? 2 : button === 'middle' ? 4 : 1;
   return withScopedCdp(contents, tabId, async (dbg) => {
     await dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px, y: py, buttons: 0 });
+    await options.beforePress?.();
     onInput?.('unknown');
     await dbg.sendCommand('Input.dispatchMouseEvent', {
       type: 'mousePressed', x: px, y: py, button, buttons: buttonMask, clickCount: 1,

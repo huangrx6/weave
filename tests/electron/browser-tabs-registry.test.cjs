@@ -150,7 +150,12 @@ test('Agent tab selection stays independent of the user, and overlapping calls r
   const key = 'conversation:workspace';
   registerBrowserTab({ id: 'workspace:user', ownerKey: key, webContentsId: 121, active: true });
   registerBrowserTab({ id: 'workspace:agent', isAgentTab: true, ownerKey: key, webContentsId: 122 });
-  const guest = { backgroundThrottling: true, isDestroyed: () => false };
+  const subscriptions = [];
+  const guest = {
+    backgroundThrottling: true, isDestroyed: () => false,
+    beginFrameSubscription: dirtyOnly => subscriptions.push(['begin', dirtyOnly]),
+    endFrameSubscription: () => subscriptions.push(['end']),
+  };
   fakeContents.set(122, guest);
   const firstReady = Promise.withResolvers();
   const secondReady = Promise.withResolvers();
@@ -161,12 +166,15 @@ test('Agent tab selection stays independent of the user, and overlapping calls r
       assert.throws(() => resolveBrowserTab('workspace:user'), /找不到/);
       setActiveBrowserTab('workspace:agent');
       assert.equal(getTabWebContents(resolveBrowserTab()), guest);
+      assert.deepEqual(subscriptions, []);
+      getTabWebContents(resolveBrowserTab(), { frames: true });
+      getTabWebContents(resolveBrowserTab(), { frames: true });
       firstReady.resolve();
       await finishFirst.promise;
     });
     await firstReady.promise;
     const second = withBrowserOwner({ key }, async () => {
-      assert.equal(getTabWebContents(resolveBrowserTab()), guest);
+      assert.equal(getTabWebContents(resolveBrowserTab(), { frames: true }), guest);
       secondReady.resolve();
       await finishSecond.promise;
       throw new Error('tool cancelled');
@@ -177,8 +185,10 @@ test('Agent tab selection stays independent of the user, and overlapping calls r
     finishFirst.resolve();
     await first;
     assert.equal(guest.backgroundThrottling, false);
+    assert.deepEqual(subscriptions, [['begin', true]]);
     finishSecond.resolve();
     await assert.rejects(second, /tool cancelled/);
+    assert.deepEqual(subscriptions, [['begin', true], ['end']]);
     assert.equal(guest.backgroundThrottling, true);
   } finally {
     unregisterBrowserTab('workspace:user');

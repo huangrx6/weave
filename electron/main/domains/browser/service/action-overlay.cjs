@@ -112,7 +112,7 @@ subscribeBrowserControl((payload) => {
   }
 });
 
-function highlightScript(ref, label, clearOthers) {
+function highlightScript(ref, label, clearOthers, scroll = true) {
   return `(() => {
     if (!window.__piHighlightReady) {
       const style = document.createElement('style');
@@ -157,7 +157,7 @@ function highlightScript(ref, label, clearOthers) {
     const el = findPiRef(target);
     if (!el) return { ok: false, error: '找不到元素，请重新 snapshot' };
     el.setAttribute('data-pi-highlight', '1');
-    el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    ${scroll ? "el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });" : ''}
     const rect = el.getBoundingClientRect();
     if (labelText) {
       let badge = document.getElementById('pi-browser-highlight-label');
@@ -239,14 +239,15 @@ async function setBrowserOverlayVisible(tabId, visible, options = {}) {
   }
 }
 
-async function flashHighlight(id, ref, label, kind = 'move') {
+async function flashHighlight(id, ref, label, kind = 'move', point) {
   if (!shouldAnimateOverlay()) return null;
   try {
     // Outline the element (without duplicating the old blue badge when our live pill is active).
-    const { result } = await runInTab(id, highlightScript(ref, '', true));
+    const { result } = await runInTab(id, highlightScript(ref, '', true, !point));
     const readable = result?.name ? `${label}「${result.name.slice(0, 24)}」` : `${label} ${ref}`;
-    const cursor = await showBrowserCursorAction(id, { ref, label: readable, kind });
-    await sleep(VISUAL_GLIDE_MS);
+    const position = point ? { x: point.topX, y: point.topY } : { ref };
+    const cursor = await showBrowserCursorAction(id, { ...position, label: readable, kind });
+    if (!point) await sleep(VISUAL_GLIDE_MS);
     return { element: result, cursor };
   } catch {
     return null;

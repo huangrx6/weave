@@ -62,39 +62,48 @@ const DISPATCH_SPEC_CLICK_HELPER = `
   };
 `;
 
-async function clickPointerTarget(contents, selectorExpr, { tabId = '', buttonName = 'left', doubleClick = false, useDomEvents = false, onInput } = {}) {
+async function clickPointerTarget(contents, selectorExpr, { tabId = '', buttonName = 'left', doubleClick = false, useDomEvents = false, initialPoint, onInput } = {}) {
   // Default AI pointer input uses CDP Input.dispatchMouseEvent so clicks work
   // without OS cursor movement, window focus, or frontmost activation.
   const useCdp = !useDomEvents && canUseCdpInput(contents);
   const buttonIndex = buttonName === 'right' ? 2 : buttonName === 'middle' ? 1 : 0;
   return withAgentInputFlag(contents, async () => {
     if (!useCdp) onInput?.('unknown');
-    const result = await executeActionScript(contents, `(() => {
-      ${FIND_REF_HELPER}
-      ${COMPUTE_TOP_POINT_HELPER}
-      ${useCdp ? '' : DISPATCH_SPEC_CLICK_HELPER}
-      let el = ${selectorExpr};
-      if (!el) return { code: 'browser_ref_stale', error: '元素引用已失效，请重新 browser_snapshot' };
-      if (el.tagName === 'IFRAME') return { error: '请使用原生无障碍快照中的框内控件编号点击' };
-      if (el.tagName === 'LABEL' && el.control) el = el.control;
-      if (el.closest('[inert]')) return { error: '目标处于不可交互区域（inert）' };
-      if (el.matches(':disabled') || el.closest('[aria-disabled="true"]')) return { error: '目标处于禁用状态' };
-      const point = computeTopViewportPoint(el);
-      ${useCdp ? '' : `if (point?.hittable) dispatchSpecClick(el, point.cx, point.cy, ${buttonIndex}, ${doubleClick});`}
-      return { point };
-    })()`);
-    if (!useCdp && result) onInput?.(!result.error && result.point?.hittable ? 'dispatched' : 'not_dispatched');
-    if (result?.error) throw browserActionError(result.code, result.error);
-    assertPointerTarget(result?.point);
+    const locate = async fixedPoint => {
+      const result = await executeActionScript(contents, `(() => {
+        ${FIND_REF_HELPER}
+        ${COMPUTE_TOP_POINT_HELPER}
+        ${useCdp ? '' : DISPATCH_SPEC_CLICK_HELPER}
+        let el = ${selectorExpr};
+        if (!el) return { code: 'browser_ref_stale', error: '元素引用已失效，请重新 browser_snapshot' };
+        if (el.tagName === 'IFRAME') return { error: '请使用原生无障碍快照中的框内控件编号点击' };
+        if (el.tagName === 'LABEL' && el.control) el = el.control;
+        if (el.closest('[inert]')) return { error: '目标处于不可交互区域（inert）' };
+        if (el.matches(':disabled') || el.closest('[aria-disabled="true"]')) return { error: '目标处于禁用状态' };
+        const point = computeTopViewportPoint(el, ${JSON.stringify(fixedPoint)});
+        ${useCdp ? '' : `if (point?.hittable) dispatchSpecClick(el, point.cx, point.cy, ${buttonIndex}, ${doubleClick});`}
+        return { point };
+      })()`);
+      if (!useCdp && result) onInput?.(!result.error && result.point?.hittable ? 'dispatched' : 'not_dispatched');
+      if (result?.error) throw browserActionError(result.code, result.error);
+      assertPointerTarget(result?.point);
+      return result.point;
+    };
+    const point = useCdp && initialPoint ? initialPoint : await locate();
     if (useCdp) {
-      await dispatchCdpMouseClick(contents, tabId || contents.id, result.point.topX, result.point.topY, {
+      await dispatchCdpMouseClick(contents, tabId || contents.id, point.topX, point.topY, {
         button: buttonName,
         doubleClick,
         onInput,
+        // Hover handlers may open a popup or replace the original node.
+        // Verify this exact pixel before pressing, never repeat a sent click.
+        beforePress: async () => {
+          await locate({ topX: point.topX, topY: point.topY });
+          if (tabId) assertNotPaused(tabId);
+        },
       });
-      await sleep(50);
     }
-    return result.point;
+    return point;
   });
 }
 
@@ -124,7 +133,6 @@ async function clickBrowserRef(tabId, ref, options = {}) {
         snapshot: alive ? await maybeSnapshot(entry, options.snapshot, { ...ACTION_SNAPSHOT_OPTIONS, mode: 'ax', tabId: id }) : null,
       };
     }
-    await flashHighlight(id, target, options.label || actionLabel, 'click');
     const probe = await traceBatchPhase(trace, 'probe', async () => {
       // The guest can commit a native option while probing. Until it replies,
       // a transport failure leaves the input state unknown.
@@ -143,7 +151,9 @@ async function clickBrowserRef(tabId, ref, options = {}) {
       if (el.matches(':disabled') || pointerTarget.closest('[aria-disabled="true"]')) {
         return { ok: false, error: '目标处于禁用状态' };
       }
-      pointerTarget.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      if (!computeTopViewportPoint(pointerTarget)?.hittable) {
+        pointerTarget.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      }
       // Actionability stability check (inspired by playwright-mcp): wait up to ~100ms
       // if an animated drawer/button is still moving before measuring click coordinates.
       let prev = pointerTarget.getBoundingClientRect();
@@ -175,8 +185,11 @@ async function clickBrowserRef(tabId, ref, options = {}) {
       return result;
     });
 
+    await flashHighlight(id, target, options.label || actionLabel, 'click', probe.point);
     const point = probe.handled ? probe.point : await clickPointerTarget(
       contents, `findPiRef(${JSON.stringify(target)})`, {
+        tabId: id,
+        initialPoint: probe.point,
         buttonName,
         doubleClick,
         // Native <select> opens a blocking NSMenu when clicked via sendInputEvent on macOS.
@@ -223,46 +236,45 @@ async function hoverBrowserRef(tabId, ref, options = {}) {
         snapshot: await maybeSnapshot(tab, options.snapshot, { ...ACTION_SNAPSHOT_OPTIONS, mode: 'ax', tabId: id }),
       };
     }
-    await flashHighlight(id, target, options.label || '悬停', 'move');
+    const useCdp = canUseCdpInput(guest);
     const { entry, contents, result } = await runInTab(id, `(() => {
       ${FIND_REF_HELPER}
+      ${COMPUTE_TOP_POINT_HELPER}
       let el = findPiRef(${JSON.stringify(target)});
       if (!el) return { ok: false, code: 'browser_ref_stale', error: '元素引用已失效，请重新 browser_snapshot' };
       if (el.tagName === 'LABEL' && el.control) el = el.control;
-      el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
-      const rect = el.getBoundingClientRect();
-      const cx = rect.left + Math.min(rect.width / 2, Math.max(4, rect.width - 4));
-      const cy = rect.top + Math.min(rect.height / 2, Math.max(4, rect.height - 4));
-      const opts = { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy };
-      el.dispatchEvent(new PointerEvent('pointerover', opts));
-      el.dispatchEvent(new PointerEvent('pointerenter', { ...opts, bubbles: false }));
-      el.dispatchEvent(new MouseEvent('mouseover', opts));
-      el.dispatchEvent(new MouseEvent('mouseenter', { ...opts, bubbles: false }));
-      el.dispatchEvent(new PointerEvent('pointermove', opts));
-      el.dispatchEvent(new MouseEvent('mousemove', opts));
+      let point = computeTopViewportPoint(el);
+      if (!point?.hittable) {
+        el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        point = computeTopViewportPoint(el);
+      }
+      if (point?.hittable && ${!useCdp}) {
+        const opts = { bubbles: true, cancelable: true, view: el.ownerDocument.defaultView, clientX: point.cx, clientY: point.cy };
+        for (const kind of ['over', 'enter', 'move']) {
+          el.dispatchEvent(new PointerEvent('pointer' + kind, opts));
+          el.dispatchEvent(new MouseEvent('mouse' + kind, opts));
+        }
+      }
       return {
-        ok: true,
+        ok: true, point,
         tag: el.tagName.toLowerCase(),
         name: String(el.getAttribute('aria-label') || el.innerText || el.value || '').trim().slice(0, 80),
-        x: Math.round(cx),
-        y: Math.round(cy),
       };
     })()`);
     if (!result?.ok) throw browserActionError(result?.code, result?.error || '悬停失败');
-    // Also send a CDP mouseMoved so CSS :hover selectors genuinely activate even while unfocused/parked.
-    try {
-      if (canUseCdpInput(contents)) {
-        await withAgentInputFlag(contents, () => dispatchCdpMouseMove(contents, id, result.x, result.y));
-      }
-    } catch {
-      // Fallback JS events already fired.
+    assertPointerTarget(result.point);
+    const { topX: x, topY: y } = result.point;
+    await flashHighlight(id, target, options.label || '悬停', 'move', result.point);
+    if (useCdp) {
+      assertNotPaused(id);
+      await withAgentInputFlag(contents, () => dispatchCdpMouseMove(contents, id, x, y));
     }
     return {
       ok: true,
       tabId: entry.id,
       url: entry.url,
       ref: target,
-      element: result,
+      element: { ok: true, tag: result.tag, name: result.name, x, y },
       snapshot: await maybeSnapshot(entry, options.snapshot),
     };
   }, { action: 'hover', label: `悬停 ${target}` });

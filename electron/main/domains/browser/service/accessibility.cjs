@@ -225,7 +225,7 @@ async function sessionViewport(cdp, session) {
     frameId, worldName: 'pi-studio-accessibility',
   });
   const { result } = await cdp.send(session, 'Runtime.evaluate', {
-    expression: '({ clientWidth: innerWidth, clientHeight: innerHeight })',
+    expression: '({ clientWidth: innerWidth, clientHeight: innerHeight, scrollX, scrollY })',
     contextId: executionContextId,
     returnByValue: true,
   });
@@ -445,8 +445,11 @@ function pointOnQuad(quad, u, v) {
   };
 }
 
-async function nodeForPoint(cdp, session, point) {
-  return cdp.send(session, 'DOM.getNodeForLocation', { x: Math.round(point.x), y: Math.round(point.y) }).catch(() => null);
+// Blink hit tests in document coordinates. Input.dispatchMouseEvent and
+// getContentQuads use the viewport of the session's root document.
+async function nodeForPoint(cdp, session, point, viewport) {
+  const { scrollX, scrollY } = viewport ?? await sessionViewport(cdp, session);
+  return cdp.send(session, 'DOM.getNodeForLocation', { x: Math.round(point.x + scrollX), y: Math.round(point.y + scrollY) }).catch(() => null);
 }
 
 async function routePoint(cdp, boundaries, point) {
@@ -505,9 +508,15 @@ async function openPointerTarget(cdp, frame, nodeId, selector, loadMore) {
   };
 }
 
-function* pointerCandidates(quads) {
-  for (const quad of quads) {
-    for (const [x, y] of pointerPositions) {
+function* pointerCandidates(quads, { clientWidth, clientHeight }) {
+  for (const original of quads) {
+    let quad = original;
+    // Clip rectangular controls; retain projective mapping for transformed quads.
+    if (quad[0] === quad[6] && quad[2] === quad[4] && quad[1] === quad[3] && quad[5] === quad[7]) {
+      quad = quad.map((value, i) => Math.max(0, Math.min(value, i % 2 ? clientHeight : clientWidth)));
+    }
+    const clipped = quad.some((value, i) => value !== original[i]);
+    for (const [x, y] of pointerPositions(quad[2] - quad[0], quad[5] - quad[1], clipped)) {
       const point = pointOnQuad(quad, x, y);
       if (point) yield point;
     }
@@ -540,13 +549,16 @@ async function dispatchFramePointer(cdp, state, frame, record, { hoverOnly, butt
     await cdp.send(parent.session, 'DOM.scrollIntoViewIfNeeded', { backendNodeId: owner.backendNodeId });
   }
   await cdp.send(frame.session, 'DOM.scrollIntoViewIfNeeded', { backendNodeId: record.nodeId });
-  const { quads } = await cdp.send(frame.session, 'DOM.getContentQuads', { backendNodeId: record.nodeId });
-  for (const point of pointerCandidates(quads)) {
-    const belongsToTarget = async () => {
-      const hit = await nodeForPoint(cdp, frame.session, point);
+  const [{ quads }, viewport] = await Promise.all([
+    cdp.send(frame.session, 'DOM.getContentQuads', { backendNodeId: record.nodeId }),
+    sessionViewport(cdp, frame.session),
+  ]);
+  for (const point of pointerCandidates(quads, viewport)) {
+    const belongsToTarget = async layout => {
+      const hit = await nodeForPoint(cdp, frame.session, point, layout);
       return hit?.frameId === frame.id && (await target.check(hit.backendNodeId))?.clickable;
     };
-    if (!await belongsToTarget()) continue;
+    if (!await belongsToTarget(viewport)) continue;
     const topPoint = await routePoint(cdp, await frameBoundaries(cdp, frame.session), point);
     if (!topPoint) continue;
     assertTrustedTarget();
