@@ -87,6 +87,8 @@ test('preferWorkbenchForKind and preference instructions cover all link classes'
     linkOpenBlockExternal: true,
   });
   assert.match(text, /browser_open/);
+  assert.match(text, /Do not switch to it on a timeout/);
+  assert.match(text, /browser_snapshot\(\{viewportOnly:true,interactiveOnly:true\}\)/);
   assert.match(text, /in-app preview/i);
 
   assert.equal(browserPreferenceInstructions({

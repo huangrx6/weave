@@ -198,9 +198,20 @@ test('raceWithAbort and withTimeout reject hung promises promptly without unhand
   );
 });
 
-test('captureBrowserScreenshot falls back to CDP when capturePage stalls and aborts immediately on AbortSignal', async () => {
+test('captureBrowserScreenshot falls back to CDP when capturePage stalls and aborts immediately on AbortSignal', async t => {
   const { captureBrowserScreenshot } = require('../../electron/main/domains/browser/service/snapshot.cjs');
+  const electron = require.resolve('electron');
+  const original = require.cache[electron];
+  const image = data => ({
+    isEmpty: () => false, getSize: () => ({ width: 810, height: 550 }), toJPEG: () => data,
+  });
+  require.cache[electron] = { loaded: true, exports: { nativeImage: { createFromBuffer: image } } };
+  t.after(() => {
+    if (original) require.cache[electron] = original;
+    else delete require.cache[electron];
+  });
   let cdpCalls = 0;
+  let clip;
   let attached = false;
   let pendingCapture;
   const stubContents = {
@@ -221,8 +232,12 @@ test('captureBrowserScreenshot falls back to CDP when capturePage stalls and abo
       isAttached: () => attached,
       attach: () => { attached = true; },
       detach: () => { attached = false; },
-      sendCommand: async (method) => {
+      sendCommand: async (method, params) => {
+        if (method === 'Page.getLayoutMetrics') {
+          return { cssVisualViewport: { pageX: 15, pageY: 310, clientWidth: 810, clientHeight: 550 } };
+        }
         if (method === 'Page.captureScreenshot') {
+          clip = params.clip;
           cdpCalls += 1;
           return pendingCapture ? pendingCapture() : { data: Buffer.from('fake-jpeg').toString('base64') };
         }
@@ -235,6 +250,8 @@ test('captureBrowserScreenshot falls back to CDP when capturePage stalls and abo
   const shot = await captureBrowserScreenshot(stubContents, { tabId: 'tab_hang', timeoutMs: 25 });
   assert.equal(cdpCalls, 1);
   assert.equal(shot.mimeType, 'image/jpeg');
+  assert.deepEqual(clip, { x: 15, y: 310, width: 810, height: 550, scale: 1 });
+  assert.deepEqual([shot.width, shot.height], [810, 550]);
   assert.equal(shot.data, Buffer.from('fake-jpeg').toString('base64'));
 
   // 2. AbortSignal cancels an in-flight hung screenshot immediately without waiting for timeout or fallback.
@@ -261,4 +278,31 @@ test('captureBrowserScreenshot falls back to CDP when capturePage stalls and abo
   );
   assert.equal(cdpCalls, 2);
   assert.equal(attached, false, 'aborting CDP capture releases the scoped debugger');
+
+  // A native frame that arrives after the fallback starts must still win.
+  let finish;
+  stubContents.capturePage = () => new Promise(resolve => { finish = resolve; });
+  pendingCapture = () => {
+    finish(image(Buffer.from('late-native')));
+    return new Promise(() => {});
+  };
+  const late = await captureBrowserScreenshot(stubContents, { timeoutMs: 25 });
+  assert.equal(Buffer.from(late.data, 'base64').toString(), 'late-native');
+  assert.equal(attached, false);
+  stubContents.capturePage = async () => ({ isEmpty: () => true });
+  pendingCapture = undefined;
+  await captureBrowserScreenshot(stubContents, { rect: { x: 12, y: 18, width: 40, height: 30 } });
+  assert.deepEqual(clip, { x: 27, y: 328, width: 40, height: 30, scale: 1 });
+
+  // Both paths share the original deadline. Neither may retain the debugger.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  stubContents.capturePage = () => new Promise(() => {});
+  pendingCapture = () => new Promise(() => {});
+  const stalled = captureBrowserScreenshot(stubContents, { tabId: 'both_stalled' });
+  t.mock.timers.tick(1000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(attached, true);
+  t.mock.timers.tick(9000);
+  await assert.rejects(stalled, { code: 'ETIMEDOUT', message: /browser_snapshot/ });
+  assert.equal(attached, false);
 });

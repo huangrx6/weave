@@ -30,6 +30,7 @@ test.after(() => {
 });
 
 const {
+  captureAgentPreview,
   installBrowserTabWatchers,
   getTabWebContents,
   listBrowserTabs,
@@ -183,5 +184,34 @@ test('Agent tab selection stays independent of the user, and overlapping calls r
     unregisterBrowserTab('workspace:user');
     unregisterBrowserTab('workspace:agent');
     fakeContents.delete(122);
+  }
+});
+
+test('preview releases background rendering after a stalled frame and can capture again', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const owner = 'thread:preview';
+  const stage = {};
+  const guest = {
+    id: 135, hostWebContents: stage, backgroundThrottling: true, isDestroyed: () => false,
+    capturePage: () => new Promise(() => {}),
+  };
+  registerBrowserTab({ id: 'preview', isAgentTab: true, ownerKey: owner, webContentsId: guest.id });
+  fakeContents.set(guest.id, guest);
+  try {
+    assert.equal(await captureAgentPreview('preview', 'thread:other', stage), null);
+    const stalled = captureAgentPreview('preview', owner, stage);
+    assert.equal(guest.backgroundThrottling, false);
+    t.mock.timers.tick(1000);
+    await assert.rejects(stalled, { code: 'ETIMEDOUT' });
+    assert.equal(guest.backgroundThrottling, true);
+    guest.capturePage = async () => ({
+      isEmpty: () => false,
+      resize: () => ({ toJPEG: () => Buffer.from('fresh') }),
+    });
+    assert.equal(await captureAgentPreview('preview', owner, stage), 'data:image/jpeg;base64,ZnJlc2g=');
+    assert.equal(guest.backgroundThrottling, true);
+  } finally {
+    unregisterBrowserTab('preview');
+    fakeContents.delete(guest.id);
   }
 });

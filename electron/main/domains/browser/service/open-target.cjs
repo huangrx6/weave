@@ -231,13 +231,14 @@ function browserPreferenceInstructions(preferences = getBrowserPreferences()) {
   const agentControl = preferences?.agentControlEnabled !== false;
   const lines = [
     'Link opening and browser automation follow Studio settings (Settings → Browser):',
-    `- http(s) web links → ${web === 'workbench' ? 'browser_open in the right-side workbench browser' : 'system browser (settings: system)'}`,
+    `- http(s) web links → ${web === 'workbench' ? 'browser_open in the workbench browser stage' : 'system browser (settings: system)'}`,
     `- local links (localhost, file://, any local path) → ${local === 'workbench' ? 'open inside Studio (browser for browsable pages; in-app preview for other files)' : 'system default app / system browser (settings: system)'}`,
   ];
   if (agentControl && (web === 'workbench' || local === 'workbench')) {
     lines.push(
-      'Prefer built-in Studio workbench browser_* tools as the primary browser; use external MCP browser tools only for capabilities unavailable in the workbench browser.',
-      'Act directly on returned [eN] DOM refs, batch multi-step UI flows with browser_batch/browser_type(fields), and reserve browser_screenshot for visual verification rather than reading text.',
+      'Keep workbench tasks in the same browser_* tab. Chrome DevTools MCP controls a different browser and cannot see that tab. Do not switch to it on a timeout, truncated output or a failed action. Use an external browser only when explicitly requested or required for a separate debugging capability.',
+      'Refresh stale or hidden [eN] refs with browser_snapshot({viewportOnly:true,interactiveOnly:true}). Reopen a closed dropdown before choosing another option. Check the current state before retrying a partial browser_batch.',
+      'Use browser_screenshot for visual checks. After a timeout read the same tab with browser_snapshot. On polling pages wait for visible content with browser_wait({textIncludes:...}) instead of networkIdle.',
     );
   } else {
     lines.push('MCP tools (including a configured Chrome DevTools MCP) remain separate from bash open; follow the Studio settings above.');

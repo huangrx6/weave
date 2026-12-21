@@ -49,6 +49,9 @@ const server = createServer((req, res) => {
       </span>
     </div>
     <div class="ant-select-item-option ant-select-item-option-selected">选中项</div>
+    <div role="listbox" onclick="this.setAttribute('aria-hidden','true')">
+      <button>切换模型</button><button onclick="document.body.dataset.wrong='yes'">收起后的选项</button>
+    </div>
     <script>document.body.dataset.picks='';document.body.dataset.partial=''</script>`);
 });
 let app, page;
@@ -78,14 +81,43 @@ try {
   }, {name, args});
   const preview = page.locator('.agent-browser-preview');
   const frame = preview.locator('img');
+  const live = preview.getByText('实时', { exact: true });
   const button = name => page.getByRole('button', { name, exact: true });
   const input = page.locator('.temporary-question');
   await input.click();
   const focus = await page.evaluateHandle(() => document.activeElement);
+  // Simulate a compositor that never answers the first preview request.
+  // Every subsequent frame must come from the real guest, without a panel mount.
+  await app.evaluate(({app}) => {
+    function stallFirstFrame(_event, guest) {
+      if (guest.getType() !== 'webview') return;
+      app.off('web-contents-created', stallFirstFrame);
+      const capture = guest.capturePage;
+      guest.capturePage = function (...args) {
+        if (!args[1]?.stayHidden) return capture.apply(this, args);
+        guest.capturePage = capture;
+        guest.qaInitialCaptureStalled = true;
+        return new Promise(() => {});
+      };
+    }
+    app.on('web-contents-created', stallFirstFrame);
+  });
   const {tab} = await tool('browser_open', {url});
   assert.equal(tab.isAgentTab, true);
   assert.equal((await state()).visible, false);
-  await frame.waitFor();
+  await frame.waitFor({timeout: 8000});
+  await live.waitFor();
+  assert.equal(await app.evaluate(({webContents}, id) => webContents.fromId(id).qaInitialCaptureStalled, tab.webContentsId), true);
+  assert.equal((await state()).agentStageStates[tab.id], 'parked');
+  const measure = async () => frame.evaluate(img => {
+    const box = img.parentElement.getBoundingClientRect();
+    return [img.naturalWidth, img.naturalHeight, box.width, box.height];
+  });
+  const initial = await measure();
+  const [width, height, boxWidth, boxHeight] = initial;
+  assert.ok(width > height && Math.abs(boxHeight - boxWidth * height / width) <= 1,
+    'Preview follows the guest ratio without stretching or cropping');
+  console.log('Recovered stalled first frame without opening the panel', initial);
   const before = await frame.getAttribute('src');
   assert.match(before, /^data:image\/jpeg;base64,/);
   const other = await tool('browser_open', { url: url + '/other' });
@@ -109,6 +141,15 @@ try {
   assert.equal(await page.evaluate(id => window.piApi.agentBrowserPreview('temporary:other', id), tab.id), null);
   const guest = script => app.evaluate(({ webContents }, { id, script }) =>
     webContents.fromId(id).executeJavaScript(script), { id: tab.webContentsId, script });
+  const menu = await tool('browser_snapshot', { interactiveOnly: true, maxChars: 1500 });
+  const option = name => Object.entries(menu.refs).find(([, item]) => item.name === name)[0];
+  const target = { role: 'button', name: '切换模型' };
+  await assert.rejects(tool('browser_click', { ref: option('切换模型'), target }), /target/);
+  const selected = await tool('browser_click', { target });
+  assert.equal(selected.completed, 1);
+  assert.doesNotMatch(selected.snapshot.outline, /收起后的选项/);
+  await assert.rejects(tool('browser_click', { ref: option('收起后的选项') }), /browser_snapshot/);
+  assert.equal(await guest('document.body.dataset.wrong'), undefined);
   for (const mode of ['ax', 'dom_lite']) {
     const { refs } = await tool('browser_snapshot', { mode });
     const find = name => Object.entries(refs).find(([, item]) => item.name === name)[0];
@@ -150,8 +191,24 @@ try {
   await tool('browser_tabs', { action: 'close', tabId: other.tab.id });
   await button('最小化预览').click();
   assert.equal(await frame.count(), 0);
+  // Force a stalled tool capture separately from the initial preview stall.
+  await app.evaluate(({webContents}, id) => {
+    const guest = webContents.fromId(id);
+    const capture = guest.capturePage;
+    guest.capturePage = function () {
+      guest.capturePage = capture;
+      guest.qaToolStalled = true;
+      return new Promise(() => {});
+    };
+  }, tab.webContentsId);
+  const recovered = await tool('browser_screenshot', { clean: true });
+  assert.equal(await app.evaluate(({webContents}, id) => webContents.fromId(id).qaToolStalled, tab.webContentsId), true);
+  assert.ok(recovered.width > 0 && recovered.height > 0);
+  assert.equal((await state()).agentStageStates[tab.id], 'parked');
+  console.log('Same-tab screenshot recovered with dimensions', recovered.width, recovered.height);
   await button('显示实时画面').click();
   await frame.waitFor();
+  await live.waitFor();
   await button('在右侧面板查看网页').click();
   const mounted = async () => page.waitForFunction(async id => (await window.piApi.toolWindowState()).agentStageStates[id] === 'slot', tab.id);
   await mounted();
@@ -159,6 +216,13 @@ try {
   await preview.waitFor({state:'hidden'});
   await hideToolPanel(page);
   await frame.waitFor();
+  await live.waitFor();
+  await page.waitForFunction(([w,h]) => {
+    const img = document.querySelector('.agent-browser-preview img');
+    return img?.naturalWidth === w && img.naturalHeight === h;
+  }, initial, {timeout:5000});
+  assert.deepEqual(await measure(), initial);
+  console.log('Returned to original preview dimensions', initial);
   await button('隐藏预览').click();
   await button('展开右侧面板').click();
   await mounted();

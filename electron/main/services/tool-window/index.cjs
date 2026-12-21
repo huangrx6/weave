@@ -32,6 +32,8 @@ let contentStageHidden = false;
 let contentStageHideRequested = false;
 let contentStageFreezeAck = null;
 const browserStages = new Map();
+// The parked page has its own desktop viewport, independent of panel geometry.
+const parkedStageBounds = { x: 0, y: 0, width: 960, height: 680 };
 const browserStageHosts = new WeakSet();
 const MAX_ACTIVE_AGENT_STAGES = 4;
 let hostMode = 'space';
@@ -649,6 +651,7 @@ function unmountContentStage() {
   if (!parent.isDestroyed?.() && !stage.contents.isDestroyed?.()) {
     try { parent.contentView.removeChildView(stage.view); } catch { /* already detached */ }
   }
+  if (!stage.contents.isDestroyed()) stage.view.setBounds(parkedStageBounds);
   if (wasHiding) toolContents()?.send('pi:tool-window-stage-freeze', null);
 }
 
@@ -762,7 +765,7 @@ function loadBrowserStage(group, tab) {
   evictIdleParkedStages(tab.id);
   const { view, url } = createToolView(true);
   view.setBackgroundColor('#00000000');
-  view.setBounds({ x: 0, y: 0, width: 960, height: 680 });
+  view.setBounds(parkedStageBounds);
   // WebContentsView clears its webContents property before the destroyed event.
   const stage = { group, tab, view, contents: view.webContents, main, mountState: 'parked', lastActiveAt: Date.now() };
   browserStages.set(tab.id, stage);

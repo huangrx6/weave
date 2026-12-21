@@ -6,7 +6,7 @@
  */
 const { getTabWebContents, resolveBrowserTab } = require('./tabs.cjs');
 const { assertBrowserCdpAllowed, isBrowserCdpEnabled } = require('./settings.cjs');
-const { withTimeout } = require('../../../core/abortable.cjs');
+const { raceWithAbort, withTimeout } = require('../../../core/abortable.cjs');
 
 const DEFAULT_CDP_TIMEOUT_MS = 15_000;
 
@@ -406,36 +406,27 @@ async function captureFullPageScreenshotCdp(contents, tabId, options = {}) {
  * Electron's `webContents.capturePage()` stalls on an occluded/background tab.
  */
 async function captureViewportScreenshotCdp(contents, tabId, options = {}) {
-  const quality = Math.min(90, Math.max(50, Number(options.quality) || 76));
-  const rect = options.rect;
-  const params = {
-    format: 'jpeg',
-    quality,
-    fromSurface: true,
-    ...(rect ? {
+  const { rect, signal } = options;
+  return withScopedCdp(contents, tabId, async dbg => {
+    const send = (method, params) => raceWithAbort(() => dbg.sendCommand(method, params), signal);
+    // Request an explicit document clip so Chromium can paint offscreen
+    // without mounting the guest or expanding the capture to the full page.
+    const { cssVisualViewport: viewport } = await send('Page.getLayoutMetrics');
+    const shot = await send('Page.captureScreenshot', {
+      format: 'jpeg', quality: 76, fromSurface: true, captureBeyondViewport: true,
       clip: {
-        x: Math.max(0, Math.round(Number(rect.x) || 0)),
-        y: Math.max(0, Math.round(Number(rect.y) || 0)),
-        width: Math.max(1, Math.round(Number(rect.width) || 1)),
-        height: Math.max(1, Math.round(Number(rect.height) || 1)),
+        x: viewport.pageX + (rect?.x ?? 0),
+        y: viewport.pageY + (rect?.y ?? 0),
+        width: rect?.width ?? viewport.clientWidth,
+        height: rect?.height ?? viewport.clientHeight,
         scale: 1,
       },
-    } : {}),
-  };
-  const shot = await withScopedCdp(contents, tabId, (dbg) => withTimeout(
-    dbg.sendCommand('Page.captureScreenshot', params),
-    10_000,
-    '页面截图超时，两个截图通道均未返回画面。请用 browser_snapshot 确认页面内容，或展开右侧面板后重试',
-    options.signal,
-  ));
-  if (!shot?.data) throw new Error('CDP 页面截图返回空数据');
-  return {
-    mimeType: 'image/jpeg',
-    data: shot.data,
-    width: rect ? Math.max(1, Math.round(rect.width)) : 0,
-    height: rect ? Math.max(1, Math.round(rect.height)) : 0,
-    fullPage: false,
-  };
+    });
+    if (!shot?.data) throw new Error('CDP 页面截图返回空数据');
+    const image = require('electron').nativeImage.createFromBuffer(Buffer.from(shot.data, 'base64'));
+    if (image.isEmpty()) throw new Error('无法解码浏览器截图');
+    return image;
+  });
 }
 
 /**

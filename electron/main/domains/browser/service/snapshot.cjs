@@ -11,6 +11,13 @@
  */
 
 const DEFAULT_MAX_CHARS = 12_000;
+// A closing menu may retain its bounding box until its exit animation ends.
+const CLOSED_POPUP = [
+  '[role="listbox"][aria-hidden="true"]', '[role="menu"][aria-hidden="true"]',
+  '[role="listbox"][data-state="closed"]', '[role="menu"][data-state="closed"]',
+  '.ant-select-dropdown-hidden', '.rc-select-dropdown-hidden',
+  '.ant-select-dropdown[class*="-leave-active"]', '.el-select__popper[class*="-leave-active"]',
+].join(',');
 const ACTION_SNAPSHOT_OPTIONS = Object.freeze({ maxChars: 3_600, viewportOnly: true });
 const MAX_NODES = 400;
 const SNAPSHOT_MODES = new Set(['dom_lite', 'a11y', 'ax', 'text']);
@@ -232,7 +239,7 @@ function snapshotNodeLimit(value) {
 }
 
 function buildTextSnapshotScript(options = {}) {
-  const maxChars = Math.min(40_000, Math.max(1_000, Number(options.maxChars) || DEFAULT_MAX_CHARS));
+  const maxChars = Math.min(40_000, Math.max(1, Number(options.maxChars) || DEFAULT_MAX_CHARS));
   const viewportOnly = options.viewportOnly === true;
   const selector = typeof options.selector === 'string' ? options.selector.trim().slice(0, 300) : '';
   return `(() => {
@@ -490,7 +497,7 @@ function buildSnapshotScript(options = {}) {
 
   function isHiddenSubtree(el) {
     try {
-      if (el.hidden) return true;
+      if (el.hidden || el.matches(${JSON.stringify(CLOSED_POPUP)})) return true;
       const tag = el.tagName.toLowerCase();
       if (tag === 'dialog' && !el.open) return true;
       const style = window.getComputedStyle(el);
@@ -937,7 +944,7 @@ function trimSnapshot(snapshot, maxChars = DEFAULT_MAX_CHARS) {
 
 async function captureBrowserSnapshot(contents, options = {}) {
   if (!contents || contents.isDestroyed()) throw new Error('浏览器标签尚未就绪');
-  const maxChars = Math.min(40_000, Math.max(2_000, Number(options.maxChars) || DEFAULT_MAX_CHARS));
+  const maxChars = Math.min(40_000, Math.max(1, Number(options.maxChars) || DEFAULT_MAX_CHARS));
   const mode = SNAPSHOT_MODES.has(String(options.mode || '').toLowerCase())
     ? String(options.mode).toLowerCase()
     : 'dom_lite';
@@ -994,7 +1001,7 @@ async function resolveBrowserActionTarget(contents, { target, ref, requireEnable
     ${elementRefRegistry}
     const target = ${JSON.stringify(target || null)};
     ${semanticTargetMatch}
-    const visible = (element) => element.getClientRects().length > 0 && element.checkVisibility({
+    const visible = (element) => !element.closest(${JSON.stringify(CLOSED_POPUP)}) && element.getClientRects().length > 0 && element.checkVisibility({
       opacityProperty: true, visibilityProperty: true,
     });
     function* elementsIn(root) {
@@ -1174,6 +1181,40 @@ async function captureBrowserScreenshot(contents, options = {}) {
   return withScreenshotFrameAccess(contents, () => captureApprovedScreenshot(contents, options));
 }
 
+// A parked guest can stop producing compositor frames. Give the normal
+// capture a head start, then keep both paths eligible under one deadline.
+async function captureViewport(contents, rect, options) {
+  const native = async () => {
+    const image = await contents.capturePage(rect, { stayHidden: true, stayAwake: true });
+    if (!image || image.isEmpty()) throw new Error('无法截取当前页面');
+    return image;
+  };
+  const primary = native();
+  const stop = new AbortController();
+  const signal = options.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
+  const fallback = async () => {
+    try {
+      return await withTimeout(primary, options.timeoutMs || 1000, '等待原生截图', signal);
+    } catch (error) {
+      if (signal.aborted || contents.isDestroyed() || !contents.debugger) throw error;
+      const { captureViewportScreenshotCdp } = require('./cdp.cjs');
+      return captureViewportScreenshotCdp(contents, options.tabId || contents.id, { rect, signal });
+    }
+  };
+  try {
+    return await withTimeout(
+      Promise.any([primary, fallback()]), CAPTURE_PAGE_TIMEOUT_MS,
+      '页面截图超时。请在同一标签页用 browser_snapshot({viewportOnly:true}) 核对页面，再按需截图。',
+      options.signal,
+    );
+  } catch (error) {
+    if (error instanceof AggregateError) throw error.errors.at(-1);
+    throw error;
+  } finally {
+    stop.abort();
+  }
+}
+
 async function captureApprovedScreenshot(contents, options) {
   if (options.fullPage === true && !options.rect) {
     const { captureFullPageScreenshotCdp } = require('./cdp.cjs');
@@ -1196,30 +1237,7 @@ async function captureApprovedScreenshot(contents, options) {
       height: Math.max(1, Math.round(options.rect.height)),
     }
     : undefined;
-  const captureTimeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : CAPTURE_PAGE_TIMEOUT_MS;
-  let image;
-  try {
-    image = await withTimeout(
-      contents.capturePage(rect, { stayHidden: true, stayAwake: true }),
-      captureTimeoutMs,
-      '页面截图超时，正在尝试备用截图通道',
-      options.signal,
-    );
-  } catch (error) {
-    if (error?.name === 'AbortError' || options.signal?.aborted) throw error;
-    // Electron's capturePage() can stall indefinitely when a background/occluded
-    // WebContents has no active compositor frame. Fall back to bounded CDP capture.
-    if (error?.code === 'ETIMEDOUT' && !contents.isDestroyed() && contents.debugger) {
-      const { captureViewportScreenshotCdp } = require('./cdp.cjs');
-      return captureViewportScreenshotCdp(contents, options.tabId || contents.id, {
-        rect,
-        quality: 76,
-        signal: options.signal,
-      });
-    }
-    throw error;
-  }
-  if (!image || image.isEmpty()) throw new Error('无法截取当前页面');
+  const image = await captureViewport(contents, rect, options);
   let working = image;
   // Cap Retina 2x captures to logical 1x desktop edge (<=1440px) so vision turns stay fast and crisp.
   const initialSize = working.getSize();
@@ -1257,6 +1275,7 @@ async function captureApprovedScreenshot(contents, options) {
 
 module.exports = {
   ACTION_SNAPSHOT_OPTIONS,
+  CLOSED_POPUP,
   allocateBrowserRef,
   DEFAULT_MAX_CHARS,
   MAX_NODES,

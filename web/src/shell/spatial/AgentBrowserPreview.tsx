@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { ToolWindowState } from '../../types/tool-window';
 
-export function AgentBrowserPreview({ id, ownerKey }: { id: string; ownerKey: string }) {
+export function AgentBrowserPreview({ id, ownerKey, onReadyChange }: {
+  id: string;
+  ownerKey: string;
+  onReadyChange: (ready: boolean) => void;
+}) {
   const [frame, setFrame] = useState('');
   useEffect(() => {
     let stopped = false;
@@ -14,9 +18,13 @@ export function AgentBrowserPreview({ id, ownerKey }: { id: string; ownerKey: st
       if (!stopped) timer = window.setTimeout(capture, 350);
     };
     void capture();
-    return () => { stopped = true; window.clearTimeout(timer); };
-  }, [id, ownerKey]);
-  return frame ? <img src={frame} alt="" draggable={false} /> : <span>正在读取画面…</span>;
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      onReadyChange(false);
+    };
+  }, [id, ownerKey, onReadyChange]);
+  return frame ? <img src={frame} alt="" draggable={false} onLoad={() => onReadyChange(true)} /> : <span>正在读取画面…</span>;
 }
 
 export function browserStage(ownerKey: string, state: ToolWindowState | null) {

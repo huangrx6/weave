@@ -175,13 +175,17 @@ test('activating an agent tab mounts its stage over the panel content slot and u
   const { manual, agent, stage } = await openPanelWithAgent(workbench);
   assert.equal(workbench.windows.length, 0, 'a background open never creates a window');
   assert.ok(!mountedChildren(workbench).includes(stage));
+  const initialBounds = { ...stage.bounds };
 
   await workbench.command({ kind: 'activate', id: agent });
   assert.equal(workbench.windows.length, 0, 'activation must not open a separate window');
   assert.equal(mountedChildren(workbench).at(-1), stage, 'the stage is mounted above the panel renderer');
   assert.equal(workbench.group().active, agent);
+  workbench.stageAnchor({ x: 0, y: 40, width: 420, height: 790 });
+  assert.notDeepEqual(stage.bounds, initialBounds);
 
   await workbench.command({ kind: 'activate', id: manual });
+  assert.deepEqual(stage.bounds, initialBounds, 'returning to preview restores the original viewport');
   assert.ok(!mountedChildren(workbench).includes(stage), 'leaving the agent tab unmounts the stage');
   assert.equal(stage.loads, 1, 'the guest renderer stays alive in the background');
 

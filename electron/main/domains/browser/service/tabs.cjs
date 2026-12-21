@@ -6,6 +6,7 @@
  */
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { webContents } = require('electron');
+const { withTimeout } = require('../../../core/abortable.cjs');
 const { clearLocalHtmlRoot, isManagedBrowserSession } = require('./session.cjs');
 const { attachWebContentsTelemetry } = require('./telemetry.cjs');
 const { clearTabOutline } = require('./snapshot.cjs');
@@ -146,12 +147,20 @@ function resolveBrowserTab(id) {
 async function captureAgentPreview(tabId, ownerKey, stageContents) {
   const tab = getBrowserTab(tabId);
   if (!tab?.isAgentTab || tab.ownerKey !== ownerKey) return null;
-  const guest = getTabWebContents(tab);
-  if (!guest || guest.hostWebContents !== stageContents) return null;
-  const frame = await guest.capturePage(undefined, { stayHidden: true, stayAwake: true });
-  if (frame.isEmpty() || guest.isDestroyed() || getBrowserTab(tabId)?.webContentsId !== guest.id) return null;
-  const thumb = frame.resize({ width: 512 });
-  return 'data:image/jpeg;base64,' + thumb.toJPEG(76).toString('base64');
+  // Preview IPC runs outside a tool call. Share its rendering lease so the
+  // parked guest can paint even while the agent is between actions.
+  return withBrowserOwner({ key: ownerKey }, async () => {
+    const guest = getTabWebContents(tab);
+    if (!guest || guest.hostWebContents !== stageContents) return null;
+    // A stalled compositor must not hold the preview's single capture slot.
+    const frame = await withTimeout(
+      guest.capturePage(undefined, { stayHidden: true, stayAwake: true }),
+      1000, '浏览器预览帧未就绪',
+    );
+    if (frame.isEmpty() || guest.isDestroyed() || getBrowserTab(tabId)?.webContentsId !== guest.id) return null;
+    const thumb = frame.resize({ width: 512 });
+    return 'data:image/jpeg;base64,' + thumb.toJPEG(76).toString('base64');
+  });
 }
 
 function getTabWebContents(entry) {

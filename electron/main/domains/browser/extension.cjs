@@ -274,7 +274,7 @@ function createBrowserTools(durable, { temporary = false } = {}) {
       interactiveOnly: Type.Optional(Type.Boolean({ description: 'Only include interactive controls and top headings (ultra-compact, inspired by snapshot -i)' })),
       viewportOnly: Type.Optional(Type.Boolean({ description: 'Only include elements currently visible in the viewport (recommended after scrolling long pages)' })),
       selector: Type.Optional(Type.String({ description: 'Optional CSS selector to scope the snapshot (e.g. main, article, table, form)' })),
-      maxChars: Type.Optional(Type.Number({ minimum: 2000, maximum: 40000, description: 'Soft size budget for the snapshot output' })),
+      maxChars: Type.Optional(Type.Number({ minimum: 1, maximum: 40000, description: 'Soft size budget for the snapshot output. For compact reads use viewportOnly and interactiveOnly.' })),
       includeIframes: Type.Optional(Type.Boolean({ description: 'Include iframe outlines (default true). Cross-origin content is available in ax mode with explicit read permission for the iframe origin.' })),
     }),
     replay: 'safe',
@@ -506,11 +506,23 @@ function createBrowserTools(durable, { temporary = false } = {}) {
     },
   });
 
+  const browserTarget = Type.Object({
+    role: Type.String({ description: 'Element role, for example button, textbox, or link' }),
+    name: Type.String({ description: 'Exact element name, ignoring surrounding and repeated whitespace' }),
+    within: Type.Optional(Type.Object({
+      role: Type.Optional(Type.String({ description: 'Ancestor role, for example row or dialog' })),
+      name: Type.Optional(Type.String({ description: 'Exact ancestor name' })),
+      textIncludes: Type.Optional(Type.String({ description: 'Text in the ancestor, for example an order number' })),
+      selector: Type.Optional(Type.String({ description: 'Ancestor CSS selector' })),
+    }, { description: 'Use one or more conditions to identify the containing row, section, or dialog.' })),
+  }, { description: 'Semantic target instead of ref. Waits up to 3000 ms by default for a unique, visible target and for it to be enabled for input actions.' });
+
   const browserClick = defineTool({
     name: 'browser_click',
-    description: 'Click an element by ref (left/right/middle or double click). AX refs inside a cross-origin iframe require read and act permission for the iframe origin. Re-snapshot after navigation and dismiss any covering UI before retrying.',
+    description: 'Click by ref or a unique visible target={role,name,within?}. Supply exactly one. Supports left/right/middle or double click. AX refs inside a cross-origin iframe require read and act permission for the iframe origin. Re-snapshot after navigation and dismiss any covering UI before retrying.',
     parameters: Type.Object({
-      ref: Type.String({ description: 'Element ref from browser_snapshot (e.g. e12)' }),
+      ref: Type.Optional(Type.String({ description: 'Element ref from browser_snapshot (e.g. e12)' })),
+      target: Type.Optional(browserTarget),
       tabId: Type.Optional(Type.String()),
       button: Type.Optional(Type.String({ description: 'left (default) | right | middle' })),
       doubleClick: Type.Optional(Type.Boolean({ description: 'Double-click the target element' })),
@@ -518,6 +530,14 @@ function createBrowserTools(durable, { temporary = false } = {}) {
     }),
     async execute(args) {
       ensureAgentBrowser();
+      if (args.target) {
+        const { target, ref, button, doubleClick } = args;
+        const result = await executeBrowserBatch(args.tabId, [
+          { action: 'click', target, ref, button, doubleClick },
+        ], { snapshot: args.snapshot });
+        return actionTextResult(`已点击 ${target.name}`, result);
+      }
+      if (!args.ref) throw new Error('请提供 browser_snapshot 中的 ref 或包含 role 和 name 的 target');
       const result = await clickBrowserRef(args.tabId, args.ref, {
         button: args.button,
         doubleClick: args.doubleClick,
@@ -785,16 +805,7 @@ function createBrowserTools(durable, { temporary = false } = {}) {
       steps: Type.Array(Type.Object({
         action: Type.String({ description: 'click | hover | type | select | press | scroll | wait | viewport' }),
         ref: Type.Optional(Type.String()),
-        target: Type.Optional(Type.Object({
-          role: Type.String({ description: 'Element role, for example button, textbox, or link' }),
-          name: Type.String({ description: 'Exact element name, ignoring surrounding and repeated whitespace' }),
-          within: Type.Optional(Type.Object({
-            role: Type.Optional(Type.String({ description: 'Ancestor role, for example row or dialog' })),
-            name: Type.Optional(Type.String({ description: 'Exact ancestor name' })),
-            textIncludes: Type.Optional(Type.String({ description: 'Text in the ancestor, for example an order number' })),
-            selector: Type.Optional(Type.String({ description: 'Ancestor CSS selector' })),
-          }, { description: 'Use one or more conditions to identify the containing row, section, or dialog.' })),
-        }, { description: 'Semantic target instead of ref. Waits up to 3000 ms by default for a unique, visible target and for it to be enabled for input actions.' })),
+        target: Type.Optional(browserTarget),
         waitFor: Type.Optional(Type.Object(batchCondition, { description: 'Conditions that must all hold before acting. With a target or ref, timeoutMs alone waits for the target to be ready.' })),
         expect: Type.Optional(Type.Object(batchCondition, { description: 'Conditions that must all become true after the action. A condition already satisfied before the action is rejected. Default timeout: 5000 ms.' })),
         text: Type.Optional(Type.String()),

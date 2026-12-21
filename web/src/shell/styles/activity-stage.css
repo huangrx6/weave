@@ -91,9 +91,11 @@
   max-height: 100%;
   object-fit: contain;
 }
+/* Reserve the placeholder size until the first frame, then follow the guest viewport. */
+.agent-browser-frame:has(> img) { aspect-ratio: auto; }
+.agent-browser-frame > img { width: 100%; height: auto; min-height: 0; }
 .activity-stage-window { position: relative; display: grid; min-width: 0; max-height: 100%; }
 .activity-stage-window img { min-height: 0; }
-.activity-stage-frame > img:only-child { width: 100%; height: 100%; }
 .activity-stage-popup { min-width: 0; }
 .activity-stage-cursor {
   position: absolute;

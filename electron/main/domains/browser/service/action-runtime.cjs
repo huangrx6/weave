@@ -11,6 +11,7 @@ const { getBrowserPreferences } = require('./settings.cjs');
 const { assertSiteActionAllowed } = require('./site-policy.cjs');
 const {
   ACTION_SNAPSHOT_OPTIONS,
+  CLOSED_POPUP,
   captureBrowserSnapshot,
   computeTabOutlineDelta,
   executeBrowserRefScript,
@@ -195,6 +196,7 @@ const COMMIT_NATIVE_SELECT_HELPER = `
 
 const COMPUTE_TOP_POINT_HELPER = `
   const computeTopViewportPoint = (el) => {
+    if (el.closest(${JSON.stringify(CLOSED_POPUP)})) return null;
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     let topX = rect.left;
@@ -269,7 +271,8 @@ function browserActionError(code, message) {
 }
 
 function assertPointerTarget(point) {
-  if (!point?.inViewport) throw browserActionError('browser_target_not_visible', '目标元素不可见或不在视口内');
+  if (!point?.inViewport) throw browserActionError('browser_target_not_visible',
+    '目标元素不可见或不在视口内。请在当前标签页调用 browser_snapshot({viewportOnly:true,interactiveOnly:true})，若下拉菜单已收起，请先重新展开并使用新编号。');
   if (!point.hittable) {
     const blocker = point.blocker ? `（${point.blocker}）` : '';
     throw browserActionError('browser_target_blocked', `目标元素被遮挡或无法接收点击${blocker}，请先处理遮挡，再试一次`);

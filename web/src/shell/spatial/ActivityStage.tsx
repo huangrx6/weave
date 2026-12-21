@@ -53,6 +53,7 @@ function StageView({ ownerKey, browser, desktop }: {
   desktop: ReturnType<typeof useDesktopPreview>;
 }) {
   const [selected, select] = useState<'desktop' | 'browser'>('browser');
+  const [webReady, setWebReady] = useState(false);
   const [hiddenWeb, hideWeb] = useState(false);
   const [hiddenApp, hideApp] = useState<string>();
   const [compact, setCompact] = useState(false);
@@ -89,9 +90,9 @@ function StageView({ ownerKey, browser, desktop }: {
       name: grant?.name || '浏览器',
       title: grant && grant.name + ' · 仅限 ' + grant.origin,
       status: status.state,
-      activity: status.state === 'needs_you' ? '需要你处理' : status.state === 'paused' ? '已接管' : '实时',
+      activity: status.state === 'needs_you' ? '需要你处理' : status.state === 'paused' ? '已接管' : webReady || compact ? '实时' : '连接中',
       label: status.needsYou || page.customTitle || page.title || '网页',
-      frame: <AgentBrowserPreview key={page.id} id={page.id} ownerKey={ownerKey} />,
+      frame: <AgentBrowserPreview key={page.id} id={page.id} ownerKey={ownerKey} onReadyChange={setWebReady} />,
       hide: () => hideWeb(true),
     };
   } else if (app) {
