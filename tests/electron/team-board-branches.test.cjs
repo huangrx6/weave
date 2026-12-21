@@ -5,9 +5,13 @@ const { fixture, nativeBoard } = require('./helpers/team-board-runtime.cjs');
 
 test('native board branching forks the selected settled answer and keeps the old path intact', { timeout: 20000 }, async t => {
   const { cwd, db, models, team, chat, context, harness, providerId, modelId } = await nativeBoard(t);
+  const { conversationOwner, threadBinding } = require('../../electron/main/core/conversation-owner.cjs');
+  const issuingAnswers = [];
   const requests = [];
   const fetch = async (url, init) => {
     const { messages } = await new Request(url, init).json();
+    const session = db.listConversations().find(row => threadBinding(row.id)?.answerEventId);
+    issuingAnswers.push(session && threadBinding(session.id).answerEventId);
     requests.push(JSON.stringify(messages));
     const content = ['ANSWER_A', 'SIBLING_B', 'ANSWER_C', 'DESCENDANT_D', 'SIBLING_E'][requests.length - 1];
     const chunk = { choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] };
@@ -73,6 +77,9 @@ test('native board branching forks the selected settled answer and keeps the old
   assert.deepEqual(drawing().scene, sample);
   team.saveTeamSettings({ boardModelRef: 'local' });
   const original = team.getThread(id).durableConversationId;
+  assert.equal(issuingAnswers[0], a.answerEventId);
+  assert.equal(threadBinding(original).answerEventId, undefined);
+  assert.equal(conversationOwner(db.getConversation(original).id).key, 'thread:' + id);
   team.sendThreadMessage(id, { content: 'QUESTION_B' });
   const b = await reply();
   assert.equal(team.getThreadEvent(b.answerEventId).payload.parentAnswerEventId, a.answerEventId);
@@ -94,6 +101,9 @@ test('native board branching forks the selected settled answer and keeps the old
   const fork = team.getThread(id).durableConversationId;
   assert.notEqual(fork, original);
   assert.equal(db.getConversation(fork).archived, true);
+  assert.equal(issuingAnswers[2], c.answerEventId);
+  assert.equal(conversationOwner(fork).key, 'thread:' + id);
+  assert.equal(conversationOwner(original), undefined);
   assert.match(requests[2], /ANSWER_A/);
   assert.match(requests[2], /角度弧线/);
   assert.doesNotMatch(requests[2], /SIBLING_B|QUESTION_B/);

@@ -1346,6 +1346,7 @@ declare global {
         focus?: boolean;
       }): Promise<{ ok: boolean; released?: boolean; appName?: string; bundleId?: string; error?: string; code?: string }>;
       onDesktopControlPreview(listener: (event: {
+        ownerKey?: string;
         sessionId: string;
         appName: string;
         bundleId: string;

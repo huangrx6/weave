@@ -77,7 +77,7 @@ function toolContents() {
 }
 
 function browserStageFor(contents) {
-  return [...browserStages.values()].find(stage => stage.view.webContents === contents);
+  return [...browserStages.values()].find(stage => stage.contents === contents);
 }
 
 function isBrowserToolContents(contents) {
@@ -85,7 +85,7 @@ function isBrowserToolContents(contents) {
 }
 
 function browserToolContents() {
-  return [toolContents(), ...[...independent.keys()].filter(isBrowserToolContents), ...[...browserStages.values()].map(stage => stage.view.webContents)]
+  return [toolContents(), ...[...independent.keys()].filter(isBrowserToolContents), ...[...browserStages.values()].map(stage => stage.contents)]
     .filter(contents => contents && !contents.isDestroyed());
 }
 
@@ -198,7 +198,7 @@ function publish() {
     main.webContents.send('pi:tool-window-host-state', snapshot);
   }
   for (const stage of browserStages.values()) {
-    if (!stage.view.webContents.isDestroyed()) stage.view.webContents.send('pi:tool-window-state-changed', browserStageState(stage));
+    if (!stage.contents.isDestroyed()) stage.contents.send('pi:tool-window-state-changed', browserStageState(stage));
   }
 }
 
@@ -646,7 +646,7 @@ function unmountContentStage() {
   contentStageHidden = false;
   contentStageHideRequested = false;
   stage.mountState = stageMountState(stage);
-  if (!parent.isDestroyed?.() && !stage.view.webContents.isDestroyed?.()) {
+  if (!parent.isDestroyed?.() && !stage.contents.isDestroyed?.()) {
     try { parent.contentView.removeChildView(stage.view); } catch { /* already detached */ }
   }
   if (wasHiding) toolContents()?.send('pi:tool-window-stage-freeze', null);
@@ -682,7 +682,7 @@ async function setContentStageHidden(hidden) {
   const { stage, parent } = contentStage;
   if (hidden) {
     // An undrawn or blank guest yields an empty image; fall back to hiding without a freeze frame.
-    const snapshot = await stage.view.webContents.capturePage().then(image => image.isEmpty() ? null : image.toDataURL()).catch(() => null);
+    const snapshot = await stage.contents.capturePage().then(image => image.isEmpty() ? null : image.toDataURL()).catch(() => null);
     if (!contentStageHideRequested || !contentStage || contentStage.stage !== stage || contentStage.parent !== parent) {
       return;
     }
@@ -698,12 +698,12 @@ async function setContentStageHidden(hidden) {
       }
     }
     contentStageHidden = true;
-    if (!parent.isDestroyed?.() && !stage.view.webContents.isDestroyed?.()) {
+    if (!parent.isDestroyed?.() && !stage.contents.isDestroyed?.()) {
       try { parent.contentView.removeChildView(stage.view); } catch { /* already detached */ }
     }
   } else {
     contentStageHidden = false;
-    if (!parent.isDestroyed?.() && !stage.view.webContents.isDestroyed?.()) {
+    if (!parent.isDestroyed?.() && !stage.contents.isDestroyed?.()) {
       parent.contentView.addChildView(stage.view);
       fitContentStage();
     }
@@ -763,7 +763,8 @@ function loadBrowserStage(group, tab) {
   const { view, url } = createToolView(true);
   view.setBackgroundColor('#00000000');
   view.setBounds({ x: 0, y: 0, width: 960, height: 680 });
-  const stage = { group, tab, view, main, mountState: 'parked', lastActiveAt: Date.now() };
+  // WebContentsView clears its webContents property before the destroyed event.
+  const stage = { group, tab, view, contents: view.webContents, main, mountState: 'parked', lastActiveAt: Date.now() };
   browserStages.set(tab.id, stage);
   const close = () => closeBrowserStage(tab.id);
   attachToolShortcuts(view.webContents);
@@ -786,7 +787,7 @@ function closeBrowserStage(tabId) {
   if (!stage) return;
   browserStages.delete(tabId);
   if (contentStage?.stage === stage) unmountContentStage();
-  if (!stage.view.webContents.isDestroyed()) stage.view.webContents.close();
+  if (!stage.contents.isDestroyed()) stage.contents.close();
 }
 
 async function browserStageCommand(stage, key, value) {
@@ -1031,8 +1032,8 @@ async function dispatchBrowserCommand(command) {
     await stage.loading;
   }
   if (stage) stage.lastActiveAt = Date.now();
-  const targetContents = stage?.view.webContents && !stage.view.webContents.isDestroyed?.()
-    ? stage.view.webContents
+  const targetContents = stage && !stage.contents.isDestroyed()
+    ? stage.contents
     : toolContents();
   targetContents?.send('pi:browser-command', command);
 }
@@ -1052,7 +1053,7 @@ function assertToolTab(event, id, kind) {
   }
   const match = findToolTab(id);
   if (!match || match.tab.kind !== kind) throw new Error('工具标签已关闭');
-  assertSender(event, match.tab.agentOwnerKey ? browserStages.get(id)?.view.webContents : toolContents());
+  assertSender(event, match.tab.agentOwnerKey ? browserStages.get(id)?.contents : toolContents());
   const { agentOwnerKey } = match.tab;
   const owner = agentOwnerKey ? agentContext(match.tab) : match.group.context;
   if (kind !== 'browser') return { ...owner, isAgentTab: false };
@@ -1328,7 +1329,7 @@ function registerToolWindowIpc() {
     stage.lastFrame = Date.now();
     stage.capturing = true;
     try {
-      const frame = await require('../../domains/browser/index.cjs').captureAgentPreview(id, ownerKey, stage.view.webContents);
+      const frame = await require('../../domains/browser/index.cjs').captureAgentPreview(id, ownerKey, stage.contents);
       return allowed() ? frame : null;
     } catch {
       return null; // navigating or closing
@@ -1581,7 +1582,7 @@ function registerToolWindowIpc() {
     }
     const stage = browserStageFor(event.sender);
     if (stage) {
-      assertSender(event, stage.view.webContents);
+      assertSender(event, stage.contents);
       return browserStageCommand(stage, key, next);
     }
     assertSender(event, toolContents());
@@ -1594,7 +1595,7 @@ function registerToolWindowIpc() {
       return own.snapshot();
     }
     const stage = browserStageFor(event.sender);
-    assertSender(event, stage?.view.webContents || toolContents());
+    assertSender(event, stage?.contents || toolContents());
     return stage ? browserStageState(stage) : state();
   });
   ipcMain.handle('pi:tool-window-external', (event, url) => {
@@ -1603,7 +1604,7 @@ function registerToolWindowIpc() {
       assertSender(event, own.view.webContents);
       return shell.openExternal(normalizeExternalHttpUrl(url));
     }
-    assertSender(event, browserStageFor(event.sender)?.view.webContents || toolContents());
+    assertSender(event, browserStageFor(event.sender)?.contents || toolContents());
     return shell.openExternal(normalizeExternalHttpUrl(url));
   });
 }

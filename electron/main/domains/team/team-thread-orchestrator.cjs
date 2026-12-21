@@ -1168,10 +1168,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
         userImages,
         signal: controller.signal,
         onTeamChange: emitTeamChange,
-        onSteerReady: (steer, sessionId) => {
-          entry.steer = steer;
-          entry.sessionId = sessionId;
-        },
+        onSteerReady: steer => { entry.steer = steer; },
         onPermissionRequest: async (permReq) => {
           const acp = typeof permReq?.onAllowAllTurn === 'function';
           const options = Array.isArray(permReq?.options) ? permReq.options : [];
@@ -1793,15 +1790,6 @@ function approveThreadPlan(threadId, eventId, { nodesOverride = null, autoAdvanc
     event: updatedEvent,
     threads: createdThreads.map((item) => getThread(item.thread.id)),
   };
-}
-
-// Bind a question to its issuing branch using only host execution context.
-function activeTeamAnswer(sessionId) {
-  for (const [threadId, runs] of activeExecutions) {
-    for (const entry of runs.values()) {
-      if (entry.sessionId === sessionId) return { threadId, answerEventId: entry.answerEventId };
-    }
-  }
 }
 
 function postThreadEscalation(threadId, { question, options = [] } = {}, answerEventId) {
@@ -2442,7 +2430,6 @@ module.exports = {
   inspectRaceGroup,
   onTeamStateChanged,
   postThreadEscalation,
-  activeTeamAnswer,
   proposeThreadPlan,
   pumpThreadQueue,
   pauseInterruptedTeamRuns,

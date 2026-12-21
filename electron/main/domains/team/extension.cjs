@@ -1,7 +1,7 @@
 'use strict';
 
 const { toolSchema: Type } = require('../tools/index.cjs');
-const { getStudioDatabase } = require('../../core/studio-db.cjs');
+const { threadBinding } = require('../../core/conversation-owner.cjs');
 const { getTeamBot, listTeamBots } = require('./team-store.cjs');
 const {
   appendThreadEvent,
@@ -17,22 +17,13 @@ const {
 const {
   emitTeamChange,
   postThreadEscalation,
-  activeTeamAnswer,
   proposeThreadPlan,
 } = require('./team-thread-orchestrator.cjs');
 const { listReviewAnnotations, saveReviewAnnotation } = require('./review-annotations.cjs');
 
 function resolveTeamContext(conversationId) {
-  const studio = getStudioDatabase();
-  const conv = studio.getConversation(String(conversationId));
-  const candidates = [String(conversationId), conv?.publicId].filter(Boolean);
-  for (const candidate of candidates) {
-    const active = activeTeamAnswer(candidate);
-    if (active) return { thread: getThread(active.threadId), answerEventId: active.answerEventId };
-    const row = studio.db.prepare('SELECT id FROM weave_team_threads WHERE durable_conversation_id = ?').get(candidate);
-    if (row?.id) return { thread: getThread(row.id) };
-  }
-  return null;
+  const binding = threadBinding(conversationId);
+  return binding ? { thread: getThread(binding.id), answerEventId: binding.answerEventId } : null;
 }
 
 function resolveThreadForConversation(conversationId) {

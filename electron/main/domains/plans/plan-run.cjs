@@ -100,7 +100,7 @@ async function executePlanRun(run, { signal, bindSession, storageRoot } = {}) {
     if (run.session_id) throw new Error('本次运行的会话已被删除');
     await createConversation(
       { cwd: workdir, title: run.name, ...(run.model_ref ? { modelRef: run.model_ref } : {}) },
-      { scheduledRunId: sessionId },
+      { managedSessionId: sessionId },
     );
     row = studio.getConversation(sessionId);
   }

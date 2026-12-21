@@ -1,0 +1,121 @@
+.activity-stage {
+  --stage-top: 16px;
+  --window-nav-button: 26px;
+  position: absolute;
+  z-index: 7;
+  inset: var(--stage-top) 16px auto auto;
+  display: flex;
+  flex-direction: column;
+  width: min(312px, calc(100% - 32px));
+  max-height: calc(100% - var(--stage-top) - 16px);
+  padding: 0 7px;
+  overflow: hidden;
+  background: var(--dialog-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  box-shadow: 0 3px 8px var(--shadow-color), 0 12px 32px var(--popover-shadow-main);
+  color: var(--text);
+}
+.spatial-workspace:has(.board-panel:not([hidden]) .board-toolbar) > .activity-stage { --stage-top: 68px; }
+.activity-stage[data-expanded] { width: min(760px, calc(100% - 32px)); }
+.activity-stage[data-compact] { width: fit-content; max-width: calc(100% - 32px); }
+.activity-stage :is(header, footer), .activity-stage-controls, .activity-stage-state, .activity-stage footer button {
+  display: flex;
+  align-items: center;
+}
+.activity-stage header {
+  min-height: 40px;
+  gap: 10px;
+  padding-left: 6px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.activity-stage header:active { cursor: grabbing; }
+.activity-stage header > svg { flex: none; color: var(--control-accent); }
+.activity-stage :is(strong, footer span) {
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.activity-stage strong { font: var(--font-item); }
+.activity-stage-state {
+  flex: none;
+  gap: 5px;
+  color: var(--muted);
+  font: var(--font-description);
+  white-space: nowrap;
+}
+.activity-stage-state::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-round);
+  background: var(--success);
+}
+.activity-stage[data-attention] .activity-stage-state { color: var(--warning); }
+.activity-stage[data-status="error"] .activity-stage-state { color: var(--error); }
+.activity-stage:is([data-attention], [data-status="paused"], [data-status="idle"]) .activity-stage-state::before {
+  background: currentColor;
+}
+.activity-stage-controls { margin-left: auto; gap: 1px; }
+.activity-stage-frame {
+  display: flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  min-height: 0;
+  padding: 0;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  cursor: zoom-in;
+  color: var(--muted);
+  font: var(--font-label);
+}
+.activity-stage[data-expanded] .activity-stage-frame { cursor: zoom-out; }
+.activity-stage-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.activity-stage-frame:hover::after { box-shadow: inset 0 0 0 1px var(--accent-border); }
+.activity-stage-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.activity-stage-window { position: relative; display: grid; min-width: 0; max-height: 100%; }
+.activity-stage-window img { min-height: 0; }
+.activity-stage-frame > img:only-child { width: 100%; height: 100%; }
+.activity-stage-popup { min-width: 0; }
+.activity-stage-cursor {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  stroke: var(--dialog-surface);
+  fill: var(--control-accent);
+  pointer-events: none;
+}
+.activity-stage footer {
+  min-height: 34px;
+  gap: 12px;
+  padding: 0 6px;
+  color: var(--muted);
+  font: var(--font-label);
+}
+.activity-stage footer button {
+  margin-left: auto;
+  flex: none;
+  gap: 3px;
+  color: var(--control-accent);
+  font: var(--font-label);
+  cursor: pointer;
+}
+.activity-stage footer button:hover { text-decoration: underline; }

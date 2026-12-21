@@ -111,6 +111,8 @@ function emitDesktopPreview(payload = {}) {
     const resolvedSessionId = resolvePublicSessionId(payload.sessionId, payload.db);
     win.webContents.send('pi:desktop-control-preview', {
       sessionId: resolvedSessionId,
+      // The execution session still scopes app access. Only route its preview by UI owner.
+      ownerKey: require('../../../core/conversation-owner.cjs').conversationOwner(resolvedSessionId, false)?.key,
       ...(payload.runId ? { runId: String(payload.runId) } : {}),
       appName: String(payload.appName || ''),
       bundleId: String(payload.bundleId || ''),

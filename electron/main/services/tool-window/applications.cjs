@@ -44,7 +44,8 @@ function barState() {
   })) };
 }
 function publishBar() {
-  if (bar && !bar.webContents.isDestroyed()) bar.webContents.send('pi:application-tabs', barState());
+  const contents = bar?.webContents;
+  if (contents && !contents.isDestroyed()) contents.send('pi:application-tabs', barState());
 }
 function publish() {
   publishBar();
@@ -77,7 +78,7 @@ function dispose(s) {
   if (!sessions.delete(s.key)) return;
   detach(s);
   leaveWindow(s);
-  if (!s.view.webContents.isDestroyed()) s.view.webContents.close();
+  if (!s.contents.isDestroyed()) s.contents.close();
   publish();
 }
 
@@ -103,19 +104,20 @@ function create(item, key, itemId, url) {
     open: (id, url) => launch(id, 'window', { newTab: true, url }),
     close: () => dispose(s), hide: () => hideWindow(floating),
   }));
-  const view = s.view;
+  // Electron clears view.webContents before delivering destroyed. Keep the original handle.
+  s.contents = s.view.webContents;
   sessions.set(key, s);
-  if (item.view) installRendererSecurity(view.webContents, page);
-  view.webContents.on('page-title-updated', event => event.preventDefault());
-  view.webContents.on('before-input-event', (event, input) => {
+  if (item.view) installRendererSecurity(s.contents, page);
+  s.contents.on('page-title-updated', event => event.preventDefault());
+  s.contents.on('before-input-event', (event, input) => {
     const main = getWindow();
     if (s.mode !== 'tab' || !main || s.parent !== main || !isWorkbenchToggle(input)) return;
     event.preventDefault();
     if (!input.isAutoRepeat) main.webContents.send('pi:tool-window-action', { kind: 'toggle-workbench' });
   });
-  view.webContents.once('destroyed', () => dispose(s));
-  view.webContents.once('render-process-gone', () => dispose(s));
-  if (item.view) view.webContents.loadURL(page).catch(() => dispose(s));
+  s.contents.once('destroyed', () => dispose(s));
+  s.contents.once('render-process-gone', () => dispose(s));
+  if (item.view) s.contents.loadURL(page).catch(() => dispose(s));
   return s;
 }
 
@@ -180,7 +182,7 @@ function show(s, focus = true) {
     if (floating.isMinimized()) floating.restore();
     floating.show();
     floating.focus();
-    s.view.webContents.focus();
+    s.contents.focus();
   }
   s.refresh?.();
   publish();
@@ -230,7 +232,7 @@ function setOverlay(next) {
   overlay = next;
   layout();
   if (next) bar.webContents.focus();
-  else if (floating.isFocused()) active?.view.webContents.focus();
+  else if (floating.isFocused()) active?.contents.focus();
   publishBar();
 }
 
@@ -291,7 +293,7 @@ function registerApplicationIpc() {
     return state();
   });
   ipcMain.handle('pi:application-view', (event, action, text) => {
-    const s = [...sessions.values()].find(entry => entry.view.webContents === event.sender);
+    const s = [...sessions.values()].find(entry => entry.contents === event.sender);
     if (!s || event.senderFrame !== event.sender.mainFrame) throw new Error('应用视图已关闭');
     if (action === 'read') {
       const view = { ...s.item.view };
@@ -318,7 +320,7 @@ async function confirmApplicationQuit() {
 function closeApplications() {
   if (floating) {
     saveWindowBounds();
-    bar.webContents.close();
+    bar.webContents?.close();
     floating.destroy();
     floating = bar = active = undefined;
   }

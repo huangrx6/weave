@@ -92,6 +92,7 @@ function createToolWindow({ zoom = 1, captureEmpty = false } = {}) {
     toggle: () => invoke(host.webContents, 'toggle'),
     finishHide: id => invoke(service.toolContents(), 'finish-hide', id),
     hide: () => invoke(host.webContents, 'hide'),
+    hostState: () => invoke(host.webContents, 'host-state'),
     state: () => structuredClone(invoke(service.toolContents(), 'state')),
     group: () => {
       const { groups, key } = invoke(service.toolContents(), 'state');
@@ -264,6 +265,39 @@ test('parking an AI browser group preserves the live guest for this conversation
   assert.ok(mountedChildren(workbench).includes(stage));
   assert.equal(stage.loads, 1);
   assert.equal(workbench.windows.length, 0);
+});
+
+test('thread pages start on the stage and only mount in the panel on explicit expansion', async t => {
+  isolateToolDatabase(t);
+  const workbench = createToolWindow();
+  const current = { key: 'thread:shown', title: 'Shown' };
+  workbench.setSettings({ scopeMode: 'global' });
+  workbench.setOwner(current);
+  await workbench.openAgent({ key: 'thread:other', title: 'Other' });
+  assert.equal(mountedChildren(workbench).length, 0);
+  const first = await workbench.openAgent(current);
+  assert.equal(workbench.hostState().visible, false);
+  assert.equal(workbench.hostState().agentStageStates[first], 'parked');
+  await workbench.open({ kind: 'browser', tabId: first });
+  assert.equal(workbench.state().visible, true);
+  assert.equal(workbench.group().active, first);
+  assert.equal(workbench.state().agentStageStates[first], 'slot');
+  const manual = await workbench.open({ kind: 'browser', url: 'https://example.test/manual' });
+  await workbench.openAgent(current);
+  assert.equal(workbench.group().active, manual);
+});
+
+test('a browser stage can be destroyed after Electron clears the view handle', async t => {
+  isolateToolDatabase(t);
+  const workbench = createToolWindow();
+  const { agent, stage } = await openPanelWithAgent(workbench);
+  await workbench.command({ kind: 'activate', id: agent });
+  const contents = stage.webContents;
+  stage.webContents = undefined;
+  contents.isDestroyed = () => true;
+  contents.emit('destroyed');
+  assert.equal(contents.closed, undefined);
+  assert.equal(workbench.state().agentStageStates[agent], undefined);
 });
 
 test('closing the agent tab destroys its stage', async t => {
@@ -533,6 +567,57 @@ test('tool shortcuts reuse only a live local terminal in this project and can fo
   const restored = createToolWindow();
   restored.setOwner(beta);
   assert.notEqual(await restored.open({ kind: 'terminal', reuse: true }), local);
+});
+
+test('browser tabs belong to the thread only while its hidden execution conversation is bound', t => {
+  isolateToolDatabase(t);
+  const { browserConversationOwner } = require('../../electron/main/services/tool-window/index.cjs');
+  const db = getStudioDatabase();
+  const workspace = '/demo';
+  db.upsertWorkspace({ cwd: workspace });
+  const execution = { workspace, kind: 'conversation', archived: true, registerWorkspace: false };
+  db.insertConversation({ ...execution, id: '41', publicId: 'team-task-alpha' });
+  db.insertConversation({ ...execution, id: '42', publicId: 'team-task-alpha-branch-new' });
+  db.insertConversation({ ...execution, id: '43', publicId: 'archived-chat' });
+  db.db.exec(`
+    INSERT INTO weave_team_threads(id,workspace,seq_no,title,description,display_state,internal_substate,kind,created_at,updated_at,durable_conversation_id)
+      VALUES('alpha','/demo',1,'Alpha','','running','working','standalone',1,1,'team-task-alpha');
+  `);
+  const expected = { key: 'thread:alpha', title: 'Alpha', cwd: workspace, sessionId: 'thread:alpha' };
+  const noOwner = /无法确定浏览器标签所属的会话/;
+  assert.deepEqual(browserConversationOwner(41, false), expected);
+  assert.deepEqual(browserConversationOwner('team-task-alpha', false), expected);
+  assert.throws(() => browserConversationOwner(43, false), noOwner);
+  db.db.prepare('UPDATE weave_team_threads SET durable_conversation_id = ? WHERE id = ?').run('team-task-alpha-branch-new', 'alpha');
+  assert.throws(() => browserConversationOwner(41, false), noOwner);
+  assert.deepEqual(browserConversationOwner(42, false), expected);
+  db.db.prepare('DELETE FROM weave_team_threads WHERE id = ?').run('alpha');
+  assert.throws(() => browserConversationOwner(42, false), noOwner);
+});
+
+test('parallel submissions resolve to the issuing thread while the resume target changes', t => {
+  isolateToolDatabase(t);
+  const { bindThreadExecution, threadBinding, conversationOwner } = require('../../electron/main/core/conversation-owner.cjs');
+  const db = getStudioDatabase();
+  db.upsertWorkspace({ cwd: '/parallel' });
+  for (const id of ['51', '52']) {
+    db.insertConversation({ id, publicId: 'branch-' + id, workspace: '/parallel', kind: 'conversation', archived: true });
+  }
+  db.db.exec(`
+    INSERT INTO weave_team_threads(id,workspace,seq_no,title,description,display_state,internal_substate,kind,created_at,updated_at,durable_conversation_id)
+      VALUES('parallel','/parallel',1,'Parallel','','running','working','standalone',1,1,'branch-52');
+  `);
+  const releaseA = bindThreadExecution('branch-51', 'parallel', 'answer-A');
+  const releaseB = bindThreadExecution('branch-52', 'parallel', 'answer-B');
+  assert.equal(threadBinding(51).answerEventId, 'answer-A');
+  assert.equal(threadBinding('branch-52').answerEventId, 'answer-B');
+  assert.equal(conversationOwner(51).key, 'thread:parallel');
+  releaseA();
+  assert.equal(conversationOwner(51), undefined);
+  assert.equal(threadBinding(52).answerEventId, 'answer-B');
+  releaseB();
+  assert.equal(threadBinding(52).answerEventId, undefined);
+  assert.equal(conversationOwner(52).key, 'thread:parallel');
 });
 
 test('thread layouts and tool reveals resolve colliding Durable IDs in the invoking store', async t => {

@@ -427,7 +427,7 @@ function validateWorkspace(cwd) {
   return path.resolve(cwd);
 }
 
-async function createConversation({ cwd, title = '新会话', goal = '', adoptDraftTools = false, modelRef = '' } = {}, { scheduledRunId } = {}) {
+async function createConversation({ cwd, title = '新会话', goal = '', adoptDraftTools = false, modelRef = '' } = {}, { managedSessionId } = {}) {
   const workspace = validateWorkspace(cwd);
   const cleanGoal = String(goal || '').trim();
   const runtime = await getDurableRuntime();
@@ -480,7 +480,7 @@ async function createConversation({ cwd, title = '新会话', goal = '', adoptDr
   const row = db.transaction(() => {
     const row = db.insertConversation({
       id: String(conversation.id),
-      ...(scheduledRunId ? { publicId: scheduledRunId, archived: true, registerWorkspace: false } : {}),
+      ...(managedSessionId ? { publicId: managedSessionId, archived: true, registerWorkspace: false } : {}),
       workspace,
       kind: 'conversation',
       title: String(title || '新会话').trim() || '新会话',

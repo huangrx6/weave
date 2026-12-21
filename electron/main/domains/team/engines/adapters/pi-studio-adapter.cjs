@@ -1,6 +1,7 @@
 'use strict';
 
 const { getStudioDatabase } = require('../../../../core/studio-db.cjs');
+const { bindThreadExecution } = require('../../../../core/conversation-owner.cjs');
 const { createStreamUpdates } = require('../../team-stream-updates.cjs');
 const { executionThinking } = require('../../../subagents/index.cjs');
 const { updateThread } = require('../../team-thread-store.cjs');
@@ -130,7 +131,7 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
         title: isEphemeral ? `[协作] ${task.title}` : `[团队 #${task.seqNo}] ${task.title}`,
         ...(modelRef ? { modelRef } : {}),
       },
-      { scheduledRunId: sessionPublicId },
+      { managedSessionId: sessionPublicId },
     );
     row = studio.getConversation(sessionPublicId);
   }
@@ -145,17 +146,8 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
     await configureConversation({ id: sessionPublicId, modelRef: targetModelRef, thinkingLevel: requestedReasoning });
   }
 
-  if (!isEphemeral && task.id) {
-    try {
-      if (task.conversationId !== sessionPublicId) {
-        updateThread(task.id, {
-          durableConversationId: sessionPublicId,
-          engineSessionId: sessionPublicId,
-        });
-      }
-    } catch {
-      // Best-effort: synthetic/ephemeral tasks may not correspond to a persisted thread.
-    }
+  if (!isEphemeral && task.conversationId !== sessionPublicId) {
+    updateThread(task.id, { durableConversationId: sessionPublicId, engineSessionId: sessionPublicId });
   }
 
   const conversation = await harness.conversation(Number(row.id), context);
@@ -308,6 +300,7 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
     set.add(botSessionEntry);
   }
 
+  const unbind = isEphemeral ? undefined : bindThreadExecution(sessionPublicId, task.id, run.id);
   try {
     const previous = await storage.submissionByRequest(conversation.id, run.id, context);
     if (!previous || !['done', 'unanswered'].includes(previous.status)) signal.throwIfAborted();
@@ -340,7 +333,7 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
           return null;
         }));
         return admission;
-      }, sessionPublicId);
+      });
       try {
         settled = await submission.wait(waiting);
         // An input admitted after a tool-free generation can have a distinct
@@ -444,6 +437,7 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
       ],
     };
   } finally {
+    unbind?.();
     if (botSessionEntry && bot?.id) {
       const set = activeBotSessions.get(bot.id);
       if (set) {

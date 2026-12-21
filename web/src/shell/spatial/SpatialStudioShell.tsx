@@ -37,7 +37,7 @@ import { cancelStudioPageTransition, changeStudioPage } from '../../shared/lib/s
 import { invalidateSubagentProfiles } from '../../features/subagents/useSubagentProfiles';
 import { BoardViews, SpatialHeader, SpatialHeaderSlotsProvider } from './SpatialHeader';
 import { ProjectNavigation, StudioSidebar } from './StudioSidebar';
-import { AgentBrowserPreview } from './AgentBrowserPreview';
+import { ActivityStage } from './ActivityStage';
 import { RightWorkbench } from './RightWorkbench';
 import type { ExtensionSummaryContext } from '../../features/extensions/ExtensionSummaries';
 import type { ExtensionPlacement } from '../../shared/lib/preferences';
@@ -1117,7 +1117,7 @@ export function SpatialStudioShell({
             </Suspense>}
           </div>
           {children}
-          {toolsAllowed && <AgentBrowserPreview key={toolKey} ownerKey={toolKey} state={toolHostState} />}
+          <ActivityStage ownerKey={inChat ? toolKey : undefined} state={toolsAllowed ? toolHostState : null} />
         </div>
         <PanelOutlet source={sourceTitle} railOpen={Boolean(sidebar) && !sidebarCollapsed}>
           <RightWorkbench apps={apps} inChat={inChat} toolsAllowed={toolsAllowed} ownerKey={toolKey}
