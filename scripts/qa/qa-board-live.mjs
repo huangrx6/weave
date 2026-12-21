@@ -168,10 +168,10 @@ try {
   const note = surface.locator('.answer-notice').last();
   await note.waitFor();
   await page.waitForTimeout(700);
-  await shot('notes');
   const narrow = await table.boundingBox();
   const box = await note.boundingBox();
   const nib = await pen.boundingBox();
+  await shot('notes');
   console.log({ wide, narrow, box, nib });
   assert.ok(narrow.width < wide.width * .8 && narrow.x + narrow.width < box.x);
   assert.ok(nib && nib.x > box.x && nib.x < box.x + box.width && nib.y + 33 >= box.y && nib.y + 33 <= box.y + box.height);
@@ -248,7 +248,7 @@ try {
   });
   await reloadSketch('legacy');
   assert.equal(await status.count(), 0);
-  await restored.getByText('草图未定稿', { exact: true }).waitFor();
+  await restored.getByText('草稿（未定稿）', { exact: true }).waitFor();
   assert.equal(await restored.locator('.sketch-story').count(), 0);
   await restored.getByText(/画板未定稿 · 以下为主模型原文/).waitFor();
   await restored.getByRole('button', { name: '重新生成图解' }).click();
@@ -256,11 +256,11 @@ try {
   await reloadSketch('final');
   assert.equal(await status.count(), 0);
   await restored.getByText('已定稿', { exact: true }).waitFor();
-  await restored.locator('.sketch-conclusion').getByText('按范围接入').waitFor();
+  await restored.locator('.board-conclusion-card').getByText('按范围接入').waitFor();
   await restored.locator('.sketch-full[open] .sketch-answer').waitFor();
-  await restored.getByText('回答详情').click();
+  await restored.getByText('回答原文', { exact: true }).click();
   assert.equal(await restored.locator('.sketch-answer').isVisible(), false);
-  await restored.getByText('回答详情').click();
+  await restored.getByText('回答原文', { exact: true }).click();
   await restored.locator('.sketch-answer').waitFor();
   await page.locator('.turn-card .turn-heading').last().click();
   const dialog = page.locator('.board-detail-modal');
@@ -268,10 +268,11 @@ try {
   await dialog.locator('.board-detail-close').click();
   await reloadSketch('partial');
   await restored.locator('.sketch-story').getByText('保留两条路径').waitFor();
-  await restored.getByText(/画板定稿达到输出上限 · 以下为主模型原文/).waitFor();
+  await restored.getByText(/画板定稿达到输出上限/).waitFor();
   await restored.locator('.sketch-finish:visible').waitFor();
   assert.equal(await restored.locator('.sketch-data tbody tr:first-child td:first-child').textContent(), 'B');
-  assert.equal(await restored.locator('del').textContent(), '3');
+  assert.equal(await restored.locator('.sketch-data .sketch-revised').getAttribute('title'), '原值：3');
+  assert.equal(await restored.locator('.sketch-data del').count(), 0);
   assert.equal(await restored.locator('.sketch-finish[data-animate]').count(), 0);
   const geometry = await restored.evaluate(async el => {
     document.documentElement.dataset.theme = 'dark';
@@ -334,6 +335,7 @@ try {
   await latest.getByText('续跑结果', { exact: true }).waitFor();
   await latest.getByRole('button', { name: '查看文件 preview.md' }).waitFor();
   await latest.getByRole('button', { name: '查看文件 after.ts' }).waitFor();
+  await latest.locator('.board-version-btn').getByText('执行记录 · 2 次').click();
   const history = latest.locator('.reading-previous');
   await history.getByText(/第 1 次执行 · 已中断 · 查看当时的画板/).click();
   await history.getByText('云端路径', { exact: true }).waitFor();

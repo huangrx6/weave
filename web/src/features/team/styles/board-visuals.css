@@ -206,19 +206,24 @@
 }
 .answer-flow-head h4 {
   display: flex;
-  align-items: center;
-  gap: 7px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+  gap: 10px;
   margin: 0;
   font: var(--font-subtitle);
   font-weight: var(--weight-semibold);
   color: var(--text);
 }
 .answer-flow-head h4 svg {
+  align-self: flex-start;
+  margin-top: 3px;
   color: var(--answer-accent);
   flex: none;
 }
 .answer-flow-tools {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 8px;
 }
@@ -229,6 +234,8 @@
 }
 .answer-flow-dir-btn {
   display: inline-flex;
+  flex: none;
+  white-space: nowrap;
   align-items: center;
   gap: 5px;
   height: 26px;
@@ -245,6 +252,77 @@
   color: var(--text);
   border-color: var(--board-border-strong);
   background: var(--surface-hover);
+}
+.answer-flow-node[data-linked] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.answer-flow-edge[data-edge-status="pending"] path {
+  stroke-dasharray: 6 4;
+}
+.answer-flow[data-precision="true"] .answer-flow-node {
+  border: 1px solid var(--board-border-strong);
+}
+.answer-flow-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding-top: 6px;
+  border-top: 1px solid var(--divider);
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+.answer-flow-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  & i {
+    display: inline-block;
+    width: 18px;
+    border-top: 2px solid var(--text-2);
+  }
+  & i.is-dashed {
+    border-top-style: dashed;
+  }
+}
+.answer-flow-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.answer-flow-list-item button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px 12px;
+  & > :not(.answer-flow-list-index) { grid-column: 2; overflow-wrap: anywhere; }
+  padding: 9px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--board-border);
+  background: var(--board-surface-subtle);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.answer-flow-list-item[data-selected] button,
+.answer-flow-list-item[data-linked] button {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.answer-flow-list-index {
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.answer-flow-list-role,
+.answer-flow-list-deps {
+  font-size: var(--text-caption);
+  color: var(--text-2);
 }
 .answer-flow-canvas {
   width: 100%;

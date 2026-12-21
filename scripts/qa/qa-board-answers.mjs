@@ -59,6 +59,31 @@ try {
       title: '笔记搜索复审', nodes: [], notes: [], finalized: true,
       conclusion: { text: '两项回归通过，多设备冲突待验证。', quote: '同名笔记和离线编辑回归测试通过。多设备冲突待验证。' },
     } });
+  add('review', 31, '分区复审');
+  const facts = [
+    ['同步检查', '离线编辑在恢复连接后保留原来的编辑时间。', 'passed'],
+    ['多设备同时编辑同一条笔记时的冲突处理与回归复测', '两台设备同时保存时，较早的内容覆盖了新版本。', 'failed'],
+    ['历史索引', '升级后旧笔记的索引需要单独验证。', 'pending'],
+    ['搜索排序', '标题完全匹配的笔记已优先展示。', 'passed'],
+    ['低速网络恢复后重新同步', '需要在设备上复测。', 'pending'],
+  ];
+  const conclusion = '搜索排序已修好，两台设备同时保存时仍可能丢失新内容。';
+  const points = facts.map(([heading, text, status], index) => ({
+    id: 'p' + (index + 1), kind: index === 4 ? 'next' : 'check', heading, text, status, source: index + 2, quote: text,
+  }));
+  turn('review', 1, '检查离线同步与搜索排序', [conclusion, ...points.map(p => p.text)].join('\n\n'), 0, {
+    steps, boardDirected: true, readingVersion: 2,
+    boardSketch: {
+      layout: 'report', title: '搜索复审', nodes: [], notes: [], finalized: true, points,
+      conclusion: { text: conclusion, quote: conclusion, source: 1 },
+      evidenceRows: points.slice(0, 3).map((p, i) => ({
+        id: p.id, scenario: p.heading, status: p.status, source: p.source,
+        detail: [p.text, '两台设备同时保存，连续 3 次复现。', '尚未导入升级前的索引样本。'][i],
+      })),
+      flow: { nodes: ['本地编辑', '保存新版本', '更新索引'].map((label, i) => ({ id: 's' + i, label, quote: points[i].text, source: i + 2 })),
+        edges: [{ from: 's0', to: 's1', label: '' }, { from: 's1', to: 's2', label: '' }] },
+    },
+  });
   add('flow', 4, '检索流程');
   turn('flow', 1, '从输入关键词到返回结果会经过哪些步骤？',
     '```openui\nroot = Card([hdr, flow])\nhdr = CardHeader("检索流程")\nflow = Steps([StepsItem("提取关键词", "按空格分隔输入。"), StepsItem("匹配笔记", "查找标题和正文。"), StepsItem("按时间排序", "同分时优先显示最近编辑的笔记。")])\n```', 0);
@@ -127,6 +152,40 @@ try {
       els.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className));
     assert.deepEqual(bad, []);
   };
+  for (const theme of ['dark', 'light']) {
+    await open('分区复审', theme);
+    const card = page.locator('.turn-card');
+    const report = card.locator('.board-sketch');
+    await report.locator('.report-point').first().waitFor();
+    assert.equal(await report.locator('[data-zone]').count(), 6);
+    assert.equal(await report.locator('.report-point').first().getAttribute('data-status'), 'failed');
+    await card.screenshot({ path: path.join(out, theme + '-review.png'), scale: 'css', animations: 'disabled' });
+    await card.locator('.turn-heading').click();
+    const modal = page.locator('.board-detail-modal .board-sketch');
+    await modal.locator('.board-todo-item').waitFor();
+    await modal.screenshot({ path: path.join(out, theme + '-zones.png'), scale: 'css', animations: 'disabled' });
+    for (const width of [760, 472, 340]) {
+      await modal.evaluate((el, w) => { el.style.width = w + 'px'; }, width);
+      const overflow = await modal.locator('.board-zone,summary,.board-status-pill,.board-point-actions').evaluateAll(els =>
+        els.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => [el.className, el.scrollWidth, el.clientWidth]));
+      assert.deepEqual(overflow, []);
+    }
+    await modal.screenshot({ path: path.join(out, theme + '-narrow.png'), scale: 'css', animations: 'disabled' });
+    const first = modal.locator('.report-point').first();
+    await first.locator('summary').click();
+    await first.locator('.board-cite-jump').click();
+    const passage = modal.locator('[data-passage-id="3"]');
+    await passage.waitFor();
+    await page.waitForFunction(() => {
+      const rect = document.querySelector('.wb-viewport [data-passage-id="3"]').getBoundingClientRect();
+      const area = document.querySelector('.wb-viewport').getBoundingClientRect();
+      return rect.top >= area.top && rect.bottom <= area.bottom;
+    });
+    await page.locator('.wb-viewport').screenshot({ path: path.join(out, theme + '-source.png'), scale: 'css' });
+    await modal.getByText('阅读完整回答').click();
+    assert.equal(await modal.locator('.board-passages-index').count(), 0);
+    await page.locator('.board-detail-close').click();
+  }
   await open('能力分类', 'dark');
   const node = page.locator('.turn-card[data-node-id=tabs1]');
   await node.getByRole('tab', { name: '文档与知识' }).click();
@@ -200,7 +259,7 @@ try {
   await toggle.click();
   await progress.locator('.progress-task-list li[data-state=running]').waitFor();
   assert.equal(await progress.locator('.progress-task-list li[data-state=idle]').count(), 1);
-  assert.equal(await progress.locator('.progress-failures li').count(), 1);
+  assert.equal(await progress.locator('.progress-log li[data-state=failed]').count(), 1);
   assert.match(await progress.locator('.progress-buckets strong[title*=失败]').getAttribute('title'), /1 次失败/);
   assert.doesNotMatch(await progress.innerText(), /pnpm/);
   await shot('calls');
@@ -239,7 +298,7 @@ try {
   });
   await draw(6, 12, { kind: 'thinking', text: 'PRIVATE_REASONING' });
   await activity.getByText('正在分析').waitFor();
-  await activity.getByText('正在编排').waitFor();
+  await activity.getByText('画板编排中').waitFor();
   assert.doesNotMatch(await page.locator('.turn-card').innerText(), /PRIVATE_REASONING/);
   assert.equal(await scroll.locator('.progress-diagram, .notebook-status').count(), 0);
   const atEnd = () => page.waitForFunction(() => {
@@ -267,9 +326,42 @@ try {
   const captureProgress = name => page.locator('.turn-card').screenshot({
     path: path.join(out, name + '.png'), scale: 'css', animations: 'disabled',
   });
+  await page.mouse.move(0, 0);
   await captureProgress('progress-scrolled');
+  const log = activity.locator('.progress-log');
+  assert.equal(await log.locator('li[data-state=running]').count(), 0);
+  assert.equal(await log.locator('li').count(), 4);
+  assert.equal(await log.locator('li').first().locator('code').innerText(), 'notes.ts');
+  assert.match(await activity.locator('.progress-buckets').innerText(), /改动 1 个文件/);
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+    await activity.screenshot({ path: path.join(out, 'execution-' + theme + '.png'), scale: 'css', animations: 'disabled' });
+  }
+  await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
+  const turnContent = page.locator('.turn-card .turn-content');
+  await turnContent.evaluate(el => el.style.width = '390px');
+  await activity.screenshot({ path: path.join(out, 'execution-narrow.png'), scale: 'css', animations: 'disabled' });
+  const singleLine = rows => rows.every(row => row.scrollWidth <= row.clientWidth + 1 && row.clientHeight === 30);
+  assert.ok(await activity.locator('.progress-task-list li').evaluateAll(singleLine));
+  assert.ok(await activity.locator('.progress-task-list li[data-state=running]').evaluate(row =>
+    row.getBoundingClientRect().bottom <= row.parentElement.getBoundingClientRect().bottom + 1));
+  await activity.getByRole('button', { name: '操作记录' }).click();
+  await log.waitFor();
+  assert.ok(await log.locator('li').evaluateAll(singleLine));
+  await page.mouse.move(0, 0);
+  await activity.screenshot({ path: path.join(out, 'execution-narrow-log.png'), scale: 'css', animations: 'disabled' });
+  await activity.getByRole('button', { name: /任务进度/ }).click();
+  assert.equal(await log.isVisible(), false);
+  const filter = activity.locator('.progress-filter');
+  await filter.click();
+  assert.equal(await log.locator('li').count(), 1);
+  assert.equal(await log.locator('code').innerText(), 'notes.ts');
+  await filter.click();
+  assert.equal(await log.locator('li').count(), 4);
+  assert.equal(await scroll.evaluate(el => el.scrollTop), 30);
   await page.keyboard.press('Escape');
   await activity.locator('.progress-drawer').waitFor({ state: 'detached' });
+  await turnContent.evaluate(el => el.style.removeProperty('width'));
   const overflow = await activity.evaluate(el => {
     const content = el.closest('.turn-content');
     content.style.width = '390px';
@@ -284,7 +376,7 @@ try {
   await captureProgress('progress-latest');
   await page.locator('.turn-card .turn-heading').click();
   const dock = detail.locator('.turn-activity');
-  await dock.getByText('正在编排').waitFor();
+  await dock.getByText('画板编排中').waitFor();
   assert.equal(await detail.locator('.wb-viewport .progress-diagram, .wb-viewport .notebook-status').count(), 0);
   await dock.locator('.progress-toggle').click();
   for (const full of [false, true]) {
@@ -307,7 +399,7 @@ try {
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
   await toggle.click();
   assert.equal(await progress.locator('.progress-task-list').count(), 0);
-  assert.equal(await progress.locator('.progress-failures code').innerText(), 'old.ts');
+  assert.equal(await progress.locator('.progress-log li[data-state=failed] code').innerText(), 'old.ts');
   assert.match(await progress.locator('.progress-buckets').innerText(), /查阅与检索 3 次/);
   await toggle.click();
   assert.equal(await progress.locator('.progress-drawer').count(), 0);
@@ -324,13 +416,13 @@ try {
   await page.keyboard.press('Escape');
   await open('定稿详情', 'dark');
   const final = page.locator('.turn-card');
-  await final.locator('.report-conclusion summary').waitFor();
+  await final.locator('.board-conclusion-card summary').waitFor();
   await final.locator('.sketch-full[open] .answer-panel').nth(2).waitFor();
   assert.doesNotMatch(await final.locator('.turn-heading').innerText(), /##|\*\*/);
   await final.screenshot({ path: path.join(out, 'answer-expanded.png'), scale: 'css', animations: 'disabled' });
   await final.locator('.turn-heading').click();
-  await detail.locator('.report-conclusion summary').click();
-  await detail.locator('.report-conclusion blockquote').waitFor();
+  await detail.locator('.board-conclusion-card summary').click();
+  await detail.locator('.board-conclusion-card blockquote').waitFor();
   await detail.locator('.sketch-full[open] .answer-panel').nth(2).waitFor();
   assert.equal(await detail.locator('.turn-activity, .sketch-excerpt').count(), 0);
   await detail.locator('.board-detail-close').click();

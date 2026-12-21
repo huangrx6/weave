@@ -356,7 +356,9 @@ test('an artist out of tokens before visible text gets a compact, bounded retry 
   assert.deepEqual(retry.answer.map(p => p.id), [1, 2, 5, 6]);
   assert.equal(retry.conclusionOnly, false);
   assert.doesNotMatch(JSON.stringify(retry), /PRIVATE|早期审核|第三段|sketch/);
-  assert.equal(result.finalized, true);
+  assert.equal(result.finalized, undefined);
+  assert.equal(result.stage, 'partial');
+  assert.deepEqual(result.coverage, { covered: 4, total: 6 });
   assert.equal(result.title, '审核结果');
   assert.equal(result.conclusion.quote, '验证通过');
   assert.equal(result.points[0].quote, '问题已修复');

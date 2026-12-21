@@ -1,4 +1,4 @@
-import { Fragment, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { ArrowUpRight, ChevronDown, ChevronRight } from 'lucide-react';
 import { FileKindIcon, FolderKindIcon } from '../../shared/files/FileKindIcon';
 import { FileName } from '../../shared/files/PathLabel';
@@ -81,12 +81,12 @@ export function BoardAnswerFiles({ changes, tools, preview, targets = [], onOpen
       {visible.slice(0, collapsible && !all ? PREVIEW_LIMIT : undefined).map(([name, { file, count, label, path }]) => {
         const directory = !label;
         const icon = directory ? <FolderKindIcon path={base + name} expanded={false} /> : <FileKindIcon path={path || label} />;
-        const parts = (label || name).split(/(?<=[./_-])(?=.)/);
-        const body = <>{icon}{preview && label && (file || Array.from(label).length > 28)
-          ? <FileName keepTail name={label} />
-          : <span>{parts.map((part, i) =>
-            <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</span>}{directory && <small>{count}</small>}
-          {file && <small data-change={file.status}>{({ added: '新增', modified: '修改', deleted: '删除' })[file.status]}</small>}</>;
+        const body = <>
+          {icon}
+          <FileName keepTail name={label || name} />
+          {directory && <small>{count}</small>}
+          {file && <small data-change={file.status}>{({ added: '新增', modified: '修改', deleted: '删除' })[file.status]}</small>}
+        </>;
         if (file && changes) return <button key={name} type="button" title={file.path} aria-label={'查看变更 ' + file.path}
           onClick={() => changes.open(file.path)}>{body}</button>;
         if (path && onOpenFile) return <button key={name} type="button" title={path} aria-label={'查看文件 ' + path}

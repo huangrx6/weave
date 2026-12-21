@@ -262,7 +262,7 @@
   border-radius: var(--radius-control);
   padding: 5px 8px;
 }
-.board-node [data-scroll]:not(.turn-content-scroll, .review-node-content, .progress-drawer, .progress-task-list) {
+.board-node [data-scroll]:not(.turn-content-scroll, .review-node-content, .progress-drawer, .progress-task-list, .progress-log) {
   overflow: auto;
   max-height: 125px;
   padding: 8px;

@@ -60,7 +60,7 @@ export async function checkBoardMarks(page, project, shot) {
   assert.equal(await shell.locator('.sketch-choices [aria-pressed=true] .ink-outline path').count(), 1, 'outline only, no hatching');
   await shot('marks-story');
   await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
-  const lead = await shell.locator('.sketch-conclusion').boundingBox();
+  const lead = await shell.locator('.board-conclusion-card').boundingBox();
   const subjects = await shell.locator('.sketch-subjects').boundingBox();
   assert.ok(lead.y + lead.height <= subjects.y);
   assert.equal(await shell.locator('.sketch-full').getAttribute('open'), null, 'Only an identical one-line answer is redundant');
@@ -72,12 +72,8 @@ export async function checkBoardMarks(page, project, shot) {
   await page.setViewportSize({ width: 362, height: 900 });
   await page.waitForTimeout(250);
   await shot('marks-story-zoom');
-  const lines = await page.locator('.sketch-conclusion .ink-mark[data-mark=highlight]').evaluate(el => {
-    const rects = [...el.querySelector('span').getClientRects()];
-    const paths = [...el.querySelectorAll('path')];
-    return rects.map((r, i) => Math.abs(r.width - (paths[i]?.getBoundingClientRect().width || 0)));
-  });
-  assert.ok(lines.length > 1 && lines.every(error => error < 6), JSON.stringify(lines));
+  const leadText = shell.locator('.board-conclusion-text');
+  assert.ok(await leadText.evaluate(el => el.offsetHeight > parseFloat(getComputedStyle(el).lineHeight) && el.scrollWidth <= el.clientWidth + 1));
   await shell.evaluate(el => el.style.removeProperty('transform'));
   await page.setViewportSize({ width: 360, height: 1150 });
   await shell.locator('.sketch-story summary').first().click();
@@ -92,10 +88,12 @@ export async function checkBoardMarks(page, project, shot) {
   };
   await page.evaluate(boardSketch => window.execution({ boardSketch, boardDirected: true }, false, true, boardSketch.conclusion.text), changed);
   await shell.locator('.sketch-story summary').first().click();
-  await shell.locator('.sketch-aside .ink-mark[data-mark=crossed-off] path').first().waitFor({ state: 'visible' });
+  await shell.locator('.board-retracted-list .ink-mark[data-mark=crossed-off] path').first().waitFor({ state: 'visible' });
   const marked = await shell.locator('.ink-mark:visible').evaluateAll(items =>
     [...new Set(items.filter(el => el.querySelector('path')).map(el => el.dataset.mark))].sort());
-  assert.deepEqual(marked, ['box', 'bracket', 'circle', 'crossed-off', 'highlight', 'strike-through', 'underline']);
+  for (const kind of ['box', 'bracket', 'crossed-off']) assert.ok(marked.includes(kind), kind);
+  assert.equal(await shell.locator('.sketch-aside .sketch-revised').getAttribute('title'), '原值：看向量长度');
+  assert.equal(await shell.locator('.sketch-aside del').count(), 0);
   await shot('marks-revision');
   await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
   await shot('marks-revision-dark');

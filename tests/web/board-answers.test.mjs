@@ -170,6 +170,15 @@ test('board tool summary filters todo noise, groups categories, and preserves fa
   assert.match(summary.summaryLine, /执行命令 1 次/);
 });
 
+test('execution counts only successful changes and keeps every failed operation available', () => {
+  const calls = Array.from({ length: 9 }, (_, i) => ({ name: 'edit', file: i + '.ts', status: 'failed' }));
+  calls.push({ name: 'write', file: 'pending.ts', status: 'running' }, { name: 'edit', file: 'ok.ts', status: 'completed' });
+  const summary = summarizeBoardTools(calls);
+  assert.deepEqual(summary.editedFiles, ['ok.ts']);
+  assert.equal(summary.failedItems.length, 9);
+  assert.equal(summary.failedItems.at(-1).target, '8.ts');
+});
+
 test('architecture flow lays out DAGs, groups, and cyclic feedback edges deterministically', () => {
   const dag = layoutArchitectureFlow(
     [

@@ -1,16 +1,33 @@
-import { ChevronDown } from 'lucide-react';
-import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown, History } from 'lucide-react';
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { readableComposerReferences } from '../conversation/composer/references';
 import { orderSketchRows } from './board-reading';
 import { Markdown } from '../../shared/markdown/Markdown';
 import { PencilGlyph } from './BoardDrawingPen';
-import { BoardReport, ReportTitle } from './BoardReport';
-import { BoardFlow, type BoardFlowData } from './BoardFlow';
-import { BoardChecks, type SketchCheck } from './BoardChecks';
+import {
+  BoardStatusBadge,
+  ClaimCardsZone,
+  ConclusionMetricsStrip,
+  EvidenceTableZone,
+  ReportTitle,
+  TodoZone,
+} from './BoardReport';
+import { BlockLayout } from './WhiteboardBlock';
+import { BoardFlow } from './BoardFlow';
+import { BoardChecks } from './BoardChecks';
 import { NotebookStatus, Paper, SectionTitle } from './BoardNotebook';
-import { InkMark, InkOutline, SketchBadge } from './BoardMarks';
+import { InkMark } from './BoardMarks';
 import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
-import { inkConnector, Revision } from './BoardInk';
+import { inkConnector, RevisedBadge, Revision } from './BoardInk';
+import {
+  buildBoardZones,
+  resolveBoardStage,
+  type BoardLifecycleStage,
+  type LiveSketch,
+  type SketchSubject,
+} from './board-sketch-model';
+
+export type { LiveSketch };
 
 // Small, local vocabulary. The model never supplies SVG, coordinates or markup.
 const marks = {
@@ -22,7 +39,7 @@ const marks = {
   export: 'M9 31 L9 47 L51 47 L51 31 M30 36 L30 4 M17 16 L30 4 L43 17',
   clock: 'M31 6 C2 4 1 49 30 50 C60 51 61 7 31 6 M30 13 L30 28 L41 33 M26 2 L35 2',
   person: 'M31 5 C17 4 17 25 31 25 C44 25 44 5 31 5 M13 49 Q12 29 30 29 Q49 29 48 49',
-  group: 'M29 7 C18 6 17 25 29 25 C40 25 41 7 29 7 M13 47 Q14 29 29 29 Q45 29 45 47 M42 11 Q55 13 46 25 M46 29 Q56 30 57 43 M15 12 Q5 15 12 24 M12 29 Q4 31 3 44',
+  group: 'M29 7 C18 6 17 25 29 25 C40 25 41 7 29 7 M13 47 Q14 29 29 29 Q45 29 45 47 M42 11 Q55 13 46 25 M46 29 Q56 30 57 43 M15 12 Q15 15 12 24 M12 29 Q4 31 3 44',
   box: 'M5 15 L29 5 L55 14 L55 39 L31 51 L6 40 L5 15 L31 25 L55 14 M31 25 L31 51 M18 10 L44 20 L44 29',
   document: 'M12 49 L11 4 L38 4 L49 15 L48 50 L12 49 M37 6 L37 16 L47 16 M19 23 L40 23 M19 31 L39 31 M19 39 L31 39',
   screen: 'M5 7 L55 7 L54 39 L6 38 L5 7 M30 39 L30 47 M18 48 L43 48 M12 14 L16 14 M21 14 L24 14 M15 23 L43 23 M15 29 L32 29',
@@ -35,23 +52,18 @@ const marks = {
   light: 'M23 40 C23 33 12 30 14 18 C16 1 43 1 46 18 C47 31 38 32 37 40 L23 40 M24 45 L36 45 M27 50 L33 50 M4 20 L8 20 M51 19 L57 18',
   lock: 'M10 23 L49 23 L49 49 L10 49 Z M18 22 C14 -2 45 -2 41 22 M30 32 L30 40',
 };
-type Subject = { id: string; text: string; detail: string; icon: keyof typeof marks; link?: string; before?: string; oldDetail?: string };
-export type LiveSketch = {
-  checks?: SketchCheck[];
-  finishing?: boolean; finalized?: boolean; finalIssue?: 'length';
-  layout?: 'steps' | 'compare' | 'outline' | 'report';
-  flow?: Pick<BoardFlowData, 'nodes' | 'edges'>;
-  points?: { id: string; kind?: 'finding' | 'change' | 'check' | 'next'; heading: string; text: string; quote: string }[];
-  conclusion?: { text: string; quote: string };
-  probes?: string[];
-  sourceOnly?: boolean; opening?: boolean; revisionPending?: boolean;
-  columns?: string[]; rows?: { id: string; cells: string[]; before?: string[] }[]; crossed?: string[];
-  title?: string; nodes: Subject[]; focus?: string; notes: { id: string; text: string; before?: string }[]; question?: string; fromAnswer: boolean;
+
+const STAGE_LABELS: Record<BoardLifecycleStage, string> = {
+  frame: '框架',
+  draft: '草稿',
+  final: '已定稿',
+  partial: '部分',
+  draft_unfinalized: '草稿（未定稿）',
 };
 
-const SymbolMark = memo(function SymbolMark({ icon }: Pick<Subject, 'icon'>) {
-  const path = Object.hasOwn(marks, icon) ? marks[icon] : marks.box;
-  if (useCanvasStyle() === 'sketch') {
+const SymbolMark = memo(function SymbolMark({ icon, precision }: { icon: string; precision: boolean }) {
+  const path = Object.hasOwn(marks, icon) ? marks[icon as keyof typeof marks] : marks.box;
+  if (useCanvasStyle() === 'sketch' && !precision) {
     return <svg className="sketch-symbol sketch-glyph" viewBox="0 0 76 72" aria-hidden="true">
       <path fill="var(--glyph-wash)" d="M9 26Q6 17 28 11T63 14Q74 33 60 48T22 59Q6 59 9 26Z" />
       <path className="ink-contour" pathLength="1" d={inkConnector(path, 67)} transform="translate(8 8)" />
@@ -59,13 +71,13 @@ const SymbolMark = memo(function SymbolMark({ icon }: Pick<Subject, 'icon'>) {
     </svg>;
   }
   return <svg className="sketch-symbol" viewBox="0 0 60 56" aria-hidden="true">
-    <path className="ink-contour" pathLength="1" d={inkConnector(path, 18)} />
+    <path className="ink-contour" pathLength="1" d={precision ? path : inkConnector(path, 18)} />
   </svg>;
 });
 
-function SubjectMark({ node, focus }: { node: Subject; focus: boolean }) {
+function SubjectMark({ node, focus, precision }: { node: SketchSubject; focus: boolean; precision: boolean }) {
   return <div className="sketch-subject" data-focus={focus || undefined}>
-    <SymbolMark icon={node.icon} />
+    <SymbolMark icon={node.icon} precision={precision} />
     <strong>{focus && !node.before ? <InkMark kind="circle">{node.text}</InkMark>
       : <Revision before={node.before} value={node.text} />}</strong>
     {(node.detail || node.oldDetail) && <span><Revision before={node.oldDetail} value={node.detail} /></span>}
@@ -158,8 +170,6 @@ function ConclusionStroke({ animate }: { animate: boolean }) {
         mark.hidden = true;
         return;
       }
-      // Blink splits inline text into separate rectangles at font changes
-      // (Latin, arrows, CJK). Follow the whole first baseline, not one glyph.
       const range = document.createRange();
       range.selectNodeContents(lead);
       const rects = Array.from(range.getClientRects()).filter(r => r.width && r.height);
@@ -179,7 +189,6 @@ function ConclusionStroke({ animate }: { animate: boolean }) {
     update();
     const observer = new ResizeObserver(update);
     observer.observe(parent);
-    // Reload can mount the lazy Markdown renderer after the board itself.
     const content = new MutationObserver(update);
     content.observe(parent, { childList: true, subtree: true, characterData: true });
     return () => { observer.disconnect(); content.disconnect(); };
@@ -192,159 +201,442 @@ function ConclusionStroke({ animate }: { animate: boolean }) {
   </span>;
 }
 
-// Only quote the visible user question while the first command is in flight.
-// This is not an artist event, and never becomes part of the saved answer.
-function Opening({ prompt }: { prompt: string }) {
+// 0-second deterministic frame shown immediately while reasoning or awaiting prose.
+function FrameSkeleton({ prompt, scene }: { prompt: string; scene: LiveSketch }) {
   const source = readableComposerReferences(prompt).split(/```|~~~/, 1)[0].trim();
   const lines = source.split(/(?<=[。！？?!])|\n/u).map(s => s.trim()).filter(Boolean);
   const question = lines.find(s => /[？?]$/.test(s) && s.length < 64);
   const rest = lines.filter(s => s !== question).join(' ');
-  return <div className="sketch-brief">
-    <Paper taped />
-    <strong><InkMark kind="highlight">{question || '本轮问题'}</InkMark></strong>
-    <div>{rest.length > 220 ? rest.slice(0, 220) + '…' : rest}</div>
-  </div>;
-}
-
-function Annotation({ quote, children }: { quote: string; children: ReactNode }) {
-  return <details className="sketch-point">
-    <summary>{children}<span className="sketch-ref" aria-label="查看原文依据">↘</span></summary>
-    <blockquote className="sketch-cite"><InkMark kind="bracket">{quote}</InkMark></blockquote>
-  </details>;
-}
-
-function Story({ scene }: { scene: LiveSketch }) {
-  const sketch = useCanvasStyle() === 'sketch';
-  return <div className="sketch-story" data-layout={scene.layout}>
-    {scene.points?.map(({ id, heading, text, quote }, i) =>
-      <Annotation key={id} quote={quote}>
-        <strong>{sketch ? scene.layout === 'steps' && <SketchBadge number={i + 1} /> : <i>{i + 1}</i>}
-          {heading}</strong>
-        <span>{text}</span>
-      </Annotation>)}
-  </div>;
-}
-
-function Takeaway({ scene }: { scene: LiveSketch }) {
-  return scene.conclusion && <div className="sketch-conclusion">
-      <Annotation quote={scene.conclusion.quote}>
-        <svg viewBox="0 0 36 32" aria-hidden="true">
-          <path className="ink-contour" pathLength="1" d="M6 5 Q3 26 30 20 M22 13 L32 20 24 28"/>
-        </svg>
-        <b><InkMark kind="highlight">{scene.conclusion.text}</InkMark></b>
-      </Annotation>
-    </div>;
+  const conditions = scene.knownConditions?.length ? scene.knownConditions : undefined;
+  return (
+    <div className="sketch-brief" data-stage="frame">
+      <Paper taped />
+      <strong><InkMark kind="highlight">{question || scene.title || '待解框架'}</InkMark></strong>
+      {conditions ? (
+        <ul className="sketch-frame-conditions" aria-label="已知条件">
+          {conditions.map((item, i) => <li key={i}>{item}</li>)}
+        </ul>
+      ) : rest && (
+        <div>{rest.length > 220 ? rest.slice(0, 220) + '…' : rest}</div>
+      )}
+    </div>
+  );
 }
 
 export function SketchStatus({ scene, live, directed, writing, completed, status, compact }: {
   scene: LiveSketch; live: boolean; directed: boolean; writing: boolean;
   completed: boolean; status: string; compact?: boolean;
 }) {
+  const stage = resolveBoardStage(scene, live, completed);
+  const startAnchor = useRef(scene.startedAt || Date.now());
+  const [elapsedSec, setElapsedSec] = useState(() => Math.max(0, Math.floor((Date.now() - startAnchor.current) / 1000)));
+
+  useEffect(() => {
+    if (scene.startedAt) startAnchor.current = scene.startedAt;
+  }, [scene.startedAt]);
+
+  useEffect(() => {
+    if (!live || writing) return;
+    const tick = () => setElapsedSec(Math.max(0, Math.floor((Date.now() - startAnchor.current) / 1000)));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [live, writing]);
+
   const state = scene.revisionPending ? (live ? '已收到补充' : '图中尚未同步补充')
-    : scene.finalized ? '已定稿'
-    : scene.finishing ? (compact ? '画板定稿中' : '回答已完成 · 继续绘图')
-    : live && directed && writing ? '正在编排'
-    : completed ? directed ? '草图未定稿' : '已完成'
+    : stage === 'final' ? '已定稿'
+    : stage === 'partial' ? (scene.coverage ? `部分 · 已处理 ${scene.coverage.covered}/${scene.coverage.total} 段` : '部分')
+    : scene.finishing ? (compact ? '画板定稿中' : '回答已完成 · 对齐定稿')
+    : stage === 'draft_unfinalized' ? '草稿（未定稿）'
+    : live && directed && writing ? (scene.draftFrozen ? '草稿（已冻结）' : '画板编排中')
+    : completed ? (directed ? '草稿（未定稿）' : '已完成')
     : !live ? status
     : writing ? '正在写入回答'
-    : scene.opening || scene.sourceOnly ? '等待绘图模型'
-    : scene.checks?.length ? '已试算 ' + scene.checks.length + ' 项'
-    : '梳理已知条件';
-  return <NotebookStatus writing={live || !!scene.finishing} complete={!!scene.finalized && !scene.revisionPending}>
-    {state}
-  </NotebookStatus>;
+    : scene.checks?.length ? `已试算 ${scene.checks.length} 项`
+    : elapsedSec > 0 ? `推理中 · 已 ${elapsedSec} 秒` : '框架就绪 · 推理中';
+
+  return (
+    <NotebookStatus writing={live || !!scene.finishing} complete={stage === 'final' && !scene.revisionPending}>
+      {state}
+    </NotebookStatus>
+  );
 }
 
-export function BoardSketch({ scene: target, live, status, completed, directed, report, children, prompt, prose, ask, onRegenerate }: {
-  scene: LiveSketch; live: boolean; report?: boolean; status?: ReactNode; completed: boolean; directed: boolean;
-  children: ReactNode; prompt: string; prose: string; ask?: (prompt: string) => void;
+export function BoardSketch({
+  scene: target,
+  live,
+  status,
+  completed,
+  directed,
+  report,
+  children,
+  prompt,
+  prose,
+  ask,
+  onRegenerate,
+  versionNumber,
+  onOpenProcess,
+}: {
+  scene: LiveSketch;
+  live: boolean;
+  report?: boolean;
+  status?: ReactNode;
+  completed: boolean;
+  directed: boolean;
+  children: ReactNode;
+  prompt: string;
+  prose: string;
+  ask?: (prompt: string) => void;
   onRegenerate?: () => void;
+  versionNumber?: number;
+  onOpenProcess?: () => void;
 }) {
   const scene = useInkSteps(target, live);
   const [startedLive] = useState(live);
-  const rows = scene.rows || [];
-  const ordered = orderSketchRows(rows, prose);
-  const hasTable = Boolean(scene.columns && rows.length);
-  const hasNotes = Boolean(scene.notes.length || scene.crossed?.length);
+  const [activePassageId, setActivePassageId] = useState<number | null>(null);
+  const [sourceChoice, setSourceOpen] = useState<boolean>();
+  const [indexed, setIndexed] = useState(false);
+  const [locatedId, setLocatedId] = useState<number>();
+  const whiteboard = useContext(BlockLayout);
+  const sourceSectionRef = useRef<HTMLDetailsElement>(null);
+
+  const ordered = useMemo(() => orderSketchRows(scene.rows || [], prose), [scene.rows, prose]);
+  const zones = useMemo(
+    () => buildBoardZones(scene, prose, { live, completed, report: !!report, orderedRows: ordered }),
+    [scene, prose, live, completed, report, ordered],
+  );
+
   const writing = Boolean(children);
-  const checking = Boolean(scene.checks?.length);
-  const composed = (scene.finishing || scene.finalized || (directed && live && writing && !!prose));
-  // A one-line answer can be identical to the takeaway already visible above.
-  const repeated = completed && scene.finalized && prose.trim() === scene.conclusion?.text;
-  const fallback = completed && directed && !composed && writing;
-  // Only the new partial snapshot is grounded in the final answer. Older
-  // saved sketches can still contain annotations about a superseded step.
-  const partial = fallback && scene.finalIssue === 'length';
-  const hasStory = (composed || partial || (directed && !completed)) && !!(scene.flow || scene.points?.length || scene.conclusion);
-  const split = writing && !composed && !fallback && (hasTable || hasNotes) && prose.length <= 480
+  const precision = zones.stage === 'final';
+  const composed = zones.stage === 'final' || zones.stage === 'partial' || zones.stage === 'draft_unfinalized'
+    || Boolean(scene.finishing) || (directed && live && writing && Boolean(prose));
+  const fallback = completed && directed && writing && (!composed ||
+    (zones.stage === 'draft_unfinalized' && !scene.finalIssue && !scene.finishing));
+  const partial = zones.stage === 'partial';
+  const timeoutDraft = zones.stage === 'draft_unfinalized' && scene.finalIssue === 'timeout';
+  const hasStory = zones.hasStructuredContent;
+  const displayVersion = versionNumber || 1;
+  const sourceOpen = sourceChoice ?? (completed && prose.trim() !== zones.conclusion?.text.trim());
+
+  const hasNotes = Boolean(scene.notes.length);
+  const split = writing && !composed && !fallback && !zones.hasStructuredContent && (Boolean(zones.evidenceTable) || hasNotes)
+    && prose.length <= 480
     && !/```|~~~|\n\s*\||!\[|(?:^|\n)#{1,4}\s.*\n[\s\S]*\n#{1,4}\s/.test(prose);
-  const ref = useReflow(JSON.stringify([scene.nodes.map(n => n.id), ordered.map(r => r.id), split, hasNotes, writing, checking, scene.layout, scene.points?.length, scene.flow?.nodes.length]));
-  const subjects = <>
-    {scene.opening && <Opening prompt={prompt} />}
-    {scene.nodes.length > 0 && <div className="sketch-subjects" data-count={scene.nodes.length}>
-      {scene.nodes.map(node => <SubjectMark key={node.id} node={node} focus={scene.focus === node.id} />)}
-    </div>}
-  </>;
-  const materials = <>
-      {hasTable && <div className="sketch-data board-table-grid" data-ordered={ordered !== rows || undefined}>
-        <InkOutline shape="table" seed={62} />
-        <table aria-label="题面数据">
-          <thead><tr>{scene.columns?.map((name, index) =>
-            <th key={index} scope="col">{name}</th>)}</tr></thead>
-          <tbody>{ordered.map(row => <tr key={row.id}>
-            {row.cells.map((value, index) => <td key={index}><Revision before={row.before?.[index]} value={value} /></td>)}
-          </tr>)}</tbody>
-        </table>
-      </div>}
-      {(hasNotes || (!writing && scene.question)) && <div className="sketch-aside">
-        <Paper taped />
-        {scene.crossed?.map((text, i) => <div key={i}><Revision before={text} /></div>)}
-        {scene.notes.map(note => <div key={note.id} className="sketch-note">
-          <svg viewBox="0 0 26 18" aria-hidden="true"><path className="ink-contour" pathLength="1" d="M3 2 Q1 16 23 12 M16 7 L23 12 L17 17" /></svg>
-          <div><Revision before={note.before} value={note.text} /></div>
-        </div>)}
-        {!writing && scene.question && <div className="sketch-question"><strong><InkMark kind="underline">待解</InkMark></strong>{scene.question}</div>}
-      </div>}
-      {checking && <BoardChecks checks={scene.checks!} />}
-      {!writing && scene.probes?.map(probe => <div key={probe} className="sketch-question"><strong><InkMark kind="underline">想一想</InkMark></strong>{probe}</div>)}
-      {hasStory && scene.flow && <BoardFlow title="流程关系" {...scene.flow} ask={ask} streaming={live || !!scene.finishing} />}
-  </>;
-  const hasDraft = (scene.nodes.length || hasTable || hasNotes || checking || (hasStory && scene.flow))
-    && (!live || scene.fromAnswer || hasTable || hasNotes || checking);
-  return <section className="board-sketch" ref={ref} data-report={report || undefined} data-writing={writing || undefined}
-    data-source-only={scene.sourceOnly || undefined} data-settled={(!live && !scene.finishing) || undefined}
-    data-story={hasStory || undefined}
-    data-finishing={scene.finishing || undefined} data-finalized={scene.finalized || undefined} aria-label="本轮画板">
-    <header>
-      <strong>{report ? <ReportTitle scene={scene} live={live} completed={completed} /> : <SectionTitle>{scene.title || (scene.opening ? '你的提问' : '已知条件')}</SectionTitle>}</strong>
-      {status}
-    </header>
-    {!report && hasStory && <Takeaway scene={scene} />}
-    {report ? <BoardReport scene={scene} live={live} completed={completed} hasBody={writing} /> : subjects}
-    <div className="sketch-details" data-split={(!report && split) || undefined} data-table={(!report && hasTable) || undefined} data-checking={checking || undefined}>
-      {!report && materials}
-      {!report && hasStory && !!scene.points?.length && <Story scene={scene} />}
-      {!report && composed && !completed && !hasStory && prose && <div className="sketch-excerpt">
-        <Markdown streaming>{prose.replace(/^#{1,6}[^\n]*\n+/, '').slice(0, 120) + (prose.length > 120 ? '…' : '')}</Markdown>
-      </div>}
-      {writing && composed && <details className="sketch-full" open={(completed && !repeated) || (report && live)}>
-        <summary><ChevronDown size={14} aria-hidden="true" />{completed && !repeated ? '回答详情' : '回答原文'}</summary>
-        <div className="sketch-answer">{children}</div>
-      </details>}
-      {writing && !composed && <div className="sketch-answer">
-        {fallback && <div className="sketch-answer-source">
-          <span>{partial ? '画板定稿达到输出上限' : '画板未定稿'} · 以下为主模型原文</span>
-          {onRegenerate && <button type="button" onClick={onRegenerate}
-            title="用当前绘图模型重新生成图解，保留主模型原文">重新生成图解</button>}
-        </div>}
-        {children}
-        {completed && !report && <ConclusionStroke animate={startedLive} />}
-      </div>}
-      {report && !!hasDraft && <details className="report-draft">
-        <summary><ChevronDown size={14} aria-hidden="true" />过程草图<span>含提问和中间记录</span></summary>
-        {subjects}
-        <div className="sketch-details">{materials}</div>
-      </details>}
-    </div>
-  </section>;
+
+  const ref = useReflow(JSON.stringify([
+    scene.nodes.map(n => n.id),
+    ordered.map(r => r.id),
+    split,
+    hasNotes,
+    writing,
+    zones.checks.length,
+    scene.layout,
+    zones.claims.length,
+    zones.flow?.nodes.length,
+  ]));
+
+  const locatePassage = (passageId: number) => {
+    setSourceOpen(true);
+    setIndexed(true);
+    setLocatedId(passageId);
+    window.requestAnimationFrame(() => {
+      const el = sourceSectionRef.current?.querySelector<HTMLElement>(`[data-passage-id="${passageId}"]`);
+      if (el && whiteboard) whiteboard.reveal(el);
+      else el?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+    });
+  };
+
+  const coverageText = zones.coverage
+    ? `已处理 ${zones.coverage.covered}/${zones.coverage.total} 段`
+    : undefined;
+
+  const showFrameBrief = zones.stage === 'frame' && !zones.claims.length && !zones.conclusion && !zones.showSubjects && !zones.hasFlow;
+  const evidence = zones.evidenceTable && (
+    <EvidenceTableZone table={zones.evidenceTable} activePassageId={activePassageId} onHoverPassage={setActivePassageId} />
+  );
+  const showRawInlineFallback = writing && (!hasStory || fallback) && !timeoutDraft && !partial;
+
+  return (
+    <section
+      className="board-sketch"
+      ref={ref}
+      data-report={report || undefined}
+      data-writing={writing || undefined}
+      data-stage={zones.stage}
+      data-precision={precision || undefined}
+      data-source-only={scene.sourceOnly || undefined}
+      data-settled={(!live && !scene.finishing) || undefined}
+      data-story={hasStory || undefined}
+      data-finishing={scene.finishing || undefined}
+      data-finalized={scene.finalized || undefined}
+      aria-label="本轮画板"
+    >
+      {/* Zone A: Conclusion */}
+      <header className="board-zone board-zone-conclusion" data-zone="conclusion">
+        <div className="board-conclusion-top">
+          <div className="board-conclusion-heading">
+            <strong>
+              {report ? <ReportTitle scene={scene} live={live} completed={completed} />
+                : <SectionTitle>{scene.title || (zones.stage === 'frame' ? '待解框架' : '已知条件')}</SectionTitle>}
+            </strong>
+            {!status && <span className="board-stage-chip" data-stage={zones.stage}>
+              {STAGE_LABELS[zones.stage]}
+            </span>}
+          </div>
+          <div className="board-conclusion-meta">
+            {status}
+            {onOpenProcess ? (
+              <button
+                type="button"
+                className="board-version-btn"
+                onClick={onOpenProcess}
+                title="查看执行过程与历史记录"
+              >
+                <History size={12} aria-hidden="true" />
+                <span>执行记录 · {displayVersion} 次</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {!fallback && zones.conclusion && (
+          <details
+            className="board-conclusion-card"
+            data-linked={activePassageId != null && zones.conclusion.source === activePassageId || undefined}
+            onMouseEnter={() => setActivePassageId(zones.conclusion!.source ?? null)}
+            onMouseLeave={() => setActivePassageId(null)}
+          >
+            <summary>
+              <b className="board-conclusion-text">
+                {precision ? zones.conclusion.text : <InkMark kind="highlight">{zones.conclusion.text}</InkMark>}
+              </b>
+              {zones.conclusion.before && <RevisedBadge before={zones.conclusion.before} />}
+              <span className="board-conclusion-cite-toggle">
+                {zones.conclusion.source != null && (
+                  <span className="board-cite-tag" title={`对应原文第 ${zones.conclusion.source} 段`}>§{zones.conclusion.source}</span>
+                )}
+                原文依据<ChevronDown size={13} aria-hidden="true" />
+              </span>
+            </summary>
+            <blockquote className="sketch-cite">
+              <InkMark kind="bracket">{zones.conclusion.quote}</InkMark>
+              {zones.conclusion.source != null && (
+                <button
+                  type="button"
+                  className="board-cite-jump"
+                  onClick={e => { e.stopPropagation(); locatePassage(zones.conclusion!.source!); }}
+                >
+                  定位原文第 {zones.conclusion.source} 段
+                </button>
+              )}
+            </blockquote>
+          </details>
+        )}
+
+        <ConclusionMetricsStrip metrics={zones.metrics} />
+      </header>
+
+      {/* 0-second Frame Skeleton when waiting for prose */}
+      {showFrameBrief && <FrameSkeleton prompt={prompt} scene={scene} />}
+
+      {/* Subjects strip: shown ONLY when there is no real dependency flow (二选一) and not report */}
+      {zones.showSubjects && (
+        <div className="sketch-subjects" data-count={scene.nodes.length}>
+          {scene.nodes.map(node => (
+            <SubjectMark key={node.id} node={node} focus={scene.focus === node.id} precision={precision} />
+          ))}
+        </div>
+      )}
+
+      <div
+        className="sketch-details"
+        data-split={(!report && split) || undefined}
+        data-table={(!report && Boolean(zones.evidenceTable)) || undefined}
+        data-checking={zones.checks.length > 0 || undefined}
+      >
+        {/* Zone B: Claim Cards (prioritize unresolved items) */}
+        {!fallback && zones.claims.length > 0 && (
+          <ClaimCardsZone
+            claims={zones.claims}
+            layout={scene.layout}
+            report={!!report}
+            precision={precision}
+            activePassageId={activePassageId}
+            onHoverPassage={setActivePassageId}
+            onLocatePassage={locatePassage}
+          />
+        )}
+
+        {/* Zone C: Dependency Graph (only when real dependencies exist; <= 6 nodes or list fallback) */}
+        {!fallback && zones.hasFlow && zones.flow && (
+          <section className="board-zone board-zone-dependencies" data-zone="dependencies" aria-label="依赖关系">
+            <BoardFlow
+              title="依赖关系"
+              nodes={zones.flow.nodes}
+              edges={zones.flow.edges}
+              ask={ask}
+              streaming={live || !!scene.finishing}
+              precision={precision}
+              activePassageId={activePassageId}
+              onHoverPassage={setActivePassageId}
+            />
+          </section>
+        )}
+
+        {/* Zone D: Evidence Table (with status labels) & Async Desktop Checks */}
+        {report && evidence && !scene.evidenceRows?.length && !scene.evidenceTable && scene.fromAnswer ? (
+          <details className="board-zone board-input-table">
+            <summary>提问中的表格</summary>
+            {evidence}
+          </details>
+        ) : evidence}
+
+        {(zones.checks.length > 0 || zones.checkPending) && (
+          <section className="board-zone board-zone-checks" data-zone="checks" aria-label="桌面核验">
+            {zones.checkPending && (
+              <div className="board-check-pending">
+                <BoardStatusBadge status="running" label="核验中" note="桌面复算完成后自动回填" />
+              </div>
+            )}
+            {zones.checks.length > 0 && <BoardChecks checks={zones.checks} />}
+          </section>
+        )}
+
+        {/* Key constraints (only non-process notes when present) */}
+        {hasNotes && !report && (
+          <div className="sketch-aside">
+            {!precision && <Paper taped />}
+            {scene.notes.map(note => (
+              <div key={note.id} className="sketch-note">
+                <svg viewBox="0 0 26 18" aria-hidden="true">
+                  <path className="ink-contour" pathLength="1" d="M3 2 Q1 16 23 12 M16 7 L23 12 L17 17" />
+                </svg>
+                <div><Revision before={note.before} value={note.text} /></div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Zone E: Todos / Open Questions / Retracted items */}
+        <TodoZone
+          todos={zones.todos}
+          retracted={zones.retracted}
+          activePassageId={activePassageId}
+          onHoverPassage={setActivePassageId}
+          onLocatePassage={locatePassage}
+        />
+
+        {/* Streaming excerpt before any structured card arrives */}
+        {!report && !showRawInlineFallback && composed && !completed && !hasStory && prose && (
+          <div className="sketch-excerpt">
+            <Markdown streaming>{prose.replace(/^#{1,6}[^\n]*\n+/, '').slice(0, 120) + (prose.length > 120 ? '…' : '')}</Markdown>
+          </div>
+        )}
+
+        {/* Notice banner for partial coverage or timeout draft preservation */}
+        {(timeoutDraft || partial) && !live && (
+          <div className="sketch-answer-source" role="status">
+            <span>
+              {timeoutDraft
+                ? '草稿（未定稿）· 单次编排超时，已保留最近有效草稿'
+                : scene.finalIssue === 'length'
+                  ? '部分 · 画板定稿达到输出上限'
+                  : '部分 · 尚未覆盖全部正文段落'}
+              {coverageText ? ` · ${coverageText}` : ''}
+            </span>
+            {onRegenerate && (
+              <button
+                type="button"
+                onClick={onRegenerate}
+                title="用当前绘图模型重新生成图解，保留主模型原文"
+              >
+                重新生成图解
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Zone F: Render the formatted answer or the citation index, never both */}
+        {writing && !showRawInlineFallback && (
+          <details
+            ref={sourceSectionRef}
+            className="sketch-full board-zone"
+            data-zone="sources"
+            open={sourceOpen}
+          >
+            <summary onClick={e => {
+              e.preventDefault();
+              if (sourceOpen) setIndexed(false);
+              setSourceOpen(!sourceOpen);
+            }}>
+              <ChevronDown size={14} aria-hidden="true" />
+              <span>回答原文</span>
+              {coverageText && !partial && !timeoutDraft && (
+                <span
+                  className="board-coverage-badge"
+                  data-incomplete={zones.coverage && zones.coverage.covered < zones.coverage.total || undefined}
+                >
+                  {coverageText}
+                </span>
+              )}
+              {!coverageText && zones.passages.length > 1 && (
+                <span className="board-passage-count">共 {zones.passages.length} 段</span>
+              )}
+            </summary>
+            {sourceOpen && (
+              <div className="sketch-answer">
+                {(indexed || zones.passages.length > 1) && (
+                  <button type="button" className="board-cite-jump" onClick={() => setIndexed(value => !value)}>
+                    {indexed ? '阅读完整回答' : '按段落查看'}
+                  </button>
+                )}
+                {indexed ? (
+                  <ol className="board-passages-index" aria-label="原文段落对照">
+                    {zones.passages.map(p => (
+                      <li
+                        key={p.id}
+                        data-passage-id={p.id}
+                        data-linked={activePassageId === p.id || undefined}
+                        data-located={locatedId === p.id || undefined}
+                        onMouseEnter={() => setActivePassageId(p.id)}
+                        onMouseLeave={() => setActivePassageId(null)}
+                      >
+                        <span className="board-passage-num">§{p.id}</span>
+                        <span className="board-passage-text">{p.text}</span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : <>
+                  {children}
+                  {completed && !report && <ConclusionStroke animate={startedLive} />}
+                </>}
+              </div>
+            )}
+          </details>
+        )}
+
+        {/* Unstructured fallback when board has no structured zones yet */}
+        {showRawInlineFallback && (
+          <div className="sketch-answer">
+            {fallback && (
+              <div className="sketch-answer-source">
+                <span>画板未定稿 · 以下为主模型原文</span>
+                {onRegenerate && (
+                  <button
+                    type="button"
+                    onClick={onRegenerate}
+                    title="用当前绘图模型重新生成图解，保留主模型原文"
+                  >
+                    重新生成图解
+                  </button>
+                )}
+              </div>
+            )}
+            {children}
+            {completed && !report && <ConclusionStroke animate={startedLive} />}
+          </div>
+        )}
+      </div>
+    </section>
+  );
 }

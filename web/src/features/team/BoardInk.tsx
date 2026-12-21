@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import rough from 'roughjs';
 import { InkMark } from './BoardMarks';
 import { PencilGlyph } from './BoardDrawingPen';
@@ -116,9 +116,38 @@ export function BoardInkPen() {
   return <span className="ink-pen" aria-hidden="true" ref={ref}><PencilGlyph /></span>;
 }
 
+// Badge for corrected items: visibly highlights the revision for 5 seconds then
+// fades out, while keeping the prior value inspectable on hover at all times.
+export function RevisedBadge({ before }: { before: string }) {
+  const [faded, setFaded] = useState(false);
+  useEffect(() => {
+    setFaded(false);
+    const timer = window.setTimeout(() => setFaded(true), 5000);
+    return () => window.clearTimeout(timer);
+  }, [before]);
+  return (
+    <span className="sketch-revised-badge" data-faded={faded || undefined} title={`原值：${before}`}>
+      已更正
+    </span>
+  );
+}
+
+// Strikethrough is reserved strictly for negated/retracted items (value == null).
+// Corrections (value != null) render the new value cleanly with a fading "已更正"
+// badge and expose the old value on hover.
 export function Revision({ before, value }: { before?: string; value?: string }) {
-  if (!before) return value;
-  return <><del key={before} className="sketch-cross">
-    <InkMark kind={value == null ? 'crossed-off' : 'strike-through'}>{before}</InkMark>
-  </del>{value && <ins key={value} className="sketch-replacement">{value}</ins>}</>;
+  if (!before) return <>{value}</>;
+  if (value == null) {
+    return (
+      <del key={before} className="sketch-cross" title="已否定">
+        <InkMark kind="crossed-off">{before}</InkMark>
+      </del>
+    );
+  }
+  return (
+    <span className="sketch-revised" title={`原值：${before}`}>
+      <ins key={value} className="sketch-replacement">{value}</ins>
+      <RevisedBadge before={before} />
+    </span>
+  );
 }

@@ -32,19 +32,20 @@ export async function checkBoardReport(page, output) {
   const board = page.locator('.board-sketch[data-report]');
   await page.evaluate(liveSketch => window.execution({ boardDirected: true, liveSketch }, true), draft);
   await board.getByText('提问摘要').waitFor();
-  await board.locator('.report-input').waitFor();
-  assert.equal(await board.locator('.report-conclusion').count(), 0);
+  await board.locator('.sketch-brief').waitFor();
+  assert.equal(await board.locator('.board-conclusion-card').count(), 0);
   await render(scene, false);
-  await board.locator('.report-conclusion').waitFor();
+  await board.locator('.board-conclusion-card').waitFor();
   await board.locator('.sketch-full[open] .answer-panel').last().waitFor();
-  assert.equal(await board.locator('.report-point').count(), 4);
-  const point = board.locator('.report-point').first();
+  assert.equal(await board.locator('.report-point').count(), 3);
+  assert.equal(await board.locator('.board-todo-item').count(), 1);
+  const point = board.locator('.report-point').filter({ hasText: '任务进度' });
   await point.locator('summary').click();
   assert.match(await point.locator('blockquote').innerText(), /个人进度显示 2\/2/);
   await point.locator('summary').click();
-  await board.locator('.report-conclusion summary').click();
-  await board.locator('.report-conclusion blockquote').waitFor();
-  await board.locator('.report-conclusion summary').click();
+  await board.locator('.board-conclusion-card summary').click();
+  await board.locator('.board-conclusion-card blockquote').waitFor();
+  await board.locator('.board-conclusion-card summary').click();
   await page.mouse.move(0, 0);
   for (const [theme, width] of [['dark', 948], ['light', 948], ['light', 360]]) {
     await page.setViewportSize({ width, height: 1250 });
@@ -52,20 +53,20 @@ export async function checkBoardReport(page, output) {
     await render(scene, width === 360);
     await page.waitForFunction(preview => document.querySelector('.board-reading')?.dataset.preview === String(preview), width === 360);
     assert.equal(await board.locator('.sketch-data').isVisible(), false);
-    assert.deepEqual(await board.locator('.report-point, .report-conclusion, .answer-panel').evaluateAll(els =>
+    assert.deepEqual(await board.locator('.report-point, .board-conclusion-card, .answer-panel').evaluateAll(els =>
       els.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => [el.className, el.scrollWidth, el.clientWidth])), []);
     const name = width === 360 ? 'narrow' : theme;
     await page.locator('.board-reading').screenshot({ path: path.join(output, 'report-' + name + '.png'), animations: 'disabled' });
   }
   await render({ ...scene, layout: 'compare' }, true);
-  await board.locator('.report-draft > summary').click();
+  await board.locator('.board-input-table > summary').click();
   await board.locator('.sketch-data').waitFor();
-  await board.locator('.report-draft > summary').click();
+  await board.locator('.board-input-table > summary').click();
   await render({ ...scene, finalized: false, finalIssue: undefined }, true);
   await board.locator('.sketch-answer-source').waitFor();
-  assert.equal(await board.locator('.report-conclusion, .report-point').count(), 0);
+  assert.equal(await board.locator('.board-conclusion-card, .report-point').count(), 0);
   await board.locator('.answer-panel').last().waitFor();
   await render({ ...scene, title: '代码审查流程', layout: 'steps', rows: [], columns: undefined }, false);
-  await page.locator('.board-sketch:not([data-report]) .sketch-conclusion').waitFor();
+  await page.locator('.board-sketch:not([data-report]) .board-conclusion-card').waitFor();
   await page.setViewportSize(original);
 }

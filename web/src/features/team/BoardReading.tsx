@@ -317,6 +317,7 @@ export function BoardReading({
   onRegenerate?: () => void;
   regenerating?: boolean;
 }) {
+  const [processExpandSeq, setProcessExpandSeq] = useState(0);
   const picture = [...(round.userImages || []), ...(round.drawing?.assets || [])].find(asset => images?.[asset.assetId]);
   const image = picture && images?.[picture.assetId];
   const events = round.attempts || [];
@@ -460,10 +461,17 @@ export function BoardReading({
   const inlineActivity = review || (live && prose && !activeTool && !latestDiagram) ? undefined
     : observing && !latestDiagram ? drawingStatus : latestDiagram && diagramBrush && !activeTool
       ? undefined : activity || (live ? '正在处理' : undefined);
-  const progress = !plan && !delivered && (docked || !sketch || tools.length > 0 || Boolean(todos?.length)) &&
+  const hasProcessPanel = earlier.length > 0 || (!plan && !delivered && (docked || !sketch || tools.length > 0 || Boolean(todos?.length)));
+  const historyContent = earlier.length > 0
+    ? <>{earlier.map((a, i) => <PreviousAttempt key={a.id} event={a} index={i} prompt={round.prompt} />)}</>
+    : undefined;
+  const progress = hasProcessPanel &&
     <BoardProgressDiagram key={'progress-' + answer?.id}
       todos={latestDiagram?.scene?.kind === 'openui' && latestDiagram.scene.hasTodos ? undefined : todos}
       tools={tools} live={live} docked={docked} showTrail={preview && live && !latestDiagram && !review}
+      historyCount={earlier.length}
+      historyContent={historyContent}
+      expandSignal={processExpandSeq}
       activityFile={!docked && observing && !latestDiagram ? undefined : activeTool?.file}
       activity={docked ? activity || (completed ? '回答已完成' : '正在处理') : inlineActivity} />;
 
@@ -474,6 +482,8 @@ export function BoardReading({
     {sketch ? (
       <BoardSketch key={round.id} scene={sketch} live={live} report={useReport}
         directed={directed}
+        versionNumber={earlier.length + 1}
+        onOpenProcess={hasProcessPanel ? () => setProcessExpandSeq(s => s + 1) : undefined}
         onRegenerate={!observing && !review ? onRegenerate : undefined}
         ask={onCardAction && (prompt => onCardAction({ action: 'branch', label: prompt, prompt }))}
         completed={completed} status={!docked && sketchStatus}
@@ -497,7 +507,6 @@ export function BoardReading({
     )}
     {!review && !displayText && !latestDiagram && !work && !plan && !evidence.length && !pending && <p>本轮没有公开回答。</p>}
     {!docked && progress}
-    {earlier.map((a, i) => <PreviousAttempt key={a.id} event={a} index={i} prompt={round.prompt} />)}
     {(preview ? delivered || latestDiagram ? [] : evidence.slice(-1) : evidence).map(e => <section className="reading-evidence" key={e.id} data-source={e.id}>
       <header><strong>{label(e)}</strong><time>{time(e.createdAt)}</time></header>
       <Formatted edit={edits.find(r => r.ids[0] === e.id && r.texts?.[0] === e.content)}>{null}</Formatted>

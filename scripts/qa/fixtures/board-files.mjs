@@ -4,16 +4,24 @@ import path from 'node:path';
 export async function checkBoardFiles(page, output) {
   const files = page.locator('.answer-files');
   const grid = files.locator('.answer-file-grid');
-  const show = async payload => {
-    await page.evaluate(payload => window.execution(payload, false, true, '已检查相关文件。'), payload);
+  const show = async (payload, preview = true) => {
+    await page.evaluate(([payload, preview]) => window.execution(payload, false, preview, '已检查相关文件。'), [payload, preview]);
     await files.waitFor();
     await page.evaluate(() => document.fonts.ready);
   };
   const capture = async name => {
     await page.mouse.move(0, 0);
     await files.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled' });
-    assert.ok(await files.evaluate(el => [el, ...el.querySelectorAll('.answer-file-grid, .answer-file-grid > *, .answer-file-grid span')]
-      .every(node => node.scrollWidth <= node.clientWidth + 1)));
+    // Only the inner text may overflow, where the filename component elides it.
+    assert.ok(await files.evaluate(el => [el, ...el.querySelectorAll('.answer-file-grid, .answer-file-grid > *, .studio-filename')]
+      .every(node => node.scrollWidth <= node.clientWidth + 1)), name);
+    assert.ok(await grid.evaluate(el => [...el.children].every(item => {
+      const label = item.querySelector('.studio-filename');
+      return label && label.clientHeight <= Math.ceil(parseFloat(getComputedStyle(label).lineHeight))
+        && item.offsetHeight === el.firstElementChild.offsetHeight;
+    })), name);
+    assert.ok(await grid.locator('.studio-filename > span + span').evaluateAll(tails =>
+      tails.every(tail => tail.scrollWidth <= tail.clientWidth + 1)), name + ' keeps suffixes visible');
   };
 
   await page.setViewportSize({ width: 820, height: 760 });
@@ -46,15 +54,30 @@ export async function checkBoardFiles(page, output) {
   await grid.getByText(docs[0], { exact: true }).waitFor();
   assert.equal(await grid.locator('button').count(), 0);
   assert.equal(await toggle.count(), 0);
-  assert.deepEqual(await grid.locator('span').allTextContents(), docs);
+  assert.deepEqual(await grid.locator('.studio-filename').allTextContents(), docs);
   assert.equal(await grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), 2);
   await capture('files-documents');
   await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
   await capture('files-dark');
   await page.setViewportSize({ width: 360, height: 760 });
   await capture('files-narrow');
-  await page.evaluate(() => {
-    document.documentElement.dataset.theme = 'light';
-    document.getElementById('root').classList.remove('board-graph');
-  });
+  const longName = 'test_stage4_shares_assignments_download_ban.py';
+  const mixed = {
+    steps: [...names, longName].map((name, i) => ({
+      kind: 'tool', name: 'read', id: String(i), status: 'completed', arguments: { path: '/project/tests/' + name },
+    })),
+    activity: ['06-身份与权限调整方案及实施提示词.md', '20-共享、多人指派与授权撤销（阶段4）.md', '00-项目主页.md']
+      .map(file => ({ name: 'read', status: 'completed', file })),
+  };
+  await show(mixed, false);
+  assert.equal(await grid.locator(':scope > *').count(), 15);
+  await capture('files-detail-narrow');
+  await page.setViewportSize({ width: 1200, height: 760 });
+  await page.evaluate(() => document.documentElement.dataset.theme = 'light');
+  await capture('files-detail');
+  const longFile = grid.getByRole('button', { name: '查看文件 tests/' + longName });
+  assert.equal(await longFile.getAttribute('title'), 'tests/' + longName);
+  await longFile.click();
+  assert.equal(await page.evaluate(() => window.actions.pop()), 'tests/' + longName);
+  await page.evaluate(() => document.getElementById('root').classList.remove('board-graph'));
 }

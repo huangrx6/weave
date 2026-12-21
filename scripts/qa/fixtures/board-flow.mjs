@@ -60,19 +60,21 @@ export async function checkBoardFlow(page, parse, shot) {
   await shot('flow-dark');
   await page.getByRole('button', { name: '查看文件 ' + paths[3] }).click();
   assert.equal(await page.evaluate(() => window.actions.pop()), paths[3]);
-  await page.locator('.answer-flow-dir-btn').click();
+  await page.getByRole('button', { name: /^(横向|纵向)$/ }).click();
   await verify();
   assert.equal(await flow.getAttribute('data-dir'), 'LR');
   await page.setViewportSize({ width: 1900, height: 672 });
   await shot('flow-horizontal');
   await flow.locator('[data-flow-node=scheduler]').press('Enter');
   await page.getByText('上游：Harness 门面、Registry').waitFor();
-  await page.locator('.answer-flow-dir-btn').click();
+  await page.getByRole('button', { name: /^(横向|纵向)$/ }).click();
   await page.setViewportSize({ width: 370, height: 1120 });
   await verify();
   assert.ok(await flow.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'two branches fit a phone-width viewport');
   assert.ok(await page.locator('.answer-file-grid').evaluate(el =>
-    [...el.querySelectorAll('button span')].every(span => span.scrollWidth <= span.clientWidth + 1)));
+    [...el.querySelectorAll('button, button span')].every(span => span.scrollWidth <= span.clientWidth + 1 ||
+      (span.matches('.studio-filename > span') && getComputedStyle(span).textOverflow === 'ellipsis' &&
+        getComputedStyle(span).overflowX === 'hidden'))));
   const boardSketch = { nodes: [], notes: [], title: '谁来调度任务？', finalized: true,
     flow: { nodes: nodes.slice(0, 3).map(([id, label, role, group, tone]) => ({ id, label, role, group, tone })),
       edges: edges.slice(0, 2).map(([from, to, label]) => ({ from, to, label })) },

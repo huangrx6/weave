@@ -6,14 +6,18 @@ export interface FlowNodeInput {
   label: string;
   role?: string;
   quote?: string;
+  source?: number;
   group?: string;
   tone?: FlowTone;
+  before?: string;
+  revised?: boolean;
 }
 
 export interface FlowEdgeInput {
   from: string;
   to: string;
   label?: string;
+  status?: 'confirmed' | 'pending';
 }
 
 export interface LaidOutFlowNode extends FlowNodeInput {
@@ -80,7 +84,10 @@ export function layoutArchitectureFlow(
       role: typeof node.role === 'string' && node.role.trim() ? node.role.trim() : undefined,
       group: typeof node.group === 'string' && node.group.trim() ? node.group.trim() : undefined,
       quote: node.quote,
+      source: node.source,
       tone: node.tone || 'neutral',
+      ...(node.before ? { before: node.before } : {}),
+      ...(node.revised ? { revised: node.revised } : {}),
     });
   }
 
@@ -104,6 +111,7 @@ export function layoutArchitectureFlow(
       from,
       to,
       label: typeof edge.label === 'string' && edge.label.trim() ? edge.label.trim() : undefined,
+      ...(edge.status === 'pending' ? { status: 'pending' } : {}),
     });
     outgoing.get(from)!.push(to);
     incoming.get(to)!.push(from);

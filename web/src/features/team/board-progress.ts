@@ -25,6 +25,7 @@ export function progressSteps(todos: readonly ProgressTodo[] | undefined, tools:
     }));
   const callSteps: ProgressStep[] = [];
   for (const [i, tool] of tools.entries()) {
+    if (tool.name === 'todo') continue;
     const label = readingToolLabel(tool);
     const state = stepState(tool.status, live);
     const last = callSteps.at(-1);
@@ -80,17 +81,11 @@ export function summarizeBoardTools(tools: readonly ReadingToolActivity[]): Boar
     const isFailed = tool.status === 'failed' || tool.status === 'error';
     if (isFailed) {
       failedCount += 1;
-      if (failedItems.length < 6) {
-        failedItems.push({
-          key: `fail-${i}`,
-          label,
-          target: tool.file || undefined,
-        });
-      }
+      failedItems.push({ key: `fail-${i}`, label, target: tool.file || undefined });
     }
     if (tool.name === 'edit' || tool.name === 'write' || tool.name === 'patch') {
       editCount += 1;
-      if (tool.file && !seenEdited.has(tool.file)) {
+      if (stepState(tool.status, false) === 'done' && tool.file && !seenEdited.has(tool.file)) {
         seenEdited.add(tool.file);
         editedFiles.push(tool.file);
       }

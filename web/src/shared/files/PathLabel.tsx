@@ -14,8 +14,10 @@ export function FileName({ name, className = '', keepTail = false }: { name: str
   // Split by code point so a surrogate pair cannot straddle the ellipsis.
   const chars = Array.from(name);
   if (keepTail && chars.length > 18) {
+    // A fixed 12-character tail can truncate even when the whole name fits.
+    const tailLength = Math.min(12, Math.floor(chars.length / 3));
     return <span className={`studio-filename keep-tail ${className}`.trim()}>
-      <span>{chars.slice(0, -12).join('')}</span><span><bdi dir="ltr">{chars.slice(-12).join('')}</bdi></span>
+      <span>{chars.slice(0, -tailLength).join('')}</span><span><bdi dir="ltr">{chars.slice(-tailLength).join('')}</bdi></span>
     </span>;
   }
   return <span className={`studio-filename ${className}`.trim()}>

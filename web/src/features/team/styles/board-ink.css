@@ -94,9 +94,11 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  color: var(--wb-blue);
+  color: var(--muted);
+  font: var(--font-description);
   white-space: nowrap;
 }
+.turn-activity:has(.progress-diagram[data-live]) .notebook-loader { display: none; }
 .board-graph .turn-activity .ink-latest {
   grid-row: 2;
   grid-column: 3;
@@ -350,7 +352,7 @@
   overflow-wrap: anywhere;
   padding-block: 6px 12px;
 }
-.board-sketch > header {
+.board-sketch > header:not(.board-zone-conclusion) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -417,16 +419,7 @@
     & > .sketch-aside { grid-column: 1; }
     & > .sketch-answer { grid-column: 2; grid-row: 1 / span 2; }
   }
-  & > .sketch-data table {
-    table-layout: fixed;
-    width: 100%;
-    border-collapse: collapse;
-    font-variant-numeric: tabular-nums;
-    text-align: center;
-  }
-  & > .sketch-data :is(th, td) { padding: 4px; border-bottom: 1px solid var(--divider); }
-  & > .sketch-data th { font: var(--font-item); color: var(--wb-blue); }
-  & > .sketch-data tbody tr:last-child td { border-bottom: 0; }
+
 }
 .sketch-answer {
   grid-column: 1 / -1;
@@ -506,6 +499,38 @@
   text-decoration: none;
   background: linear-gradient(transparent 64%, var(--wb-marker) 64%);
 }
+.sketch-revised {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.sketch-revised-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: var(--radius-round);
+  font: var(--font-description);
+  font-weight: var(--weight-medium);
+  color: var(--warning);
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  opacity: 1;
+  transition: opacity var(--transition-fast);
+  &[data-faded] {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.sketch-revised:hover .sketch-revised-badge[data-faded] {
+  opacity: 1;
+}
+/* Line style distinguishes draft (hand-drawn) from final (crisp precision). */
+.board-sketch[data-precision] {
+  & .ink-contour {
+    stroke-linecap: butt;
+  }
+}
 .board-sketch[data-writing] {
   & .sketch-subjects { padding-block: 4px; }
   & .sketch-subject .board-doodle { width: min(88px, 68%); }
@@ -525,7 +550,7 @@
 }
 @container (max-width: 525px) {
   .board-sketch .sketch-details[data-table] { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .board-sketch > header { flex-wrap: wrap-reverse; gap: 6px; }
+  .board-sketch > header:not(.board-zone-conclusion) { flex-wrap: wrap-reverse; gap: 6px; }
 }
 @container (max-width: 450px) {
   .sketch-subjects[data-count] { display: flex; flex-direction: column; gap: 12px; padding-block: 14px; }
@@ -561,7 +586,6 @@
 }
 .board-sketch .sketch-details[data-checking] {
   & .sketch-aside { font: var(--font-label); }
-  & > .sketch-data :is(th, td) { padding-block: 2px; }
   & .sketch-check summary { min-height: 31px; }
   & :is(.sketch-note, .sketch-question) { margin-top: 4px; font: var(--font-label); }
 }
@@ -612,7 +636,7 @@
     grid-template-columns: minmax(0, 39fr) minmax(0, 61fr);
     grid-template-rows: auto auto 1fr;
     row-gap: 6px;
-    & > .sketch-data { grid-row: 1 / span 2; }
+    & > .board-zone-evidence { grid-row: 1 / span 2; grid-column: 1; }
     & > .sketch-aside { grid-row: 3; }
     & > .sketch-answer { grid-row: 1; }
     & > .sketch-checks { grid-column: 2; grid-row: 2 / span 2; }

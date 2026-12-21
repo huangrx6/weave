@@ -1097,7 +1097,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
           startedAt,
           engineId: bot.engineId,
           model: bot.engineModel,
-          ...(entry.board ? { boardDirected: true, boardArtist: entry.board.model, liveSketch: liveSketch || { opening: true, nodes: [], notes: [] } } : {}),
+          ...(entry.board ? { boardDirected: true, boardArtist: entry.board.model, liveSketch: liveSketch || entry.board.frame || { opening: true, stage: 'frame', version: 1, startedAt, nodes: [], notes: [] } } : {}),
           thinking: live.thinking,
           toolCalls: live.toolCalls,
           steps: live.steps,
