@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, FileCode2, RotateCcw, ShieldAlert, StickyNote } from 'lucide-react';
-import { BoardSketch, type LiveSketch } from './BoardSketch';
+import { ArrowRight, ChevronRight, FileCode2, RotateCcw, ShieldAlert, StickyNote } from 'lucide-react';
+import { BoardSketch, SketchStatus, type LiveSketch } from './BoardSketch';
 import { Paper } from './BoardNotebook';
 import { BoardInkPen } from './BoardInk';
 import { readableComposerReferences } from '../conversation/composer/references';
@@ -41,7 +41,7 @@ const phases: Record<string, string> = { stopped: '已停止', interrupted: '执
   preparing: '准备执行', submitted: '等待执行', thinking: '正在分析', working: '正在执行', writing: '正在整理回答', running: '正在处理' };
 
 function attemptState(e: TeamThreadEvent) {
-  return e.payload.stopped ? '已停止' : e.payload.interrupted ? '已中断' : e.payload.error ? '失败'
+  return e.payload.stopped ? '已停止' : e.payload.interrupted ? '已中断' : e.payload.cancelled ? '已取消' : e.payload.error ? '失败'
     : e.resolved ? '已结束' : '执行中';
 }
 
@@ -254,12 +254,32 @@ function ReviewPreview({ review: { gate, steps }, onReview }: { review: BoardRev
   </section>;
 }
 
+function PreviousAttempt({ event, index, prompt }: { event: TeamThreadEvent; index: number; prompt: string }) {
+  const [open, setOpen] = useState(false);
+  const saved = event.payload.boardSketch as LiveSketch | undefined;
+  const prose = event.payload.hasAnswer === false ? '' : boardProse(event.content, false);
+  const state = attemptState(event);
+  const action = saved ? '查看当时的画板' : '查看执行记录';
+  const tools = open ? readingTools([event]) : [];
+  return <details className="reading-previous" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary><ChevronRight aria-hidden="true" size={14} />第 {index + 1} 次执行 · {state} · {open ? '收起' : action}</summary>
+    {open && <>
+      {saved && <BoardSketch scene={saved} live={false} directed={!!event.payload.boardDirected}
+        completed={false} status={state} prompt={prompt} prose={prose}>{null}</BoardSketch>}
+      {prose && <Markdown>{prose}</Markdown>}
+      <BoardProgressDiagram live={false} tools={tools} />
+      {!saved && !prose && !tools.length && <p>这次执行没有留下画板或公开回答。</p>}
+    </>}
+  </details>;
+}
+
 export function BoardReading({
   threadId,
   round,
   live,
   liveTodos,
   preview = false,
+  renderViewport,
   changes,
   images,
   plan,
@@ -280,6 +300,7 @@ export function BoardReading({
   live: boolean;
   liveTodos?: ProgressTodo[];
   preview?: boolean;
+  renderViewport?: (page: ReactNode, activity: ReactNode) => ReactNode;
   changes?: BoardChanges;
   images?: Record<string, string>;
   plan?: ReactNode;
@@ -295,11 +316,11 @@ export function BoardReading({
   const picture = [...(round.userImages || []), ...(round.drawing?.assets || [])].find(asset => images?.[asset.assetId]);
   const image = picture && images?.[picture.assetId];
   const events = round.attempts || [];
-  const event = events.at(-1);
+  const answer = events.at(-1);
   const evidence = (round.evidence || []).filter(e => !review || e.id !== review.gate.eventId);
   const delivered = evidence.slice().reverse().find(e => e.payload.delivery);
   const edits = events.flatMap(readingEdits);
-  const latestTools = event ? readingTools([event]) : [];
+  const latestTools = answer ? readingTools([answer]) : [];
   const tools = events.length > 1 ? [...readingTools(events.slice(0, -1)), ...latestTools] : latestTools;
   const activeTool = live ? latestTools.slice().reverse().find(tool => tool.status === 'running') : undefined;
   const todos = resolveRoundProgressTodos({
@@ -311,12 +332,17 @@ export function BoardReading({
   const activity = activeTool ? readingToolLabel(activeTool) : phases[round.status];
   const work = live || Boolean(phases[round.status]);
   const recent = evidence.at(-1);
-  const current = round.source || (live ? events.slice(0, -1).slice().reverse().find(e => e.content && e.payload.hasAnswer !== false)?.content : '');
-  const answer = events.slice().reverse().find(e => e.content === current) || event;
-  const displayText = !live && answer ? extractPublicFinalText(answer, current) : current;
-  // Do not pair a new artist with an earlier attempt's diagram while
-  // a retry has no visible text yet.
-  const latestDiagram = latestReadingDiagram(event?.payload.boardDirected || Number(event?.payload.readingVersion) >= 2 ? event : answer);
+  const earlier = events.slice(0, -1);
+  let previous: TeamThreadEvent | undefined;
+  for (let i = earlier.length - 1; live && i >= 0; i--) {
+    const p = earlier[i].payload;
+    if (!(p.error || p.interrupted || p.stopped || p.cancelled)) break;
+    if (p.boardSketch && !(p.boardSketch as LiveSketch).opening) { previous = earlier[i]; break; }
+  }
+  // Prior prose and redraws belong to their own attempt, even before the
+  // resumed assistant has emitted its first token.
+  const displayText = !live && answer ? extractPublicFinalText(answer, round.source) : round.source;
+  const latestDiagram = latestReadingDiagram(answer);
   const observing = regenerating || isReadingDiagramPending(answer);
   const revision = [
     round.turnId,
@@ -336,7 +362,10 @@ export function BoardReading({
     : lastEdit?.stage === 'drawing' ? '正在绘制图块' : '正在生成图解';
   const pending = live || observing;
   const prose = boardProse(displayText || '', live);
-  const drawing = event?.payload.boardSketch as LiveSketch | undefined;
+  const incoming = answer?.payload.boardSketch as LiveSketch | undefined;
+  // Keep the saved ink on the card while the new run prepares its first frame.
+  const resuming = (!incoming || incoming.opening) && previous;
+  const drawing = resuming ? resuming.payload.boardSketch as LiveSketch : incoming;
   // A legacy presentation or an explicit redraw already owns the whole
   // scene. Never append it to a second title, intro and set of subjects.
   const sketch = !plan && !delivered && !latestDiagram?.scene && !(drawing?.opening && (prose || latestTools.length || review)) ? drawing : undefined;
@@ -413,26 +442,36 @@ export function BoardReading({
       </section>
     )
   ) : !plan && !delivered ? (
-    answerBlock || (round.status === 'failed' && typeof event?.payload?.error === 'string' && event.payload.error.trim()
-      ? <div className="reading-terminal-error" role="alert">{event.payload.error.trim()}</div>
+    answerBlock || (round.status === 'failed' && typeof answer?.payload?.error === 'string' && answer.payload.error.trim()
+      ? <div className="reading-terminal-error" role="alert">{answer.payload.error.trim()}</div>
       : null)
   ) : null;
-  return <article className="board-reading" data-preview={preview} data-round={round.id} data-live={live || undefined}>
+  const directed = !!(resuming ? resuming.payload.boardDirected : answer?.payload.boardDirected);
+  const completed = !live && round.status === 'answered';
+  const docked = !!renderViewport && !review && !plan && !delivered && (live || !!sketch?.finishing);
+  const sketchStatus = sketch && <SketchStatus scene={sketch} live={live} directed={directed} writing={!!prose}
+    completed={completed} status={phases[round.status] || '未完成'} compact={docked} />;
+  const inlineActivity = review || (live && prose && !activeTool && !latestDiagram) ? undefined
+    : observing && !latestDiagram ? drawingStatus : latestDiagram && diagramBrush && !activeTool
+      ? undefined : activity || (live ? '正在处理' : undefined);
+  const progress = !plan && !delivered && (docked || !sketch || tools.length > 0 || Boolean(todos?.length)) &&
+    <BoardProgressDiagram key={'progress-' + answer?.id}
+      todos={latestDiagram?.scene?.kind === 'openui' && latestDiagram.scene.hasTodos ? undefined : todos}
+      tools={tools} live={live} docked={docked} showTrail={preview && live && !latestDiagram && !review}
+      activityFile={!docked && observing && !latestDiagram ? undefined : activeTool?.file}
+      activity={docked ? activity || (completed ? '回答已完成' : '正在处理') : inlineActivity} />;
+
+  const page = <article className="board-reading" data-preview={preview} data-round={round.id} data-live={live || undefined}>
     {preview && review?.decision ? review.decision : review && onReview && <ReviewPreview review={review} onReview={onReview} />}
     {delivered && <Result delivery={delivered.payload.delivery as Delivery} showFiles={Boolean(onSource)} />}
     {plan}
-    {!plan && !delivered && (!sketch || latestTools.length > 0 || Boolean(todos?.length)) && <BoardProgressDiagram key={'progress-' + event?.id}
-      todos={latestDiagram?.scene?.kind === 'openui' && latestDiagram.scene.hasTodos ? undefined : todos}
-      tools={latestTools} live={live} showTrail={preview && live && !latestDiagram && !review}
-      activityFile={observing && !latestDiagram ? undefined : activeTool?.file}
-      activity={review || (live && prose && !activeTool && !latestDiagram) ? undefined : observing && !latestDiagram ? drawingStatus : latestDiagram && diagramBrush && !activeTool
-        ? undefined : activity || (live ? '正在处理' : undefined)} />}
+    {!docked && progress}
     {sketch ? (
-      <BoardSketch key={event?.id} scene={sketch} live={live}
-        directed={!!event?.payload.boardDirected}
+      <BoardSketch key={round.id} scene={sketch} live={live}
+        directed={directed}
         onRegenerate={!observing && !review ? onRegenerate : undefined}
         ask={onCardAction && (prompt => onCardAction({ action: 'branch', label: prompt, prompt }))}
-        completed={!live && round.status === 'answered'} status={phases[round.status] || '未完成'}
+        completed={completed} status={!docked && sketchStatus}
         prompt={round.prompt} prose={prose}>
         {result}
       </BoardSketch>
@@ -445,18 +484,13 @@ export function BoardReading({
       <span>{readableComposerReferences(note.text)}</span>
     </aside>)}
     {preview && (diagramStreaming || sketch?.finishing) && !review && <BoardInkPen />}
-    {!plan && !delivered && <BoardAnswerFiles targets={boardToolFiles(turnEvent, cwd || '')} onOpenFile={onOpenFile} changes={changes} tools={latestTools} preview={preview} snapshot={round.diff} />}
+    {!plan && !delivered && <BoardAnswerFiles targets={changes?.targets ?? boardToolFiles(turnEvent, cwd || '')} onOpenFile={onOpenFile} changes={changes} tools={tools} preview={preview} />}
 
     {!preview && threadId && answer?.id && !live && (
       <EvolutionBar threadId={threadId} answerId={answer.id} refreshKey={revision} />
     )}
     {!review && !displayText && !latestDiagram && !work && !plan && !evidence.length && !pending && <p>本轮没有公开回答。</p>}
-    {events.length > 1 && !preview && <details className="reading-previous">
-      <summary>此前 {events.length - 1} 次执行</summary>
-      {events.slice(0, -1).map((a, i) => <section key={a.id}>
-        <h4>第 {i + 1} 次 · {attemptState(a)}</h4>
-      </section>)}
-    </details>}
+    {earlier.map((a, i) => <PreviousAttempt key={a.id} event={a} index={i} prompt={round.prompt} />)}
     {(preview ? delivered || latestDiagram ? [] : evidence.slice(-1) : evidence).map(e => <section className="reading-evidence" key={e.id} data-source={e.id}>
       <header><strong>{label(e)}</strong><time>{time(e.createdAt)}</time></header>
       <Formatted edit={edits.find(r => r.ids[0] === e.id && r.texts?.[0] === e.content)}>{null}</Formatted>
@@ -464,6 +498,7 @@ export function BoardReading({
         e.payload.nodes.map((n, i) => <details key={i}><summary>{n.title}</summary><p>{n.description}</p></details>)}
     </section>)}
   </article>;
+  return renderViewport ? renderViewport(page, docked && <>{progress}{sketchStatus}</>) : page;
 }
 
 export function ReadingOriginals({ events }: { events?: TeamThreadEvent[] }) {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { projectRounds } from '../../web/src/features/team/board.ts';
 import {
+  boardNodeFiles,
   boardToolFiles,
   boardProse,
   extractPublicFinalText,
@@ -157,6 +158,20 @@ test('a blank presentation or legacy custom Board header falls back to valid off
     const empty = { kind: 'diagram', outcome: 'pending', scene: { kind: 'openui', response } };
     assert.equal(latestReadingDiagram({ payload: { boardPresentation: empty, readingLog: [good, empty] } }), good);
   }
+});
+
+test('new analysis after a public update remains visible as a phase only', () => {
+  const steps = [{ kind: 'text', text: '已检查配置' }, { kind: 'thinking', text: 'PRIVATE_REASONING' }];
+  const project = (resolved = false) => projectRounds([
+    { kind: 'user_message', id: 'q', content: 'Q' },
+    { kind: 'agent_turn', id: 't', content: '已检查配置', resolved, payload: { steps, userEventId: 'q' } },
+  ])[0];
+  const round = project();
+  assert.equal(round.status, 'thinking');
+  assert.doesNotMatch(JSON.stringify(round), /PRIVATE_REASONING/);
+  assert.equal(project(true).status, 'answered');
+  steps.push({ kind: 'text', text: '继续核对' });
+  assert.equal(project().status, 'writing');
 });
 
 test('canvas round projection carries live visual frames and explicit clears without reasoning', () => {
@@ -325,4 +340,26 @@ test('v2 ignores stale solver programs while preserving an explicit artist redra
   const manual = { ...old, phase: 'manual' };
   payload.readingLog.push(manual);
   assert.equal(latestReadingDiagram(publicAttempt({ payload })), manual);
+});
+
+test('files belong to attempts of one board node, never to the whole worktree', () => {
+  const tool = (name, path, status = 'completed') => ({ kind: 'tool', name, arguments: { path }, status });
+  const turn = (id, userEventId, steps, error = false) => ({ id, kind: 'agent_turn', resolved: true, content: id,
+    payload: { userEventId, steps, error, diffStats: { changedFiles: 41 } } });
+  const events = [
+    { id: 'q', kind: 'user_message', content: 'first' },
+    turn('before', 'q', [tool('edit', './src/index.ts'), tool('read', '/work/docs/guide.md')], true),
+    { id: 'sibling', kind: 'user_message', content: 'other' },
+    turn('other', 'sibling', [tool('write', 'unrelated.ts')]),
+    turn('after', 'q', [tool('edit', '/work/src/index.ts'), tool('write', 'test/index.ts'),
+      tool('edit', 'failed.ts', 'failed'), tool('patch', '/work-other/unrelated.ts'), tool('bash', 'echo hi')]),
+  ];
+  const [first, sibling] = projectRounds(events);
+  const diff = ['unrelated.ts', 'docs/guide.md', 'src/index.ts', 'test/index.ts', 'failed.ts'].map(path => ({ path }));
+  const files = round => boardNodeFiles(round.attempts.map(a => events.find(e => e.id === a.id)), '/work', diff);
+  assert.deepEqual(files(first).targets.map(t => t.label), ['src/index.ts', 'guide.md', 'test/index.ts', 'failed.ts']);
+  assert.deepEqual(files(first).files.map(f => f.path), ['src/index.ts', 'test/index.ts']);
+  assert.deepEqual(files(sibling).files.map(f => f.path), ['unrelated.ts']);
+  assert.deepEqual(boardNodeFiles([], '/work', diff), { targets: [], files: [] });
+  assert.equal(first.diff, undefined);
 });

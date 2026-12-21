@@ -18,7 +18,8 @@ import './styles/board-progress.css';
 const statusIcons = { done: Check, running: LoadingIndicator, idle: Circle, failed: CircleAlert, stopped: Pause };
 const statusLabels = { done: '已完成', running: '进行中', idle: '待处理', failed: '失败', stopped: '已停止' };
 
-export function BoardProgressDiagram({ todos, tools, live, activity, activityFile, showTrail }: {
+export function BoardProgressDiagram({ todos, tools, live, activity, activityFile, showTrail, docked }: {
+  docked?: boolean;
   showTrail?: boolean;
   todos?: ProgressTodo[];
   tools: ReadingToolActivity[];
@@ -27,8 +28,6 @@ export function BoardProgressDiagram({ todos, tools, live, activity, activityFil
   activityFile?: string;
 }) {
   const { taskSteps, callSteps } = progressSteps(todos, tools, live);
-  const steps = taskSteps.length ? taskSteps : callSteps;
-  const start = taskSteps.length ? progressStart(steps) : Math.max(0, callSteps.length - 3);
   const summary = summarizeBoardTools(tools);
   const [expanded, setExpanded] = useState(false);
   const drawerId = useId();
@@ -54,7 +53,7 @@ export function BoardProgressDiagram({ todos, tools, live, activity, activityFil
           : 'neutral';
 
   const activeForm = live ? currentTask?.activeForm : undefined;
-  const primaryTitle = activeForm
+  const primaryTitle = (docked && activity) || activeForm
     || (live && currentTask ? currentTask.label : undefined)
     || (stopped ? (activity || '已停止') : undefined)
     || (isError ? (activity || '执行失败') : undefined)
@@ -63,7 +62,8 @@ export function BoardProgressDiagram({ todos, tools, live, activity, activityFil
     || (live && activity ? activity : undefined)
     || (expanded && hasTools ? '执行记录' : summary.summaryLine || activity || '执行记录');
 
-  const subtitle = live && !activeForm && activityFile
+  const subtitle = docked ? activityFile || activeForm || currentTask?.label || summary.summaryLine
+    : live && !activeForm && activityFile
     ? activityFile
     : expanded && hasTools ? `共 ${summary.totalCalls} 次调用`
       : primaryTitle !== summary.summaryLine ? summary.summaryLine : undefined;
@@ -77,6 +77,22 @@ export function BoardProgressDiagram({ todos, tools, live, activity, activityFil
         ? CircleAlert
         : tone === 'complete' ? Check : History;
 
+  // The drawer already includes the full task list. Keep the last calls
+  // alongside it, even if the turn also has a plan.
+  const showTasks = hasTasks && !docked;
+  const steps = showTasks ? taskSteps : callSteps;
+  const start = showTasks ? progressStart(steps) : Math.max(0, callSteps.length - 3);
+  const trail = steps.length > 0 && (
+    <ol className="ink-progress" data-calls={!showTasks || undefined} aria-label={showTasks ? '当前任务' : '最近操作'}>
+      {steps.slice(start, start + 5).map(step => {
+        const file = step.callIndex != null ? tools[step.callIndex].file : undefined;
+        return <li key={step.key} data-state={step.state}>
+          <span>{step.label}{file && <small title={file}>{file}</small>}</span>
+          <em>{statusLabels[step.state]}</em>
+        </li>;
+      })}
+    </ol>
+  );
   return (
     <section
       className="progress-diagram"
@@ -84,6 +100,15 @@ export function BoardProgressDiagram({ todos, tools, live, activity, activityFil
       data-live={live || undefined}
       data-expanded={expanded || undefined}
       aria-label="执行进度"
+      onBlur={e => {
+        if (docked && !e.currentTarget.contains(e.relatedTarget)) setExpanded(false);
+      }}
+      onKeyDown={e => {
+        if (!docked || !expanded || e.key !== 'Escape') return;
+        e.stopPropagation();
+        setExpanded(false);
+        e.currentTarget.querySelector('button')?.focus({ preventScroll: true });
+      }}
     >
       <button type="button" className={canExpand ? 'progress-root progress-toggle' : 'progress-root'}
         disabled={!canExpand} aria-expanded={canExpand ? expanded : undefined}
@@ -93,7 +118,7 @@ export function BoardProgressDiagram({ todos, tools, live, activity, activityFil
           <HeaderIcon size={14} />
         </span>
         <span className="progress-heading" title={[primaryTitle, subtitle].filter(Boolean).join(' · ')}>
-          <span className="progress-title">{primaryTitle}</span>
+          <span className="progress-title" aria-live={docked ? 'polite' : undefined}>{primaryTitle}</span>
           {subtitle && <span className="progress-subtitle">{subtitle}</span>}
         </span>
         <span className="progress-badges">
@@ -112,19 +137,10 @@ export function BoardProgressDiagram({ todos, tools, live, activity, activityFil
         </span>
       </button>
 
-      {showTrail && !expanded && steps.length > 0 && (
-        <ol className="ink-progress" data-calls={!hasTasks || undefined} aria-label={hasTasks ? '当前任务' : '最近操作'}>
-          {steps.slice(start, start + 5).map(step => {
-            const file = step.callIndex != null ? tools[step.callIndex].file : undefined;
-            return <li key={step.key} data-state={step.state}>
-              <span>{step.label}{file && <small title={file}>{file}</small>}</span>
-              <em>{statusLabels[step.state]}</em>
-            </li>;
-          })}
-        </ol>
-      )}
+      {!docked && showTrail && !expanded && trail}
       {expanded && canExpand && (
-        <div className="progress-drawer" id={drawerId}>
+        <div className="progress-drawer" id={drawerId} data-scroll={docked ? '' : undefined} tabIndex={docked ? 0 : undefined}>
+          {docked && trail}
           {summary.failedItems.length > 0 && (
             <div className="progress-failures">
               <ul aria-label="失败记录">

@@ -116,6 +116,24 @@ test('a board answer resolves its own live or finished submission across forks, 
   assert.deepEqual(list('orphan'), []);
   assert.equal(listTurnRequests({ boardEventId: 'second' }, options).items.length, 6);
   assert.equal(db.usageTotals({ workspace }).requests, 11, 'inspection never bills a second time');
+
+  // The second attempt resumes the same question. Keep requests made before
+  // the interruption, even beyond a page, and late drawings for either answer.
+  db.db.exec(`UPDATE weave_team_thread_events SET payload_json = json_set(payload_json, '$.userEventId', 'q')
+                WHERE id IN ('first', 'second');
+              UPDATE weave_durable_submissions SET status = 'failed' WHERE request_id = 'first'`);
+  main('between-attempts', 55);
+  const batch = Array.from({ length: 35 }, (_, i) => 'before-resume-' + i);
+  batch.forEach((id, i) => main(id, i + 3));
+  const expected = ['first-main', ...batch, 'sketch', 'pre-tool', 'check', 'manual', 'post-tool', 'compose', 'final'];
+  for (const anchor of ['first', 'second']) {
+    assert.deepEqual(list(anchor), expected);
+    const { items } = listTurnRequests({ boardEventId: anchor }, options);
+    assert.equal(items.filter(i => i.boardAttempt === 1).length, 37);
+    assert.equal(items.find(i => i.boardPhase === 'manual').boardAttempt, 1);
+    assert.equal(items.filter(i => i.boardAttempt === 2).length, 6);
+  }
+  assert.deepEqual(list('parallel'), ['wrong-branch']);
 });
 
 test('request_events persists, correlates 1:1 with request traces, filters, paginates, and survives conversation deletion', () => {

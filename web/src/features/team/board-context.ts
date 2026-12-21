@@ -53,7 +53,6 @@ function summarizeIncompleteRound(round: BoardRound): string {
   }
   const activity = Array.isArray(latest?.payload?.activity) ? latest.payload.activity : [];
   if (activity.length > 0) parts.push(`${activity.length} 次工具调用`);
-  if (round.diff) parts.push(round.diff);
   const cleanSource = round.source.replace(/^[#>*\s-]+/, '').replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
   if (cleanSource) parts.push(cleanSource);
   if (parts.length > 0) return parts.join(' · ');

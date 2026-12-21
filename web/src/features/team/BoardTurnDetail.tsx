@@ -405,7 +405,7 @@ export function BoardTurnDetail({
             onRegenerate={!live && !drawingActive ? onRegenerate : undefined}
           >
             <BoardReading turnEvent={turnEvent} cwd={cwd}
-              changes={changes && { files: changes.files, open: path => { close(); changes.open(path); } }}
+              changes={changes && { ...changes, open: path => { close(); changes.open(path); } }}
               threadId={threadId}
               images={images}
               round={round}

@@ -211,6 +211,8 @@ export type RequestEventItem = {
   workspaceName: string;
   sourceKind: RequestEventSourceKind;
   boardPhase?: 'sketch' | 'check' | 'compose' | 'final' | 'manual';
+  /** One-based execution within a board question that was retried. */
+  boardAttempt?: number;
   durableTaskId: string;
   attempt: number;
   hasTrace: boolean;

@@ -3,7 +3,7 @@ import { NotebookChoice, SectionTitle } from './BoardNotebook';
 import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
 import { Brush } from './BoardReading';
-import { activitySummary, formatDisambiguatedFilePills } from './board-reading';
+import { activitySummary, boardNodeFiles, formatDisambiguatedFilePills } from './board-reading';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUpRight, Check, CircleAlert, CircleCheck, CircleDashed, FileCode2, FileDiff, GitFork, Play,
@@ -43,7 +43,6 @@ function TurnChangesCard({
   added,
   removed,
   files,
-  checkSummary,
   ready,
   onOpenDiff,
 }: {
@@ -51,7 +50,6 @@ function TurnChangesCard({
   added: number;
   removed: number;
   files: NonNullable<TeamThreadDiff['files']>;
-  checkSummary?: string;
   ready: boolean;
   onOpenDiff: (path?: string) => void;
 }) {
@@ -68,14 +66,14 @@ function TurnChangesCard({
       <div className="turn-changes-head">
         <div className="turn-changes-summary">
           <FileDiff size={14} aria-hidden="true" />
-          <span>修改的文件</span>
+          <span>本轮编辑文件的当前差异</span>
           <span className="turn-changes-count">{changed}</span>
           <span className="turn-changes-stats">
             <span className="turn-changes-add">+{added}</span>
             <span className="turn-changes-del">−{removed}</span>
           </span>
         </div>
-        <button type="button" className="turn-changes-action" onClick={() => onOpenDiff()}>
+        <button type="button" className="turn-changes-action" onClick={() => onOpenDiff(files[0]?.path)}>
           <span>{ready ? '审阅变更' : '查看变更'}</span>
           <ArrowUpRight size={13} aria-hidden="true" />
         </button>
@@ -105,7 +103,6 @@ function TurnChangesCard({
           )}
         </div>
       )}
-      {checkSummary && <p className="board-copy" data-scroll>{checkSummary}</p>}
     </section>
   );
 }
@@ -203,7 +200,7 @@ export function BoardView({
   const activeRunningRound = ambiguous ? undefined : isRoundLive(selected) ? selected : runningRounds.at(-1);
   const steering = !target && customContextIds === null && activeRunningRound?.turnId ? activeRunningRound : undefined;
   const origin = target ? rounds.find(r => r.id === target.roundId && r.turnId === target.answerEventId) : steering ?? round;
-  const changed = diff?.changedFiles ?? board.checks.changedFiles;
+  const eventsById = useMemo(() => new Map(detail.events.map(e => [e.id, e])), [detail.events]);
   const pending = board.decisions.find(d => d.id === gate.eventId);
   const ownerId = pending && detail.events.find(e => e.id === pending.id)?.payload.answerEventId;
   const decisionOwner = rounds.find(r => ownerId && r.turnId === ownerId) ?? round;
@@ -569,9 +566,9 @@ export function BoardView({
     const historicalSteps = historicalPlan && Array.isArray(historicalPlan.payload.nodes)
       ? historicalPlan.payload.nodes as TeamPlanNode[] : [];
     const roundLive = isRoundLive(r);
-    const turnEvent = r.turnId
-      ? detail.events.find(e => e.id === r.turnId)
-      : undefined;
+    const turnEvent = r.turnId ? eventsById.get(r.turnId) : undefined;
+    const nodeFiles = boardNodeFiles((r.attempts || []).map(a => eventsById.get(a.id) || a),
+      detail.runtimeLocation?.cwd || detail.thread.workspace, diff?.threadId === detail.thread.id ? diff.files : []);
     const isRoundAbnormal = r.status === 'failed' || r.status === 'interrupted' || r.status === 'stopped';
     const roundAttentionLabel = !roundLive && gate.active && gate.kind !== 'error' && gateOwner
       ? (gate.kind === 'permission' ? '待授权' : gate.kind === 'plan' ? '计划待审' : '待回复')
@@ -582,7 +579,7 @@ export function BoardView({
     return { id: r.id, parents: r.parentId ? [r.parentId] : [], title,
       body: <BoardTurn key={r.id} threadId={detail.thread.id} cwd={detail.runtimeLocation?.cwd || detail.thread.workspace} round={r} live={roundLive}
         liveTodos={roundLive ? liveTodos : undefined}
-        changes={current && diff?.threadId === detail.thread.id && diff.files.length ? { files: diff.files, open: onOpenDiff } : undefined}
+        changes={{ ...nodeFiles, open: onOpenDiff }}
         turnEvent={turnEvent}
         title={title} onOpenFile={onOpenFile} onSource={() => onOpenChat(r.turnId || r.id)}
         onInspectRequests={turnEvent && onInspectRequests ? () => onInspectRequests(turnEvent) : undefined}
@@ -645,17 +642,16 @@ export function BoardView({
         }}
         onCardAction={ev => handleCardAction(r, ev)}
         onContinue={() => chooseSource(r)}
-        footer={close => current && changed > 0 ? (
+        footer={close => nodeFiles.files.length > 0 ? (
           <TurnChangesCard
-            changed={changed}
-            added={diff?.totalAdded ?? board.checks.addedLines}
-            removed={diff?.totalRemoved ?? board.checks.removedLines}
-            files={diff?.files || []}
-            checkSummary={board.checks.status !== 'none' ? board.checks.summary : undefined}
+            changed={nodeFiles.files.length}
+            added={nodeFiles.files.reduce((sum, f) => sum + f.added, 0)}
+            removed={nodeFiles.files.reduce((sum, f) => sum + f.removed, 0)}
+            files={nodeFiles.files}
             ready={detail.thread.displayState === 'ready'}
             onOpenDiff={path => { close(); onOpenDiff(path); }}
           />
-        ) : !current && r.diff ? <p className="turn-history"><FileDiff size={13} />{r.diff} · 历史记录</p> : undefined}>
+        ) : undefined}>
         {ownsTasks && taskPanel}
         {historicalSteps.length > 0 && <ol className="turn-history-plan" data-scroll>{historicalSteps.map(s =>
           <li key={s.key}>{s.title}</li>)}</ol>}

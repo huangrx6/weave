@@ -15,7 +15,7 @@ export function inkConnector(path: string, seed: number) {
 }
 
 const inkContent = '.reading-answer-body, .studio-openui, .ink-progress, .ink-caption, .board-sketch';
-const ignored = '[aria-hidden=true], [hidden], .answer-drawing, .ink-pen, .answer-flow-tools, .answer-flow-detail, .progress-drawer, .katex-mathml, .sketch-check > div, .sketch-cite, .sketch-ref, .sketch-full:not([open])';
+const ignored = '.reading-previous, [aria-hidden=true], [hidden], .answer-drawing, .ink-pen, .answer-flow-tools, .answer-flow-detail, .progress-drawer, .katex-mathml, .sketch-check > div, .sketch-cite, .sketch-ref, .sketch-full:not([open])';
 
 function lastWriting(node: Node): Text | undefined {
   if (node.nodeType === Node.TEXT_NODE) {

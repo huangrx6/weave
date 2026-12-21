@@ -484,6 +484,7 @@ export function BoardTurn({
     follow();
     const resize = new ResizeObserver(follow);
     resize.observe(page);
+    resize.observe(el);
     return () => resize.disconnect();
   }, [showReading, busy, reviewId, round.turnId]);
   const allAssets = useMemo(() => {
@@ -516,6 +517,33 @@ export function BoardTurn({
   }, [threadId, round.turnId, ids]);
 
   const singleLineTitle = (title || round.prompt || '未命名节点').replace(/\s+/g, ' ').trim() || title;
+
+  // Only the page scrolls. Keep the same scroll host (and reading position)
+  // when the solver finishes before the artist or a decision takes over.
+  const renderViewport = (page: ReactNode, activity: ReactNode) => {
+    const latest = busy && !review && readingBack && <button type="button" className="ink-latest" onClick={() => {
+      pinnedToBottomRef.current = true;
+      setReadingBack(false);
+      if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }}><ArrowDown size={14} />回到最新</button>;
+    return <>
+      <div ref={scrollRef} className="turn-content-scroll" data-scroll=""
+        onClickCapture={e => {
+          if ((e.target as Element).closest('.reading-previous:not([open]) > summary')) {
+            pinnedToBottomRef.current = false;
+            setReadingBack(true);
+          }
+        }}
+        onScroll={e => {
+          const el = e.currentTarget;
+          pinnedToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 28;
+          setReadingBack(!pinnedToBottomRef.current);
+        }}>
+        {page}
+      </div>
+      {activity ? <div className="turn-activity">{activity}{latest}</div> : latest}
+    </>;
+  };
 
   const openContextMenuAt = (x: number, y: number, targetEl?: Element | null) => {
     const hit = targetEl?.closest<HTMLElement>('[data-scene-element]');
@@ -625,28 +653,11 @@ export function BoardTurn({
       {!showReading && <svg className="turn-content-frame" aria-hidden="true">
         <rect className="turn-content-frame-rect" x="0.75" y="0.75" rx="8" ry="8" />
       </svg>}
-      {showReading && busy && !review && readingBack && <button type="button" className="ink-latest" onClick={() => {
-        pinnedToBottomRef.current = true;
-        setReadingBack(false);
-        if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-      }}><ArrowDown size={14} />回到最新</button>}
       {showReading ? (
-        <div
-          ref={scrollRef}
-          className="turn-content-scroll"
-          data-scroll=""
-          style={{ overflowAnchor: 'none' }}
-          onScroll={e => {
-            const el = e.currentTarget;
-            pinnedToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 28;
-            setReadingBack(!pinnedToBottomRef.current);
-          }}
-        >
-          <BoardReading turnEvent={turnEvent} cwd={cwd} changes={changes} round={round} images={images} live={live} liveTodos={liveTodos} preview plan={planPreview}
-            review={review} onReview={() => setExpanded(true)}
-            onSource={onSource} onOpenFile={onOpenFile} onCardAction={onCardAction} regenerating={regenerating}
-            onRegenerate={round.turnId ? () => void regenerateDiagram() : undefined} cardState={round.drawing?.cardState} />
-        </div>
+        <BoardReading turnEvent={turnEvent} cwd={cwd} changes={changes} round={round} images={images} live={live} liveTodos={liveTodos} preview plan={planPreview}
+          renderViewport={renderViewport} review={review} onReview={() => setExpanded(true)}
+          onSource={onSource} onOpenFile={onOpenFile} onCardAction={onCardAction} regenerating={regenerating}
+          onRegenerate={round.turnId ? () => void regenerateDiagram() : undefined} cardState={round.drawing?.cardState} />
       ) : scene?.kind === 'html'
         ? <BoardHtmlCardFrame
             card={scene}

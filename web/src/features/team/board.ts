@@ -98,7 +98,6 @@ export type BoardRound = {
   status: 'preparing' | 'submitted' | 'thinking' | 'working' | 'writing' | 'running'
     | 'answered' | 'failed' | 'stopped' | 'interrupted' | 'cancelled' | 'empty';
   source: string;
-  diff?: string;
   referencedFiles?: BoardFileRef[];
   attachedFiles?: BoardFileRef[];
   userImages?: BoardAsset[];
@@ -344,12 +343,10 @@ export function projectRounds(events: TeamThreadDetail['events']) {
     byAnswer.set(event.id, round);
     const steps = Array.isArray(data.steps) ? data.steps : [];
     const tail = steps.at(-1);
-    const snapshot = data.diffStats as { changedFiles?: number; totalAdded?: number; totalRemoved?: number } | undefined;
-    round.diff = snapshot?.changedFiles ? snapshot.changedFiles + ' 个文件 · +' + snapshot.totalAdded + ' −' + snapshot.totalRemoved : undefined;
     const pending = data.streaming || event.resolved === false;
     round.status = data.interrupted ? 'interrupted' : data.cancelled ? 'cancelled' : data.stopped ? 'stopped'
       : data.error ? 'failed' : !pending ? (data.hasAnswer === false || !event.content.trim() ? 'empty' : 'answered')
-      : tail?.kind === 'thinking' && !event.content.trim() ? 'thinking'
+      : tail?.kind === 'thinking' ? 'thinking'
       : tail?.kind === 'tool' && tail.status === 'running' ? 'working' : event.content ? 'writing' : 'running';
     round.source = (data.error && !data.hasAnswer) || data.hasAnswer === false ? '' : event.content;
     round.drawing = data.boardDrawing as BoardDrawing | undefined;

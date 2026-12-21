@@ -65,7 +65,36 @@
 .ink-supplement strong { color: var(--wb-blue); font: var(--font-item); margin-right: 12px; }
 .ink-caption { padding-block: 0; }
 .ink-caption .markdown > :is(:first-child, :last-child) { margin-block: 0; }
-.board-graph .turn-content .ink-latest {
+.turn-content:has(> .turn-activity) {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: size;
+}
+.turn-activity {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 6px 0;
+  border-top: 1px solid var(--divider);
+  font: var(--font-label);
+  cursor: default;
+}
+.turn-activity .notebook-status {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--wb-blue);
+  white-space: nowrap;
+}
+.board-graph .turn-activity .ink-latest {
+  flex: none;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.board-graph .turn-content > .ink-latest {
   position: absolute;
   z-index: 5;
   bottom: 10px;

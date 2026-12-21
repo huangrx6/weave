@@ -244,14 +244,23 @@ async function draw({ threadId, answerId, ref, input, study, phase, explore, rec
 
 // One instance per answer, including concurrent branches. The only inputs to the
 // observer are a redacted question, accepted steering, public text and tool states.
-function startLiveBoard({ threadId, answerId, question, signal, publish }, generate = draw, ref = configuredModel()) {
+function startLiveBoard({ threadId, answerId, question, signal, publish, resume }, generate = draw, ref = configuredModel()) {
   if (!ref || signal.aborted || !question?.trim()) return;
   const prompt = redactDrawingText(question, 2400);
   if (!prompt) return;
   const initial = question.length <= 2400 ? sourceTable(prompt) : undefined;
   let scene = { nodes: [], notes: [], ...initial };
-  let steering = '';
-  let allowStudy = question.length <= 2400;
+  const saved = resume?.sketch;
+  const resumed = saved && !saved.opening && Array.isArray(saved.nodes) && Array.isArray(saved.notes);
+  if (resumed) {
+    // Carry accepted marks and their stable IDs. Finalization still requires
+    // new citations from this attempt's public answer.
+    for (const key of ['title', 'nodes', 'notes', 'layout', 'columns', 'rows', 'checks', 'crossed', 'points', 'flow', 'focus', 'question']) {
+      if (saved[key] !== undefined) scene[key] = saved[key];
+    }
+  }
+  let steering = resume?.steering ? redactDrawingText(resume.steering, 1200) : '';
+  let allowStudy = question.length <= 2400 && (!resume?.steering || (!!steering && resume.steering.length <= 1200));
   let answer = '';
   let publicChars = 0;
   let tools = [];
@@ -266,7 +275,7 @@ function startLiveBoard({ threadId, answerId, question, signal, publish }, gener
   let studyRevision = false;
   let timer, active;
   let pending = false;
-  let revising = false;
+  let revising = !!(resumed && saved.revisionPending);
 
   function experiment() {
     if (!allowStudy || (scene.checks?.length || 0) >= 2 || tools.some(t => t.status === 'running')) return;
@@ -452,7 +461,8 @@ function startLiveBoard({ threadId, answerId, question, signal, publish }, gener
   }
 
   signal.addEventListener('abort', stop, { once: true });
-  if (initial) publish({ ...scene, fromAnswer: false, sourceOnly: true });
+  if (resumed) publish({ ...scene, fromAnswer: !!saved.fromAnswer, ...(revising ? { revisionPending: true } : {}) });
+  else if (initial) publish({ ...scene, fromAnswer: false, sourceOnly: true });
   void run();
   return {
     model: ref,

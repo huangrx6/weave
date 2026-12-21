@@ -562,3 +562,76 @@ test('the artist streams sourced stages and edges without accepting topology fro
   assert.equal(final.flow.nodes[0].quote, 'API 写入 DB。');
   assert.deepEqual(final.flow.edges, [{ from: 's1', to: 's2', label: '写入' }]);
 });
+
+test('resume publishes existing marks before generation and re-sources the final answer', async () => {
+  const signal = new AbortController().signal;
+  const sketch = { title: '已绘内容', nodes: [{ id: 'a', text: '初稿', icon: 'box' }], notes: [],
+    points: [{ id: 'p1', heading: '旧要点', quote: '旧正文' }], finishing: true,
+    conclusion: { text: '旧结论' }, privateField: 'ignored' };
+  const frames = [], calls = [];
+  const director = startLiveBoard({ question: '继续核查', signal, resume: { sketch, steering: '保留范围' },
+    publish: frame => frames.push(frame) }, async ({ input, phase, push }) => {
+    calls.push(input);
+    if (phase === 'sketch') push('{"op":"update","id":"a","text":"更新后"}\n');
+    if (phase === 'final') push('{"op":"conclude","text":"已完成","source":1}\n');
+  }, 'fixture/artist');
+  assert.deepEqual(frames[0].nodes, sketch.nodes);
+  assert.equal(frames[0].finishing, undefined);
+  assert.equal(calls[0].steering, '保留范围');
+  assert.deepEqual(calls[0].sketch.points, sketch.points);
+  assert.equal(calls[0].sketch.privateField, undefined);
+  assert.equal(calls[0].sketch.conclusion, undefined);
+  await next();
+  director.seal();
+  const result = await director.finalize('最新正文', signal, () => {});
+  assert.equal(result.nodes[0].text, '更新后');
+  assert.equal(result.conclusion.quote, '最新正文');
+  assert.equal(result.points, undefined);
+  assert.equal(sketch.nodes[0].text, '初稿');
+});
+
+test('a network failure and explicit resume keep the previous drawing and seed the new artist', { timeout: 15000 }, async t => {
+  const { team, cwd, models, providerId, modelId } = await nativeBoard(t);
+  team.saveTeamSettings({ boardModelRef: providerId + '/' + modelId, boardAutoDraw: true });
+  const sketches = [];
+  const drawn = [Promise.withResolvers(), Promise.withResolvers()];
+  let attempt = 0;
+  t.mock.method(models, 'streamSimple', (_, input) => ({
+    async *[Symbol.asyncIterator]() {
+      const request = JSON.parse(input.messages[0].content);
+      if (request.final) {
+        yield { type: 'text_delta', delta: '{"op":"conclude","source":1,"text":"核对完成"}\n' };
+        return;
+      }
+      const index = sketches.push(request.sketch) - 1;
+      yield { type: 'text_delta', delta: index === 0
+        ? '{"op":"add","id":"a","text":"核对中"}\n'
+        : '{"op":"update","id":"a","text":"已核对"}\n' };
+      drawn[index]?.resolve();
+    },
+  }));
+  team.setThreadExecutorForTest(async () => {
+    const index = attempt++;
+    await drawn[index].promise;
+    if (!index) throw new Error('network interrupted');
+    return { status: 'completed', summary: '全部核对成功。' };
+  });
+  t.after(() => team.setThreadExecutorForTest(null));
+  const { id } = await team.createAndStartThread(cwd, {
+    prompt: '请核对任务的完成情况', title: '核对', isolation: 'workspace', engineId: 'pi-studio',
+  });
+  const turns = () => team.listThreadEvents(id).filter(e => e.kind === 'agent_turn');
+  await team.waitForTeamExecutionsForTest();
+  const before = turns()[0];
+  assert.equal(before.payload.error, true);
+  assert.equal(before.payload.boardSketch.nodes[0].text, '核对中');
+  team.dispatchThread(id, { userEventId: before.payload.userEventId, trigger: 'resume' });
+  await team.waitForTeamExecutionsForTest();
+  for (let i = 0; i < 100 && !turns()[1]?.payload.boardSketch?.finalized; i++) await new Promise(r => setTimeout(r, 10));
+  const [original, resumed] = turns();
+  assert.deepEqual(sketches[1].nodes, before.payload.boardSketch.nodes);
+  assert.deepEqual(original.payload.boardSketch, before.payload.boardSketch);
+  assert.equal(resumed.payload.userEventId, before.payload.userEventId);
+  assert.equal(resumed.payload.boardSketch.nodes[0].text, '已核对');
+  assert.equal(resumed.payload.boardSketch.conclusion.quote, '全部核对成功。');
+});

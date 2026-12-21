@@ -235,8 +235,27 @@ function Takeaway({ scene }: { scene: LiveSketch }) {
     </div>;
 }
 
+export function SketchStatus({ scene, live, directed, writing, completed, status, compact }: {
+  scene: LiveSketch; live: boolean; directed: boolean; writing: boolean;
+  completed: boolean; status: string; compact?: boolean;
+}) {
+  const state = scene.revisionPending ? (live ? '已收到补充' : '图中尚未同步补充')
+    : scene.finalized ? '已定稿'
+    : scene.finishing ? (compact ? '画板定稿中' : '回答已完成 · 继续绘图')
+    : live && directed && writing ? '正在编排'
+    : completed ? directed ? '草图未定稿' : '已完成'
+    : !live ? status
+    : writing ? '正在写入回答'
+    : scene.opening || scene.sourceOnly ? '等待绘图模型'
+    : scene.checks?.length ? '已试算 ' + scene.checks.length + ' 项'
+    : '梳理已知条件';
+  return <NotebookStatus writing={live || !!scene.finishing} complete={!!scene.finalized && !scene.revisionPending}>
+    {state}
+  </NotebookStatus>;
+}
+
 export function BoardSketch({ scene: target, live, status, completed, directed, children, prompt, prose, ask, onRegenerate }: {
-  scene: LiveSketch; live: boolean; status: string; completed: boolean; directed: boolean;
+  scene: LiveSketch; live: boolean; status?: ReactNode; completed: boolean; directed: boolean;
   children: ReactNode; prompt: string; prose: string; ask?: (prompt: string) => void;
   onRegenerate?: () => void;
 }) {
@@ -253,28 +272,17 @@ export function BoardSketch({ scene: target, live, status, completed, directed, 
   // Only the new partial snapshot is grounded in the final answer. Older
   // saved sketches can still contain annotations about a superseded step.
   const partial = fallback && scene.finalIssue === 'length';
-  const hasStory = (composed || partial) && !!(scene.flow || scene.points?.length || scene.conclusion);
+  const hasStory = (composed || partial || (directed && !completed)) && !!(scene.flow || scene.points?.length || scene.conclusion);
   const split = writing && !composed && !fallback && (hasTable || hasNotes) && prose.length <= 480
     && !/```|~~~|\n\s*\||!\[|(?:^|\n)#{1,4}\s.*\n[\s\S]*\n#{1,4}\s/.test(prose);
   const ref = useReflow(JSON.stringify([scene.nodes.map(n => n.id), ordered.map(r => r.id), split, hasNotes, writing, checking, scene.layout, scene.points?.length, scene.flow?.nodes.length]));
-  const state = scene.finalized ? '已定稿'
-    : scene.finishing ? '回答已完成 · 继续绘图'
-    : live && composed ? '正在编排'
-    : completed ? directed ? '草图未定稿' : '已完成'
-    : !live ? status
-    : writing ? '正在写入回答'
-    : scene.opening || scene.sourceOnly ? '等待绘图模型'
-    : checking ? '已试算 ' + scene.checks?.length + ' 项'
-    : '梳理已知条件';
   return <section className="board-sketch" ref={ref} data-writing={writing || undefined}
     data-source-only={scene.sourceOnly || undefined} data-settled={(!live && !scene.finishing) || undefined}
     data-story={hasStory || undefined}
     data-finishing={scene.finishing || undefined} data-finalized={scene.finalized || undefined} aria-label="本轮画板">
     <header>
       <strong><SectionTitle>{scene.title || (scene.opening ? '你的提问' : '已知条件')}</SectionTitle></strong>
-      <NotebookStatus writing={live || !!scene.finishing} complete={!!scene.finalized && !scene.revisionPending}>
-        {scene.revisionPending ? (live ? '已收到补充' : '图中尚未同步补充') : state}
-      </NotebookStatus>
+      {status}
     </header>
     {scene.opening && <Opening prompt={prompt} />}
     {scene.nodes.length > 0 && <div className="sketch-subjects" data-count={scene.nodes.length}>

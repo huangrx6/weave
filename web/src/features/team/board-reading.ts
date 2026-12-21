@@ -1,4 +1,4 @@
-import type { TeamThreadEvent } from '../../types/team';
+import type { TeamThreadDiffFile, TeamThreadEvent } from '../../types/team';
 import type { BoardHtmlCard } from './board-v2';
 
 
@@ -217,11 +217,10 @@ export function formatDisambiguatedFilePills(paths: readonly string[]): Array<{ 
 
 // Resolve from the original file tool call only at the point of interaction.
 // publicAttempt deliberately contains no directories, arguments or commands.
-export function boardToolFiles(event: TeamThreadEvent | undefined, cwd: string) {
+function collectToolPaths(event: TeamThreadEvent | undefined, cwd: string, paths: Set<string>, edits: Set<string>) {
   const payload = event?.payload;
   const steps = Array.isArray(payload?.steps) ? payload.steps.filter(s => s?.kind === 'tool') : [];
   const tools = steps.length ? steps : Array.isArray(payload?.toolCalls) ? payload.toolCalls : [];
-  const paths: string[] = [];
   const root = cwd.replace(/\\/g, '/').replace(/\/+$/, '');
   const windows = /^[a-z]:/i.test(root);
   for (const tool of tools) {
@@ -235,9 +234,27 @@ export function boardToolFiles(event: TeamThreadEvent | undefined, cwd: string) 
     const inside = windows ? path.toLowerCase().startsWith(root.toLowerCase() + '/') : path.startsWith(root + '/');
     if (root && inside) path = path.slice(root.length + 1);
     if (!path || /^(?:\/|~|[a-z][\w+.-]*:)|(?:^|\/)\.\.(?:\/|$)|\/$/i.test(path)) continue;
-    paths.push(path.replace(/^\.\//, ''));
+    path = path.split('/').filter(part => part && part !== '.').join('/');
+    if (!path) continue;
+    paths.add(path);
+    if (tool.name !== 'read' && ['completed', 'done', 'success'].includes(tool.status)) edits.add(path);
   }
-  return formatDisambiguatedFilePills(paths);
+}
+
+// The worktree can contain earlier rounds, concurrent branches and user edits.
+// It may enrich a confirmed edit with a current diff, never supply membership.
+export function boardNodeFiles(events: TeamThreadEvent[], cwd: string, diff: TeamThreadDiffFile[] = []) {
+  const paths = new Set<string>();
+  const edits = new Set<string>();
+  for (const event of events) collectToolPaths(event, cwd, paths, edits);
+  return {
+    targets: formatDisambiguatedFilePills([...paths]),
+    files: diff.filter(file => edits.has(file.path)),
+  };
+}
+
+export function boardToolFiles(event: TeamThreadEvent | undefined, cwd: string) {
+  return boardNodeFiles(event ? [event] : [], cwd).targets;
 }
 
 // Split only at whole lines. Large cells and long unbroken lines remain native HTML,
@@ -375,7 +392,7 @@ export function publicAttempt(event: TeamThreadEvent): TeamThreadEvent {
     }
   }
   return { ...event, payload: {
-    stopped: p.stopped, interrupted: p.interrupted, error: p.error, hasAnswer: p.hasAnswer,
+    stopped: p.stopped, interrupted: p.interrupted, cancelled: p.cancelled, error: p.error, hasAnswer: p.hasAnswer,
     ...(boardSketch ? { boardSketch } : {}),
     ...(p.readingVersion ? { readingVersion: p.readingVersion } : {}),
     ...(p.boardDirected ? { boardDirected: true } : {}),

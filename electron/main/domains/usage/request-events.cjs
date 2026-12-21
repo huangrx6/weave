@@ -410,6 +410,7 @@ function formatEventForRenderer(event, naming) {
     workspaceName: naming.workspaceName(event.workspace),
     sourceKind: event.sourceKind,
     ...(BOARD_PHASES.has(phase) && { boardPhase: phase }),
+    ...(event.boardAttempt && { boardAttempt: event.boardAttempt }),
     durableTaskId: event.durableTaskId,
     attempt: event.attempt,
     hasTrace: event.hasTrace,

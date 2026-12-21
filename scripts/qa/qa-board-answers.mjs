@@ -43,9 +43,9 @@ try {
   const steps = [tool('read', 'index.ts', '1'), tool('edit', 'search.ts', '2'), tool('bash', 'pnpm test', '3')];
   const block = '```openui\n' + searchExample + '\n```';
   add('demo', 1, '笔记搜索与索引');
-  turn('demo', 1, '如何组织笔记搜索？', '优先匹配标题。', 0);
+  turn('demo', 1, '如何组织笔记搜索？', '优先匹配标题。', 0, { steps: [tool('edit', 'src/index.ts', '1')] });
   turn('demo', 2, '按创建时间排序呢？', '按创建时间降序。', 1);
-  turn('demo', 3, question, '排序规则已更新。\n\n' + block, 1, { steps });
+  turn('demo', 3, question, '排序规则已更新。\n\n' + block, 1, { steps: [tool('read', 'README.md', '1'), tool('edit', 'src/search.ts', '2'), steps[2]] });
   add('live', 2, '执行进度', true);
   const todos = ['检查排序逻辑', '加入编辑时间', '核对精确匹配', '验证离线模式'];
   turn('live', 1, question, '', 0, { streaming: true, steps: [...steps, tool('bash', 'pnpm run build', '4', 'failed')], todos: todos.map((title, i) =>
@@ -171,10 +171,12 @@ try {
   await detail.locator('.progress-toggle').waitFor();
   await detail.locator('.answer-panel').nth(3).waitFor();
   await detail.locator('.answer-file-grid button').filter({ hasText: 'src' }).click();
-  await detail.locator('.answer-file-grid').getByText('index.ts').waitFor();
+  await detail.locator('.answer-file-grid').getByText('search.ts', { exact: true }).waitFor();
+  assert.doesNotMatch(await detail.locator('.answer-file-grid').innerText(), /index.ts/);
   await shot('detail');
   await detail.getByRole('button', { name: '全部文件' }).click();
-  await detail.locator('.answer-file-grid').getByText('README.md').waitFor();
+  await detail.locator('.answer-file-grid').getByRole('button', { name: '查看文件 README.md' }).waitFor();
+  assert.doesNotMatch(await detail.locator('.answer-file-grid').innerText(), /search.test.ts/);
   await detail.getByRole('button', { name: '全屏', exact: true }).click();
   await detail.getByRole('button', { name: '退出全屏' }).waitFor();
   await shot('fullscreen');
@@ -196,13 +198,14 @@ try {
   assert.doesNotMatch(await progress.innerText(), /pnpm/);
   await shot('calls');
   // Use the real renderer subscription. A late packet must not extinguish the third checkmark.
-  const wire = async (seq, complete) => {
+  const wire = async (seq, complete, patch = {}) => {
     const payload = { streaming: true, boardSeq: seq, steps, todos: todos.map((title, i) => ({
       title, status: i < complete ? 'completed' : i === complete ? 'in_progress' : 'pending',
-    })) };
-    await app.evaluate(({ BrowserWindow }, payload) => BrowserWindow.getAllWindows()[0].webContents.send(
-      'pi:team-state-changed', { kind: 'thread', id: 'live', streaming: true, streamEvent: { id: 'live1a', content: '', payload } },
-    ), payload);
+    })), ...patch };
+    const streamEvent = { id: 'live1a', content: patch.liveSketch ? '已核对排序逻辑。' : '', payload };
+    await app.evaluate(({ BrowserWindow }, streamEvent) => BrowserWindow.getAllWindows()[0].webContents.send(
+      'pi:team-state-changed', { kind: 'thread', id: 'live', streaming: true, streamEvent },
+    ), streamEvent);
   };
   await wire(4, 3);
   await progress.locator('.progress-task-list li[data-state=done]').nth(2).waitFor();
@@ -212,6 +215,58 @@ try {
   await shot('live-transition');
   await wire(5, 4);
   await progress.locator('.progress-task-list li[data-state=done]').nth(3).waitFor();
+  await toggle.click();
+  // Both phases must stay visible while new drawing blocks arrive and while reading back.
+  const activity = page.locator('.turn-card .turn-activity');
+  const scroll = page.locator('.turn-content-scroll');
+  const draw = (seq, count, step) => wire(seq, 4, {
+    steps: [...steps, step], boardDirected: true, readingVersion: 2,
+    liveSketch: { title: '笔记搜索 · 同名笔记按编辑时间排序', fromAnswer: true, nodes: [], notes: [], layout: 'steps',
+      points: Array.from({ length: count }, (_, i) => ({
+        id: 'p' + i, heading: '第 ' + (i + 1) + ' 组 · 搜索「项目周报」',
+        text: `标题匹配度相同。周报 ${i + 1} 在 ${i + 1} 分钟前更新，排在昨天的周报之前。`, quote: '已核对排序逻辑。',
+      })) },
+  });
+  await draw(6, 12, { kind: 'thinking', text: 'PRIVATE_REASONING' });
+  await activity.getByText('正在分析').waitFor();
+  await activity.getByText('正在编排').waitFor();
+  assert.doesNotMatch(await page.locator('.turn-card').innerText(), /PRIVATE_REASONING/);
+  assert.equal(await scroll.locator('.progress-diagram, .notebook-status').count(), 0);
+  const atEnd = () => page.waitForFunction(() => {
+    const el = document.querySelector('.turn-content-scroll');
+    return el.scrollTop > 50 && el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
+  });
+  await atEnd();
+  const bar = await activity.boundingBox();
+  const body = await scroll.boundingBox();
+  assert.ok(bar.y >= body.y + body.height - 1 && bar.height < 48);
+  await scroll.evaluate(el => { el.scrollTop = 30; });
+  const latest = activity.getByRole('button', { name: '回到最新' });
+  await latest.waitFor();
+  await draw(7, 14, tool('read', 'search.ts', 'next', 'running'));
+  await activity.getByText('search.ts', { exact: true }).waitFor();
+  await toggle.click();
+  await activity.getByRole('list', { name: '最近操作' }).waitFor();
+  assert.equal(await scroll.evaluate(el => el.scrollTop), 30);
+  assert.equal((await activity.boundingBox()).y, bar.y);
+  const captureProgress = name => page.locator('.turn-card').screenshot({
+    path: path.join(out, name + '.png'), scale: 'css', animations: 'disabled',
+  });
+  await captureProgress('progress-scrolled');
+  await page.keyboard.press('Escape');
+  await activity.locator('.progress-drawer').waitFor({ state: 'detached' });
+  const overflow = await activity.evaluate(el => {
+    const content = el.closest('.turn-content');
+    content.style.width = '390px';
+    const excess = Math.max(...[el, el.querySelector('.progress-root')].map(box => box.scrollWidth - box.clientWidth));
+    content.style.removeProperty('width');
+    return excess;
+  });
+  assert.ok(overflow <= 1, 'the activity row should fit a narrow viewport');
+  await latest.click();
+  await atEnd();
+  await latest.waitFor({ state: 'detached' });
+  await captureProgress('progress-latest');
   await open('无计划执行', 'dark');
   await progress.locator('.progress-chip.is-danger').waitFor();
   await shot('tools');

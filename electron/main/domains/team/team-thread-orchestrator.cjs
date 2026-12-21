@@ -1147,6 +1147,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
           && !isTrivialGreeting(turn.question.content)) {
         entry.board = startLiveBoard({
           threadId: thread.id, answerId: placeholderEvent.id, question: readableThreadPrompt(turn.question.content),
+          resume: turn.resumeBoard,
           signal: controller.signal,
           publish(sketch) {
             liveSketch = sketch;

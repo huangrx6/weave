@@ -150,3 +150,35 @@
   overflow-wrap: anywhere;
   color: var(--muted);
 }
+
+/* The live row shares space with the artist and the jump-to-latest action. */
+.turn-activity .progress-diagram { flex: 1; }
+.turn-activity .progress-root:disabled { opacity: 1; }
+.turn-activity .progress-heading { flex-wrap: nowrap; white-space: nowrap; }
+.turn-activity .progress-title { flex: none; }
+.turn-activity .progress-subtitle { overflow: hidden; text-overflow: ellipsis; }
+.turn-activity .progress-badges:empty { display: none; }
+.turn-activity .progress-disclosure { rotate: 180deg; }
+.turn-activity .progress-diagram .progress-drawer[data-scroll] {
+  position: absolute;
+  z-index: 5;
+  bottom: 100%;
+  left: 4px;
+  width: min(440px, calc(100% - 8px));
+  max-height: min(260px, 70cqh);
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0 0 4px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--dialog-surface);
+  box-shadow: var(--shadow-float);
+  white-space: normal;
+  cursor: auto;
+}
+.turn-activity .progress-drawer .ink-progress { margin-block: 0; }
+@container (max-width: 520px) {
+  .turn-activity .progress-subtitle, .turn-activity .progress-chip:not(.is-danger) { display: none; }
+}

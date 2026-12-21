@@ -619,6 +619,11 @@ export function TeamThreadCanvas({
   }, [deliveryMenuOpen, overflowOpen, workersOpen]);
 
   const thread = detail?.thread || null;
+  function inspectTurnRequests(event: TeamThreadEvent) {
+    if (!thread) return;
+    if (requestTarget?.eventId === event.id) activatePanelTab('本轮网络与模型调用');
+    setRequestTarget(turnRequestTarget(event, thread));
+  }
   const events = detail?.events || [];
   const eventsById = useMemo(() => new Map(events.map(event => [event.id, event])), [events]);
   const children = detail?.children || [];
@@ -1580,7 +1585,7 @@ export function TeamThreadCanvas({
                         className="message-action"
                         aria-label="查看本轮网络与模型调用"
                         title="查看本轮网络请求、模型耗时与报文轨迹"
-                        onClick={() => setRequestTarget(turnRequestTarget(ev, thread))}
+                        onClick={() => inspectTurnRequests(ev)}
                       >
                         <Activity aria-hidden="true" />
                       </button>
@@ -2324,7 +2329,7 @@ export function TeamThreadCanvas({
                   setChatBranchTargetId(eventId || '');
                   switchTab('chat');
                 }}
-                onInspectRequests={ev => setRequestTarget(turnRequestTarget(ev, thread))}
+                onInspectRequests={inspectTurnRequests}
                 onDecide={handleReplyEscalation}
                 onOpenChildThread={childId => openChildThread(childId, 'board')}
                 onApprovePlan={handleApprovePlan}

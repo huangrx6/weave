@@ -59,8 +59,8 @@ export function TeamTurnRequestsDrawer({
     return window.piApi.onRequestEventRecorded(notice => {
       // The notification only invalidates this view. The main process resolves
       // the exact submission, including when a fork started after we opened.
-      const relevant = notice.boardEventId ? notice.boardEventId === target.eventId
-        : notice.conversationPublicId === base || notice.conversationPublicId.startsWith(base + '-');
+      const relevant = notice.boardEventId === target.eventId
+        || notice.conversationPublicId === base || notice.conversationPublicId.startsWith(base + '-');
       if (relevant) setReloadNonce(n => n + 1);
     });
   }, [target]);
@@ -179,6 +179,7 @@ export function TeamTurnRequestsDrawer({
                         <span className="t2-turn-req-main">
                           <strong>#{idx + 1} · {formatTurnRequestRole(item)} · {formatModelHeading(item)}</strong>
                           <small>
+                            {item.boardAttempt && `第 ${item.boardAttempt} 次执行 · `}
                             {limited && '输出达上限 · '}
                             {formatEventTime(item.startedAt)} · {formatLatency(item.durationMs)} · {formatExactTokens(totalTokens)} tok
                             {item.costUsd > 0 ? ` · ${formatEventCost(item, currency, rate).label}` : ''}

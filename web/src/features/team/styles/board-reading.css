@@ -206,6 +206,17 @@
   transform: translate(1px, -1px);
 }
 .reading-evidence, .reading-previous { padding-top: 14px; border-top: 1px solid var(--divider); }
+.reading-previous { pointer-events: auto; }
+.reading-previous > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  width: fit-content;
+  list-style: none;
+}
+.reading-previous[open] > summary > svg { transform: rotate(90deg); }
+.reading-previous[open] > summary { margin-bottom: 10px; }
 .reading-evidence header { margin-bottom: 6px; }
 .reading-previous > summary,
 .reading-evidence summary {

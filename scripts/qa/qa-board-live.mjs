@@ -70,6 +70,23 @@ try {
           redrawId: 'qa-' + phase, phase, outcome: phase === 'final' ? 'invalid_sketch' : 'applied',
           stopReason: phase === 'final' ? 'length' : 'stop' }, options);
       }
+      globalThis.resumeBoard = () => {
+        const { appendThreadEvent } = require('./electron/main/domains/team/team-thread-store.cjs');
+        team.updateThreadEvent(turn.id, { payload: { interrupted: true, continuation: 'blocked' } });
+        const startedAt = Date.now();
+        const after = appendThreadEvent(thread.id, {
+          kind: 'agent_turn', content: '续跑后确认两条。', resolved: true, turnNo: turn.turnNo,
+          payload: {
+            userEventId: turn.payload.userEventId, startedAt, durationMs: 10, trigger: 'resume', hasAnswer: true,
+            boardDirected: true, boardArtist: 'qa/artist', readingVersion: 2,
+            steps: [{ kind: 'tool', id: 'r', name: 'edit', status: 'completed', arguments: { path: 'after.ts' } }],
+            boardSketch: { nodes: [], notes: [], title: '续跑结果', finalized: true,
+              conclusion: { text: '确认两条', quote: '续跑后确认两条。' } },
+          },
+        });
+        usage.recordBoardDiagramRequest({ ...metrics, at: startedAt, finishedAt: startedAt + 1, thread,
+          answerId: after.id, modelId: 'artist', redrawId: 'resume', phase: 'final', outcome: 'applied' }, options);
+      };
       globalThis.recordBoardMain = taskId => usage.handleCompletedModelRequest({
         ...metrics, modelId: 'primary', conversationId, requestId: 'qa-' + taskId, taskId, status: 'done',
       }, options);
@@ -83,6 +100,7 @@ try {
         steps: [{ kind: 'tool', id: 'r', name: 'read', status: 'completed', summary: 'preview.md', arguments: { path: 'preview.md' } }],
         boardSketch: {
         finalIssue: state === 'partial' ? 'length' : undefined,
+        finishing: state === 'finishing',
         finalized: state === 'final',
         conclusion: state === 'final' ? { text: '按范围接入', quote: '仅接入两条云端路径。' } : undefined,
         points: [{ id: 'p1', heading: '范围', text: state === 'legacy' ? '已过期的过程注释' : '保留两条路径', quote: '仅接入两条云端路径。' }],
@@ -184,6 +202,7 @@ try {
   await publish('~~~\n\n```pi-decision\n{"question":"给 make_picture 加参考图吗？","options":["接入两条云端路径","接入全部四条路径","暂不修改"]}\n```', true);
   const q = surface.locator('.ink-decision');
   await q.waitFor();
+  assert.equal(await surface.locator('.turn-activity').count(), 0);
   await page.waitForTimeout(350);
   const viewport = await surface.locator('.turn-content-scroll').boundingBox();
   const card = await q.boundingBox();
@@ -203,11 +222,11 @@ try {
   await page.locator('.turn-surface').nth(1).waitFor();
   assert.match(await app.evaluate(() => globalThis.lastPrompt), /仅接入两条云端路径/);
   // A cold reload may resolve the Markdown chunk after the scene mounts.
-  const restored = page.locator('.turn-surface .board-sketch[data-settled]');
+  const restored = page.locator('.turn-surface .board-sketch');
   const board = page.locator('.spatial-board-card').first();
   const project = page.locator('.spatial-folder-open').filter({hasText: 'BoardLive'}).first();
   const reloadSketch = async state => {
-    await app.evaluate((_, value) => globalThis.seedSavedSketch(value), state);
+    if (state !== 'resume') await app.evaluate((_, value) => globalThis.seedSavedSketch(value), state);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await restored.or(project).or(board).first().waitFor();
     if (!await restored.isVisible()) {
@@ -216,13 +235,27 @@ try {
       if (!await restored.isVisible()) await board.click();
     }
     await restored.waitFor();
+    assert.equal(await restored.getAttribute('data-settled'), state === 'finishing' ? null : 'true');
   };
+  await reloadSketch('finishing');
+  const status = page.locator('.turn-activity');
+  await status.getByText('回答已完成').waitFor();
+  await status.getByText('画板定稿中').waitFor();
+  await status.locator('.notebook-loader').waitFor();
+  assert.equal(await restored.locator('.notebook-status').count(), 0);
+  await page.locator('.turn-card').last().screenshot({
+    path: path.join(output, 'finishing.png'), scale: 'css', animations: 'disabled',
+  });
   await reloadSketch('legacy');
+  assert.equal(await status.count(), 0);
+  await restored.getByText('草图未定稿', { exact: true }).waitFor();
   assert.equal(await restored.locator('.sketch-story').count(), 0);
   await restored.getByText(/画板未定稿 · 以下为主模型原文/).waitFor();
   await restored.getByRole('button', { name: '重新生成图解' }).click();
   await page.getByText(/当前未开启 AI 图解/).first().waitFor();
   await reloadSketch('final');
+  assert.equal(await status.count(), 0);
+  await restored.getByText('已定稿', { exact: true }).waitFor();
   await restored.locator('.sketch-conclusion').getByText('按范围接入').waitFor();
   assert.equal(await restored.locator('.sketch-answer').isVisible(), false);
   await restored.getByText('查看完整回答').click();
@@ -280,6 +313,27 @@ try {
   await detail.waitFor({ state: 'hidden' });
   await page.getByText('Board file opened correctly', { exact: true }).first().waitFor();
   await shot('preview-file');
+
+  // The open drawer was anchored to the old attempt. A later drawing for
+  // the same question must refresh it, even with a different answer ID.
+  await page.locator('.turn-heading').last().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '调用记录' }).click();
+  await drawer.getByText('共 5 次 · 主对话 2 · 画板 3').waitFor();
+  await app.evaluate(() => globalThis.resumeBoard());
+  await drawer.getByText('共 6 次 · 主对话 2 · 画板 4').waitFor();
+  assert.equal(await drawer.getByRole('tab', { name: /第 1 次执行/ }).count(), 5);
+  await drawer.getByRole('tab', { name: /第 2 次执行/ }).waitFor();
+  await reloadSketch('resume');
+  assert.equal(await page.locator('.turn-surface').count(), 2);
+  await latest.getByText('续跑结果', { exact: true }).waitFor();
+  await latest.getByRole('button', { name: '查看文件 preview.md' }).waitFor();
+  await latest.getByRole('button', { name: '查看文件 after.ts' }).waitFor();
+  const history = latest.locator('.reading-previous');
+  await history.getByText(/第 1 次执行 · 已中断 · 查看当时的画板/).click();
+  await history.getByText('云端路径', { exact: true }).waitFor();
+  await history.getByText('保留两条路径', { exact: true }).waitFor();
+  await shot('resume');
+  console.log('Resumed node retained both sets of files, the earlier drawing and all six requests.');
   assert.deepEqual(errors, []);
   console.log('Live board passed: public stream, stable layout, pen, steering, in-place decision and continuation.');
 } catch (error) {

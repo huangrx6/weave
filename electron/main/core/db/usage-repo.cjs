@@ -514,7 +514,7 @@ class UsageRepo {
     const cleanTaskIds = Array.isArray(taskIds)
       ? [...new Set(taskIds.map((v) => String(v ?? '').trim()).filter(Boolean))]
       : [];
-    const select = (where, params, order = 'ASC') => this.db.prepare(`
+    const select = (where, params, maxRows = safeLimit) => this.db.prepare(`
         SELECT
           e.*,
           c.title AS live_conversation_title,
@@ -527,28 +527,33 @@ class UsageRepo {
         FROM weave_request_events e
         LEFT JOIN weave_conversations c ON c.public_id = e.conversation_public_id
         WHERE ${where}
-        ORDER BY e.started_at ${order}, e.request_id ${order}
+        ORDER BY e.started_at, e.request_id
         LIMIT ?
-      `).all(...params, safeLimit);
+      `).all(...params, maxRows);
     const scope = '(e.conversation_public_id = ? OR e.conversation_id = ?)';
-    // A thread can change worktrees or fork between answers. Resolve even
-    // in-flight turns against their submission, never the current thread head.
-    const turn = answer && this.db.prepare(`
-      SELECT thread_id, created_at, json_extract(payload_json, '$.startedAt') AS start,
-             json_extract(payload_json, '$.durationMs') AS duration
-      FROM weave_team_thread_events WHERE id = ? AND kind = 'agent_turn'
-    `).get(answer);
-    let rows = [];
-    if (turn) {
-      const session = this.teamAnswerSessions(turn.thread_id, answer, { doneOnly: false }).get(answer);
-      if (session) {
-        // Include all generations around tool calls and steering, without the
-        // fuzzy margins used by transcript-only callers for adjacent turns.
-        const start = turn.start ?? turn.created_at;
-        let end = start + turn.duration;
-        if (turn.duration == null) {
-          // A parallel branch can start while this turn is still generating.
-          // Only a later submission in this same session bounds an open interval.
+    // Resume appends a new answer to the same question. Match the question
+    // within this thread, never a turn number, a parent, or a single time span.
+    const turns = answer ? this.db.prepare(`
+      SELECT a.id, a.thread_id, a.created_at, json_extract(a.payload_json, '$.startedAt') AS start,
+             json_extract(a.payload_json, '$.durationMs') AS duration
+      FROM weave_team_thread_events anchor
+      JOIN weave_team_thread_events a ON a.thread_id = anchor.thread_id AND a.kind = 'agent_turn'
+      WHERE anchor.id = ? AND anchor.kind = 'agent_turn' AND (
+        a.id = anchor.id OR json_extract(a.payload_json, '$.userEventId') =
+          NULLIF(json_extract(anchor.payload_json, '$.userEventId'), '')
+      )
+      ORDER BY a.rowid
+    `).all(answer) : [];
+    if (turns.length) {
+      const sessions = this.teamAnswerSessions(turns[0].thread_id, turns.length === 1 ? answer : undefined, { doneOnly: false });
+      const requests = new Map();
+      for (const [index, turn] of turns.entries()) {
+        const session = sessions.get(turn.id);
+        const rows = select("e.source_kind = 'other' AND e.request_id GLOB ?", [diagramRequestPrefix(turn.id) + '*'], -1);
+        if (session) {
+          // Bound unfinished attempts by the next submission in this exact
+          // session. Forked siblings and gaps between attempts stay separate.
+          const start = turn.start ?? turn.created_at;
           const next = this.db.prepare(`
             SELECT COALESCE(json_extract(a.payload_json, '$.startedAt'), a.created_at) AS start
             FROM weave_conversations c
@@ -557,24 +562,32 @@ class UsageRepo {
             WHERE c.public_id = ? AND a.thread_id = ? AND a.kind = 'agent_turn' AND a.created_at > ?
             ORDER BY a.created_at LIMIT 1
           `).get(session, turn.thread_id, turn.created_at);
-          end = next ? next.start - 1 : Date.now();
+          const end = Math.min(turn.duration == null ? Date.now() : start + turn.duration, next ? next.start - 1 : Infinity);
+          rows.push(...select(
+            'e.conversation_public_id = ? AND e.started_at BETWEEN ? AND ? AND e.request_id NOT GLOB ?',
+            [session, start, end, DIAGRAM_REQUEST_PREFIX + '*'], -1,
+          ));
         }
-        rows = select(
-          'e.conversation_public_id = ? AND e.started_at BETWEEN ? AND ? AND e.request_id NOT GLOB ?',
-          [session, start, end, DIAGRAM_REQUEST_PREFIX + '*'],
-        );
+        for (const row of rows) {
+          const event = normalizeRequestEventRow(row);
+          if (turns.length > 1) event.boardAttempt = index + 1;
+          requests.set(event.requestId, event);
+        }
       }
-    } else if (cid && cleanTaskIds.length > 0) {
+      return [...requests.values()].sort((a, b) => a.startedAt - b.startedAt || a.requestId.localeCompare(b.requestId));
+    }
+    let rows = [];
+    if (cid && cleanTaskIds.length > 0) {
       const placeholders = cleanTaskIds.map(() => '?').join(', ');
       rows = select(`${scope} AND e.durable_task_id IN (${placeholders})`, [cid, cid, ...cleanTaskIds]);
     }
-    if (!turn && cid && !rows.length && Number.isFinite(Number(fromAt)) && Number.isFinite(Number(toAt))) {
+    if (cid && !rows.length && Number.isFinite(Number(fromAt)) && Number.isFinite(Number(toAt))) {
       // A delayed redraw can overlap a different answer's time window.
       rows = select(`${scope} AND e.started_at BETWEEN ? AND ? AND e.request_id NOT GLOB ?`,
         [cid, cid, Number(fromAt) - 2_000, Number(toAt) + 5_000, DIAGRAM_REQUEST_PREFIX + '*']);
     }
     if (answer) {
-      const redraws = select("e.source_kind = 'other' AND e.request_id GLOB ?", [diagramRequestPrefix(answer) + '*'], 'DESC');
+      const redraws = select("e.source_kind = 'other' AND e.request_id GLOB ?", [diagramRequestPrefix(answer) + '*']);
       rows.push(...redraws);
       rows.sort((a, b) => a.started_at - b.started_at);
     }
