@@ -180,11 +180,22 @@ export function ThreadRequestEventsDrawer({
                 </>
               )}
             </div>
-          ) : threadTitle ? (
-            <div className="req-thread-subline" title={threadTitle}>
-              <span>当前线程：{threadTitle}</span>
+          ) : (
+            <div className="req-thread-subline-row">
+              <div className="req-thread-subline" title={threadTitle || undefined}>
+                <span>{threadTitle ? `当前线程：${threadTitle}` : '线程调用记录'}</span>
+              </div>
+              <button
+                type="button"
+                className="icon-button req-thread-refresh"
+                title="刷新调用记录"
+                aria-label="刷新调用记录"
+                onClick={() => setReloadNonce((n) => n + 1)}
+              >
+                <RefreshCw aria-hidden="true" />
+              </button>
             </div>
-          ) : null}
+          )}
         </header>
 
         {selectedEvent ? (
@@ -231,15 +242,6 @@ export function ThreadRequestEventsDrawer({
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                className="icon-button req-thread-refresh"
-                title="刷新调用记录"
-                aria-label="刷新调用记录"
-                onClick={() => setReloadNonce((n) => n + 1)}
-              >
-                <RefreshCw aria-hidden="true" />
-              </button>
             </div>
 
             {pendingNewCount > 0 && (

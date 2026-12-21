@@ -203,6 +203,9 @@ dialog:modal:has(> [data-mode="source"]) > form { padding-top: var(--space-10); 
   padding: 0 var(--panel-inset) var(--space-2);
   min-width: 0; color: var(--muted); font: var(--font-description); overflow-wrap: anywhere;
 }
+.pi-side-drawer.is-workbench-tab > .panel-meta:first-child {
+  padding-top: var(--space-3);
+}
 .pi-side-drawer .panel-meta p { margin: 0; }
 .pi-side-drawer .panel-tabs {
   display: flex; align-items: stretch; flex: none; gap: var(--space-4);
