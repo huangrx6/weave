@@ -1489,6 +1489,7 @@
   flex: none;
 }
 .t2-turn-req-status.is-ok { color: var(--muted); }
+.t2-turn-req-status.is-limited { color: var(--warning); }
 .t2-turn-req-status.is-err { color: var(--error); }
 .t2-turn-req-main {
   display: grid;

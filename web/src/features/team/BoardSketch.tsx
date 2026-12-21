@@ -36,7 +36,7 @@ const marks = {
 type Subject = { id: string; text: string; detail: string; icon: keyof typeof marks; link?: string; before?: string; oldDetail?: string };
 export type LiveSketch = {
   checks?: SketchCheck[];
-  finishing?: boolean; finalized?: boolean;
+  finishing?: boolean; finalized?: boolean; finalIssue?: 'length';
   layout?: 'steps' | 'compare' | 'outline';
   flow?: Pick<BoardFlowData, 'nodes' | 'edges'>;
   points?: { id: string; heading: string; text: string; quote: string }[];
@@ -235,9 +235,10 @@ function Takeaway({ scene }: { scene: LiveSketch }) {
     </div>;
 }
 
-export function BoardSketch({ scene: target, live, status, completed, directed, children, prompt, prose, ask }: {
+export function BoardSketch({ scene: target, live, status, completed, directed, children, prompt, prose, ask, onRegenerate }: {
   scene: LiveSketch; live: boolean; status: string; completed: boolean; directed: boolean;
   children: ReactNode; prompt: string; prose: string; ask?: (prompt: string) => void;
+  onRegenerate?: () => void;
 }) {
   const scene = useInkSteps(target, live);
   const [startedLive] = useState(live);
@@ -248,14 +249,18 @@ export function BoardSketch({ scene: target, live, status, completed, directed, 
   const writing = Boolean(children);
   const checking = Boolean(scene.checks?.length);
   const composed = (scene.finishing || scene.finalized || (directed && live && writing && !!prose));
-  const hasStory = composed && !!(scene.flow || scene.points?.length || scene.conclusion);
-  const split = writing && !composed && (hasTable || hasNotes) && prose.length <= 480
+  const fallback = completed && directed && !composed && writing;
+  // Only the new partial snapshot is grounded in the final answer. Older
+  // saved sketches can still contain annotations about a superseded step.
+  const partial = fallback && scene.finalIssue === 'length';
+  const hasStory = (composed || partial) && !!(scene.flow || scene.points?.length || scene.conclusion);
+  const split = writing && !composed && !fallback && (hasTable || hasNotes) && prose.length <= 480
     && !/```|~~~|\n\s*\||!\[|(?:^|\n)#{1,4}\s.*\n[\s\S]*\n#{1,4}\s/.test(prose);
   const ref = useReflow(JSON.stringify([scene.nodes.map(n => n.id), ordered.map(r => r.id), split, hasNotes, writing, checking, scene.layout, scene.points?.length, scene.flow?.nodes.length]));
   const state = scene.finalized ? '已定稿'
     : scene.finishing ? '回答已完成 · 继续绘图'
     : live && composed ? '正在编排'
-    : completed ? directed ? '草图未定稿 · 已展开原文' : '已完成'
+    : completed ? directed ? '草图未定稿' : '已完成'
     : !live ? status
     : writing ? '正在写入回答'
     : scene.opening || scene.sourceOnly ? '等待绘图模型'
@@ -308,6 +313,11 @@ export function BoardSketch({ scene: target, live, status, completed, directed, 
         <div className="sketch-answer">{children}</div>
       </details>}
       {writing && !composed && <div className="sketch-answer">
+        {fallback && <div className="sketch-answer-source">
+          <span>{partial ? '画板定稿达到输出上限' : '画板未定稿'} · 以下为主模型原文</span>
+          {onRegenerate && <button type="button" onClick={onRegenerate}
+            title="用当前绘图模型重新生成图解，保留主模型原文">重新生成图解</button>}
+        </div>}
         {children}
         {completed && <ConclusionStroke animate={startedLive} />}
       </div>}

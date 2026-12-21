@@ -160,7 +160,8 @@ export function TeamTurnRequestsDrawer({
                 {subbar}
                 <div className="t2-turn-req-list" role="tablist" aria-label="本轮请求列表">
                   {items.map((item, idx) => {
-                    const ok = item.status === 'done';
+                    const limited = item.outcome === 'length';
+                    const ok = item.status === 'done' && !limited;
                     const active = selected?.requestId === item.requestId;
                     const totalTokens = item.inputTokens + item.outputTokens + item.cacheReadTokens + item.cacheWriteTokens;
                     return (
@@ -172,12 +173,13 @@ export function TeamTurnRequestsDrawer({
                         className={`t2-turn-req-item${active ? ' is-active' : ''}`}
                         onClick={() => setSelectedId(item.requestId)}
                       >
-                        <span className={`t2-turn-req-status ${ok ? 'is-ok' : 'is-err'}`}>
+                        <span className={`t2-turn-req-status ${limited ? 'is-limited' : ok ? 'is-ok' : 'is-err'}`}>
                           {ok ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
                         </span>
                         <span className="t2-turn-req-main">
                           <strong>#{idx + 1} · {formatTurnRequestRole(item)} · {formatModelHeading(item)}</strong>
                           <small>
+                            {limited && '输出达上限 · '}
                             {formatEventTime(item.startedAt)} · {formatLatency(item.durationMs)} · {formatExactTokens(totalTokens)} tok
                             {item.costUsd > 0 ? ` · ${formatEventCost(item, currency, rate).label}` : ''}
                           </small>

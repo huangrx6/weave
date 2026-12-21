@@ -283,7 +283,9 @@ export function buildEventDiagnostics(event: RequestEventItem): EventDiagnostic[
   if (event.outcome === 'length') {
     list.push({
       tone: 'warning',
-      text: '已达输出上限，回答可能被截断。',
+      text: event.boardPhase === 'final'
+        ? '本次画板定稿达到输出上限。只有收到带原文依据的结论才能定稿。'
+        : '已达输出上限，回答可能被截断。',
     });
   }
   if (event.attempt > 1) {

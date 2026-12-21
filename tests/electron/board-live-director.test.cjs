@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { setImmediate: next } = require('node:timers/promises');
 const { applyLine, lineDecoder, startLiveBoard } = require('../../electron/main/domains/team/board-live-director.cjs');
-const { nativeBoard } = require('./helpers/team-board-runtime.cjs');
+const { fixture, nativeBoard } = require('./helpers/team-board-runtime.cjs');
 
 test('JSONL: split commands, edits, fixed shapes and table limits, no executable fields', () => {
   let scene = { nodes: [], notes: [] };
@@ -37,7 +37,12 @@ test('JSONL: split commands, edits, fixed shapes and table limits, no executable
   assert.equal(scene.rows.length, 4);
   push('{"op":"remove","id":"b"}\n');
   assert.equal(scene.nodes[0].link, undefined);
-  assert.throws(() => push('x'.repeat(12001)), /size limit/);
+  push('x'.repeat(12001));
+  push('{"op":"title","text":"仅是上一行的尾部"}\n');
+  assert.notEqual(scene.title, '仅是上一行的尾部');
+  push(('{"op":"focus","id":"a"}\n').repeat(600));
+  push('{"op":"title","text":"长流的末行"}', true);
+  assert.equal(scene.title, '长流的末行');
 });
 
 test('one in-flight sketch, coalesced public updates, steering supersedes an old stream, abort drops late lines', async t => {
@@ -295,6 +300,7 @@ test('a truncated final can use one unused pass for a sourced conclusion only', 
         return 'truncated';
       } else {
         push('{"op":"layout","title":"不应采用","style":"outline"}\n{"op":"conclude","text":"完成","source":1}\n');
+        push('{"op":"point","id":"p1","heading":"覆盖","text":"不应采用","source":1}\n');
       }
     }, 'fixture/artist');
   await next();
@@ -304,6 +310,125 @@ test('a truncated final can use one unused pass for a sourced conclusion only', 
   assert.equal(result.finalized, true);
   assert.equal(result.conclusion.quote, '答案原文');
   assert.equal(result.points[0].text, '第一步');
+});
+
+test('an artist out of tokens before visible text gets a compact, bounded retry through the Pi adapter', async t => {
+  const { db, cleanup } = fixture();
+  const { getStudioModelsRuntime, closeStudioModelsRuntime } = require('../../electron/main/domains/models/studio-models.cjs');
+  t.after(async () => { closeStudioModelsRuntime(); await cleanup(); });
+  const providerId = 'opencode-go', modelId = 'muse-ember-1.1', api = 'openai-completions';
+  db.upsertProvider({ id: providerId, name: 'Test', baseUrl: 'https://provider.invalid/v1', api, enabled: true });
+  db.upsertModel({ providerId, modelId, name: modelId, api, reasoning: true, enabled: true, source: 'custom',
+    metadataSource: 'provider', thinkingLevels: ['minimal', 'low', 'medium', 'high'], contextWindow: 1048576, maxTokens: 270000 });
+  const { models } = await getStudioModelsRuntime();
+  const team = require('../../electron/main/domains/team/index.cjs');
+  team.saveTeamSettings({ boardModelRef: providerId + '/' + modelId, boardAutoDraw: true });
+  const bodies = [], requests = [];
+  const original = models.streamSimple.bind(models);
+  t.mock.method(models, 'streamSimple', (model, input, options) => {
+    requests.push(options);
+    return original(model, input, { ...options, apiKey: 'test-only', fetch: async (_, init) => {
+      const body = JSON.parse(init.body);
+      bodies.push(body);
+      const truncated = bodies.length === 2;
+      const delta = truncated ? { reasoning_content: 'PRIVATE' } : { content: bodies.length === 1
+        ? '{"op":"title","text":"审核结果"}'
+        : [
+          '{"op":"conclude","text":"不可见的中间段","source":3}',
+          '{"op":"conclude","text":"最终通过","source":6}',
+          '{"op":"point","id":"p1","heading":"验证","text":"已修复","source":5}',
+        ].join('\n') };
+      const chunk = { choices: [{ index: 0, delta, finish_reason: truncated ? 'length' : 'stop' }] };
+      return new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n', {
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    } });
+  });
+  const board = startLiveBoard({ question: '早期审核未通过，修复了吗？', signal: new AbortController().signal, publish() {} });
+  let activity = 0;
+  const result = await board.finalize('第一段\n\n第二段\n\n第三段\n\n第四段\n\n问题已修复\n\n验证通过', new AbortController().signal, () => {}, () => activity++);
+  assert.ok(activity >= 4, 'both visible and reasoning deltas keep the job alive');
+  assert.equal(bodies.length, 3);
+  assert.ok(requests.every(options => !Object.hasOwn(options, 'maxTokens')));
+  assert.deepEqual(bodies.map(b => b.max_tokens ?? b.max_completion_tokens), [270000, 270000, 270000]);
+  assert.deepEqual(bodies.map(b => b.reasoning_effort), ['minimal', 'minimal', 'minimal']);
+  const retry = JSON.parse(bodies[2].messages.at(-1).content);
+  assert.deepEqual(retry.answer.map(p => p.id), [1, 2, 5, 6]);
+  assert.equal(retry.conclusionOnly, false);
+  assert.doesNotMatch(JSON.stringify(retry), /PRIVATE|早期审核|第三段|sketch/);
+  assert.equal(result.finalized, true);
+  assert.equal(result.title, '审核结果');
+  assert.equal(result.conclusion.quote, '验证通过');
+  assert.equal(result.points[0].quote, '问题已修复');
+});
+
+test('a final can run beyond 45 seconds with activity, but a stalled provider still releases its job', async t => {
+  const { cwd, cleanup } = fixture();
+  t.after(cleanup);
+  const team = require('../../electron/main/domains/team/index.cjs');
+  const { appendThreadEvent, getThreadEvent } = require('../../electron/main/domains/team/team-thread-store.cjs');
+  const { observeReading } = require('../../electron/main/domains/team/board-observer.cjs');
+  const thread = team.createThread(cwd, { title: '超长回答', isolation: 'workspace' });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const stalled of [false, true]) {
+    const answer = appendThreadEvent(thread.id, {
+      kind: 'agent_turn', resolved: true, content: '本轮原文', payload: { boardDirected: true },
+    });
+    let signal;
+    const result = Promise.withResolvers();
+    const job = observeReading(thread.id, answer.id, 'final', () => {}, {
+      stop() {},
+      finalize(_, jobSignal, preview, activity) {
+        signal = jobSignal;
+        for (let i = 0; i < 3; i++) {
+          t.mock.timers.tick(30000);
+          activity();
+        }
+        return result.promise;
+      },
+    });
+    assert.equal(signal.aborted, false);
+    if (stalled) t.mock.timers.tick(45001);
+    result.resolve({ finalized: true, conclusion: { text: '完成', quote: '本轮原文' } });
+    await job;
+    assert.equal(signal.aborted, stalled);
+    assert.equal(getThreadEvent(answer.id).payload.boardSketch?.finalized, stalled ? undefined : true);
+    assert.equal(getThreadEvent(answer.id).content, '本轮原文');
+  }
+});
+
+test('two length stops keep only final-source ink, never a stale conclusion or a third attempt', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const mode of ['empty', 'point', 'error', 'abort']) {
+    const controller = new AbortController();
+    const phases = [];
+    const board = startLiveBoard({ question: '复审是否通过？', signal: controller.signal, publish() {} },
+      async ({ phase, push, recovery }) => {
+        phases.push(phase);
+        if (phase === 'sketch') return push('{"op":"add","id":"a","text":"检查"}\n');
+        if (phase === 'compose') return push('{"op":"point","id":"p1","source":1,"heading":"中途","text":"未通过"}\n');
+        if (recovery) {
+          if (mode === 'abort') controller.abort();
+          if (mode === 'error') throw new Error('network');
+          push('{"op":"conclude","source":9,"text":"无依据"}\n');
+        } else if (mode !== 'empty') {
+          push('{"op":"point","id":"p2","source":1,"heading":"结果","text":"已通过"}\n');
+        }
+        return 'truncated';
+      }, 'fixture/artist');
+    await next();
+    board.observe('还在执行'.repeat(20), []);
+    t.mock.timers.tick(700);
+    await next();
+    const result = await board.finalize('修复后通过', new AbortController().signal, () => {});
+    assert.deepEqual(phases, ['sketch', 'compose', 'final', 'final']);
+    if (mode === 'abort') { assert.equal(result, undefined); continue; }
+    assert.equal(result.nodes[0].text, '检查');
+    assert.equal(result.finalIssue, 'length');
+    assert.equal(result.finalized, undefined);
+    assert.equal(result.conclusion, undefined);
+    assert.deepEqual(result.points?.map(p => p.quote), mode === 'empty' ? undefined : ['修复后通过']);
+  }
 });
 
 test('an instant answer can finish before the first stroke without cancelling the drawing or skipping checks', async () => {

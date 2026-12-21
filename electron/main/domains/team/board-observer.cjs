@@ -431,13 +431,19 @@ async function observeReading(threadId, id, phase, notify, director) {
     jobs.set(key, job);
     notify();
     const { signal } = controller;
-    timeout = setTimeout(() => controller.abort('timeout'), 45000);
+    // Detect an idle provider without interrupting a long active final pass.
+    const onActivity = () => {
+      if (signal.aborted || jobs.get(key) !== job) return;
+      clearTimeout(timeout);
+      timeout = setTimeout(() => controller.abort('timeout'), 45000);
+    };
+    onActivity();
     const aborted = new Promise(resolve => signal.addEventListener('abort', () => resolve(null), { once: true }));
     const finished = await Promise.race([aborted, director.finalize(answer, signal, draft => {
       if (signal.aborted || jobs.get(key) !== job) return;
       job.draft = draft;
       notify();
-    })]);
+    }, onActivity)]);
     if (!finished || signal.aborted || jobs.get(key) !== job) return;
     const latest = getThreadEvent(id);
     if (!latest?.resolved || latest.threadId !== threadId || latest.payload.readingLog?.length ||

@@ -65,15 +65,16 @@ try {
         VALUES (?, ?, 'done', '{}')`).run(Number(conversationId), turn.id);
       const options = { database: studio, allCatalogs: [] };
       const metrics = { providerId: 'qa', at, finishedAt: at + 1, durationMs: 1 };
-      for (const phase of ['sketch', 'check']) {
+      for (const phase of ['sketch', 'check', 'final']) {
         usage.recordBoardDiagramRequest({ ...metrics, thread, modelId: 'artist', answerId: turn.id,
-          redrawId: 'qa-' + phase, phase, outcome: 'applied' }, options);
+          redrawId: 'qa-' + phase, phase, outcome: phase === 'final' ? 'invalid_sketch' : 'applied',
+          stopReason: phase === 'final' ? 'length' : 'stop' }, options);
       }
       globalThis.recordBoardMain = taskId => usage.handleCompletedModelRequest({
         ...metrics, modelId: 'primary', conversationId, requestId: 'qa-' + taskId, taskId, status: 'done',
       }, options);
     };
-    globalThis.seedSavedSketch = async () => {
+    globalThis.seedSavedSketch = async (state) => {
       await team.waitForTeamExecutionsForTest();
       const turn = team.listThreadEvents(thread.id).findLast(e => e.kind === 'agent_turn');
       if (turn.payload.readingVersion !== 2) throw new Error('Expected the artist-owned board protocol');
@@ -81,6 +82,10 @@ try {
         boardDirected: true, boardArtist: 'qa/artist',
         steps: [{ kind: 'tool', id: 'r', name: 'read', status: 'completed', summary: 'preview.md', arguments: { path: 'preview.md' } }],
         boardSketch: {
+        finalIssue: state === 'partial' ? 'length' : undefined,
+        finalized: state === 'final',
+        conclusion: state === 'final' ? { text: '按范围接入', quote: '仅接入两条云端路径。' } : undefined,
+        points: [{ id: 'p1', heading: '范围', text: state === 'legacy' ? '已过期的过程注释' : '保留两条路径', quote: '仅接入两条云端路径。' }],
         title: '云端路径', nodes: [{ id: 'step', text: '传入图片', icon: 'cloud', detail: '只改两条' }],
         notes: [], columns: ['路径', '数量'], rows: [
           { id: 'a', cells: ['A', '1'] }, { id: 'b', cells: ['B', '1'], before: ['', '3'] },
@@ -198,17 +203,33 @@ try {
   await page.locator('.turn-surface').nth(1).waitFor();
   assert.match(await app.evaluate(() => globalThis.lastPrompt), /仅接入两条云端路径/);
   // A cold reload may resolve the Markdown chunk after the scene mounts.
-  await app.evaluate(() => globalThis.seedSavedSketch());
-  await page.reload({ waitUntil: 'domcontentloaded' });
   const restored = page.locator('.turn-surface .board-sketch[data-settled]');
   const board = page.locator('.spatial-board-card').first();
   const project = page.locator('.spatial-folder-open').filter({hasText: 'BoardLive'}).first();
-  await restored.or(project).or(board).first().waitFor();
-  if (!await restored.isVisible()) {
-    if (!await board.isVisible() && await project.isVisible()) await project.click();
-    await restored.or(board).first().waitFor();
-    if (!await restored.isVisible()) await board.click();
-  }
+  const reloadSketch = async state => {
+    await app.evaluate((_, value) => globalThis.seedSavedSketch(value), state);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await restored.or(project).or(board).first().waitFor();
+    if (!await restored.isVisible()) {
+      if (!await board.isVisible() && await project.isVisible()) await project.click();
+      await restored.or(board).first().waitFor();
+      if (!await restored.isVisible()) await board.click();
+    }
+    await restored.waitFor();
+  };
+  await reloadSketch('legacy');
+  assert.equal(await restored.locator('.sketch-story').count(), 0);
+  await restored.getByText(/画板未定稿 · 以下为主模型原文/).waitFor();
+  await restored.getByRole('button', { name: '重新生成图解' }).click();
+  await page.getByText(/当前未开启 AI 图解/).first().waitFor();
+  await reloadSketch('final');
+  await restored.locator('.sketch-conclusion').getByText('按范围接入').waitFor();
+  assert.equal(await restored.locator('.sketch-answer').isVisible(), false);
+  await restored.getByText('查看完整回答').click();
+  await restored.locator('.sketch-answer').waitFor();
+  await reloadSketch('partial');
+  await restored.locator('.sketch-story').getByText('保留两条路径').waitFor();
+  await restored.getByText(/画板定稿达到输出上限 · 以下为主模型原文/).waitFor();
   await restored.locator('.sketch-finish:visible').waitFor();
   assert.equal(await restored.locator('.sketch-data tbody tr:first-child td:first-child').textContent(), 'B');
   assert.equal(await restored.locator('del').textContent(), '3');
@@ -232,11 +253,12 @@ try {
   const drawer = page.locator('.t2-turn-requests-drawer');
   await drawer.getByRole('tab', { name: /画板试算/ }).waitFor();
   await drawer.getByRole('tab', { name: /画板草图/ }).waitFor();
+  await drawer.getByRole('tab', { name: /画板定稿.*输出达上限/ }).locator('.is-limited').waitFor();
   await app.evaluate(() => globalThis.recordBoardMain('1'));
   await drawer.getByRole('tab', { name: /主对话/, selected: true }).waitFor();
   await drawer.getByRole('tab', { name: /画板草图/ }).click();
   await app.evaluate(() => globalThis.recordBoardMain('2'));
-  await drawer.getByText('共 4 次 · 主对话 2 · 画板 2').waitFor();
+  await drawer.getByText('共 5 次 · 主对话 2 · 画板 3').waitFor();
   assert.equal(await drawer.getByRole('tab', { name: /主对话/ }).count(), 2);
   assert.equal(await drawer.getByRole('tab', { name: /画板草图/, selected: true }).count(), 1);
   await shot('turn-requests');

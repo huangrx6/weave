@@ -270,7 +270,7 @@ export function BoardReading({
   onOpenFile,
   onCardAction,
   turnEvent, cwd,
-  onRegenerate: _onRegenerate,
+  onRegenerate,
   regenerating = false,
 }: {
   threadId?: string;
@@ -430,6 +430,7 @@ export function BoardReading({
     {sketch ? (
       <BoardSketch key={event?.id} scene={sketch} live={live}
         directed={!!event?.payload.boardDirected}
+        onRegenerate={!observing && !review ? onRegenerate : undefined}
         ask={onCardAction && (prompt => onCardAction({ action: 'branch', label: prompt, prompt }))}
         completed={!live && round.status === 'answered'} status={phases[round.status] || '未完成'}
         prompt={round.prompt} prose={prose}>

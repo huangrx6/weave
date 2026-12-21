@@ -395,6 +395,26 @@
   position: relative;
   user-select: text;
 }
+.sketch-answer-source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+  border-top: 1px solid var(--divider);
+  padding-top: 10px;
+  font: var(--font-label);
+  color: var(--text-2);
+  & button {
+    margin-left: auto;
+    pointer-events: auto;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+    padding-block: 4px;
+  }
+  & button:hover { text-decoration: underline; }
+}
 .wb-page .board-sketch .sketch-answer .reading-answer,
 .board-sketch .sketch-answer .reading-answer {
   padding: 0;

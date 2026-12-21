@@ -78,6 +78,7 @@ test('model heading, adaptive subline, and diagnostics', () => {
   assert.equal(formatTurnRequestRole({ ...redraw, boardPhase: 'check' }), '画板试算');
   assert.equal(formatTurnRequestRole({ ...redraw, boardPhase: 'compose' }), '画板编排');
   assert.equal(formatTurnRequestRole({ ...redraw, boardPhase: 'final' }), '画板定稿');
+  assert.match(buildEventDiagnostics({ ...redraw, boardPhase: 'final', outcome: 'length' })[0].text, /画板定稿达到输出上限/);
   assert.match(formatTurnRequestRole({ ...redraw, boardPhase: 'manual' }), /手动重绘/);
 
   const subagentRetry = { sourceKind: 'subagent', conversationTitle: '代码审查', attempt: 2 };
