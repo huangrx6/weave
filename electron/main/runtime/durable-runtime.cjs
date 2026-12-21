@@ -317,7 +317,6 @@ async function installRuntimeResources(runtime, db) {
     };
     console.error('[official-extensions] startup auto-update failed', message);
   }
-  await reloadMcpServers(runtime);
   await reloadStudioExtensions(runtime, '');
   syncMetricsExtensionRuntime(runtime);
   runtime.managedWorktreeCleanup = await cleanupManagedWorktrees()
@@ -346,6 +345,20 @@ async function initializeDurableRuntime() {
     getStudioDatabase();
     await getStudioModelsRuntime();
     state = await createRuntime();
+    // Only the local runtime is required to enter the workspace. MCP clients
+    // can be starting external processes or waiting on remote handshakes.
+    const runtime = state;
+    const mcpStart = performance.now();
+    void reloadMcpServers(runtime, { startup: true }).then(snapshot => {
+      if (state === runtime && (snapshot.servers.length || snapshot.errors.length)) {
+        broadcastExtensionsChanged();
+        getAppLogger().info('mcp', 'mcp.startup_settled', 'Background MCP startup completed', {
+          meta: { durationMs: Math.round(performance.now() - mcpStart), servers: snapshot.servers.length, errors: snapshot.errors.length },
+        });
+      }
+    }).catch(error => {
+      getAppLogger().warn('mcp', 'mcp.startup_failed', 'MCP startup failed', { err: error });
+    });
     return state;
   })().finally(() => {
     initialization = undefined;

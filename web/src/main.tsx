@@ -15,6 +15,8 @@ installGlobalRendererErrorLogging({ sourceLabel: 'main' });
 async function start() {
   try {
     const [{ App }] = await Promise.all([import('./App'), window.piApi.waitForStartup?.()]);
+    const status = document.getElementById('launch-status');
+    if (status) status.textContent = '正在恢复工作区…';
     ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode>
       <AppErrorBoundary surface="main">
         <ToastProvider><App /><TitleHints /></ToastProvider>

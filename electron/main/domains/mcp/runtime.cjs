@@ -18,7 +18,7 @@ const { pathToFileURL } = require('node:url');
 const { promisify } = require('node:util');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { normalizeSecureHttpUrl } = require('../../core/external-url.cjs');
-const { raceWithAbort } = require('../../core/abortable.cjs');
+const { raceWithAbort, withTimeout } = require('../../core/abortable.cjs');
 const { SECRET_REFERENCE, connectionSecretNames, createSecretRedactor, readNamedSecrets } = require('../secrets/index.cjs');
 const { runtimeOAuthProvider } = require('./oauth.cjs');
 
@@ -70,6 +70,7 @@ const INHERITED_ENV_KEYS = new Set([
 
 let state;
 let reloadChain = Promise.resolve();
+let startupConnections;
 const pendingDisposals = new Set();
 
 function runtimeName(serverName) {
@@ -138,14 +139,6 @@ function connectionSignature(server) {
   });
 }
 
-function withTimeout(promise, message, timeoutMs) {
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
-
 function positiveTimeout(value, fallback) {
   return Number.isFinite(value) ? Math.max(20, Math.min(30_000, value)) : fallback;
 }
@@ -156,15 +149,15 @@ async function closeClientResources(client, transport, options = {}) {
   if (client && typeof client.close === 'function') {
     operations.push(withTimeout(
       Promise.resolve().then(() => client.close()),
-      'MCP 客户端关闭超时',
       timeoutMs,
+      'MCP 客户端关闭超时',
     ));
   }
   if (transport && typeof transport.close === 'function') {
     operations.push(withTimeout(
       Promise.resolve().then(() => transport.close()),
-      'MCP 传输关闭超时',
       timeoutMs,
+      'MCP 传输关闭超时',
     ));
   }
   await Promise.allSettled(operations);
@@ -437,7 +430,7 @@ async function connectionCredentials(server) {
   return { configuredEnv, headers, secrets, redact };
 }
 
-async function createClient(server, Mcp) {
+async function createClient(server, Mcp, signal) {
   const timeoutMs = Math.max(1, Number(server.timeoutSeconds) || 60) * 1_000;
   const { configuredEnv, headers, secrets, redact } = await connectionCredentials(server);
   const command = server.transport === 'http' ? '' : expandHome(server.command);
@@ -459,6 +452,7 @@ async function createClient(server, Mcp) {
     : undefined;
   let transport;
   try {
+    signal?.throwIfAborted();
     transport = server.transport === 'http'
       ? new Mcp.StreamableHttpTransport({
           url: server.url,
@@ -476,10 +470,12 @@ async function createClient(server, Mcp) {
           stderr: 'pipe',
           closeTimeoutMs: MCP_STDIO_CLOSE_TIMEOUT_MS,
         });
+    signal?.throwIfAborted();
     await withTimeout(
       client.connect(transport),
-      `MCP「${server.name}」连接超时`,
       timeoutMs,
+      `MCP「${server.name}」连接超时`,
+      signal,
     );
   } catch (error) {
     // A timed-out connect can still finish later. Close the client now so a
@@ -924,16 +920,16 @@ function entryIsCurrent(current, serverName, client) {
   return current?.entries.get(serverName)?.client === client;
 }
 
-async function connectServer(current, server, Mcp) {
+async function connectServer(current, server, Mcp, signal) {
   const {
     client,
     transport,
     diagnostics, redact, failure,
-  } = await createClient(server, Mcp);
+  } = await createClient(server, Mcp, signal);
   try {
     const timeoutMs = Math.max(1, Number(server.timeoutSeconds) || 60) * 1_000;
     const tools = client.serverCapabilities?.tools
-      ? await client.listTools({ timeoutMs })
+      ? await raceWithAbort(() => client.listTools({ timeoutMs }), signal)
       : [];
     return {
       server,
@@ -960,7 +956,7 @@ async function connectServer(current, server, Mcp) {
   }
 }
 
-async function performReload(runtime, changedSecret) {
+async function performReload(runtime, changedSecret, startupSignal) {
   const [
     durable,
     piAi,
@@ -1029,10 +1025,11 @@ async function performReload(runtime, changedSecret) {
   }
 
   const pending = servers.filter((server) => !current.entries.has(server.name));
+  let remaining = pending.length;
   await Promise.all(pending.map(async (server) => {
     try {
-      const entry = await connectServer(current, server, Mcp);
-      if (entry.signature !== connectionSignature(server)) {
+      const entry = await connectServer(current, server, Mcp, startupSignal);
+      if (startupSignal?.aborted || entry.signature !== connectionSignature(server)) {
         await retireEntry(current, entry);
         return;
       }
@@ -1043,8 +1040,15 @@ async function performReload(runtime, changedSecret) {
     } catch (error) {
       setServerError(current, server.name, error instanceof Error ? error.message : String(error));
     }
+    // During startup a slow server must not withhold already connected tools.
+    // Explicit settings reloads still publish their changes together.
+    if (startupSignal && !startupSignal.aborted && --remaining > 0 && current.entries.has(server.name)) {
+      rebuildRegistry(current, durable, piAi, Mcp);
+      current.refreshedAt = Date.now();
+    }
   }));
 
+  if (startupSignal?.aborted) return mcpSnapshot();
   for (const serverName of desired.keys()) {
     const error = current.errors.find((item) => item.server === serverName);
     if (!current.entries.has(serverName) && !error) {
@@ -1091,11 +1095,13 @@ async function refreshMcpForSecret(name) {
   return task;
 }
 
-function reloadMcpServers(runtime) {
-  const task = reloadChain.then(
-    () => performReload(runtime),
-    () => performReload(runtime),
-  );
+function reloadMcpServers(runtime, { startup = false } = {}) {
+  const controller = startup ? new AbortController() : undefined;
+  if (startup) startupConnections = controller;
+  const task = reloadChain.then(() => performReload(runtime, undefined, controller?.signal))
+    .finally(() => {
+      if (controller && startupConnections === controller) startupConnections = undefined;
+    });
   reloadChain = task.catch(() => {});
   return task;
 }
@@ -1171,6 +1177,7 @@ function disposeMcpState(current) {
 }
 
 async function closeMcpRuntime() {
+  startupConnections?.abort();
   await reloadChain.catch(() => {});
   while (state || pendingDisposals.size > 0) {
     const closing = new Set(pendingDisposals);

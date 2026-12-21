@@ -234,6 +234,7 @@ if (primaryInstance) {
       registerExtensionViewProtocol();
       initializeBrowserService();
       createWindow();
+      const windowCreatedMs = Math.round(process.uptime() * 1000);
       watchSystemTheme();
       await initializeNetwork();
       // Database and credential paths depend on app.getPath('userData').
@@ -262,7 +263,9 @@ if (primaryInstance) {
       } catch (error) {
         console.warn('[pi-studio] 会话文件清理将在下次启动时重试', error.code || error.name);
       }
+      const runtimeStartMs = Math.round(process.uptime() * 1000);
       await initializeDurableRuntime();
+      const runtimeReadyMs = Math.round(process.uptime() * 1000);
       try {
         recoverTeamThreadsOnStartup();
       } catch (error) {
@@ -277,6 +280,13 @@ if (primaryInstance) {
         console.warn('[pi-studio] 远程控制启动同步跳过', error?.message || error);
       });
       if (!app.isQuitting) startPlanScheduler(require('electron').powerMonitor);
+      if (!app.isQuitting) {
+        try {
+          getAppLogger().info('app', 'app.startup_ready', 'Local workspace services ready', {
+            meta: { windowCreatedMs, runtimeStartMs, runtimeReadyMs, durationMs: Math.round(process.uptime() * 1000) },
+          });
+        } catch { /* Diagnostics must never block startup. */ }
+      }
     },
     ready: ({ requestedBeforeReady }) => {
       if (app.isQuitting) return;

@@ -136,11 +136,9 @@ export function App() {
     setPrompt,
     composerEditorRef,
   } = foundation;
-  const { setOuterReady } = useLaunchScreen(
+  useLaunchScreen(
     foundation.initialStateSettled && foundation.composerPersistenceReady
       && (visiblePermission?.status === 'ready' || visiblePermission?.status === 'error'),
-    preferences.backgroundMedia?.url,
-    false,
   );
   const {
     settingsWorkspace,
@@ -611,7 +609,6 @@ export function App() {
       media={preferences.backgroundMedia}
       opacity={preferences.backgroundOpacity}
       blur={preferences.backgroundBlur}
-      onReady={setOuterReady}
       onError={() => handleBackgroundUnavailable(preferences.backgroundMedia!.url)}
     />}
     <div

@@ -152,7 +152,11 @@ function PluginHubCanvasComponent({
     void refreshSnapshot();
     const onFocus = () => void refreshSnapshot();
     window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+    const off = section === 'mcp' ? window.piApi.onExtensionsChanged(onFocus) : undefined;
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      off?.();
+    };
   }, [active, section, workspace, refreshSnapshot]);
 
   useLayoutEffect(() => {
