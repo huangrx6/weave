@@ -29,7 +29,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Install dependencies
@@ -46,7 +46,8 @@ jobs:
           fingerprint=$(git ls-tree HEAD -- web assets sdk remote/protocol vite.config.ts tsconfig.json \
             scripts/icons/material-file-theme.ts scripts/build/pdfjs-assets.ts package.json pnpm-lock.yaml \
             pnpm-workspace.yaml .npmrc .env .env.production .env.local .env.production.local | git hash-object --stdin)
-          echo "key=desktop-renderer-v2-$fingerprint" >> "$GITHUB_OUTPUT"
+          node_major=$(node -p 'process.versions.node.split(".")[0]')
+          echo "key=desktop-renderer-v2-node$node_major-$fingerprint" >> "$GITHUB_OUTPUT"
 
       - name: Look up the renderer cache for release packaging
         if: steps.renderer-inputs.outputs.key
@@ -84,11 +85,11 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Setup Go for pi-relay tests
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: remote/relay/go.mod
           cache-dependency-path: remote/relay/go.sum

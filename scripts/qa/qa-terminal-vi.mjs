@@ -1,15 +1,16 @@
 // Run after pnpm run build on macOS. Exercises real keyboard -> xterm -> PTY -> vi.
 import { openToolPanel } from './fixtures/tool-panel.mjs';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron } from 'playwright-core';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const executablePath = process.env.PI_STUDIO_PACKAGED_APP;
-const profile = await mkdtemp(path.join(tmpdir(), 'pi-terminal-vi-'));
+const output = path.join(root, '.qa');
+await mkdir(output, { recursive: true });
+const profile = await mkdtemp(path.join(output, 'pi-terminal-vi-'));
 const sample = path.join(profile, 'sample.txt');
 const env = {
   ...process.env,
@@ -38,9 +39,11 @@ try {
   await page.evaluate(cwd => window.piApi.floatingWorkspaceSetSettings({
     quitPolicy: 'clear', terminalCwdPolicy: 'always-default', defaultTerminalCwd: cwd,
   }), profile);
-  page = await openToolPanel(app, page);
+  page = await openToolPanel(app, mainPage);
   page.setDefaultTimeout(15000);
   page.on('pageerror', error => errors.push(error.message));
+  const browserTab = mainPage.locator('.rw-tab-hit').filter({ hasText: '浏览器' });
+  await browserTab.waitFor();
   await mainPage.locator('.rw-tab-add').click();
   await mainPage.locator('.rw-start').getByText('新终端',{exact:true}).click();
   await page.locator('.terminal-live-state').filter({ hasText: '运行中' }).waitFor();
@@ -57,8 +60,9 @@ try {
   // Vim sends DECRQM after its initial screen. Exiting too soon misses the
   // production-bundle parser crash and only verifies that input reaches the PTY.
   await page.waitForFunction(() => window.viOutput.includes('\u001b[?12$p'));
-  await mainPage.locator('.rw-tab-hit').first().click();
-  const terminalTab = mainPage.locator('.rw-tab-hit').last();
+  await browserTab.click();
+  await mainPage.locator('.rw-tab-hit[aria-selected="true"]').filter({ hasText: '浏览器' }).waitFor();
+  const terminalTab = mainPage.locator('.rw-tab-hit').filter({ hasNotText: '浏览器' });
   await terminalTab.click();
   await page.waitForFunction(() => document.activeElement?.classList.contains('xterm-helper-textarea'));
   // Selecting an already-active tab used to leave all input on the tab header.

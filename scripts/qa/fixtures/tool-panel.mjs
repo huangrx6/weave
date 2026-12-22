@@ -4,23 +4,39 @@ import path from 'node:path';
 
 /** The tool renderer belongs to a child WebContentsView attached to the main window. */
 export async function getToolPanel(app, mainPage) {
+  // Resolve the actual window once. Other windows can load the same shell URL.
+  const host = await app.browserWindow(mainPage);
   const deadline = Date.now() + 15000;
-  do {
-    const url = await app.evaluate(({ BrowserWindow, WebContentsView }, mainUrl) => {
-      const host = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === mainUrl);
-      const view = host?.contentView.children.find(child =>
-        child instanceof WebContentsView && child.webContents.getURL().split('?')[0].endsWith('/tools.html'));
-      return view?.webContents.getURL();
-    }, mainPage.url());
-    const panel = url && mainPage.context().pages().find(page => page.url() === url);
-    if (panel) return panel;
-    await delay(25);
-  } while (Date.now() < deadline);
-  throw new Error('The main window did not attach a tool WebContentsView with a Playwright page');
+  let attached = false;
+  try {
+    do {
+      const url = await host.evaluate(window => window.contentView.children
+        .map(child => child.webContents?.getURL())
+        .find(url => url?.endsWith('/tools.html')));
+      if (url) {
+        attached = true;
+        const panel = mainPage.context().pages().find(page => page.url() === url);
+        if (panel) {
+          await panel.waitForFunction(() => typeof window.toolWindowApi?.state === 'function');
+          return panel;
+        }
+      }
+      await delay(25);
+    } while (Date.now() < deadline);
+    const state = await mainPage.evaluate(async () => ({
+      visible: await window.piApi.toolWindowVisible(),
+      picker: !!document.querySelector('.rw-start'),
+      tabs: document.querySelectorAll('.rw-tab-hit').length,
+    }));
+    throw new Error(`Tool panel unavailable: ${JSON.stringify({ attached, ...state })}`);
+  } finally {
+    await host.dispose();
+  }
 }
 
 export async function enterToolScope(mainPage) {
   await mainPage.locator('.spatial-shell').waitFor();
+  await mainPage.locator('.launch-screen').waitFor({ state: 'hidden' });
   if (await mainPage.locator('.spatial-header [aria-label$="右侧面板"]').count()) return;
   await mainPage.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
   await mainPage.getByRole('menuitemradio', { name: '临时对话', exact: true }).click();
@@ -32,9 +48,12 @@ export async function openToolPanel(app, mainPage, open) {
   if (open) await open();
   else if (!await mainPage.evaluate(() => window.piApi.toolWindowVisible())) {
     await mainPage.getByRole('button', { name: '展开右侧面板', exact: true }).click();
-    await mainPage.waitForFunction(async () => document.querySelector('.rw-start') || await window.piApi.toolWindowVisible());
-    if (await mainPage.locator('.rw-start').isVisible()) {
-      await mainPage.locator('.rw-start').getByText('浏览器', {exact:true}).click();
+    // Wait for React to render either the picker or a restored tool before
+    // deciding whether to click. The opening animation can hide the picker.
+    const content = mainPage.locator('.rw-start, .rw-tool-anchor');
+    await content.waitFor({ state: 'visible' });
+    if (await content.evaluate(node => node.matches('.rw-start'))) {
+      await content.getByRole('button', { name: '浏览器', exact: true }).click();
     }
   }
   return getToolPanel(app, mainPage);
