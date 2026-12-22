@@ -14,7 +14,7 @@ import { resolveBoardDetailInitialView, type BoardDetailView } from './board-det
 import { outlineScene } from './board-outline';
 import { useToast } from '../../shared/ui/Toast';
 import { canDrawRound, canReferenceRound, drawingNotice, type BoardRound } from './board';
-import { localDrawing } from './board-local';
+import { boardTurnTitle, localDrawing } from './board-local';
 import { attachPicture } from './board-attachments';
 import { BoardAttachDialog } from './BoardTools';
 import { BoardCanvasV2 } from './BoardCanvasV2';
@@ -470,7 +470,7 @@ export function BoardTurn({
     // Finish on the conclusion, without moving the canvas or a reader who
     // scrolled back. The diagram can sit under a scaled graph transform.
     const el = scrollRef.current;
-    if (el?.querySelector('.board-sketch[data-report], .board-sketch > .sketch-conclusion')) {
+    if (el?.querySelector('.board-sketch[data-report], .board-sketch .board-conclusion-card')) {
       el.scrollTop = 0;
       return;
     }
@@ -524,8 +524,7 @@ export function BoardTurn({
     return () => { disposed = true; observer.disconnect(); };
   }, [threadId, round.turnId, ids]);
 
-  const singleLineTitle = (title || round.prompt || '未命名节点')
-    .replace(/^\s*#{1,6}\s+/, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/\s+/g, ' ').trim() || title;
+  const singleLineTitle = useMemo(() => boardTurnTitle(title || round.prompt || '未命名节点') || title, [title, round.prompt]);
 
   // Only the page scrolls. Keep the same scroll host (and reading position)
   // when the solver finishes before the artist or a decision takes over.
@@ -538,7 +537,7 @@ export function BoardTurn({
     return <>
       <div ref={scrollRef} className="turn-content-scroll" data-scroll=""
         onClickCapture={e => {
-          if ((e.target as Element).closest('.reading-previous:not([open]) > summary')) {
+          if ((e.target as Element).closest(':is(.reading-previous, .sketch-question-full):not([open]) > summary')) {
             pinnedToBottomRef.current = false;
             setReadingBack(true);
           }

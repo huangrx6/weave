@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { openBoard } from './board-live-recording.mjs';
+import { openBoard, verifyFinalDrawing } from './board-live-recording.mjs';
 
 export async function recordLiveBoard(options) {
   const { page, call, output, model, drawing } = options;
@@ -30,26 +30,29 @@ export async function recordLiveBoard(options) {
       ids.add(turnId);
       if (ids.size !== rounds.length) return;
       const t = rounds.at(-1);
-      if (payload.thinking) t.thinking ??= elapsed();
+      if (payload.liveSketch && (!payload.liveSketch.opening || payload.liveSketch.fromAnswer)) t.premature = true;
       if (content?.trim()) t.text ??= elapsed();
     });
     function tick() {
       const t = rounds.at(-1);
       if (t) {
-        const el = document.querySelectorAll('.turn-surface .board-sketch')[rounds.length - 1];
-        const nodes = el?.querySelectorAll('.sketch-subject').length || 0;
+        const surface = document.querySelectorAll('.turn-surface')[rounds.length - 1];
+        const el = surface?.querySelector('.board-sketch');
+        if (el?.querySelector('.sketch-brief, .board-question-map, .sketch-question-full')) t.brief ??= elapsed();
+        if (surface?.querySelector('.board-narration')) t.narration ??= elapsed();
+        const stage = el?.dataset.stage;
         const checks = el?.querySelectorAll('[data-check]').length || 0;
-        const points = el?.querySelectorAll('.sketch-point').length || 0;
-        if (nodes) t.firstInk ??= elapsed();
+        const points = el?.querySelectorAll('[data-zone=claims] details').length || 0;
         if (checks) t.firstCheck ??= elapsed();
         if (points) t.firstPoint ??= elapsed();
         if (el?.dataset.finishing) t.finishing ??= elapsed();
-        if (el?.dataset.finalized) t.final ??= elapsed();
+        if (el?.dataset.finalized && el.querySelector('.board-conclusion-card')) t.final ??= elapsed();
         const last = t.changes.at(-1);
-        if (nodes !== last?.nodes || checks !== last?.checks || points !== last?.points) t.changes.push({ ms: elapsed(), nodes, checks, points });
+        if (stage !== last?.stage || checks !== last?.checks || points !== last?.points) t.changes.push({ ms: elapsed(), stage, checks, points });
         clock.textContent = '第 ' + rounds.length + ' 轮   /   ' + ((elapsed() - t.start) / 1000).toFixed(1) + ' s';
-        solver.textContent = main + '  ·  ' + (t.done || t.finishing || t.final ? '已回答' : t.text ? '正在回答' : t.thinking ? '思考中' : '等待正文');
-        artist.textContent = board + '  ·  ' + (t.final ? '已定稿' : t.finishing ? '正在定稿' : points ? '编排正文' : checks ? '已试算 ' + checks + ' 项' : nodes ? '绘制中' : '等待落笔');
+        solver.textContent = main + '  ·  ' + (t.done || t.finishing || t.final ? '已回答' : t.text ? '正在回答' : '等待正文');
+        artist.textContent = t.final ? board + '  ·  已定稿' : t.finishing ? board + '  ·  正在图解'
+          : t.narration ? '进展旁白' : t.brief ? '本地展示提问' : '等待画板';
       }
       requestAnimationFrame(tick);
     }
@@ -97,46 +100,48 @@ export async function recordLiveBoard(options) {
         return { id: turn.id, state: [!!turn.payload.error, !!t.text, !!t.done, s?.nodes?.length, s?.checks?.length, s?.points?.length,
           !!s?.finishing, !!s?.finalized, !!t.final], openui: /\x60{3}openui|root\s*=\s*Card\(/i.test(turn.content),
           error: !!turn.payload.error, saved: !!s?.finalized && turn.resolved, visible: !!t.final,
-          delay: t.done && window.boardElapsed() - t.done };
+          failed: !!s?.finalIssue };
       }, { id: thread.id, index });
       if (previous !== JSON.stringify(info.state)) {
         previous = JSON.stringify(info.state);
         console.log(index + 1, Math.round(performance.now() - start), previous);
       }
-      if (info.error || (info.visible && info.saved) || info.delay > 49000) break;
+      if (info.error || (info.visible && info.saved) || info.failed) break;
     }
-    const usage = await call('usageTurnRequests', { boardEventId: info.id });
-    calls.push(usage.items.map(({ sourceKind, boardPhase, modelId, outputTokens, status, stopReason }) => ({ sourceKind, boardPhase, modelId, outputTokens, status, stopReason })));
+    const turn = (await call('teamThreadGet', thread.id)).events.find(e => e.id === info.id);
+    calls.push(await verifyFinalDrawing(call, turn, drawing));
     console.log(calls.at(-1));
     await hold(2100);
     const surface = page.locator('.turn-surface').nth(index);
     const visible = await surface.evaluate(el => {
       const scroll = el.querySelector('.turn-content-scroll').getBoundingClientRect();
-      const result = el.querySelector('.sketch-conclusion')?.getBoundingClientRect();
+      const result = el.querySelector('.board-conclusion-card')?.getBoundingClientRect();
       return result && result.top >= scroll.top - 1 && result.bottom <= scroll.bottom + 1;
     });
     if (!visible && info.saved) {
       console.log('Scrolling to the conclusion');
-      await surface.locator('.sketch-conclusion').evaluate(el => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+      await surface.locator('.board-conclusion-card').evaluate(el => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
       await hold(1800);
     }
     const rounds = await page.evaluate(() => window.qaRounds);
     await writeFile(path.join(output, 'timing.json'), JSON.stringify({ prompts, model, drawing, rounds, calls }, null, 2));
     assert.ok(info.saved && info.visible, 'Final drawing must be both stored and visible');
     assert.equal(info.openui, false);
-    assert.ok(usage.items.some(c => c.sourceKind === 'conversation'));
-    assert.ok(usage.items.some(c => c.boardPhase === 'final'));
+    assert.ok(rounds[index].brief != null && !rounds[index].premature, 'Expected a local question before the final drawing');
     const scroll = surface.locator('.turn-content-scroll');
     await scroll.evaluate(el => el.scrollTo({ top: 0, behavior: 'smooth' }));
     await hold(750);
-    const buttons = page.locator('.turn-surface .sketch-experiment').nth(index).locator('button');
+    const buttons = surface.locator('.sketch-experiment button');
     const n = await buttons.count();
-    assert.ok(n > 0, 'The chosen math experiment should be interactive');
-    assert.equal(await buttons.first().getAttribute('data-check'), index ? 'spread' : 'cos');
-    for (const k of [0, Math.min(n - 1, 2)]) {
-      await buttons.nth(k).click({ timeout: 3500 });
-      await page.mouse.move(0, 0);
-      await hold(1300);
+    if (turn.payload.boardSketch.checks?.length) {
+      assert.equal(n, turn.payload.boardSketch.checks.length);
+      assert.equal(await buttons.first().getAttribute('data-check'), index ? 'spread' : 'cos');
+      for (const k of new Set([0, n - 1])) {
+        await buttons.nth(k).click({ timeout: 3500 });
+        assert.equal(await buttons.nth(k).getAttribute('aria-pressed'), 'true');
+        await page.mouse.move(0, 0);
+        await hold(1300);
+      }
     }
     await scroll.evaluate(el => el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }));
     await hold(1600);

@@ -105,7 +105,8 @@ import { ThreadModelPicker } from './ThreadModelPicker';
 import { progressTodosFromDetails, todoDetailsFromPayload } from './thread-todo';
 import { useThreadContextControl } from './useThreadContextControl';
 import { useThreadTodo } from './useThreadTodo';
-import { partitionRoomTraceSteps, resolveRoomLiveLabel, TeamWorkstreamBlock, type RoomToolCallItem, type RoomTraceStep } from './TeamTraceBlocks';
+import { resolveRoomLiveLabel, TeamWorkstreamBlock } from './TeamTraceBlocks';
+import { partitionRoomTraceSteps, type RoomToolCallItem, type RoomTraceStep } from './room-trace-text';
 import {
   copyTeamText,
   DELIVERY_LABEL,
@@ -1429,11 +1430,11 @@ export function TeamThreadCanvas({
       const streaming = Boolean(payload.streaming);
       const thinking = typeof payload.thinking === 'string' ? payload.thinking : '';
       const rawSteps = Array.isArray(payload.steps) ? (payload.steps as RoomTraceStep[]) : undefined;
-      const { processSteps: steps, trailingText } = partitionRoomTraceSteps(rawSteps, ev.content, { settled: !streaming });
+      const { processSteps: steps, trailingText } = partitionRoomTraceSteps(rawSteps, ev.content, { settled: !streaming, finalContent: payload.finalContent });
       // Preserve full legacy messages if their stored text steps were clipped.
       const isErrorTurn = Boolean(payload.error || payload.stopped || payload.interrupted);
       const isSoftStop = Boolean(payload.stopped || payload.interrupted) && !payload.error;
-      const answer = isErrorTurn || (rawSteps?.some(s => s.kind === 'text' && !s.id) && !streaming)
+      const answer = typeof payload.finalContent !== 'string' && (isErrorTurn || (rawSteps?.some(s => s.kind === 'text' && !s.id) && !streaming))
         ? ev.content : trailingText;
       const rawToolCalls = Array.isArray(payload.toolCalls) ? (payload.toolCalls as TraceToolItem[]) : [];
       const toolCalls: RoomToolCallItem[] = rawToolCalls.map((item) => {

@@ -1,22 +1,94 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { projectRounds } from '../../web/src/features/team/board.ts';
+import { partitionRoomTraceSteps } from '../../web/src/features/team/room-trace-text.ts';
 import {
   boardNodeFiles,
   boardToolFiles,
   boardProse,
   extractPublicFinalText,
+  hasBoardQuestion,
   formatDisambiguatedFilePills,
   isReadingDiagramPending,
+  latestBoardRemark,
   latestReadingDiagram,
   publicAttempt,
   orderSketchRows,
   readingParts,
   readingSections,
   readingTools,
+  scheduleBoardRemark,
   splitOpenUIAnswer,
   summarizeLiveBoardProgress,
 } from '../../web/src/features/team/board-reading.ts';
+
+test('local question excludes greetings while retaining questions with greetings', () => {
+  assert.equal(hasBoardQuestion('  你好！'), false);
+  assert.equal(hasBoardQuestion('Hi'), false);
+  assert.equal(hasBoardQuestion('你好，能解释下这张表吗？'), true);
+});
+
+test('second aside appears after twelve seconds, coalesces bursts and cancels on completion', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const notes = ['first'];
+  const firstAt = Date.now();
+  t.mock.timers.tick(2000);
+  const cancel = scheduleBoardRemark(firstAt, () => notes.push('superseded'));
+  t.mock.timers.tick(6000);
+  cancel();
+  scheduleBoardRemark(firstAt, () => notes.push('second'));
+  t.mock.timers.tick(3999);
+  assert.deepEqual(notes, ['first']);
+  t.mock.timers.tick(1);
+  assert.deepEqual(notes, ['first', 'second']);
+  const done = scheduleBoardRemark(Date.now(), () => notes.push('after final'));
+  done();
+  t.mock.timers.tick(15000);
+  assert.deepEqual(notes, ['first', 'second']);
+});
+
+test('hand-drawn asides follow only completed public remarks and omit tool output, reasoning and repeated text', () => {
+  const steps = [
+    { kind: 'thinking', id: 't', text: 'PRIVATE' },
+    { kind: 'text', id: 'a', text: '<think>PRIVATE</think>先核对 `save`。' },
+    { kind: 'tool', name: 'read', id: 'r', output: 'PRIVATE' },
+    { kind: 'text', id: 'b', text: '已找到**写入点**。' },
+    { kind: 'text', id: 'repeat', text: '先核对   `save`。' },
+    { kind: 'text', id: 'protocol', text: ':::board {"op":"hidden"}\n~~~pi-result\nPRIVATE\n~~~' },
+    { kind: 'thinking', id: 't2', text: 'PRIVATE' },
+    { kind: 'text', id: 'tail', text: '## 结果\n\n保留所有编辑。' },
+  ];
+  const { processSteps, trailingText } = partitionRoomTraceSteps(steps, '', { settled: false });
+  assert.equal(latestBoardRemark(processSteps), '已找到**写入点**。');
+  assert.equal(trailingText, '## 结果\n\n保留所有编辑。');
+  assert.equal(latestBoardRemark([steps[0], steps[2], steps[5]]), '');
+  assert.equal(boardProse('<think>未结束', true), '');
+  assert.equal(boardProse('~~~txt\n:::board {"op":"example"}\n~~~', false), '~~~txt\n:::board {"op":"example"}\n~~~');
+});
+
+test('the recorded final message owns the answer even without a separating tool or thinking step', () => {
+  const first = { kind: 'text', id: '1', text: '先核对写入点。' };
+  const second = { kind: 'text', id: '2', text: '## 结果' };
+  const third = { kind: 'text', id: '3', text: '保存成功。' };
+  const steps = [first, second, third];
+  const content = steps.map(s => s.text).join('\n\n');
+  const project = finalContent => projectRounds([
+    { kind: 'user_message', id: 'q', content: '保存了吗？' },
+    { kind: 'agent_turn', id: 'a', resolved: true, content, payload: { userEventId: 'q', steps, finalContent } },
+  ])[0];
+  const finalContent = '## 结果\n\n保存成功。';
+  const trace = partitionRoomTraceSteps(steps, content, { settled: true, finalContent });
+  assert.deepEqual(trace.processSteps, [first]);
+  assert.equal(trace.trailingText, finalContent);
+  const result = project('<think>PRIVATE</think>\n:::board {"op":"hidden"}\n' + finalContent + '\n~~~pi-result\nPRIVATE\n~~~');
+  assert.equal(result.source, finalContent);
+  assert.equal(extractPublicFinalText(result.attempts.at(-1)), finalContent);
+  const empty = project('');
+  assert.equal(empty.source, '');
+  assert.equal(empty.status, 'empty');
+  assert.equal(extractPublicFinalText(empty.attempts.at(-1), content), '');
+  assert.deepEqual(partitionRoomTraceSteps(steps, content, { finalContent: '' }).processSteps, steps);
+});
 
 test('replay and interleaved branch attempts preserve independent originals and receipt owners', () => {
   const turn = (id,userEventId,extra={}) => ({id,kind:'agent_turn',content:id,resolved:true,payload:{
@@ -170,6 +242,7 @@ test('new analysis after a public update remains visible as a phase only', () =>
   assert.equal(round.status, 'thinking');
   assert.doesNotMatch(JSON.stringify(round), /PRIVATE_REASONING/);
   assert.equal(project(true).status, 'answered');
+  assert.equal(extractPublicFinalText(project(true).attempts.at(-1)), '');
   steps.push({ kind: 'text', text: '继续核对' });
   assert.equal(project().status, 'writing');
 });
@@ -362,4 +435,32 @@ test('files belong to attempts of one board node, never to the whole worktree', 
   assert.deepEqual(files(sibling).files.map(f => f.path), ['unrelated.ts']);
   assert.deepEqual(boardNodeFiles([], '/work', diff), { targets: [], files: [] });
   assert.equal(first.diff, undefined);
+});
+
+test('split reasoning stays out of the live text, public asides and final prose, while Markdown examples survive', () => {
+  const steps = [
+    { kind: 'text', id: 'a', text: '<think>PRIVATE' },
+    { kind: 'text', id: 'b', text: 'MORE_PRIVATE</think>检查完成。' },
+  ];
+  const trace = (steps, options = { settled: false }) => partitionRoomTraceSteps(
+    steps, steps.filter(s => s.kind === 'text').map(s => s.text).join('\n\n'), options,
+  );
+  assert.equal(trace(steps.slice(0, 1)).trailingText, '');
+  assert.equal(trace(steps).trailingText, '检查完成。');
+  const updated = [...steps,
+    { kind: 'tool', id: 't', name: 'read' },
+    { kind: 'text', id: 'c', text: '短句。' },
+    { kind: 'text', id: 'd', text: '<thinking>PRIVATE</thinking>正文' },
+  ];
+  const live = trace(updated);
+  assert.equal(latestBoardRemark(live.processSteps), '检查完成。');
+  assert.equal(live.trailingText, '短句。\n\n正文');
+  const finalContent = '短句。\n\n<thinking>PRIVATE</thinking>正文';
+  const final = trace(updated, { settled: true, finalContent });
+  assert.deepEqual(final.processSteps, live.processSteps);
+  assert.equal(final.trailingText, live.trailingText);
+  assert.equal(boardProse(finalContent, false), live.trailingText);
+  const example = '~~~xml\n<think>示例</think>\n~~~';
+  assert.equal(boardProse(example, false), example);
+  assert.equal(boardProse('短句。\n<think>PRIVATE', true), '短句。');
 });

@@ -44,6 +44,48 @@
   overflow-wrap: anywhere;
 }
 .board-reading > * { flex: none; min-width: 0; }
+.board-reading :is(.sketch-brief, .board-narration-text) .markdown > p { text-wrap: pretty; }
+@container (width < 420px) {
+  .board-reading .sketch-brief .markdown > p { text-wrap: balance; }
+}
+.board-narration {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 4px 6px;
+  user-select: text;
+  & > .board-doodle {
+    width: clamp(48px, 10cqi, 74px);
+    height: auto;
+  }
+}
+.board-narration-text {
+  position: relative;
+  min-width: 0;
+  background: var(--board-wash);
+  border-radius: var(--radius-card);
+  padding: 11px 16px;
+  &::before {
+    content: '';
+    position: absolute;
+    right: 100%;
+    top: 15px;
+    width: 10px;
+    height: 11px;
+    background: inherit;
+    clip-path: polygon(0 70%, 100% 0, 100% 100%);
+  }
+  & .markdown {
+    color: var(--wb-ink);
+    font: var(--font-body);
+    line-height: var(--leading-relaxed);
+    & > :first-child { margin-top: 0; }
+    & > :last-child { margin-bottom: 0; }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion=true]) .board-narration-text { animation: ink-appear .24s ease-out both; }
+}
 .reading-review {
   pointer-events: auto;
   border: 1px solid var(--warning-border);

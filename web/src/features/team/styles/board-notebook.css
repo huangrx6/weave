@@ -130,7 +130,7 @@
     margin-top: 10px;
     border: 0;
   }
-  & .sketch-brief strong { background: none; }
+  & .sketch-brief > strong { background: none; }
   & .sketch-aside > .sketch-note:first-of-type { margin-top: 0; }
   & .sketch-aside > .sketch-note > div { min-width: 0; }
   & .sketch-checks { padding-block: 8px; }

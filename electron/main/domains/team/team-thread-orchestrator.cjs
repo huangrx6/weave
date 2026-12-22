@@ -394,8 +394,9 @@ function compactToolArgumentsForTrace(name, args, hasPatch) {
 }
 
 function extractTurnStateFromTranscript(transcript) {
-  if (!Array.isArray(transcript)) return { text: '', thinking: '', toolCalls: [], steps: [] };
+  if (!Array.isArray(transcript)) return { text: '', lastMessageStart: 0, thinking: '', toolCalls: [], steps: [] };
   const textParts = [];
+  let lastMessageStart = 0;
   const thinkingParts = [];
   const toolCalls = [];
   const steps = [];
@@ -426,6 +427,7 @@ function extractTurnStateFromTranscript(transcript) {
       }
     }
     if (!item || item.role !== 'assistant') continue;
+    lastMessageStart = steps.length;
     if (typeof item.content === 'string') {
       const t = item.content.trim();
       if (t) {
@@ -478,6 +480,7 @@ function extractTurnStateFromTranscript(transcript) {
 
   return {
     text: textParts.join('\n\n').trim(),
+    lastMessageStart,
     thinking: thinkingParts.join('\n\n').trim(),
     toolCalls: toolCalls.slice(-120),
     ...(todos ? { todos } : {}),
@@ -1047,7 +1050,6 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
     let boardSeq = 0;
     const notifyReading = () => emitTeamChange({ workspace: thread.workspace, kind: 'thread', id: thread.id, meta: true });
     let streamPersister = null;
-    let liveSketch;
     let worktreeInfo = null;
     try {
       if (thread.botPresetId && !bot.roleId) throw new Error('智能体已不存在，请重新选择');
@@ -1097,7 +1099,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
           startedAt,
           engineId: bot.engineId,
           model: bot.engineModel,
-          ...(entry.board ? { boardDirected: true, boardArtist: entry.board.model, liveSketch: liveSketch || entry.board.frame || { opening: true, stage: 'frame', version: 1, startedAt, nodes: [], notes: [] } } : {}),
+          ...(entry.board ? { boardDirected: true, boardArtist: entry.board.model, liveSketch: entry.board.frame } : {}),
           thinking: live.thinking,
           toolCalls: live.toolCalls,
           steps: live.steps,
@@ -1150,10 +1152,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
           threadId: thread.id, answerId: placeholderEvent.id, question: readableThreadPrompt(turn.question.content),
           resume: turn.resumeBoard,
           signal: controller.signal,
-          publish(sketch) {
-            liveSketch = sketch;
-            streamPersister.schedule(latestLive);
-          },
+          publish() { streamPersister.schedule(latestLive); },
         });
         if (entry.board) streamPersister.schedule(latestLive);
       }
@@ -1218,7 +1217,6 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
             lastLiveText = live.text;
             lastLiveKey = liveKey;
             latestLive = live;
-            entry.board?.observe(live.text, live.toolCalls);
             streamPersister.schedule(live);
           }
         },
@@ -1231,6 +1229,13 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
 
       const durationMs = Math.max(0, Date.now() - startedAt);
       const extracted = extractTurnStateFromTranscript(outcome?.transcript);
+      // Adjacent assistant messages have no intervening tool/think step. Keep
+      // their boundary for the board, while the transcript retains both texts.
+      const boundary = extracted.lastMessageStart;
+      const splitAnswer = extracted.steps[boundary - 1]?.kind === 'text'
+        && extracted.steps.slice(boundary).every(step => step.kind === 'text');
+      // An empty native receipt can have a generic completion summary.
+      const noProse = entry.board && Array.isArray(outcome.transcript) && !extracted.text;
       const stopped = controller.signal.aborted || outcome?.status === 'stopped';
       const resolvedModel = (bot.engineId === 'pi-studio' && outcome?.modelRef) || bot.engineModel;
       const partial = getThreadEvent(placeholderEvent.id);
@@ -1246,7 +1251,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
         content: finalText,
         payload: {
           streaming: false,
-          ...(entry.board ? { boardDirected: true, boardArtist: entry.board.model, liveSketch: null, ...(liveSketch ? { boardSketch: liveSketch } : {}) } : {}),
+          ...(entry.board ? { boardDirected: true, boardArtist: entry.board.model, liveSketch: null } : {}),
           error: false,
           stopped,
           hasAnswer: Boolean(reply),
@@ -1257,6 +1262,9 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
           model: resolvedModel,
           ...(outcome.finalSteerRequestId ? { finalSteerRequestId: outcome.finalSteerRequestId } : {}),
           thinking: extracted.thinking,
+          ...(!stopped && (splitAnswer || noProse) ? {
+            finalContent: noProse ? '' : extracted.steps.slice(boundary).map(step => step.text).join('\n\n'),
+          } : {}),
           toolCalls: extracted.toolCalls.length ? extracted.toolCalls : partial?.payload.toolCalls || [],
           steps: stopped && partial?.payload.steps?.length > extracted.steps.length ? partial.payload.steps : extracted.steps,
           ...(extracted.todos ? { todos: extracted.todos } : {}),
@@ -1452,7 +1460,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
         content: completedTurn?.content || (controller.signal.aborted ? '执行已手动停止' : errMsg),
         payload: {
           streaming: false,
-          ...(entry.board ? { liveSketch: null, ...(liveSketch ? { boardSketch: liveSketch } : {}) } : {}),
+          ...(entry.board ? { liveSketch: null } : {}),
           error: !controller.signal.aborted,
           hasAnswer: Boolean(completedTurn?.content),
           boardSeq: ++boardSeq,

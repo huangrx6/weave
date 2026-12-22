@@ -5,23 +5,24 @@ const test = require('node:test');
 const { setImmediate: next } = require('node:timers/promises');
 const {
   publicPassages,
-  closedPublicPassages,
   passageBatches,
   composeLine,
   MAX_FLOW_NODES,
 } = require('../../electron/main/domains/team/board-composer.cjs');
+const { startLiveBoard } = require('../../electron/main/domains/team/board-live-director.cjs');
 const {
-  startLiveBoard,
-  buildFrameSketch,
-  alignPointsWithDraft,
-  MAX_LIVE_BUDGET,
-  NO_CLOSED_BLOCK_WATCHDOG_MS,
-  DRAFT_TIMEOUT_MS,
-} = require('../../electron/main/domains/team/board-live-director.cjs');
-const {
+  parsePassageTable,
   parseStructuredAnswer,
   normalizeEvidenceStatus,
 } = require('../../electron/main/domains/team/board-structured-parser.cjs');
+
+test('passage extraction includes the final outcome beyond the former 120,000-character cutoff', () => {
+  const paragraphs = Array.from({ length: 240 }, (_, i) => '模块 ' + i + '：' + '已完成核查。'.repeat(90));
+  const outcome = '最终结论：付款仍有一项未通过。';
+  const passages = publicPassages([...paragraphs, outcome].join('\n\n'));
+  assert.equal(passages.at(-1).text, outcome);
+  assert.deepEqual(passages.map(p => p.text).join(''), paragraphs.join('') + outcome);
+});
 
 test('sliding window preserves all >24 passages with stable IDs and achieves 100% coverage on finalization', async () => {
   const paragraphs = Array.from({ length: 31 }, (_, i) => `第 ${i + 1} 段事实记录：模块 M${i + 1} 已完成检查并记录结果。`);
@@ -98,137 +99,66 @@ test('incomplete sliding-window coverage (<100%) stays partial and never marks f
   assert.equal(result.points.length, 2);
 });
 
-test('timing: 60s thinking without prose keeps 0-second deterministic frame visible and 20s watchdog holds frame without fabricating', async t => {
+test('a long silent turn shows only the local question and its original table, with no artist request', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const calls = [];
-  const published = [];
   const board = startLiveBoard(
     {
       question: '每道工序仅一台设备，顺序必须一致。按剪辑、调色的顺序完成，数据为 A(4,8)、B(7,2)。哪一种排法总耗时最短？',
       signal: new AbortController().signal,
-      publish: s => published.push(s),
+      publish() {},
     },
-    request => new Promise(resolve => calls.push({ ...request, resolve })),
+    async request => { calls.push(request.phase); },
     'fixture/artist',
   );
 
-  // At t = 0 (immediately synchronous, < 1s), deterministic frame is ready and non-blank
-  assert.ok(board.frame);
+  assert.equal(board.frame.opening, true);
   assert.equal(board.frame.stage, 'frame');
   assert.ok(board.frame.title.length > 0);
   assert.deepEqual(board.frame.columns, ['对象', '剪辑', '调色']);
-  assert.equal(board.frame.rows.length, 2);
-  assert.deepEqual(board.frame.probes, ['哪一种排法总耗时最短？']);
-  assert.equal(published[0].stage, 'frame');
-  assert.equal(published[0].sourceOnly, true);
+  assert.deepEqual(board.frame.rows.map(row => row.cells), [['A', '4', '8'], ['B', '7', '2']]);
+  assert.deepEqual(board.frame.nodes, []);
+  assert.deepEqual(board.frame.notes, []);
+  assert.equal(board.frame.conclusion, undefined);
+  assert.equal(board.frame.checks, undefined);
 
-  // Simulate 60 seconds of thinking with zero prose arriving
-  calls[0].resolve();
-  await next();
   t.mock.timers.tick(60_000);
   await next();
-  assert.equal(calls.length, 1, 'no spurious retries during 60s thinking');
-  assert.equal(board.frame.stage, 'frame');
-
-  // Now unclosed short half-sentence arrives without closing block for >20s
-  board.observe('正在整理', []);
-  t.mock.timers.tick(NO_CLOSED_BLOCK_WATCHDOG_MS + 5000);
-  await next();
-  assert.equal(calls.length, 1, '20s watchdog holds frame without fabricating or retrying');
-  board.stop();
+  assert.deepEqual(calls, []);
+  board.seal();
+  assert.equal(await board.finalize('  ', new AbortController().signal, () => {}), undefined);
+  assert.deepEqual(calls, []);
 });
 
-test('closed-block streaming ignores trailing half-sentences and respects 3-block cadence + 6-call cap', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { passages: p1, hasTrailingOpen } = closedPublicPassages('第一段已完成。\n\n第二段还在流式输出中未闭合');
-  assert.equal(p1.length, 1);
-  assert.equal(p1[0].text, '第一段已完成。');
-  assert.equal(hasTrailingOpen, true);
-
-  const calls = [];
-  const board = startLiveBoard(
-    { question: '分析系统架构', signal: new AbortController().signal, publish() {} },
-    async req => {
-      calls.push(req);
-      if (req.phase === 'compose') {
-        req.push('{"op":"upsert","id":"p1","heading":"节点","text":"已记录","source":1}\n');
-      }
-    },
-    'fixture/artist',
-  );
-  await next();
-  assert.equal(calls.length, 1); // initial sketch (budget 6 -> 5)
-
-  // Block 1 closes -> triggers first draft draw (budget 5 -> 4)
-  board.observe('段落1。\n\n未闭合半句', []);
-  t.mock.timers.tick(700);
-  await next();
-  assert.equal(calls.length, 2);
-  assert.deepEqual(calls[1].input.answer.map(p => p.id), [1]);
-
-  // Block 2 & 3 close (+2 blocks < 3) -> must NOT trigger yet
-  board.observe('段落1。\n\n段落2。\n\n段落3。\n\n未闭合', []);
-  t.mock.timers.tick(700);
-  await next();
-  assert.equal(calls.length, 2);
-
-  // Block 4 closes (+3 blocks since block 1) -> triggers draw (budget 4 -> 3)
-  board.observe('段落1。\n\n段落2。\n\n段落3。\n\n段落4。\n\n', []);
-  t.mock.timers.tick(700);
-  await next();
-  assert.equal(calls.length, 3);
-
-  // Pump many more blocks to hit MAX_LIVE_BUDGET (reserving 1 for steering => max 5 non-steering live calls)
-  for (let n = 7; n <= 30; n += 3) {
-    const body = Array.from({ length: n }, (_, i) => `段落${i + 1}。`).join('\n\n') + '\n\n';
-    board.observe(body, []);
-    t.mock.timers.tick(700);
-    await next();
-  }
-  assert.equal(calls.length, MAX_LIVE_BUDGET - 1, 'freezes draft at live cap while reserving 1 slot for steering');
-  board.stop();
-});
-
-test('24s timeout during finalization preserves latest valid draft instead of reverting to empty/prose', async t => {
+test('a stalled final illustration keeps only the valid, cited output from the current answer', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const calls = [];
+  const previews = [];
   const board = startLiveBoard(
     { question: '复审改动清单', signal: new AbortController().signal, publish() {} },
     req => {
       calls.push(req);
-      if (req.phase === 'sketch') {
-        req.push('{"op":"title","style":"report","text":"改动清单"}\n');
-        return Promise.resolve();
-      }
-      if (req.phase === 'compose') {
-        req.push('{"op":"upsert","id":"p1","kind":"change","heading":"修复A","text":"草稿已记录","source":1}\n');
-        return Promise.resolve();
-      }
-      // Final call hangs past 24s timeout
-      return new Promise(resolve => {
-        req.signal.addEventListener('abort', () => resolve(), { once: true });
-      });
+      req.push('{"op":"upsert","id":"p1","kind":"change","heading":"修复A","text":"已修复","source":1}\n');
+      return new Promise(resolve => req.signal.addEventListener('abort', resolve, { once: true }));
     },
     'fixture/artist',
   );
+  const task = board.finalize('第一段修复说明。\n\n第二段验证说明。', new AbortController().signal, preview => previews.push(preview));
   await next();
-  board.observe('第一段修复说明。\n\n', []);
-  t.mock.timers.tick(700);
-  await next();
-
-  const task = board.finalize('第一段修复说明。\n\n第二段验证说明。', new AbortController().signal, () => {});
-  await next();
-  t.mock.timers.tick(DRAFT_TIMEOUT_MS + 100);
+  assert.deepEqual(calls.map(c => c.phase), ['final']);
+  assert.equal(previews.at(-1).points[0].quote, '第一段修复说明。');
+  t.mock.timers.tick(60_000);
   const result = await task;
-  assert.ok(result, 'valid draft must be preserved on 24s timeout');
+  assert.ok(calls[0].signal.aborted);
   assert.equal(result.stage, 'draft');
   assert.equal(result.finalIssue, 'timeout');
   assert.equal(result.finalized, undefined);
   assert.equal(result.points[0].id, 'p1');
-  assert.equal(result.points[0].text, '草稿已记录');
+  assert.equal(result.points[0].text, '已修复');
+  assert.equal(result.points[0].source, 1);
 });
 
-test('JSONL whitelist enforces max 6 flow nodes, pending edge status, upsert/retract, and >=90% draft-to-final ID retention', () => {
+test('JSONL whitelist enforces max 6 flow nodes, pending edge status, and same-answer point updates and retractions', () => {
   const passages = Array.from({ length: 10 }, (_, i) => ({ id: i + 1, text: `正文第 ${i + 1} 段` }));
   let scene = { layout: 'steps', nodes: [], notes: [] };
 
@@ -259,25 +189,57 @@ test('JSONL whitelist enforces max 6 flow nodes, pending edge status, upsert/ret
   assert.equal(scene.points.length, 1);
   assert.deepEqual(scene.crossed, ['重试 · 初稿超时']);
 
-  // Draft -> Final ID retention >= 90% even if model renumbers IDs for same headings/sources
-  const draftPoints = Array.from({ length: 10 }, (_, i) => ({
-    id: `p${i + 1}`,
-    heading: `议题${i + 1}`,
-    text: `初稿描述 ${i + 1}`,
-    source: i + 1,
-    quote: `正文第 ${i + 1} 段`,
-  }));
-  const renamedFinal = draftPoints.map((p, i) => ({
-    ...p,
-    id: i < 2 ? `p${10 - i}` : p.id, // Simulate model swapping/renaming IDs
-    text: i === 0 ? '定稿修正后的描述 1' : p.text,
-  }));
-  const aligned = alignPointsWithDraft(renamedFinal, draftPoints);
-  const retained = aligned.filter(p => draftPoints.some(d => d.id === p.id && d.heading === p.heading)).length;
-  assert.ok(retained / draftPoints.length >= 0.9, `expected >= 90% ID retention, got ${retained}/${draftPoints.length}`);
-  const revised = aligned.find(p => p.id === 'p1');
-  assert.equal(revised.before, '初稿描述 1');
-  assert.equal(revised.revised, true);
+  scene = composeLine(scene, '{"op":"upsert","id":"p1","heading":"缓存","text":"命中率已恢复","status":"passed","source":3}', passages, false);
+  assert.equal(scene.points.length, 1);
+  assert.equal(scene.points[0].before, '初稿命中率低');
+  assert.equal(scene.points[0].revised, true);
+  assert.equal(scene.points[0].quote, '正文第 3 段');
+});
+
+test('selecting an ordinary Markdown table preserves its headers, values and empty cells without inventing statuses', () => {
+  const columns = ['项目', '首次测量的原始基线数据（单位为毫秒）', '二次', '三次', '四次', '五次', '备注'];
+  const passages = publicPassages([
+    '以下是测量数据。',
+    '| ' + columns.join(' | ') + ' |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | :--- |',
+    '| 方案 A | 153 | 54 | 35 | 35 | 34 | 快速\\|稳定 |',
+    '| 方案 B | 24 | 15 | 0 |  | 0 | 失败 |',
+    '最后一列是原始备注。',
+  ].join('\n'));
+  const table = parsePassageTable(passages, 1);
+  assert.deepEqual(table.columns, columns);
+  assert.deepEqual(table.rows, [
+    { id: 'ev1', source: 1, cells: ['方案 A', '153', '54', '35', '35', '34', '快速|稳定'] },
+    { id: 'ev2', source: 1, cells: ['方案 B', '24', '15', '0', '', '0', '失败'] },
+  ]);
+});
+
+test('any continuation within the table selects the same intact rows with original row-start sources', () => {
+  const firstRow = '第一组 | ' + '长说明'.repeat(460);
+  const tableText = ['名称 | 说明', '--- | ---', firstRow, '第二组 | 尾行'].join('\n');
+  const passages = publicPassages(['摘要', tableText, '后文', '其他 | 数据\n--- | ---\n甲 | 乙'].join('\n\n'));
+  const table = parsePassageTable(passages, 2);
+  assert.equal(table.source, 2);
+  assert.deepEqual(table.rows.map(r => r.source), [2, 4]);
+  assert.equal(table.rows[0].cells[1], '长说明'.repeat(460));
+  assert.deepEqual(parsePassageTable(passages, 3), table);
+  assert.deepEqual(parsePassageTable(passages, 4), table);
+  assert.equal(parsePassageTable(passages, 1), null);
+  assert.equal(parsePassageTable(passages, 5), null);
+  assert.deepEqual(parsePassageTable(passages, 6).columns, ['其他', '数据']);
+  assert.equal(parsePassageTable(passages, 7), null);
+});
+
+test('the table lookup does not borrow adjacent prose, unrelated continuation IDs or malformed rows', () => {
+  const passages = publicPassages(['前'.repeat(639), '名称 | 状态', '--- | ---', '导出 | ✅', '后'.repeat(800)].join('\n'));
+  assert.equal(parsePassageTable(passages, 1), null);
+  const table = parsePassageTable(passages, 2);
+  assert.equal(table.source, 2);
+  assert.deepEqual(table.rows, [{ id: 'ev1', source: 2, cells: ['导出', '通过'], status: 'passed' }]);
+  assert.equal(parsePassageTable(passages, 3), null);
+  assert.equal(parsePassageTable(publicPassages('名称 | 说明\n--- | ---\n甲 | 乙 | 丙'), 1), null);
+  assert.equal(parsePassageTable(publicPassages('名称 | 说明\n--- | --- | ---\n甲 | 乙'), 1), null);
+  assert.equal(parsePassageTable(publicPassages('名称 | 说明\n--- | ---\n\n甲 | 乙'), 1), null);
 });
 
 test('structured conclusion-first parser extracts grounded claims, dependency chain, and normalized evidence table', () => {
@@ -312,6 +274,7 @@ test('structured conclusion-first parser extracts grounded claims, dependency ch
   assert.equal(parsed.flow.nodes.length, 4);
   assert.equal(parsed.flow.edges.length, 3);
   assert.equal(parsed.evidenceTable.rows.length, 3);
+  assert.deepEqual(parsed.evidenceTable, parsePassageTable(passages, 4));
   assert.deepEqual(parsed.evidenceTable.rows.map(r => r.cells[1]), ['通过', '失败', '未验']);
   assert.equal(normalizeEvidenceStatus('✅').label, '通过');
   assert.equal(normalizeEvidenceStatus('❌').label, '失败');
@@ -334,7 +297,7 @@ test('layout alone cannot fill a missing window, and later citations remain avai
   assert.deepEqual(result.sourceStats, { sent: 13, cited: 1 });
 });
 
-test('long structured reports preserve late failures, split table rows and passage identities without an artist', async () => {
+test('a complete structured report preserves late failures and source identities when the final artist fails', async () => {
   const text = [
     '结论：请先解决最后一项。',
     Array.from({ length: 12 }, (_, i) => '[通过] 检查' + i + '：结果符合预期').join('\n'),
@@ -342,12 +305,15 @@ test('long structured reports preserve late failures, split table rows and passa
       ...Array.from({ length: 42 }, (_, i) => '| 同步' + i + ' | ' + (i === 41 ? '失败' : '通过') + ' | 执行完毕，已核对两个终端的结果 |'),
     ].join('\n'),
   ].join('\n\n');
-  let calls = 0;
+  const calls = [];
   const board = startLiveBoard(
     { question: '验证报告', signal: new AbortController().signal, publish() {} },
-    async ({ phase }) => { if (phase === 'final') calls++; }, 'fixture/artist');
+    async ({ phase }) => {
+      calls.push(phase);
+      throw new Error('provider unavailable');
+    }, 'fixture/artist');
   const result = await board.finalize(text, new AbortController().signal, () => {});
-  assert.equal(calls, 0);
+  assert.deepEqual(calls, ['final']);
   assert.equal(result.finalized, true);
   assert.equal(result.points.length, 12);
   assert.equal(result.evidenceTable.rows.length, 42);
@@ -357,23 +323,35 @@ test('long structured reports preserve late failures, split table rows and passa
   const mixed = text + '\n\n另有一段尚未归类的内容。';
   const parsed = parseStructuredAnswer(mixed, publicPassages(mixed));
   assert.equal(parsed.coverage.covered, parsed.coverage.total - 1);
+
+  const incomplete = startLiveBoard(
+    { question: '验证报告', signal: new AbortController().signal, publish() {} },
+    async () => { throw new Error('provider unavailable'); }, 'fixture/artist');
+  const partial = await incomplete.finalize(mixed, new AbortController().signal, () => {});
+  assert.equal(partial.stage, 'partial');
+  assert.ok(!partial.finalized);
+  assert.deepEqual(partial.coverage, parsed.coverage);
 });
 
-test('reordering streamed points preserves both identities, while resumed evidence is not reused', async () => {
+test('a resumed turn carries only user corrections into the final request, never stale points or evidence', async () => {
   const sketch = { nodes: [], notes: [], layout: 'report',
     points: [{ id: 'p1', heading: '同步', text: '同步旧值' }, { id: 'p2', heading: '导出', text: '导出旧值' }],
     evidenceRows: [{ id: 'old', scenario: '旧证据', status: 'failed' }],
   };
+  const calls = [];
   const board = startLiveBoard(
-    { question: '复审', signal: new AbortController().signal, publish() {}, resume: { sketch } },
-    async ({ phase, push }) => {
-      if (phase !== 'final') return;
+    { question: '复审', signal: new AbortController().signal, publish() {}, resume: { sketch, steering: '先核对导出' } },
+    async ({ phase, push, input }) => {
+      calls.push({ phase, input });
       push('{"op":"point","id":"p1","heading":"导出","text":"新导出","source":1}\n');
       push('{"op":"point","id":"p2","heading":"同步","text":"新同步","source":2}\n');
       push('{"op":"conclude","text":"均已检查","source":2}\n');
     }, 'fixture/artist');
   const result = await board.finalize('新导出\n\n新同步', new AbortController().signal, () => {});
-  assert.deepEqual(result.points.map(p => [p.id, p.heading, p.before]), [['p2', '导出', '导出旧值'], ['p1', '同步', '同步旧值']]);
+  assert.deepEqual(calls.map(c => c.phase), ['final']);
+  assert.equal(calls[0].input.steering, '先核对导出');
+  assert.doesNotMatch(JSON.stringify(calls[0].input), /旧值|旧证据/);
+  assert.deepEqual(result.points.map(p => [p.id, p.heading, p.before]), [['p1', '导出', undefined], ['p2', '同步', undefined]]);
   assert.equal(result.evidenceRows, undefined);
 });
 
@@ -397,20 +375,26 @@ test('a long answer continues through all available windows without a final-call
   assert.equal(result.sourceStats.cited, 2);
 });
 
-test('steering publishes an immediate reset even if evidence was the only draft content', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const snapshots = [];
+test('a structured answer can use a different layout and locally drawn illustrations while retaining its citations', async () => {
+  const text = '结论：同步已完成。\n\n[通过] 同步：两个终端一致。\n[通过] 导出：可读取。';
+  const local = parseStructuredAnswer(text, publicPassages(text));
+  assert.equal(local.coverage.covered, local.coverage.total);
+  const calls = [];
   const board = startLiveBoard(
-    { question: '检查', signal: new AbortController().signal, publish: s => snapshots.push(s) },
+    { question: '验证同步', signal: new AbortController().signal, publish() {} },
     async ({ phase, push }) => {
-      if (phase === 'compose') push('{"op":"evidence","id":"e1","scenario":"旧验证","status":"passed","source":1}\n');
+      calls.push(phase);
+      push('{"op":"layout","style":"compare","title":"两端核对","doodle":"read"}\n');
+      push('{"op":"point","id":"p1","heading":"导出","text":"可读取","doodle":"export","source":2}\n');
+      push('{"op":"point","id":"p2","heading":"同步","text":"已完成","doodle":"<svg/>","source":1}\n');
+      push('{"op":"conclude","text":"两个终端一致","source":2}\n');
     }, 'fixture/artist');
-  await next();
-  board.observe('旧验证通过。\n\n', []);
-  t.mock.timers.tick(700);
-  await next();
-  assert.equal(snapshots.at(-1).evidenceRows[0].scenario, '旧验证');
-  board.steer('改为检查导出');
-  assert.equal(snapshots.at(-1).evidenceRows, undefined);
-  board.stop();
+  const result = await board.finalize(text, new AbortController().signal, () => {});
+  assert.deepEqual(calls, ['final']);
+  assert.equal(result.finalized, true);
+  assert.equal(result.layout, 'compare');
+  assert.equal(result.doodle, 'read');
+  assert.deepEqual(result.points.map(p => [p.doodle, p.source]), [['export', 2], [undefined, 1]]);
+  assert.equal(result.conclusion.text, '两个终端一致');
+  assert.equal(result.conclusion.source, 2);
 });

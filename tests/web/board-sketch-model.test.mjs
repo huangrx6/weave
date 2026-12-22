@@ -3,9 +3,66 @@ import assert from 'node:assert/strict';
 import {
   buildBoardZones,
   extractNumberedPassages,
+  isReportSketch,
   normalizeStatusCell,
   resolveBoardStage,
 } from '../../web/src/features/team/board-sketch-model.ts';
+
+test('schedule findings and data rows without a verdict do not invent a report, status or metric', () => {
+  const scene = {
+    nodes: [], notes: [], fromAnswer: true, finalized: true,
+    columns: ['影片', '时长'], rows: [{ id: 'r', cells: ['P1-1', '25 分钟'] }],
+    points: [
+      { id: 'p1', kind: 'finding', heading: '最短用时', text: '75 分钟', quote: '75 分钟' },
+      { id: 'p2', kind: 'change', heading: '顺序调整', text: 'B 放在 A 后', quote: 'B 放在 A 后' },
+    ],
+    evidenceRows: [
+      { id: 'a', scenario: '第一场', detail: '09:00–09:25' },
+      { id: 'b', scenario: '第二场', detail: '09:25–10:15' },
+    ],
+  };
+  assert.equal(isReportSketch(scene, 'P1-1 影片如何排片？'), false);
+  for (const layout of ['steps', 'outline', 'compare', 'report']) {
+    assert.equal(isReportSketch({ ...scene, layout }, '代码审查结果复审'), layout === 'report');
+  }
+  const zones = buildBoardZones(scene, '75 分钟', { live: false, completed: true, report: false });
+  assert.deepEqual(zones.claims.map(p => p.resolvedStatus), [undefined, undefined]);
+  assert.deepEqual(zones.metrics, []);
+  assert.equal(zones.evidenceTable.hasStatusCells, false);
+  assert.equal(zones.evidenceTable.ariaLabel, '数据表');
+  assert.deepEqual(zones.evidenceTable.columns, ['项目', '说明']);
+  assert.deepEqual(zones.evidenceTable.rows.map(row => row.cells.map(c => c.raw)),
+    [['第一场', '09:00–09:25'], ['第二场', '09:25–10:15']]);
+});
+
+test('mixed evidence keeps the status column aligned and counts only explicit verdicts', () => {
+  const zones = buildBoardZones({
+    layout: 'report', nodes: [], notes: [], evidenceRows: [
+      { id: 'a', scenario: '基线', detail: '原始值' },
+      { id: 'b', scenario: '回归测试', status: 'passed', detail: '符合预期' },
+    ],
+  }, '', { live: false, completed: true, report: true });
+  assert.equal(zones.evidenceTable.hasStatusCells, true);
+  assert.deepEqual(zones.evidenceTable.columns, ['场景', '状态', '说明']);
+  assert.deepEqual(zones.evidenceTable.rows[0].cells.map(c => c.raw), ['基线', '—', '原始值']);
+  assert.equal(zones.evidenceTable.rows[0].cells[1].badge, undefined);
+  assert.equal(zones.evidenceTable.rows[1].cells[1].badge.status, 'passed');
+  assert.deepEqual(zones.metrics.map(m => [m.key, m.value]), [['passed', 1]]);
+});
+
+test('opening preserves a question without inventing pending work, final points keep their optional illustration', () => {
+  const empty = { nodes: [], notes: [], fromAnswer: false };
+  const frame = buildBoardZones({ ...empty, stage: 'frame', opening: true, question: '保存了吗？', probes: ['核对保存'] }, '',
+    { live: true, completed: false, report: false });
+  assert.deepEqual(frame.todos, []);
+  assert.deepEqual(frame.metrics, []);
+  const final = buildBoardZones({ ...empty, stage: 'final', finalized: true, fromAnswer: true, points: [
+    { id: 'a', kind: 'change', heading: '保存', text: '保存成功', quote: '保存成功', doodle: 'write' },
+    { id: 'b', kind: 'next', heading: '复验', text: '待复验', quote: '待复验', doodle: 'read' },
+  ] }, '保存成功\n\n待复验', { live: false, completed: true, report: true });
+  assert.equal(final.claims[0].doodle, 'write');
+  assert.equal(final.todos[0].doodle, 'read');
+});
 
 test('buildBoardZones deduplicates facts across conclusion, claims, and todos, and enforces flow vs subjects exclusivity', () => {
   const prose = [
@@ -40,9 +97,9 @@ test('buildBoardZones deduplicates facts across conclusion, claims, and todos, a
     points: [
       // Duplicate of conclusion -> must be dropped
       { id: 'p0', kind: 'change', heading: '总结', text: '全部 3 项改动已完成，仅 1 项待独立复测。', source: 1, quote: '全部 3 项改动已完成，仅 1 项待独立复测。' },
-      { id: 'p1', kind: 'change', heading: '缓存修复', text: '缓存模块已修复并验证通过。', source: 2, quote: '缓存模块已修复并验证通过。' },
+      { id: 'p1', kind: 'change', status: 'passed', heading: '缓存修复', text: '缓存模块已修复并验证通过。', source: 2, quote: '缓存模块已修复并验证通过。' },
       // Duplicate of p1 -> must be dropped
-      { id: 'p2', kind: 'change', heading: '缓存修复', text: '缓存模块已修复并验证通过。', source: 2, quote: '缓存模块已修复并验证通过。' },
+      { id: 'p2', kind: 'change', status: 'passed', heading: '缓存修复', text: '缓存模块已修复并验证通过。', source: 2, quote: '缓存模块已修复并验证通过。' },
       // kind: next -> partitioned into Zone E (todos), NOT Zone B (claims)
       { id: 'p3', kind: 'next', heading: '预发复测', text: '集成回归尚待在预发环境复测。', source: 3, quote: '集成回归尚待在预发环境复测。' },
     ],
@@ -131,9 +188,9 @@ test('identical descriptions retain distinct failures and unknown checks, and ev
 
 test('progress keeps the authored order and counts statuses in order of first appearance', () => {
   const points = [
-    ['finding', undefined, 1], ['next', 'running', 1], ['finding', undefined, 2],
+    ['finding', 'failed', 1], ['next', 'running', 1], ['finding', 'failed', 2],
     ['check', 'passed', 3], ['check', 'passed', 4], ['next', 'running', 4],
-    ['change', 'running', 5], ['change', undefined, 6],
+    ['change', 'running', 5], ['change', 'passed', 6],
   ].map(([kind, status, source], i) => ({
     id: 'p' + (i + 1), heading: '项目' + i, text: '内容' + i, kind, status, source, quote: String(source),
   }));

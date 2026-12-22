@@ -1,10 +1,91 @@
 import type { Nodes, RootContent } from 'mdast';
+import { questionMap } from './board-question.ts';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import { isAbsoluteFileToken, pathToken } from '../../shared/files/file-path-links.ts';
 
 const markdown = unified().use(remarkParse).use(remarkGfm).freeze();
+
+function visibleText(node: Nodes): string {
+  if ('children' in node) return node.children.map(visibleText).join('');
+  if ('alt' in node) return node.alt || '';
+  return 'value' in node ? node.value : '';
+}
+
+export function boardTurnTitle(source: string) {
+  const firstLine = source.trimStart().split('\n', 1)[0];
+  if (/^#{1,6}\s/.test(firstLine)) {
+    const heading = markdown.parse(firstLine).children[0];
+    if (heading) return visibleText(heading).trim() || firstLine;
+  }
+  return source.replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`\n]+)`/g, '$1').replace(/\s+/g, ' ').trim();
+}
+
+// Slice only between top-level Markdown text boundaries. Question marks in
+// samples, quotes, links and table cells do not identify the user's request.
+function questionExcerpt(source: string, blocks: RootContent[]) {
+  let question: string | undefined;
+  for (const block of blocks) {
+    if (block.type === 'definition' || block.type === 'footnoteDefinition') return;
+    if (block.type !== 'paragraph') continue;
+    let start = block.position!.start.offset!;
+    for (const part of block.children) {
+      if (part.type === 'break') start = part.position!.end.offset!;
+      if (part.type === 'strong' || part.type === 'emphasis') {
+        const text = visibleText(part);
+        if (/[？?]/.test(text)) {
+          if (question || !/^[^？?。！\n]+[？?]$/u.test(text)) return;
+          const end = part.position!.end.offset!;
+          question = source.slice(start, end).trim();
+          start = end;
+        }
+      }
+      if (part.type !== 'text') continue;
+      const offset = part.position!.start.offset!;
+      const raw = source.slice(offset, part.position!.end.offset);
+      for (const mark of raw.matchAll(/[。！？\n]|[.?!](?=\s|$)/gu)) {
+        const end = offset + mark.index + 1;
+        if (mark[0] === '？' || mark[0] === '?') {
+          const candidate = source.slice(start, end).trim();
+          if (question || candidate.length === 1 || /[”’」』）)*_]/.test(source[end] || '')) return;
+          question = candidate;
+        }
+        start = end;
+      }
+    }
+  }
+  return question === source.trim() ? undefined : question;
+}
+
+// Preserve the complete source for disclosure and exact table matching.
+export function frameMarkdown(source: string) {
+  const blocks = markdown.parse(source).children;
+  const question = questionExcerpt(source, blocks);
+  const map = questionMap(blocks.flatMap(block => {
+    if (block.type !== 'paragraph' && block.type !== 'heading') return [];
+    // An inline identifier can name an endpoint. Code samples, quoted
+    // examples, table rows and link destinations cannot assert relations.
+    return [block.children.map(part => {
+      if (part.type === 'inlineCode' && !/^[\w./:-]+$/u.test(part.value)) return '';
+      return part.type === 'break' ? '\n' : visibleText(part);
+    }).join('')];
+  }));
+  if (!map && !question && blocks.every(block => block.type === 'paragraph' && block.children.every(child => child.type === 'text'))) return;
+  const tables = blocks.filter(block => block.type === 'table');
+  return {
+    source,
+    question,
+    map,
+    containsTable(columns: string[], rows: { cells: string[]; before?: string[] }[]) {
+      if (rows.some(row => row.before)) return false;
+      const expected = [columns, ...rows.map(row => row.cells)];
+      return tables.some(table => table.children.length === expected.length &&
+        table.children.every((row, i) => row.children.length === expected[i].length &&
+          row.children.every((cell, j) => visibleText(cell).trim() === expected[i][j])));
+    },
+  };
+}
 
 type Block = { id: string; depth: number } & (
   | { kind: 'heading' | 'paragraph' | 'quote'; text: string; marker?: string }

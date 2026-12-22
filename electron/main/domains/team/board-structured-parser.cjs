@@ -51,17 +51,51 @@ function classifyTag(rawTag) {
   return { kind: undefined, status: 'pending' };
 }
 
-function parseMarkdownTable(block, sources) {
-  const lines = block.split('\n').map(l => l.trim()).filter(Boolean);
-  if (lines.length < 3) return null;
-  if (!lines[0].includes('|') || !/^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?$/.test(lines[1])) return null;
-  const splitRow = line => line.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
-  const columns = splitRow(lines[0]).map(c => clean(c, 18)).filter(Boolean);
-  if (columns.length < 2 || columns.length > 6) return null;
+// publicPassages may split a paragraph in the middle of a row. Rejoin only
+// consecutive continuations and keep each line's actual start/end passage IDs.
+function* passageBlocks(passages) {
+  let block = [];
+  for (const passage of passages) {
+    if (block.length && (!passage.continuation || passage.id !== block.at(-1).id + 1)) {
+      yield block;
+      block = [];
+    }
+    block.push(passage);
+  }
+  if (block.length) yield block;
+}
+
+function blockLines(block) {
+  let offset = 0;
+  let index = 0;
+  let boundary = block[0].text.length;
+  function sourceAt(position) {
+    while (position >= boundary && index + 1 < block.length) boundary += block[++index].text.length;
+    return block[index].id;
+  }
+  return block.map(p => p.text).join('').split('\n').map(raw => {
+    const source = sourceAt(offset);
+    offset += raw.length;
+    const last = sourceAt(offset - 1);
+    offset++; // newline
+    return { line: raw.trim(), source, last };
+  });
+}
+
+function splitRow(line) {
+  return line.replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/)
+    .map(cell => cell.replace(/\\\|/g, '|').trim());
+}
+
+function parseMarkdownTable(lines, start) {
+  const header = lines[start];
+  const separator = lines[start + 1]?.line;
+  if (!header.line.includes('|') || !separator || !/^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?$/.test(separator)) return null;
+  const columns = splitRow(header.line).map(c => clean(c, c.length));
+  if (columns.length !== splitRow(separator).length) return null;
   const rows = [];
-  for (let i = 2; i < lines.length; i++) {
-    if (!lines[i].includes('|')) return null;
-    const rawCells = splitRow(lines[i]);
+  for (let i = start + 2; i < lines.length && lines[i].line.includes('|'); i++) {
+    const rawCells = splitRow(lines[i].line);
     if (rawCells.length !== columns.length) return null;
     let rowStatus;
     const cells = rawCells.map((cell, index) => {
@@ -72,10 +106,24 @@ function parseMarkdownTable(block, sources) {
       }
       return clean(cell, cell.length);
     });
-    rows.push({ source: sources[i].id, id: `ev${rows.length + 1}`, cells, ...(rowStatus ? { status: rowStatus } : {}) });
+    rows.push({ source: lines[i].source, id: `ev${rows.length + 1}`, cells, ...(rowStatus ? { status: rowStatus } : {}) });
   }
   if (!rows.length) return null;
-  return { columns, rows };
+  return { columns, rows, source: header.source };
+}
+
+// An artist selects a source, never columns, values, or an inferred outcome.
+function parsePassageTable(passages, source) {
+  for (const block of passageBlocks(passages)) {
+    if (!block.some(p => p.id === source)) continue;
+    const lines = blockLines(block);
+    for (let i = 0; i < lines.length && lines[i].source <= source; i++) {
+      const table = parseMarkdownTable(lines, i);
+      if (table && source <= lines[i + 1 + table.rows.length].last) return table;
+    }
+    break;
+  }
+  return null;
 }
 
 function parseDependencyChain(passage) {
@@ -127,28 +175,17 @@ function parseStructuredAnswer(text, passages) {
   // Parse only explicit structures. An unrecognized line keeps its source
   // segment out of the fast path, even when another line in it was parsed.
   const missed = new Set();
-  const blocks = [];
-  for (const passage of passages) {
-    if (!passage.continuation || !blocks.length) blocks.push([]);
-    blocks.at(-1).push(passage);
-  }
-  for (const block of blocks) {
-    const body = block.map(p => p.text).join('');
-    let offset = 0;
-    const lines = body.split('\n').map(raw => {
-      const first = Math.floor(offset / 640);
-      offset += raw.length;
-      const last = Math.max(first, Math.floor((offset - 1) / 640));
-      offset++;
-      return { line: raw.trim(), passage: block[first], last };
-    }).filter(item => item.line);
-    const table = !evidenceTable && parseMarkdownTable(body, lines.map(item => item.passage));
-    if (table) {
-      evidenceTable = { ...table, source: block[0].id };
-      continue;
-    }
-    for (const { line, passage, last } of lines) {
-      const source = passage.id;
+  for (const block of passageBlocks(passages)) {
+    const lines = blockLines(block);
+    for (let i = 0; i < lines.length; i++) {
+      const { line, source, last } = lines[i];
+      if (!line) continue;
+      const table = !evidenceTable && parseMarkdownTable(lines, i);
+      if (table) {
+        evidenceTable = table;
+        i += table.rows.length + 1;
+        continue;
+      }
       const quote = line;
       const claim = line.match(CLAIM_LINE_RE);
       if (claim) {
@@ -171,7 +208,7 @@ function parseStructuredAnswer(text, passages) {
         conclusion = { text: (explicit?.[1] || line).replace(/\*\*/g, '').trim(), quote, source };
         continue;
       }
-      for (let id = source; id <= block[last].id; id++) missed.add(id);
+      for (let id = source; id <= last; id++) missed.add(id);
     }
   }
 
@@ -192,5 +229,6 @@ function parseStructuredAnswer(text, passages) {
 
 module.exports = {
   normalizeEvidenceStatus,
+  parsePassageTable,
   parseStructuredAnswer,
 };

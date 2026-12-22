@@ -262,14 +262,12 @@ function prepareThreadMessage(thread, input, active) {
 }
 
 // A retry may target a branch other than the latest turn in the thread.
-// Resume only the drawing owned by this question, never a sibling or a
-// successful answer. A second interruption can occur before the first stroke.
+// Carry accepted user corrections across consecutive interruptions of that
+// question. The previous attempt's drawing remains in its own history.
 function interruptedBoard(threadId, questionId) {
   const { db } = getStudioDatabase();
   const attempts = db.prepare(`
-    SELECT id, resolved, CASE WHEN json_type(payload_json, '$.boardSketch') = 'object'
-      AND NOT COALESCE(json_extract(payload_json, '$.boardSketch.opening'), 0)
-      THEN json_extract(payload_json, '$.boardSketch') END AS sketch,
+    SELECT id, resolved,
       (COALESCE(json_extract(payload_json, '$.error'), 0) NOT IN (0, '') OR json_extract(payload_json, '$.stopped')
        OR json_extract(payload_json, '$.interrupted') OR json_extract(payload_json, '$.cancelled')) AS failed
     FROM weave_team_thread_events
@@ -277,20 +275,18 @@ function interruptedBoard(threadId, questionId) {
     ORDER BY rowid DESC
   `).all(threadId, questionId);
   const ids = [];
-  let sketch;
   for (const attempt of attempts) {
     if (!attempt.resolved || !attempt.failed) break;
     ids.push(attempt.id);
-    if (!sketch && attempt.sketch) sketch = JSON.parse(attempt.sketch);
   }
-  if (!sketch) return;
+  if (!ids.length) return;
   const steering = db.prepare(`
     SELECT content FROM weave_team_thread_events
     WHERE thread_id = ? AND kind = 'user_message'
       AND json_extract(payload_json, '$.steeredIntoAnswerEventId') IN (SELECT value FROM json_each(?))
     ORDER BY rowid
   `).all(threadId, JSON.stringify(ids)).map(row => row.content).join('\n');
-  return { sketch, steering };
+  if (steering) return { steering };
 }
 
 // Derive associations from persisted inputs before creating the streaming

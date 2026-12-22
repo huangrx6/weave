@@ -3,6 +3,32 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { extractAnswerText } from '../../../electron/main/domains/team/board-answer.cjs';
+
+// Check persisted request times, not two asynchronous renderer polls. A short
+// answer may complete and start the final drawing between consecutive frames.
+export async function verifyFinalDrawing(call, turn, drawing) {
+  assert.ok(turn?.resolved && !turn.payload.error && !turn.payload.liveSketch, 'Expected a completed turn');
+  const scene = turn.payload.boardSketch;
+  const { items } = await call('usageTurnRequests', { boardEventId: turn.id });
+  const requests = items.filter(item => item.sourceKind === 'diagram');
+  console.log('Drawing', { stage: scene?.stage, issue: scene?.finalIssue,
+    requests: requests.map(({ durationMs, boardPhase, outputTokens, status }) =>
+      ({ durationMs, boardPhase, outputTokens, status })) });
+  assert.ok(scene?.finalized && scene.conclusion?.quote, 'Missing sourced final drawing');
+  const answer = extractAnswerText(turn);
+  const sources = [scene.conclusion, ...scene.points || [], ...scene.flow?.nodes || [], ...scene.evidenceRows || []];
+  assert.ok(sources.every(item => item.quote && answer.includes(item.quote)), 'Quote not found in final public prose');
+  assert.ok(requests.length, 'Missing automatic drawing request');
+  const answeredAt = turn.payload.startedAt + turn.payload.durationMs;
+  for (const request of requests) {
+    assert.equal(request.boardPhase, 'final');
+    assert.equal(request.providerId + '/' + request.modelId, drawing);
+    assert.ok(request.startedAt >= answeredAt, 'Artist ran before the main answer was complete');
+  }
+  return requests.map(({ startedAt, durationMs, boardPhase, outputTokens, status }) =>
+    ({ afterAnswerMs: startedAt - answeredAt, durationMs, boardPhase, outputTokens, status }));
+}
 
 export async function recordLiveBoard({ app, page, call, output, cwd, model, drawing }) {
   const analysis = process.argv.includes('--analysis');
@@ -19,7 +45,7 @@ export async function recordLiveBoard({ app, page, call, output, cwd, model, dra
   await page.evaluate(({ id, top, left, main, board }) => {
     const start = performance.now();
     const elapsed = window.boardElapsed = () => Math.round(performance.now() - start);
-    const timing = window.boardTiming = { main, board, changes: [], experiments: [] };
+    const timing = window.boardTiming = { main, board, changes: [] };
     const badge = document.createElement('div');
     badge.style.cssText = 'position:fixed;z-index:99999;pointer-events:none;font:14px system-ui;color:var(--text-2);font-variant-numeric:tabular-nums;display:flex;align-items:center;justify-content:space-between;background:var(--dialog-surface);border:1px solid var(--divider);padding:10px 16px;border-radius:10px;box-sizing:border-box;width:840px;top:' + top + 'px;left:' + left + 'px';
     const clock = document.createElement('span');
@@ -31,56 +57,33 @@ export async function recordLiveBoard({ app, page, call, output, cwd, model, dra
     window.piApi.onTeamStateChanged(e => {
       if (e.id !== id || !e.streamEvent) return;
       const { payload, content } = e.streamEvent;
-      if (payload.thinking) timing.thinking ??= elapsed();
+      if (payload.liveSketch && (!payload.liveSketch.opening || payload.liveSketch.fromAnswer)) timing.premature = true;
       if (payload.toolCalls?.length) timing.tool ??= elapsed();
       if (content?.trim()) timing.text ??= elapsed();
     });
     let prev = '';
-    let surface, firstMark, editedRow;
     function tick() {
       const el = document.querySelector('.turn-surface .board-sketch');
-      const count = el?.querySelectorAll('.sketch-subject').length || 0;
       if (timing.steer && document.querySelector('.ink-supplement')) timing.supplement ??= elapsed();
-      if (el?.querySelector('.sketch-brief')) timing.brief ??= elapsed();
+      if (el?.querySelector('.sketch-brief, .board-question-map, .sketch-question-full')) timing.brief ??= elapsed();
+      if (document.querySelector('.board-narration')) timing.narration ??= elapsed();
       if (el) {
-        if (el.hasAttribute('data-source-only')) timing.sourceTable ??= elapsed();
-        surface ??= el;
-        firstMark ??= el.querySelector('.sketch-subject');
-        const rows = [...el.querySelectorAll('.sketch-data tbody tr')];
-        const checks = [...el.querySelectorAll('.sketch-check')];
-        for (const check of checks) {
-          const label = check.querySelector('summary span').textContent;
-          const result = check.querySelector('summary strong ins, summary strong:not(:has(ins))').textContent;
-          const kind = check.dataset.check;
-          const revised = !!el.querySelector('.sketch-data del');
-          if (!timing.experiments.some(e => e.revised === revised && e.label === label && e.result === result)) {
-            timing.experiments.push({ ms: elapsed(), kind, label, result, revised });
-          }
-        }
-        const row = rows.find(r => r.cells[0].textContent.trim() === 'B');
-        if (row?.cells[1].textContent === '7') {
-          timing.original ??= elapsed();
-          editedRow ??= row;
-        }
-        if (row?.cells[1].querySelector('del')?.textContent === '7' && row.cells[1].querySelector('ins')?.textContent === '2') timing.strike ??= elapsed();
-        if (el.querySelector('.sketch-answer')) timing.answerOnBoard ??= elapsed();
-        if (el.querySelector('.sketch-data[data-ordered]')) timing.reorder ??= elapsed();
-        if (prev !== el.textContent && !el.querySelector('.sketch-brief') && !timing.answerOnBoard) {
-          timing.changes.push({ ms: elapsed(), nodes: count, rows: rows.length, notes: el.querySelectorAll('.sketch-note').length, question: !!el.querySelector('.sketch-question') });
-        }
-        prev = el.textContent;
-        if (el.hasAttribute('data-settled')) {
-          timing.retained = el === surface && el.contains(firstMark) && (!editedRow || el.contains(editedRow));
-          timing.finalOrder = rows.map(r => r.cells[0].textContent.trim()).join('');
-        }
+        if (el.dataset.finishing) timing.finishing ??= elapsed();
+        if (el.dataset.finalized && el.querySelector('.board-conclusion-card')) timing.final ??= elapsed();
+        const mark = {
+          stage: el.dataset.stage,
+          points: el.querySelectorAll('[data-zone=claims] details').length,
+          checks: el.querySelectorAll('[data-check]').length,
+        };
+        const key = JSON.stringify(mark);
+        if (prev !== key) timing.changes.push({ ms: elapsed(), ...mark });
+        prev = key;
       }
-      if (count && document.querySelector('.ink-pen[data-active]')) timing.pen ??= elapsed();
       clock.textContent = '实测  /  ' + (elapsed() / 1000).toFixed(1) + ' s';
-      agent.textContent = main + '   ·   ' + (timing.done ? '回答完成' : timing.text ? '正文输出中' : timing.supplement ? '插话已提交，等待新回答' : timing.thinking ? '思考中，尚无正文' : '等待首段正文');
-      const trials = el?.querySelectorAll('.sketch-check').length;
-      artist.textContent = board + '   ·   ' + (timing.answerOnBoard ? '回答写入原画板'
-        : trials ? (timing.strike ? '更正后复算 ' : '已试算 ') + trials + ' 项'
-        : timing.strike ? '原位修正' : count ? '已画出 ' + count + ' 个主体' : timing.sourceTable ? '题面已提取，等待绘图' : '等待画板');
+      agent.textContent = main + '   ·   ' + (timing.done || timing.finishing || timing.final ? '回答完成'
+        : timing.text ? '正文输出中' : timing.supplement ? '补充已提交' : '等待正文');
+      artist.textContent = timing.final ? board + '   ·   已定稿' : timing.finishing ? board + '   ·   正在图解'
+        : timing.narration ? '进展旁白' : timing.brief ? '本地展示提问' : '等待画板';
       requestAnimationFrame(tick);
     }
     tick();
@@ -88,133 +91,99 @@ export async function recordLiveBoard({ app, page, call, output, cwd, model, dra
   const start = performance.now();
   await call('teamThreadDispatch', thread.id, { trigger: 'initial' });
   let sent = false;
-  let inspected = 0;
-  let closedAt = 0;
+  let turn;
   let nextCheck = 0;
   let last = '';
   let done = 0;
-  while (performance.now() - start < 110000) {
+  let sawAnswer = false;
+  while (true) {
     const ms = Math.round(performance.now() - start);
     if (ms >= nextCheck && await page.locator('.turn-heading:hover').count()) await page.mouse.move(0, 0);
     await page.screenshot({ path: path.join(frames, String(ms).padStart(6, '0') + '.png'), scale: 'css', clip });
-    if (analysis && !sent && !closedAt && ms >= 4000) {
-      const trial = page.locator('.sketch-check[data-check=trial]').first();
-      if (!inspected && await trial.count() && await page.locator('.sketch-check').count() >= 3) {
-        await trial.locator('summary').click({ timeout: 3000 });
-        inspected = ms;
-        await page.mouse.move(0, 0);
-      } else if (inspected && ms > inspected + 2000) {
-        await trial.locator('summary').click({ timeout: 3000 });
-        await page.mouse.move(0, 0);
-        closedAt = ms;
-      }
-    }
-    if (steer && !sent && ms >= 7100 && (!analysis || (closedAt && ms > closedAt + 900)) && !done && (!revise || await page.evaluate(analysis => {
-      const t = window.boardTiming;
-      return t.original && t.changes.at(-1)?.rows === 4
-        && (!analysis || (t.experiments.length >= 3 && window.boardElapsed() - t.experiments.at(-1).ms > 1400));
-    }, analysis))) {
+    if (steer && !sent && !done && await page.evaluate(() => window.boardTiming.brief && !window.boardTiming.done)) {
       sent = true;
       const editor = page.getByLabel('画板追问与指令');
       await editor.click();
       await editor.fill(revise ? '更正一下，短片 B 的剪辑从 7 分钟改为 2 分钟，B 是 (2,2,6)，其他条件不变。'
         : '加一个限制，短片 A 必须排在第一位。');
-      await editor.press('Enter');
       await page.evaluate(() => { window.boardTiming.steer = window.boardElapsed(); });
+      await editor.press('Enter');
       await page.mouse.move(0, 0);
     }
     if (ms >= nextCheck && !done) {
       nextCheck = ms + 440;
-      const status = await page.evaluate(async ({ id, revise }) => {
-        const detail = await window.piApi.teamThreadGet(id);
-        const turn = detail?.events.findLast(e => e.kind === 'agent_turn');
-        const t = window.boardTiming;
-        if (turn?.content?.trim()) t.text ??= window.boardElapsed();
-        if (turn?.resolved) {
-          t.done ??= window.boardElapsed();
-          t.resolvedModel = turn.payload.model;
-          t.validTime = new RegExp(revise ? '\\b24\\b' : t.steer ? '\\b30\\b' : '\\b27\\b').test(turn.content);
-          t.saved = !!turn.payload.boardSketch && !turn.payload.liveSketch;
-          t.usedSteer = Boolean(turn.payload.finalSteerRequestId);
+      turn = (await call('teamThreadGet', thread.id)).events.findLast(e => e.kind === 'agent_turn');
+      if (!turn) continue;
+      assert.ok(!turn.payload.error && !turn.payload.stopped, 'Main model failed');
+      const sketch = turn.payload.boardSketch;
+      if (turn.resolved) {
+        await page.evaluate(() => { window.boardTiming.done ??= window.boardElapsed(); });
+        if (sketch?.finalIssue || (sawAnswer && !sketch?.finishing && !sketch?.finalized)) break;
+        sawAnswer = true;
+        if (sketch?.finalized && !done) {
+          await page.locator('.board-sketch[data-finalized] .board-conclusion-card').waitFor();
+          done = ms;
         }
-        return { done: !!turn?.resolved && !turn.payload.boardSketch?.finishing, error: !!turn?.payload.error, chars: turn?.content.length,
-          thinking: !!turn?.payload.thinking, sketch: !!turn?.payload.liveSketch, changes: t.changes.length, nodes: t.changes.at(-1)?.nodes };
-      }, { id: thread.id, revise });
-      const info = JSON.stringify(status);
+      }
+      const info = JSON.stringify({ answered: turn.resolved, stage: sketch?.stage, points: sketch?.points?.length });
       if (info !== last) console.log(ms, info);
       last = info;
-      if (status.done) {
-        assert.ok(!status.error && status.chars, 'Main model did not complete');
-        done = ms;
-      }
     }
     if (done && ms > done + 3400) break;
     await page.waitForTimeout(35);
   }
   const report = await page.evaluate(() => window.boardTiming);
-  await writeFile(path.join(output, 'timing.json'), JSON.stringify(report, null, 2));
-  if (report.retained) {
-    await page.reload();
-    await page.locator('.spatial-shell').waitFor();
-    await page.locator('.launch-screen').waitFor({ state: 'hidden' });
-    const sheet = page.locator('.turn-surface .board-sketch[data-settled]');
-    const project = page.locator('.spatial-folder-open').filter({ hasText: 'Atlas' }).first();
-    const card = page.locator('.spatial-board-card').filter({ hasText: title }).first();
-    await sheet.or(project).or(card).first().waitFor();
-    if (!await sheet.isVisible()) {
-      if (!await card.isVisible() && await project.isVisible()) await project.click();
-      await sheet.or(card).first().waitFor();
-      if (!await sheet.isVisible()) await card.click();
-    }
-    await sheet.locator('.sketch-answer').waitFor({ timeout: 8000 });
-    report.underlineWidth = await sheet.locator('.sketch-finish').evaluateAll(marks => marks[0]?.offsetWidth || 0);
-    report.reopened = !!await sheet.locator('.sketch-subject').count()
-      && (!revise || (await sheet.locator('.sketch-data del').allTextContents()).includes('7'));
-    if (analysis) {
-      const checks = sheet.locator('.sketch-check');
-      report.reopenedChecks = await checks.count();
-      await checks.first().locator('summary').click();
-      await checks.first().locator('div').waitFor({ state: 'visible' });
-      await checks.first().locator('summary').click();
-    }
-    // Inspect the same saved scene without making another model request.
-    const check = await sheet.evaluate(async sheet => {
-      document.documentElement.dataset.theme = 'dark';
-      document.documentElement.dataset.reducedMotion = 'true';
-      sheet.style.width = '472px';
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const overflow = sheet.scrollWidth - sheet.clientWidth;
-      const answer = sheet.querySelector('.sketch-answer').getBoundingClientRect();
-      const table = sheet.querySelector('.sketch-data')?.getBoundingClientRect();
-      return { overflow, stacked: !table || answer.top >= table.bottom };
-    });
-    await page.waitForTimeout(540);
-    await sheet.screenshot({ path: path.join(output, 'narrow.png'), animations: 'disabled' });
-    report.narrow = check;
-    assert.ok(check.overflow <= 1 && check.stacked, JSON.stringify(check));
-  }
-  console.log(report);
-  await writeFile(path.join(output, 'timing.json'), JSON.stringify(report, null, 2));
-  assert.ok(report.saved && report.retained && report.reopened, 'Drawing and answer should survive settlement and reload');
-  if (analysis) {
-    assert.ok(report.strike - report.steer < 1500, 'A complete replacement tuple should be applied locally');
-    assert.ok(report.experiments.some(e => !e.revised && e.kind === 'trial' && e.ms < report.steer));
-    assert.ok(report.experiments.some(e => e.revised && e.kind === 'trial' && e.ms < report.text));
-    assert.equal(report.reopenedChecks, report.experiments.filter(e => e.revised).length);
-  }
-  if (revise) {
-    assert.ok(report.original < report.steer && report.steer < report.strike && report.strike < report.answerOnBoard);
-    assert.equal(report.finalOrder, 'BCAD');
-  }
+  const save = () => writeFile(path.join(output, 'timing.json'), JSON.stringify({ rounds: [report] }, null, 2));
+  await save();
+  report.calls = await verifyFinalDrawing(call, turn, drawing);
+  await save();
+  assert.ok(report.brief != null && !report.premature, 'The live board should show the local question only');
+  assert.ok(report.final && done, 'Final drawing did not render');
+  assert.equal(turn.payload.model, model);
   if (steer) {
-    assert.ok(report.usedSteer && report.validTime, 'Final receipt must reflect the added constraint');
-    assert.ok(report.supplement && report.changes.some(c => c.ms > report.supplement && c.ms < report.text));
+    assert.ok(report.supplement && turn.payload.finalSteerRequestId, 'Expected a supplement in the same turn');
+    assert.match(turn.content, revise ? /\b24\b/ : /\b30\b/);
     assert.equal(await page.locator('.turn-surface').count(), 1);
   }
-  assert.equal(report.resolvedModel, model);
-  assert.ok(report.thinking < report.text);
-  assert.ok(done && report.text && report.pen && !report.tool);
-  assert.ok(report.changes.filter(event => event.nodes > 0 && event.ms < report.text).length >= 2, 'Need progressive strokes before first public text');
+  if (revise) assert.ok(report.brief <= report.steer && report.steer <= report.supplement && report.supplement < report.final);
+  await page.locator('.turn-surface .board-sketch[data-finalized] .board-conclusion-card').waitFor();
+  assert.ok(await page.locator('.turn-surface .board-sketch[data-finalized] .board-conclusion-card').evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const surface = el.closest('.turn-surface').getBoundingClientRect();
+    return box.top >= surface.top && box.top < surface.bottom;
+  }), 'The finished diagram must land on its conclusion');
+
+  // Reload the stored scene without another model call and inspect a narrow layout.
+  await page.reload();
+  await page.locator('.spatial-shell').waitFor();
+  await page.locator('.launch-screen').waitFor({ state: 'hidden' });
+  const sheet = page.locator('.turn-surface .board-sketch[data-finalized]');
+  const project = page.locator('.spatial-folder-open').filter({ hasText: 'Atlas' }).first();
+  const card = page.locator('.spatial-board-card').filter({ hasText: title }).first();
+  await sheet.or(project).or(card).first().waitFor();
+  if (!await sheet.isVisible()) {
+    if (!await card.isVisible() && await project.isVisible()) await project.click();
+    await sheet.or(card).first().waitFor();
+    if (!await sheet.isVisible()) await card.click();
+  }
+  await sheet.locator('.board-conclusion-card').waitFor();
+  if (analysis && turn.payload.boardSketch.checks?.length) {
+    const check = sheet.locator('.sketch-check').first();
+    await check.locator('summary').click();
+    await check.locator('div').waitFor();
+    await check.locator('summary').click();
+  }
+  report.overflow = await sheet.evaluate(async sheet => {
+    document.documentElement.dataset.theme = 'dark';
+    document.documentElement.dataset.reducedMotion = 'true';
+    sheet.style.width = '472px';
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return sheet.scrollWidth - sheet.clientWidth;
+  });
+  await sheet.screenshot({ path: path.join(output, 'narrow.png'), animations: 'disabled' });
+  await save();
+  assert.ok(report.overflow <= 1, 'Narrow layout overflows');
+  console.log(report);
 }
 
 export async function openBoard({ app, page, call, output, cwd, model, title, prompt, theme, height = 940 }) {

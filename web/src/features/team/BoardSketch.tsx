@@ -1,6 +1,7 @@
 import { ChevronDown, History } from 'lucide-react';
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { readableComposerReferences } from '../conversation/composer/references';
+import { frameMarkdown } from './board-local';
 import { orderSketchRows } from './board-reading';
 import { Markdown } from '../../shared/markdown/Markdown';
 import { PencilGlyph } from './BoardDrawingPen';
@@ -16,10 +17,13 @@ import { BlockLayout } from './WhiteboardBlock';
 import { useBoardPassageLinks } from './useBoardPassageLinks';
 import { BoardFlow } from './BoardFlow';
 import { BoardChecks } from './BoardChecks';
+import { BoardDoodle } from './BoardDoodle';
 import { NotebookStatus, Paper, SectionTitle } from './BoardNotebook';
 import { InkMark } from './BoardMarks';
 import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
-import { inkConnector, RevisedBadge, Revision } from './BoardInk';
+import { SymbolMark } from './BoardSymbol';
+import { BoardQuestionMap, questionHeading } from './BoardQuestionMap';
+import { RevisedBadge, Revision } from './BoardInk';
 import {
   buildBoardZones,
   resolveBoardStage,
@@ -30,30 +34,6 @@ import {
 
 export type { LiveSketch };
 
-// Small, local vocabulary. The model never supplies SVG, coordinates or markup.
-const marks = {
-  angle: 'M47 30A19 19 0 1 1 9 30A19 19 0 1 1 47 30 M2 30H57 M28 3V54 M28 30L40 15V30 M36 30Q36 25 33 24',
-  vector: 'M7 48L39 6L38 17M39 6L29 10 M7 48L54 36L47 44M54 36L44 32 M17 35Q23 37 23 44',
-  bell: 'M3 47H57 M5 43C23 42 22 6 30 6S37 42 55 43 M30 51V44M30 36V30M30 22V17',
-  cut: 'M25 33 C22 21 3 24 6 39 C8 52 26 50 25 33 M34 34 Q33 49 45 48 C62 48 57 22 43 27 Q33 28 34 34 M23 30 L50 4 M38 29 L12 4',
-  palette: 'M31 4 C-1 4 -5 50 25 51 C41 52 27 37 42 35 C68 34 56 4 31 4 M14 27 Q15 21 19 26 Q20 32 14 27 M23 15 Q28 10 29 16 Q28 21 23 15 M38 14 Q43 10 44 17 Q40 21 38 14',
-  export: 'M9 31 L9 47 L51 47 L51 31 M30 36 L30 4 M17 16 L30 4 L43 17',
-  clock: 'M31 6 C2 4 1 49 30 50 C60 51 61 7 31 6 M30 13 L30 28 L41 33 M26 2 L35 2',
-  person: 'M31 5 C17 4 17 25 31 25 C44 25 44 5 31 5 M13 49 Q12 29 30 29 Q49 29 48 49',
-  group: 'M29 7 C18 6 17 25 29 25 C40 25 41 7 29 7 M13 47 Q14 29 29 29 Q45 29 45 47 M42 11 Q55 13 46 25 M46 29 Q56 30 57 43 M15 12 Q15 15 12 24 M12 29 Q4 31 3 44',
-  box: 'M5 15 L29 5 L55 14 L55 39 L31 51 L6 40 L5 15 L31 25 L55 14 M31 25 L31 51 M18 10 L44 20 L44 29',
-  document: 'M12 49 L11 4 L38 4 L49 15 L48 50 L12 49 M37 6 L37 16 L47 16 M19 23 L40 23 M19 31 L39 31 M19 39 L31 39',
-  screen: 'M5 7 L55 7 L54 39 L6 38 L5 7 M30 39 L30 47 M18 48 L43 48 M12 14 L16 14 M21 14 L24 14 M15 23 L43 23 M15 29 L32 29',
-  cloud: 'M15 42 C0 41 0 23 12 21 C14 4 37 4 41 18 C57 13 64 42 46 42 L15 42',
-  server: 'M8 5 L51 5 L52 18 L8 18 Z M8 21 L52 21 L52 34 L8 34 Z M8 37 L51 37 L51 49 L8 49 Z M14 12 L18 12 M14 27 L18 27 M14 43 L18 43',
-  route: 'M8 37 C0 37 0 50 8 50 C17 49 17 37 8 37 M16 43 L42 43 Q55 35 42 28 L18 27 Q4 19 18 11 L50 11 M43 3 L52 11 L44 19',
-  flag: 'M13 52 L12 5 C23 0 33 16 49 5 L47 29 C31 40 25 21 14 29 M6 51 L24 51',
-  tool: 'M49 6 L39 16 L31 10 L39 2 Q19 1 23 21 L4 41 L13 50 L32 30 Q54 31 49 6',
-  search: 'M24 5 C-1 5 0 40 24 40 C48 40 48 5 24 5 M37 35 L53 50 M13 22 Q13 15 21 12',
-  light: 'M23 40 C23 33 12 30 14 18 C16 1 43 1 46 18 C47 31 38 32 37 40 L23 40 M24 45 L36 45 M27 50 L33 50 M4 20 L8 20 M51 19 L57 18',
-  lock: 'M10 23 L49 23 L49 49 L10 49 Z M18 22 C14 -2 45 -2 41 22 M30 32 L30 40',
-};
-
 const STAGE_LABELS: Record<BoardLifecycleStage, string> = {
   frame: '框架',
   draft: '草稿',
@@ -61,20 +41,6 @@ const STAGE_LABELS: Record<BoardLifecycleStage, string> = {
   partial: '部分',
   draft_unfinalized: '草稿（未定稿）',
 };
-
-const SymbolMark = memo(function SymbolMark({ icon, precision }: { icon: string; precision: boolean }) {
-  const path = Object.hasOwn(marks, icon) ? marks[icon as keyof typeof marks] : marks.box;
-  if (useCanvasStyle() === 'sketch' && !precision) {
-    return <svg className="sketch-symbol sketch-glyph" viewBox="0 0 76 72" aria-hidden="true">
-      <path fill="var(--glyph-wash)" d="M9 26Q6 17 28 11T63 14Q74 33 60 48T22 59Q6 59 9 26Z" />
-      <path className="ink-contour" pathLength="1" d={inkConnector(path, 67)} transform="translate(8 8)" />
-      <path className="ink-contour" pathLength="1" d="M57 8l3 -6 M62 12l7 -5" />
-    </svg>;
-  }
-  return <svg className="sketch-symbol" viewBox="0 0 60 56" aria-hidden="true">
-    <path className="ink-contour" pathLength="1" d={precision ? path : inkConnector(path, 18)} />
-  </svg>;
-});
 
 function SubjectMark({ node, focus, precision }: { node: SketchSubject; focus: boolean; precision: boolean }) {
   return <div className="sketch-subject" data-focus={focus || undefined}>
@@ -202,25 +168,33 @@ function ConclusionStroke({ animate }: { animate: boolean }) {
   </span>;
 }
 
-// 0-second deterministic frame shown immediately while reasoning or awaiting prose.
-function FrameSkeleton({ prompt, scene }: { prompt: string; scene: LiveSketch }) {
-  const source = readableComposerReferences(prompt).split(/```|~~~/, 1)[0].trim();
+function OpeningQuestion({ source, question }: { source: string; question?: string }) {
+  const [expanded, setExpanded] = useState(false);
+  return <>
+    {question && !expanded && <Markdown>{question}</Markdown>}
+    <details className="sketch-question-full" onToggle={event => setExpanded(event.currentTarget.open)}>
+      <summary><ChevronDown size={13} aria-hidden="true" />完整提问</summary>
+      {expanded && <Markdown>{source}</Markdown>}
+    </details>
+  </>;
+}
+
+function FrameConditions({ source, scene }: { source: string; scene: LiveSketch }) {
   const lines = source.split(/(?<=[。！？?!])|\n/u).map(s => s.trim()).filter(Boolean);
   const question = lines.find(s => /[？?]$/.test(s) && s.length < 64);
-  const rest = lines.filter(s => s !== question).join(' ');
+  const rest = lines.filter(s => s !== question).join('\n');
   const conditions = scene.knownConditions?.length ? scene.knownConditions : undefined;
   return (
-    <div className="sketch-brief" data-stage="frame">
-      <Paper taped />
+    <>
       <strong><InkMark kind="highlight">{question || scene.title || '待解框架'}</InkMark></strong>
       {conditions ? (
         <ul className="sketch-frame-conditions" aria-label="已知条件">
-          {conditions.map((item, i) => <li key={i}>{item}</li>)}
+          {conditions.map((item, i) => <li key={i}><Markdown>{item}</Markdown></li>)}
         </ul>
       ) : rest && (
-        <div>{rest.length > 220 ? rest.slice(0, 220) + '…' : rest}</div>
+        <Markdown>{rest}</Markdown>
       )}
-    </div>
+    </>
   );
 }
 
@@ -249,7 +223,7 @@ export function SketchStatus({ scene, live, directed, writing, completed, status
     : stage === 'partial' ? (scene.coverage ? `部分 · 已处理 ${scene.coverage.covered}/${scene.coverage.total} 段` : '部分')
     : scene.finishing ? (compact ? '画板定稿中' : '回答已完成 · 对齐定稿')
     : stage === 'draft_unfinalized' ? '草稿（未定稿）'
-    : live && directed && writing ? (scene.draftFrozen ? '草稿（已冻结）' : '画板编排中')
+    : live && directed && writing && !scene.opening ? (scene.draftFrozen ? '草稿（已冻结）' : '画板编排中')
     : completed ? (directed ? '草稿（未定稿）' : '已完成')
     : !live ? status
     : writing ? '正在写入回答'
@@ -293,6 +267,7 @@ export function BoardSketch({
   onOpenProcess?: () => void;
 }) {
   const scene = useInkSteps(target, live);
+  const sketch = useCanvasStyle() === 'sketch';
   const [startedLive] = useState(live);
   const { linkPassage, active } = useBoardPassageLinks();
   const [sourceChoice, setSourceOpen] = useState<boolean>();
@@ -317,7 +292,8 @@ export function BoardSketch({
   const timeoutDraft = zones.stage === 'draft_unfinalized' && scene.finalIssue === 'timeout';
   const hasStory = zones.hasStructuredContent;
   const displayVersion = versionNumber || 1;
-  const sourceOpen = sourceChoice ?? (completed && prose.trim() !== zones.conclusion?.text.trim());
+  const completeDiagram = scene.stage === 'final' && precision && hasStory;
+  const sourceOpen = sourceChoice ?? (completed && !completeDiagram && prose.trim() !== zones.conclusion?.text.trim());
 
   const hasNotes = Boolean(scene.notes.length);
   const split = writing && !composed && !fallback && !zones.hasStructuredContent && (Boolean(zones.evidenceTable) || hasNotes)
@@ -352,7 +328,13 @@ export function BoardSketch({
     : undefined;
 
   const showFrameBrief = zones.stage === 'frame' && !zones.claims.length && !zones.conclusion && !zones.showSubjects && !zones.hasFlow;
-  const evidence = zones.evidenceTable && (
+  const frameSource = useMemo(() => showFrameBrief ? readableComposerReferences(prompt).trim() : '', [showFrameBrief, prompt]);
+  const richPrompt = useMemo(() => frameSource ? frameMarkdown(frameSource) : undefined, [frameSource]);
+  const map = scene.opening && sketch && richPrompt?.map;
+  const disclosureOnly = scene.opening && showFrameBrief && !richPrompt;
+  const repeatedInput = richPrompt && !scene.evidenceTable && !scene.evidenceRows?.length && scene.columns && scene.rows
+    && richPrompt.containsTable(scene.columns, scene.rows);
+  const evidence = !scene.opening && !repeatedInput && zones.evidenceTable && (
     <EvidenceTableZone table={zones.evidenceTable} linkPassage={linkPassage} />
   );
   const showRawInlineFallback = writing && (!hasStory || fallback) && !timeoutDraft && !partial;
@@ -376,11 +358,13 @@ export function BoardSketch({
       <header className="board-zone board-zone-conclusion" data-zone="conclusion">
         <div className="board-conclusion-top">
           <div className="board-conclusion-heading">
-            <strong>
-              {report ? <ReportTitle scene={scene} live={live} completed={completed} />
-                : <SectionTitle>{scene.title || (zones.stage === 'frame' ? '待解框架' : '已知条件')}</SectionTitle>}
-            </strong>
-            {!status && <span className="board-stage-chip" data-stage={zones.stage}>
+            {sketch && <BoardDoodle subject={scene.doodle || (zones.stage === 'frame' ? 'idea' : precision ? 'export' : 'write')} />}
+            {disclosureOnly ? <OpeningQuestion source={frameSource} /> : <strong>
+              {scene.opening ? <SectionTitle>{map ? questionHeading[map.kind] : '你的问题'}</SectionTitle>
+                : report ? <ReportTitle scene={scene} live={live} completed={completed} />
+                : <SectionTitle>{scene.title || (scene.finishing ? '正在整理图解' : zones.stage === 'frame' ? '你的问题' : '本轮回答')}</SectionTitle>}
+            </strong>}
+            {!status && !scene.opening && <span className="board-stage-chip" data-stage={zones.stage}>
               {STAGE_LABELS[zones.stage]}
             </span>}
           </div>
@@ -435,8 +419,19 @@ export function BoardSketch({
         <ConclusionMetricsStrip metrics={zones.metrics} />
       </header>
 
-      {/* 0-second Frame Skeleton when waiting for prose */}
-      {showFrameBrief && <FrameSkeleton prompt={prompt} scene={scene} />}
+      {map ? (
+        <div className="board-opening-map">
+          <BoardQuestionMap map={map} />
+          <OpeningQuestion source={frameSource} />
+        </div>
+      ) : showFrameBrief && !disclosureOnly && (
+        <div className="sketch-brief" data-stage="frame">
+          <Paper taped />
+          {scene.opening && richPrompt?.question ? <OpeningQuestion source={frameSource} question={richPrompt.question} />
+            : scene.opening ? <Markdown>{frameSource || scene.question || scene.title || ''}</Markdown>
+            : richPrompt ? <Markdown>{richPrompt.source}</Markdown> : <FrameConditions source={frameSource} scene={scene} />}
+        </div>
+      )}
 
       {/* Subjects strip: shown ONLY when there is no real dependency flow (二选一) and not report */}
       {zones.showSubjects && (
@@ -578,6 +573,7 @@ export function BoardSketch({
               {!coverageText && zones.passages.length > 1 && (
                 <span className="board-passage-count">共 {zones.passages.length} 段</span>
               )}
+              {sketch && <BoardDoodle subject="read" />}
             </summary>
             {sourceOpen && (
               <div className="sketch-answer">

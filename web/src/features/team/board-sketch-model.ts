@@ -2,6 +2,7 @@ import type { SketchCheck } from './BoardChecks';
 import type { BoardFlowData } from './BoardFlow';
 
 export type BoardStatus = 'passed' | 'pending' | 'failed' | 'running';
+type DoodleSubject = 'read' | 'write' | 'idea' | 'geometry' | 'vectors' | 'palette' | 'export' | 'cut';
 export type BoardLifecycleStage = 'frame' | 'draft' | 'final' | 'partial' | 'draft_unfinalized';
 
 export type SketchSubject = {
@@ -17,6 +18,7 @@ export type SketchSubject = {
 
 export type SketchPoint = {
   id: string;
+  doodle?: DoodleSubject;
   kind?: 'finding' | 'change' | 'check' | 'next';
   status?: BoardStatus;
   heading: string;
@@ -31,7 +33,7 @@ export type SketchPoint = {
 export type SketchEvidenceRow = {
   id: string;
   scenario: string;
-  status: BoardStatus;
+  status?: BoardStatus;
   detail: string;
   source?: number;
   quote?: string;
@@ -52,6 +54,7 @@ export type SketchCoverage = {
 
 export type LiveSketch = {
   stage?: 'frame' | 'draft' | 'final' | 'partial';
+  doodle?: DoodleSubject;
   version?: number;
   startedAt?: number;
   knownConditions?: string[];
@@ -98,6 +101,7 @@ export type BoardMetricPill = {
 
 export type BoardTodoItem = {
   id: string;
+  doodle?: DoodleSubject;
   heading?: string;
   text: string;
   source?: number;
@@ -206,10 +210,21 @@ function isDuplicateFact(text: string, seen: Set<string>): boolean {
 }
 
 export function resolvePointStatus(point: SketchPoint): BoardStatus | undefined {
-  if (point.status) return point.status;
-  if (point.kind === 'finding') return 'failed';
-  if (point.kind === 'next') return 'pending';
-  return point.kind === 'change' ? 'passed' : undefined;
+  return point.status ?? (point.kind === 'next' ? 'pending' : undefined);
+}
+
+// Respect the artist's layout. Older boards without a layout may still be
+// reports, but identifiers in a data table can also be ordinary input values.
+export function isReportSketch(scene: LiveSketch, prompt: string) {
+  if (scene.layout) return scene.layout === 'report';
+  if (scene.checks?.length || scene.opening) return false;
+  const topic = [scene.title, prompt.slice(0, 180)].join(' ');
+  if (/(?:复审|代码审查)(?:的)?(?:流程|原理|架构)|code review (?:workflow|process)/i.test(topic)) return false;
+  if (/复审|验收结果|代码审查|修复(?:结果|进展|进度|报告)|回归测试结果|\b(?:code review|test report|review findings)\b/i.test(topic)) return true;
+  if (scene.columns?.length && !scene.columns.some(c => /问题|缺陷|优先级|issue|priority/i.test(c))) return false;
+  const issueId = /(?:^|[^a-z0-9])P[0-3][-－]\d+/i;
+  return issueId.test(topic) || scene.nodes.some(n => issueId.test(n.text))
+    || !!scene.rows?.some(r => issueId.test(r.cells[0]));
 }
 
 // Mirrors backend publicPassages() splitting so passage IDs in Zone F match
@@ -262,9 +277,10 @@ function buildEvidenceTable(
       && point.resolvedStatus === row.status && point.source === row.source
       && (!row.quote || point.quote === row.quote)));
     if (!rows.length) return undefined;
+    const hasStatusCells = rows.some(row => row.status);
     return {
-      ariaLabel: '验证证据表',
-      columns: ['场景', '状态', '说明'],
+      ariaLabel: hasStatusCells ? '验证证据表' : '数据表',
+      columns: hasStatusCells ? ['场景', '状态', '说明'] : ['项目', '说明'],
       rows: rows.map(row => ({
         id: row.id,
         source: row.source,
@@ -272,11 +288,13 @@ function buildEvidenceTable(
         revised: row.revised,
         cells: [
           { raw: row.scenario },
-          { raw: STATUS_LABELS[row.status], badge: { status: row.status, label: STATUS_LABELS[row.status] } },
+          ...(hasStatusCells ? [row.status
+            ? { raw: STATUS_LABELS[row.status], badge: { status: row.status, label: STATUS_LABELS[row.status] } }
+            : { raw: '—' }] : []),
           { raw: row.detail || '—', before: row.before },
         ],
       })),
-      hasStatusCells: true,
+      hasStatusCells,
     };
   }
   if (scene.evidenceTable?.columns?.length && scene.evidenceTable.rows?.length) {
@@ -291,7 +309,7 @@ function buildEvidenceTable(
       }),
     }));
     return {
-      ariaLabel: '验证证据表',
+      ariaLabel: hasStatusCells ? '验证证据表' : '数据表',
       columns: scene.evidenceTable.columns,
       rows,
       hasStatusCells,
@@ -402,6 +420,7 @@ export function buildBoardZones(
     if (point.kind === 'next' && resolvedStatus === 'pending') {
       todos.push({
         id: point.id,
+        ...(point.doodle && { doodle: point.doodle }),
         heading: point.heading,
         text: point.text,
         source: resolvedSource,
@@ -420,7 +439,7 @@ export function buildBoardZones(
   }
 
   // Add open probes / pending question to Zone E only during frame/draft (or if still open)
-  if (!completed && !conclusion) {
+  if (!scene.opening && !completed && !conclusion) {
     if (scene.question && !isDuplicateFact(scene.question, seenFacts)) {
       todos.push({ id: 'question', text: scene.question, kind: 'question' });
     }

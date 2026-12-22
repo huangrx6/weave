@@ -462,3 +462,39 @@ test('anchored code reviews do not enter drawing prompts or invalidate answer di
   assert.deepEqual(diagramInputFor(answer, [review]), diagramInputFor(answer));
   assert.deepEqual(sourcesFor(answer, [review]), sourcesFor(answer, []));
 });
+
+test('only completed final prose can become illustration material, even when progress was the last public text', () => {
+  const event = {
+    resolved: true, content: '准备核对。',
+    payload: { steps: [{ kind: 'text', text: '准备核对。' }, { kind: 'tool', output: '工具输出' }] },
+  };
+  assert.equal(extractAnswerText(event), '');
+  assert.equal(diagramInputFor(event), null);
+  event.payload.steps.push({ kind: 'text', text: '~~~pi-dag\n{}\n~~~' });
+  assert.equal(extractAnswerText(event), '');
+  event.payload.finalContent = '';
+  assert.equal(extractAnswerText(event), '');
+  event.payload.finalContent = [
+    '<think>隐藏的推理</think>', '```pi-result', '{"ready":true}', '```',
+    ':::board {"op":"init"}', ':::card', '旧卡片', ':::endcard', '## 仍需确认',
+    '```md', ':::board 示例', '```',
+  ].join('\n');
+  assert.equal(extractAnswerText(event), '## 仍需确认\n```md\n:::board 示例\n```');
+  event.payload.finalContent = '最终结果\n```pi-decision\n未闭合';
+  assert.equal(extractAnswerText(event), '最终结果');
+  event.payload.finalContent = '<think>尚未结束';
+  assert.equal(extractAnswerText(event), '');
+});
+
+test('final prose filters reasoning at text-part boundaries without dropping Markdown examples', () => {
+  const text = (...parts) => extractAnswerText({
+    resolved: true,
+    payload: { steps: parts.map(text => ({ kind: 'text', text })) },
+  });
+  assert.equal(text('短句。', '<think>PRIVATE</think>正文'), '短句。\n\n正文');
+  assert.equal(text('<think>PRIVATE', 'MORE_PRIVATE</think>正文'), '正文');
+  assert.equal(text('短句。', '<thinking>PRIVATE'), '短句。');
+  const example = '~~~xml\n<think>示例</think>\n~~~';
+  const finalContent = '短句。\n<THINK>PRIVATE</THINK><thinking>PRIVATE</thinking>正文\n' + example;
+  assert.equal(extractAnswerText({ resolved: true, payload: { finalContent } }), '短句。\n正文\n' + example);
+});

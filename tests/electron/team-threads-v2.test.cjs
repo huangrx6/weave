@@ -1160,7 +1160,7 @@ test('inspectThreadRuntimeLocation reports live HEAD without rebinding, and fina
   assert.equal(afterLoc?.baseBranch, mainBranch);
 });
 
-test('resuming a question reuses only its own interrupted board and accepted steering', t => {
+test('resuming a question carries only its own accepted steering, without reviving an interrupted drawing', t => {
   const { repo } = createFixture(t, { withGit: false });
   const { appendThreadEvent } = require('../../electron/main/domains/team/team-thread-store.cjs');
   const { executionTurn } = require('../../electron/main/domains/team/team-turn-context.cjs');
@@ -1170,12 +1170,12 @@ test('resuming a question reuses only its own interrupted board and accepted ste
   const sketch = { nodes: [{ id: 'a', text: '条件' }], notes: [] };
   const before = add('agent_turn', '正在核对', { userEventId: question.id, error: 'network', boardSketch: sketch });
   add('user_message', '保留条件', { steeredIntoAnswerEventId: before.id });
-  assert.deepEqual(executionTurn(thread).resumeBoard, { sketch, steering: '保留条件' });
+  assert.deepEqual(executionTurn(thread).resumeBoard, { steering: '保留条件' });
   add('agent_turn', '', { userEventId: question.id, interrupted: true, boardSketch: { opening: true } });
   const sibling = add('user_message', '另一个问题');
   assert.equal(executionTurn(thread).resumeBoard, undefined);
   add('agent_turn', '另一张图', { userEventId: sibling.id, stopped: true, boardSketch: { title: '另一个' } });
-  assert.deepEqual(executionTurn(thread, { userEventId: question.id }).resumeBoard, { sketch, steering: '保留条件' });
+  assert.deepEqual(executionTurn(thread, { userEventId: question.id }).resumeBoard, { steering: '保留条件' });
   add('agent_turn', '核对完毕', { userEventId: question.id, hasAnswer: true });
   assert.equal(executionTurn(thread, { userEventId: question.id }).resumeBoard, undefined);
 });

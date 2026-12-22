@@ -1,5 +1,5 @@
 import { readCodeReview, type CodeReview } from './board-code-review.ts';
-import { publicAttempt } from './board-reading.ts';
+import { boardProse, publicAttempt } from './board-reading.ts';
 import type { BoardAsset, BoardDrawing, BoardFileRef, TeamPlanNode, TeamThreadDetail, TeamThreadDisplayState } from '../../types/team';
 
 const drawingIssues: Record<NonNullable<BoardDrawing['issue']>, string> = {
@@ -357,11 +357,12 @@ export function projectRounds(events: TeamThreadDetail['events']) {
     const steps = Array.isArray(data.steps) ? data.steps : [];
     const tail = steps.at(-1);
     const pending = data.streaming || event.resolved === false;
+    const source = !pending && typeof data.finalContent === 'string' ? boardProse(data.finalContent, false) : event.content;
     round.status = data.interrupted ? 'interrupted' : data.cancelled ? 'cancelled' : data.stopped ? 'stopped'
-      : data.error ? 'failed' : !pending ? (data.hasAnswer === false || !event.content.trim() ? 'empty' : 'answered')
+      : data.error ? 'failed' : !pending ? (data.hasAnswer === false || !source.trim() ? 'empty' : 'answered')
       : tail?.kind === 'thinking' ? 'thinking'
       : tail?.kind === 'tool' && tail.status === 'running' ? 'working' : event.content ? 'writing' : 'running';
-    round.source = (data.error && !data.hasAnswer) || data.hasAnswer === false ? '' : event.content;
+    round.source = (data.error && !data.hasAnswer) || data.hasAnswer === false ? '' : source;
     round.drawing = data.boardDrawing as BoardDrawing | undefined;
     round.attachedFiles = readBoardFileRefs(data.attachedFiles);
     if (typeof data.contextMode === 'string' && ['path', 'branch', 'custom', 'none'].includes(data.contextMode)) {

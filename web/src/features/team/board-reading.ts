@@ -1,5 +1,6 @@
 import type { TeamThreadDiffFile, TeamThreadEvent } from '../../types/team';
 import type { BoardHtmlCard } from './board-v2';
+import { stripLiveBoardProtocolText } from './room-trace-text.ts';
 
 
 export type OpenUIBoard = { version: 1; kind: 'openui'; alt: string; response: string; revisions?: Record<string, number>; highlighted?: string[]; hasTodos?: boolean; implicitTitle?: boolean };
@@ -108,10 +109,41 @@ function hasRenderedOpenUIContent(scene?: ReadingScene): boolean {
 // Only receive the public answer channel. Suppress control fences even
 // when the model has sent only a prefix of the opening fence.
 export function boardProse(text: string, streaming: boolean): string {
-  const visible = splitOpenUIAnswer(text, { streaming }).prose
+  const clean = stripLiveBoardProtocolText(text, { settled: !streaming });
+  const visible = splitOpenUIAnswer(clean, { streaming }).prose
     .replace(/(?:^|\n)[ \t]*(`{3,}|~{3,})[ \t]*(?:pi-(?:decision|dag|result)|openui(?:-lang)?)\b[^\n]*\n?[\s\S]*?(?:\n[ \t]*\1[ \t]*(?=\n|$)|$)/gi, '');
   if (!streaming) return visible.trim();
   return visible.replace(/(?:^|\n)[ \t]*(?:[`~]{1,}[ \t]*[\w-]*|root\s*=\s*\w*)[ \t]*$/i, '').trim();
+}
+
+// Only completed public remarks can become asides. The unfinished tail stays
+// in the live Markdown answer until a new work step closes that passage.
+export function latestBoardRemark(steps: readonly { kind: string; text?: string }[]) {
+  const seen = new Set<string>();
+  let latest = '';
+  for (const step of steps) {
+    if (step.kind !== 'text' || !step.text) continue;
+    const text = boardProse(step.text, false);
+    const key = text.replace(/\s+/gu, ' ');
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    latest = text;
+  }
+  return latest;
+}
+
+// Compute from the last visible update, not the last arrival. When text
+// changes React cancels the old timer, so only the newest note is published.
+export function scheduleBoardRemark(shownAt: number, publish: () => void) {
+  const remaining = shownAt + 12_000 - Date.now();
+  if (remaining <= 0) return publish();
+  const timer = setTimeout(publish, remaining);
+  return () => clearTimeout(timer);
+}
+
+export function hasBoardQuestion(prompt: string) {
+  const text = prompt.trim();
+  return Boolean(text) && !/^(?:你好|您好|嗨|哈[喽啰]|hello|hi|hey)[\s，,。.！!？?]*$/iu.test(text);
 }
 
 export function latestReadingDiagram(event?: TeamThreadEvent): ReadingEdit | undefined {
@@ -170,8 +202,8 @@ const SENTINEL_STOP_NOTICES = new Set([
 ]);
 
 export function extractPublicFinalText(event?: TeamThreadEvent, fallback = ''): string {
-  const finalContent = typeof event?.payload?.finalContent === 'string' ? event.payload.finalContent.trim() : '';
-  if (finalContent) return finalContent;
+  const finalContent = event?.payload?.finalContent;
+  if (typeof finalContent === 'string') return boardProse(finalContent, false);
   if (fallback.trim()) return fallback;
   if (event?.payload?.hasAnswer === false) return '';
   const raw = String(event?.content || '').trim();
@@ -373,8 +405,8 @@ export function orderSketchRows<T extends { cells: string[] }>(rows: T[], prose:
 export function publicAttempt(event: TeamThreadEvent): TeamThreadEvent {
   const p = event.payload || {};
   const boardSketch = event.resolved ? p.boardSketch : p.liveSketch;
-  let finalContent: string | undefined;
-  if (event.resolved && Array.isArray(p.steps) && p.steps.length > 0) {
+  let finalContent = typeof p.finalContent === 'string' ? p.finalContent : undefined;
+  if (finalContent === undefined && event.resolved && Array.isArray(p.steps) && p.steps.length > 0) {
     const trailing: string[] = [];
     let hasPriorNonText = false;
     for (let i = p.steps.length - 1; i >= 0; i--) {
@@ -387,7 +419,7 @@ export function publicAttempt(event: TeamThreadEvent): TeamThreadEvent {
         break;
       }
     }
-    if (hasPriorNonText && trailing.length > 0) {
+    if (hasPriorNonText && (trailing.length || p.steps.some(step => step?.kind === 'text'))) {
       finalContent = trailing.join('\n\n');
     }
   }
@@ -399,7 +431,7 @@ export function publicAttempt(event: TeamThreadEvent): TeamThreadEvent {
     // Preserve explicit null as well: undo must not revive a stale program.
     ...(p.boardPresentation !== undefined ? { boardPresentation: p.boardPresentation } : {}),
     ...(p.readingCardState ? { readingCardState: p.readingCardState } : {}),
-    ...(finalContent ? { finalContent } : {}),
+    ...(finalContent !== undefined ? { finalContent: boardProse(finalContent, false) } : {}),
     todos: p.todos, readingLog: p.readingLog, activity: readingTools([event]),
   } };
 }

@@ -30,6 +30,28 @@ function Guide({ pose }: { pose: 'run' | 'reach' | 'sit' | 'point' }) {
 
 function Scene({ subject, prop }: { subject: string; prop?: ReactNode }) {
   switch (subject) {
+    case 'write':
+      return <>
+        <g transform="translate(3 15) rotate(-7 30 30)"><Guide pose="point" /></g>
+        <path stroke="var(--wb-blue)" d="M53 68q12-5 23-3t25-2l-4 5 19-2" />
+        <g transform="rotate(39 78 39)">
+          <path fill="var(--wb-apricot)" d="M69 10Q78 7 86 10L87 60L78 76L69 60Z" />
+          <path fill="var(--wb-paper)" d="M69 60Q72 56 75 60Q79 56 82 60L87 60L78 76Z" />
+          <path fill="currentColor" d="M75 71L82 70L78 76Z" />
+          <path fill="var(--wb-peach)" d="M69 19V7Q76 1 86 6V19Z" />
+          <path d="M69 24L86 23M76 25L76 57" strokeWidth="1.7" />
+        </g>
+        <path stroke="var(--wb-orange)" d="M60 17l-4-6M67 14l1-8M108 37l8-2" />
+      </>;
+    case 'read':
+      return <>
+        <g transform="translate(17 5) rotate(9 30 30)"><Guide pose="sit" /></g>
+        <path fill="var(--wb-peach)" d="M15 43Q36 39 61 52Q80 40 111 42L106 70Q83 67 61 75Q40 67 20 71Z" />
+        <path fill="var(--wb-paper)" d="M19 36Q42 35 61 48Q79 34 105 35L101 64Q80 62 61 72Q40 62 24 65Z" />
+        <path d="M61 48L61 72M31 46Q43 46 52 52M33 54L46 57M71 52Q82 46 94 46M71 59L84 55" />
+        <path fill="var(--wb-apricot)" d="M86 37L95 36L93 55L89 51L84 56Z" />
+        <path stroke="var(--wb-orange)" d="M77 24l5-8M84 29l10-4M25 24l-7-3" />
+      </>;
     case 'cut':
       return <>
         <g transform="rotate(-12 80 37)">
@@ -94,7 +116,7 @@ function Scene({ subject, prop }: { subject: string; prop?: ReactNode }) {
 }
 
 export const BoardDoodle = memo(function BoardDoodle({ subject, children }: { subject: string; children?: ReactNode }) {
-  return <svg className="board-doodle" aria-hidden="true" viewBox="0 0 130 86" stroke="currentColor"
+  return <svg className="board-doodle" data-subject={subject} aria-hidden="true" viewBox="0 0 130 86" stroke="currentColor"
     strokeWidth="2.35" strokeLinejoin="round" strokeLinecap="round" fill="none">
     <path stroke="var(--wb-peach)" strokeWidth="6" d="M17 76Q48 74 88 76" />
     <Scene subject={subject} prop={children} />

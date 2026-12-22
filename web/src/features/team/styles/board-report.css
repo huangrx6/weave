@@ -47,6 +47,9 @@
   flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
+  &:has(> .board-doodle) { flex-wrap: nowrap; }
+  & > .board-doodle { width: clamp(48px, 10cqi, 72px); height: auto; }
+  & > .board-stage-chip { flex: none; }
 }
 .board-conclusion-meta {
   display: inline-flex;
@@ -243,6 +246,29 @@
   text-wrap: pretty;
   overflow-wrap: anywhere;
 }
+:is(.report-point, .board-todo-item) > summary:has(> .board-doodle) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  & > .report-point-text { grid-column: 2 / -1; }
+  &:has(> .report-point-text) > .board-doodle { grid-row: 1 / span 2; }
+}
+.sketch-point > summary:has(> .board-doodle) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+  & > .board-doodle { grid-row: 1 / span 2; }
+}
+:is(.sketch-point, .report-point, .board-todo-item) > summary > .board-doodle {
+  width: clamp(44px, 8cqi, 68px);
+  height: auto;
+  align-self: start;
+}
+@container (width < 420px) {
+  :is(.report-point, .board-todo-item) > summary:has(> .board-doodle) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    & > .board-doodle { display: none; }
+    & > .report-point-text { grid-column: 1 / -1; }
+  }
+}
 .board-sketch .sketch-cite { overflow-wrap: anywhere; line-height: var(--leading-relaxed); }
 .board-sketch .sketch-point summary {
   padding-right: 24px;
@@ -311,6 +337,10 @@
   & tbody tr:is(:hover,[data-linked]) { background: var(--accent-soft); }
 }
 @container (max-width: 540px) {
+  .board-zone-evidence .board-table-grid:not([data-stack]) :is(th, td) {
+    min-width: 5em;
+    text-wrap: balance;
+  }
   .board-zone-evidence .board-table-grid[data-stack] {
     position: relative;
     & thead { position: absolute; clip-path: inset(50%); }
@@ -438,6 +468,12 @@
   flex-wrap: wrap;
   white-space: nowrap;
   cursor: pointer;
+  &:has(> .board-doodle) { width: 100%; }
+  & > .board-doodle {
+    width: clamp(44px, 9cqi, 60px);
+    height: auto;
+    margin-inline-start: auto;
+  }
 }
 .sketch-answer > .board-cite-jump { margin: 0 0 12px; }
 .board-sketch .sketch-cite .board-cite-jump { display: block; margin-top: 10px; }

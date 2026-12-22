@@ -47,7 +47,7 @@ export function BoardModelFields({ settings, patch, disabled }: {
   const value = boardModelValue(settings);
   const options = useBoardModelOptions(value);
   return <PreferenceRow title="画板自动图解"
-    description="指定模型后，它会独立绘制草图、选择试算、编排回答并定稿。每轮最多额外请求 7 次。自动匹配仅用于手动重绘。"
+    description="提问和过程旁白在本地排版。指定图解模型后，主回答完成时才会根据原文绘制图解，长文可能分段处理。「自动匹配模型」仅用于手动重绘。"
     control={<Select label="图解模型" value={value} options={options || []} disabled={disabled || !options}
       onChange={next => patch(boardModelPatch(next))} />} />;
 }

@@ -2,10 +2,58 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { progressStart, progressSteps, summarizeBoardTools } from '../../web/src/features/team/board-progress.ts';
 import { layoutArchitectureFlow } from '../../web/src/features/team/board-flow.ts';
-import { answerLayout } from '../../web/src/features/team/board-local.ts';
+import { answerLayout, boardTurnTitle, frameMarkdown } from '../../web/src/features/team/board-local.ts';
 import { orderedRows } from '../../web/src/features/team/board-table.ts';
 import { intervalChange, trendShape } from '../../web/src/features/team/board-trend.ts';
 import { metricBars, metricDifference } from '../../web/src/features/team/board-metrics.ts';
+
+test('opening isolates the explicit request and keeps the complete Markdown for disclosure', () => {
+  const question = '怎样排能最早全部交付？';
+  const prompt = [
+    '四部短片需要剪辑和交付。各片耗时如下。' + question + '给出最短用时、排片顺序和简短依据。只在最后给答案，不用工具。',
+    '', '| 片名 | 时长？ |', '| --- | --- |', '| A | 10 |',
+    '', '~~~js', 'const example = "其他问题？";', '~~~',
+    '', '> 引用中的问题？', '', '示例 `这里有疑问？`。',
+  ].join('\n');
+  const frame = frameMarkdown(prompt);
+  assert.equal(frame.question, question);
+  assert.equal(frame.source, prompt);
+  assert.equal(frameMarkdown('先看背景。怎样排能**最早交付**？请简答。').question, '怎样排能**最早交付**？');
+  assert.equal(frameMarkdown('先看背景。**怎样排能最早交付？** 请简答。').question, '**怎样排能最早交付？**');
+  assert.equal(frameMarkdown('Check `a ? b : c`. Which result is correct? Explain.').question, 'Which result is correct?');
+});
+
+test('opening preserves single rich prompts, ambiguous requests, quotes and code without guessing', () => {
+  for (const prompt of [
+    '第二轮复验后，**保存时丢字**的问题修好了吗？', '**怎样排片？**', '先看背景。**如何解决？**请简答。',
+    '怎样排片？谁负责交付？', '请确认保存是否正常。', '先看“怎样排片？”然后计算成本。',
+    '> 这是问题？\n\n只要总结。', '~~~txt\n这里有问号？\n~~~\n\n请概括。',
+    '查看 [文档](https://example.test/doc?topic=1)。', '题面。参见 [文档][a]？\n\n[a]: https://example.test',
+  ]) {
+    const frame = frameMarkdown(prompt);
+    assert.equal(frame?.question, undefined, prompt);
+    assert.equal(frame?.source ?? prompt, prompt);
+  }
+});
+
+test('frame preserves Markdown and only suppresses an exact unmodified input table', () => {
+  const prompt = [
+    '## 第二轮 **独立复验** `v2`', '', '需要确认哪些问题？', '', '测试内容。'.repeat(50), '',
+    '| 检查 | 结果 |', '| --- | --- |', '| **登录** | `通过` |', '| 上传 | 待复核 |',
+  ].join('\n');
+  const frame = frameMarkdown(prompt);
+  assert.equal(frame.source, prompt);
+  assert.equal(frame.question, '需要确认哪些问题？');
+  assert.equal(boardTurnTitle(prompt), '第二轮 独立复验 v2');
+  const columns = ['检查', '结果'];
+  const rows = [{ cells: ['登录', '通过'] }, { cells: ['上传', '待复核'] }];
+  assert.equal(frame.containsTable(columns, rows), true);
+  assert.equal(frame.containsTable(columns, rows.slice(1)), false);
+  assert.equal(frame.containsTable(columns, [rows[0], { ...rows[1], before: ['上传', '失败'] }]), false);
+  assert.equal(frame.containsTable(['检查', '基线'], rows), false);
+  assert.equal(frameMarkdown('这两项是否通过？'), undefined);
+  assert.equal(frameMarkdown('**暂缓合并。** 参见 `notes.md`').source, '**暂缓合并。** 参见 `notes.md`');
+});
 
 test('metric comparisons distinguish relative percentages from points and reject missing baselines', () => {
   assert.equal(metricDifference(72, 87, '%', false), '+15 个百分点');
@@ -201,4 +249,34 @@ test('architecture flow lays out DAGs, groups, and cyclic feedback edges determi
   assert.ok(api.x < auth.x && auth.x < db.x);
   assert.ok(dag.width > db.x + db.width);
   assert.ok(dag.edges.every(e => e.path.startsWith('M ')));
+});
+
+test('opening diagrams show the stated inputs and keep the failure location unknown', () => {
+  const source = '为什么 `make_picture` 只能收到文字，参考图在哪一层被拦住了？';
+  const frame = frameMarkdown(source);
+  assert.deepEqual(frame.map, {
+    kind: 'routes', receiver: 'make_picture', received: '文字', missing: '参考图', unknown: '卡在哪一层',
+  });
+  assert.equal(frame.source, source);
+  assert.deepEqual(frameMarkdown('上传服务只接收 JSON，但附件传不过去？').map,
+    { kind: 'routes', receiver: '上传服务', received: 'JSON', missing: '附件', unknown: '哪里中断' });
+  for (const unrelated of ['> ' + source, '~~~txt\n' + source + '\n~~~', '只要总结。\n\n|案例|\n|---|\n|' + source + '|',
+    '请不要把 JSON 改成 XML。', '帮我研究这个仓库', '甲和乙和丙有什么区别？']) {
+    assert.equal(frameMarkdown(unrelated)?.map, undefined, unrelated);
+  }
+});
+
+test('intent is derived from explicit relations, without supplying a solution or a plan', () => {
+  const map = source => frameMarkdown(source).map;
+  assert.deepEqual(map('请比较 Redis 和 Memcached 的区别。'),
+    { kind: 'compare', left: 'Redis', right: 'Memcached', axis: '区别' });
+  assert.deepEqual(map('方案 A 和方案 B 相比，哪个更省钱？'),
+    { kind: 'compare', left: '方案 A', right: '方案 B', axis: '哪个更省钱' });
+  assert.deepEqual(map('按设计、开发、验收的顺序处理。怎样排能最早完成？'),
+    { kind: 'schedule', stages: ['设计', '开发', '验收'], goal: '最早完成' });
+  assert.deepEqual(map('客户端 → 网关 → 服务'), { kind: 'chain', stages: ['客户端', '网关', '服务'] });
+  assert.deepEqual(map('为什么每次启动都很慢？'), { kind: 'cause', symptom: '每次启动都很慢' });
+  assert.deepEqual(map('能不能把 Excel 导出为 PDF？'), { kind: 'change', from: 'Excel', to: 'PDF' });
+  assert.deepEqual(map('第二轮复验后，**保存时丢字**的问题修好了吗？'),
+    { kind: 'verify', context: '第二轮复验后', subject: '保存时丢字', test: '修好了吗' });
 });

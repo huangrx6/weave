@@ -30,11 +30,13 @@ import {
 import { TurnWhiteboard } from './TurnWhiteboard';
 import { BoardCodeReview } from './BoardCodeReview';
 import { BoardReading, ReadingOriginals, type BoardReview } from './BoardReading';
+import type { LiveSketch } from './board-sketch-model';
 import type { ProgressTodo } from './board-progress';
 import { formatDisambiguatedFilePills, isReadingDiagramPending, latestReadingDiagram } from './board-reading';
 import { BoardImages } from './BoardTools';
 import { BoardDiagramViewport } from './BoardDiagramViewport';
-import { partitionRoomTraceSteps, TeamWorkstreamBlock, type RoomToolCallItem, type RoomTraceStep } from './TeamTraceBlocks';
+import { TeamWorkstreamBlock } from './TeamTraceBlocks';
+import { partitionRoomTraceSteps, type RoomToolCallItem, type RoomTraceStep } from './room-trace-text';
 import { BOARD_DETAIL_VIEW_ORDER, type BoardDetailView } from './board-detail-view';
 import type { BoardRound } from './board';
 import { layoutCardScene } from './board-card-layout';
@@ -206,10 +208,11 @@ export function BoardTurnDetail({
   const modelRaw = typeof payload?.model === 'string' ? payload.model.trim() : '';
   const modelLabel = modelRaw ? (modelRaw.split('/').pop() || modelRaw) : '';
   const artist = typeof payload?.boardArtist === 'string' ? payload.boardArtist.split('/').at(-1) : '';
+  const boardSketch = payload?.boardSketch as LiveSketch | undefined;
   const diagramSource = latestReading?.phase === 'manual' ? '绘图模型 · 手动重绘'
     : latestReading && latestReading === payload?.boardPresentation && !payload?.boardDirected
       ? '旧版图解 · 主模型生成'
-      : !latestReading && payload?.boardDirected && artist && (payload.boardSketch || payload.liveSketch)
+      : !latestReading && !live && payload?.boardDirected && artist && boardSketch && !boardSketch.opening
         ? '绘图模型 · ' + artist : '';
   const durationLabel = formatTurnDuration(payload?.durationMs);
   const thinking = typeof payload?.thinking === 'string' ? payload.thinking : '';
@@ -236,14 +239,14 @@ export function BoardTurnDetail({
         : 'running',
   }));
   const rawSteps = Array.isArray(payload?.steps) ? (payload.steps as RoomTraceStep[]) : undefined;
-  const { processSteps, trailingText } = partitionRoomTraceSteps(rawSteps, round.source, { settled: !live });
+  const { processSteps, trailingText } = partitionRoomTraceSteps(rawSteps, round.source, { settled: !live, finalContent: payload?.finalContent });
   const hasTrace = Boolean(
     thinking.trim()
     || toolCalls.length > 0
     || processSteps.length > 0,
   );
   const answerText = (
-    Boolean(payload?.error) || (rawSteps?.some(s => s.kind === 'text' && !s.id) && !live)
+    typeof payload?.finalContent !== 'string' && (Boolean(payload?.error) || (rawSteps?.some(s => s.kind === 'text' && !s.id) && !live))
       ? round.source
       : trailingText
   ).trim();

@@ -453,13 +453,6 @@
   border: none;
   box-shadow: none;
 }
-.sketch-answer .reading-paragraph > .markdown > p:first-child {
-  font: var(--font-subtitle);
-  line-height: var(--leading-body);
-  margin-top: 0;
-  & > strong { color: var(--wb-ink); font: var(--font-heading); }
-}
-.sketch-answer .reading-paragraph > .markdown > p:first-child:has(> strong:first-child) { margin-bottom: 10px; }
 .sketch-finish {
   position: absolute;
   height: 9px;
@@ -471,17 +464,49 @@
 }
 .sketch-brief {
   margin-top: 18px;
-  padding: 34px 6%;
+  padding: 18px;
+  min-width: 0;
   background-image: radial-gradient(var(--board-grid-dot) 1px, transparent 1px);
   background-size: 18px 18px;
   color: var(--text-2);
   line-height: var(--leading-relaxed);
-  & strong {
+  & > strong {
     color: var(--wb-ink);
     font: var(--font-heading);
     background: linear-gradient(transparent 68%, var(--wb-marker) 68%);
   }
-  & div { margin-top: 12px; max-width: 48em; }
+  & > strong + .markdown { margin-top: 12px; }
+  & .markdown {
+    color: inherit;
+    font: var(--font-body);
+    line-height: var(--leading-relaxed);
+    & :is(h1, h2, h3, h4, h5, h6) { color: var(--wb-ink); font: var(--font-heading); }
+    & .markdown-table-scroll, & table { width: 100%; }
+    & strong { color: var(--wb-ink); }
+    & > :first-child { margin-top: 0; }
+    & > :last-child { margin-bottom: 0; }
+  }
+  & + .sketch-details:not(:empty) { margin-top: 20px; }
+}
+.sketch-question-full {
+  pointer-events: auto;
+  user-select: text;
+  & > summary {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    width: fit-content;
+    padding-block: 4px;
+    color: var(--text-2);
+    font: var(--font-label);
+    cursor: pointer;
+    &:is(:hover, :focus-visible) { color: var(--wb-blue); }
+  }
+  &:not([open]) {
+    margin-top: 8px;
+    & > summary svg { rotate: -90deg; }
+  }
+  &[open] > .markdown { margin-top: 10px; }
 }
 .sketch-cross {
   display: inline-block;
@@ -760,7 +785,7 @@
     width: fit-content;
     padding-block: 5px;
   }
-  &:not([open]) > summary svg { rotate: -90deg; }
+  &:not([open]) > summary > svg:first-child { rotate: -90deg; }
   &[open] > summary { margin-bottom: 6px; }
   & > summary:hover { color: var(--wb-blue); }
 }

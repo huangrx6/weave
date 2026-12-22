@@ -398,10 +398,8 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
     }
 
     // Collect full thinking, toolCall, and text blocks across all assistant turns in this submission.
-    const combinedBlocks = [];
-    for (const msg of assistantMessages) {
-      combinedBlocks.push(...normalizeAssistantBlocks(msg.content));
-    }
+    const messages = assistantMessages.map(msg => normalizeAssistantBlocks(msg.content));
+    const combinedBlocks = messages.flat();
     const finalBlocks = assembleFinalTranscriptBlocks({
       // Only the latest receipt answers the amended question. The full
       // transcript remains in Durable and earlier tool evidence stays visible.
@@ -416,6 +414,13 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
       .join('\n\n')
       .trim();
 
+    // The stored receipt ends with the final assistant message. Preserve that
+    // boundary even when the previous progress update was also plain text.
+    const answerLength = messages.at(-1)?.length || 0;
+    const boundary = finalBlocks.length - answerLength;
+    const assistantTurns = answerLength && boundary > 0
+      ? [finalBlocks.slice(0, boundary), finalBlocks.slice(boundary)]
+      : [finalBlocks];
     const usage = answer?.usage || {};
     const tokens = Number(usage.totalTokens || (Number(usage.input || 0) + Number(usage.output || 0)) || 0);
     const costUsd = Number(usage.cost?.total || 0);
@@ -432,7 +437,7 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
       engineSessionId: sessionPublicId,
       transcript: [
         { role: 'user', content: [{ type: 'text', text: prompt }] },
-        { role: 'assistant', content: finalBlocks },
+        ...assistantTurns.map(content => ({ role: 'assistant', content })),
         ...(latestTodoResult ? [latestTodoResult] : []),
       ],
     };

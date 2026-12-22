@@ -8,6 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import electron from 'electron';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright-core';
+import { verifyFinalDrawing } from './fixtures/board-live-recording.mjs';
 
 if (!process.argv.includes('--real')) throw new Error('Explicit --real and Weave development server required');
 const model = 'opencode-go/deepseek-v4.1-flash';
@@ -93,7 +94,7 @@ try {
     ['steps', '导入流程', '请图解日志导入的三个顺序步骤，读取 CSV、校验时间戳、按天汇总。每步一句说明。'],
     ['pipeline', '日志处理', '请图解一个日志处理流程。依次为读取文件、解析记录、校验时间戳、去除重复、按天汇总、导出报表。按这六个步骤讲清每一步的作用。没有实际执行。'],
     ['compare', '备份方案', '请并排比较两种备份方案，逐项展示这四个维度。手动备份需点击触发，保存在本机，保留最近 5 份；自动备份每天触发，保存在云端，保留最近 30 份。两者都支持导出 ZIP。无需另外给建议。'],
-    ['execution', '缓存检查', '请用 todo 工具跟踪 3 项任务并逐项更新状态，先读取 routing.txt 了解路由规则，再单独读取 checks.txt 检查测试覆盖，最后总结差距。每做完一项再进入下一项，最后用图解给出结论、已覆盖路径、未测风险和下一步。只使用 todo 和 read 工具。'],
+    ['execution', '缓存检查', '请用 todo 工具跟踪 3 项任务并逐项更新状态。每次读取之前用一句公开的简短进展说明在核对什么，先读取 routing.txt 了解路由规则，再单独读取 checks.txt 检查测试覆盖，最后总结差距。每做完一项再进入下一项，最后用图解给出结论、已覆盖路径、未测风险和下一步。只使用 todo 和 read 工具。'],
     ['plain', '简短问答', '只回答一句话，1+2 是多少？'],
   ];
   for (const [id, title, text] of sketch ? [] : cases) {
@@ -121,7 +122,11 @@ try {
       await wait(350);
       const detail = await call('teamThreadGet', thread.id);
       turn = detail.events.filter(e => e.kind === 'agent_turn').at(-1);
-      if (turn?.payload.liveSketch || turn?.payload.boardSketch?.finishing) streamed = true;
+      if (turn?.payload.liveSketch) {
+        assert.equal(turn.payload.liveSketch.opening, true);
+        assert.equal(turn.payload.liveSketch.fromAnswer, false);
+        streamed = true;
+      }
       if (id === 'execution') {
         // Only the synthetic todo in this disposable conversation, once per call.
         const todo = page.locator('.confirm-native-dialog').filter({
@@ -131,14 +136,21 @@ try {
           await todo.getByRole('button', { name: '允许', exact: true }).click();
           await wait(250);
         }
-        const states = await page.locator('.turn-card .progress-leaves li').evaluateAll(els => els.map(el => el.dataset.state).join(','));
+        const states = await page.locator('.turn-card .progress-diagram[data-live]').evaluateAll(els =>
+          els.map(el => [el.dataset.tone, el.querySelector('.progress-chip')?.textContent].join(' ')).join(','));
+        if (!phases.includes('narration') && await page.locator('.turn-card .board-narration').isVisible()) {
+          await shot('execution-narration');
+          phases.push('narration');
+        }
         if (states && phases.at(-1) !== states) {
           phases.push(states);
           console.log('Execution view', states);
           await page.screenshot({ path: path.join(output, 'execution-' + phases.length + '.png'), scale: 'css' });
         }
       }
-      if ((turn?.resolved && !turn.payload.boardSketch?.finishing) || detail.thread.internalSubstate === 'awaiting_permission') break;
+      if (turn?.resolved && (turn.payload.error || !turn.payload.boardDirected
+          || turn.payload.boardSketch?.finalized || turn.payload.boardSketch?.finalIssue)) break;
+      if (detail.thread.internalSubstate === 'awaiting_permission' && id !== 'execution') break;
     }
     assert.ok(turn?.resolved, id + ' did not finish');
     assert.ok(!turn.payload.error && turn.content, id + ' failed');
@@ -146,12 +158,13 @@ try {
     assert.equal(turn.payload.boardPresentation?.scene, undefined);
     const scene = turn.payload.boardSketch;
     console.log(id, model, { streamed, seconds: Math.round((Date.now() - start) / 1000), layout: scene?.layout });
-    if (id !== 'plain') {
-      assert.ok(scene?.finalized && scene.conclusion?.quote, id + ' missing sourced final drawing');
+    if (turn.payload.boardDirected) {
+      const timings = await verifyFinalDrawing(call, turn, drawing);
+      console.log(id, 'Final calls', timings);
       await writeFile(path.join(output, id + '.json'), JSON.stringify(scene));
-    }
+    } else assert.equal(id, 'plain', 'Expected a configured automatic drawing');
     if (id === 'execution') {
-      await page.locator('.turn-card .sketch-conclusion').waitFor();
+      await page.locator('.turn-card .board-conclusion-card').waitFor();
       await shot('execution-result');
       console.log('Observed progress snapshots', phases.length, 'tasks', turn.payload.todos?.length, 'tools', turn.payload.toolCalls?.length);
       assert.ok(phases.length, 'No progress was visible');
@@ -168,7 +181,7 @@ try {
       await page.locator('.spatial-folder-open').filter({ hasText: 'Atlas' }).click();
       await page.locator('.spatial-board-card').first().click();
       const card = page.locator('.turn-card').first();
-      const point = card.locator('.sketch-point').first();
+      const point = card.locator('.board-conclusion-card').first();
       await point.locator('summary').click();
       await point.locator('.sketch-cite').waitFor();
       await shot('node');
@@ -181,7 +194,7 @@ try {
       await page.keyboard.press('Escape');
       await card.locator('.turn-heading').click();
       const modal = page.locator('.board-detail-modal');
-      await modal.locator('.sketch-conclusion').waitFor();
+      await modal.locator('.board-conclusion-card').waitFor();
       await modal.getByRole('button', { name: '全屏', exact: true }).click();
       await shot('fullscreen');
       await page.keyboard.press('Escape');
@@ -189,7 +202,7 @@ try {
       await modal.waitFor({ state: 'detached' });
       const scope = { conversationId: 'thread:' + thread.id, sourceKind: 'diagram' };
       const initialCalls = (await call('usageRequestEvents', scope)).items;
-      assert.ok(initialCalls.every(item => ['sketch', 'check', 'compose', 'final'].includes(item.boardPhase)),
+      assert.ok(initialCalls.length && initialCalls.every(item => item.boardPhase === 'final'),
         'only automatic artist calls should precede manual redraw');
       const manual = await call('teamBoardDraw', thread.id, { answerEventId: turn.id });
       assert.ok(manual.ok, [manual.reason, manual.detail].join(" "));
@@ -240,7 +253,7 @@ try {
       console.log('Verified redraw in global, thread and turn records', {
         input: redraw.inputTokens, cacheRead: redraw.cacheReadTokens, output: redraw.outputTokens,
       });
-      console.log('Verified model menu, branch clicks, fullscreen, follow-up draft and manual redraw');
+      console.log('Verified model menu, final citation, fullscreen and manual redraw');
     }
   }
   assert.deepEqual(errors, []);

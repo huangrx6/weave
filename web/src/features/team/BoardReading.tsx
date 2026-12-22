@@ -5,6 +5,9 @@ import { isReportSketch } from './BoardReport';
 import { BoardSketch, SketchStatus, type LiveSketch } from './BoardSketch';
 import { Paper } from './BoardNotebook';
 import { BoardInkPen } from './BoardInk';
+import { BoardDoodle } from './BoardDoodle';
+import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
+import { partitionRoomTraceSteps, type RoomTraceStep } from './room-trace-text';
 import { readableComposerReferences } from '../conversation/composer/references';
 import { BoardProgressDiagram } from './BoardProgressDiagram';
 import type { ProgressTodo } from './board-progress';
@@ -21,11 +24,14 @@ import { stepDependencyLabel, type BoardModel, type BoardRound } from './board';
 import {
   boardToolFiles,
   extractPublicFinalText,
+  hasBoardQuestion,
   isReadingDiagramPending,
+  latestBoardRemark,
   latestReadingDiagram,
   readingEdits,
   readingToolLabel,
   readingTools,
+  scheduleBoardRemark,
   boardProse,
   type Delivery,
   type ReadingEdit,
@@ -35,6 +41,7 @@ import './styles/board-notebook.css';
 import './styles/board-tables.css';
 
 type Jump = (id: string) => void;
+const localQuestion: LiveSketch = { opening: true, stage: 'frame', nodes: [], notes: [], fromAnswer: false };
 const label = (e: TeamThreadEvent) => e.kind === 'plan_proposal' ? '任务计划'
   : e.kind === 'child_receipt' ? '任务回执' : e.payload.delivery ? '合并记录'
     : e.kind === 'agent_turn' ? '回答' : '执行记录';
@@ -45,6 +52,21 @@ const phases: Record<string, string> = { stopped: '已停止', interrupted: '执
 function attemptState(e: TeamThreadEvent) {
   return e.payload.stopped ? '已停止' : e.payload.interrupted ? '已中断' : e.payload.cancelled ? '已取消' : e.payload.error ? '失败'
     : e.resolved ? '已结束' : '执行中';
+}
+
+// Show the first public update immediately. Bursts replace the pending note
+// without postponing it, and a silent model never starts a polling loop.
+function BoardNarration({ latest, tail }: { latest: string; tail: string }) {
+  const [note, setNote] = useState(() => ({ text: latest, at: Date.now() }));
+  useEffect(() => {
+    if (note.text === latest) return;
+    return scheduleBoardRemark(note.at, () => setNote({ text: latest, at: Date.now() }));
+  }, [latest, note]);
+  if (tail.replace(/\s+/gu, ' ').includes(note.text.replace(/\s+/gu, ' '))) return null;
+  return <aside className="board-narration" aria-label="进展旁白" aria-live="polite" aria-atomic="true">
+    <BoardDoodle subject="read" />
+    <div key={note.text} className="board-narration-text"><Markdown>{note.text}</Markdown></div>
+  </aside>;
 }
 
 // Restart only on a public change. No simulated progress when a model is idle.
@@ -259,7 +281,7 @@ function ReviewPreview({ review: { gate, steps }, onReview }: { review: BoardRev
 function PreviousAttempt({ event, index, prompt }: { event: TeamThreadEvent; index: number; prompt: string }) {
   const [open, setOpen] = useState(false);
   const saved = event.payload.boardSketch as LiveSketch | undefined;
-  const prose = event.payload.hasAnswer === false ? '' : boardProse(event.content, false);
+  const prose = boardProse(extractPublicFinalText(event), false);
   const state = attemptState(event);
   const action = saved ? '查看当时的画板' : '查看执行记录';
   const tools = open ? readingTools([event]) : [];
@@ -339,15 +361,15 @@ export function BoardReading({
   const work = live || Boolean(phases[round.status]);
   const recent = evidence.at(-1);
   const earlier = events.slice(0, -1);
-  let previous: TeamThreadEvent | undefined;
-  for (let i = earlier.length - 1; live && i >= 0; i--) {
-    const p = earlier[i].payload;
-    if (!(p.error || p.interrupted || p.stopped || p.cancelled)) break;
-    if (p.boardSketch && !(p.boardSketch as LiveSketch).opening) { previous = earlier[i]; break; }
-  }
-  // Prior prose and redraws belong to their own attempt, even before the
-  // resumed assistant has emitted its first token.
-  const displayText = !live && answer ? extractPublicFinalText(answer, round.source) : round.source;
+  // Use the same public text boundary as the transcript. A resumed run gets
+  // its own opening and remarks; interrupted attempts remain in the history.
+  const handDrawn = useCanvasStyle() === 'sketch';
+  const steps = turnEvent?.id === answer?.id ? turnEvent?.payload.steps : undefined;
+  const stream = live && handDrawn && Array.isArray(steps)
+    ? partitionRoomTraceSteps(steps as RoomTraceStep[], round.source, { settled: false }) : undefined;
+  const remark = stream && latestBoardRemark(stream.processSteps);
+  const displayText = stream ? stream.trailingText
+    : !live && answer ? extractPublicFinalText(answer, round.source) : round.source;
   const latestDiagram = latestReadingDiagram(answer);
   const observing = regenerating || isReadingDiagramPending(answer);
   const revision = [
@@ -368,13 +390,13 @@ export function BoardReading({
     : lastEdit?.stage === 'drawing' ? '正在绘制图块' : '正在生成图解';
   const pending = live || observing;
   const prose = boardProse(displayText || '', live);
-  const incoming = answer?.payload.boardSketch as LiveSketch | undefined;
-  // Keep the saved ink on the card while the new run prepares its first frame.
-  const resuming = (!incoming || incoming.opening) && previous;
-  const drawing = resuming ? resuming.payload.boardSketch as LiveSketch : incoming;
+  const drawing = answer?.payload.boardSketch as LiveSketch | undefined;
   // A legacy presentation or an explicit redraw already owns the whole
   // scene. Never append it to a second title, intro and set of subjects.
-  const sketch = !plan && !delivered && !latestDiagram?.scene && !(drawing?.opening && (prose || latestTools.length || review)) ? drawing : undefined;
+  const showIntent = live && handDrawn && !review && !observing && hasBoardQuestion(round.prompt);
+  const sketch = plan || delivered || latestDiagram?.scene ? undefined
+    : drawing && !drawing.opening ? drawing
+    : showIntent ? drawing || localQuestion : undefined;
   const useReport = !!sketch && isReportSketch(sketch, round.prompt);
   const answerBlock = prose ? (
     <WhiteboardBlock id={'answer-' + (answer?.id || round.id)} className="reading-answer">
@@ -453,10 +475,10 @@ export function BoardReading({
       ? <div className="reading-terminal-error" role="alert">{answer.payload.error.trim()}</div>
       : null)
   ) : null;
-  const directed = !!(resuming ? resuming.payload.boardDirected : answer?.payload.boardDirected);
+  const directed = !!answer?.payload.boardDirected;
   const completed = !live && round.status === 'answered';
   const docked = !!renderViewport && !review && !plan && !delivered && (live || !!sketch?.finishing);
-  const sketchStatus = sketch && <SketchStatus scene={sketch} live={live} directed={directed} writing={!!prose}
+  const sketchStatus = sketch && !sketch.opening && <SketchStatus scene={sketch} live={live} directed={directed} writing={!!prose}
     completed={completed} status={phases[round.status] || '未完成'} compact={docked} />;
   const inlineActivity = review || (live && prose && !activeTool && !latestDiagram) ? undefined
     : observing && !latestDiagram ? drawingStatus : latestDiagram && diagramBrush && !activeTool
@@ -479,18 +501,20 @@ export function BoardReading({
     {preview && review?.decision ? review.decision : review && onReview && <ReviewPreview review={review} onReview={onReview} />}
     {delivered && <Result delivery={delivered.payload.delivery as Delivery} showFiles={Boolean(onSource)} />}
     {plan}
-    {sketch ? (
-      <BoardSketch key={round.id} scene={sketch} live={live} report={useReport}
+    {sketch && (
+      <BoardSketch key={'sketch-' + (answer?.id || round.id)} scene={sketch} live={live} report={useReport}
         directed={directed}
         versionNumber={earlier.length + 1}
         onOpenProcess={hasProcessPanel ? () => setProcessExpandSeq(s => s + 1) : undefined}
         onRegenerate={!observing && !review ? onRegenerate : undefined}
         ask={onCardAction && (prompt => onCardAction({ action: 'branch', label: prompt, prompt }))}
         completed={completed} status={!docked && sketchStatus}
-        prompt={round.prompt} prose={prose}>
-        {result}
+        prompt={round.prompt} prose={sketch.opening ? '' : prose}>
+        {!sketch.opening && result}
       </BoardSketch>
-    ) : result}
+    )}
+    {remark && <BoardNarration key={'remark-' + answer?.id} latest={remark} tail={prose} />}
+    {(!sketch || sketch.opening) && result}
     {preview && live && latestDiagram?.scene?.kind === 'openui' && prose &&
       <div className="ink-caption"><Markdown streaming>{prose.split(/\n\s*\n/).at(-1) || ''}</Markdown></div>}
     {round.supplements?.map(note => <aside key={note.id} className="ink-supplement">
@@ -498,7 +522,7 @@ export function BoardReading({
       <strong>{note.queued ? '已排队 · 本轮后继续' : '你补充'}</strong>
       <span>{readableComposerReferences(note.text)}</span>
     </aside>)}
-    {preview && (diagramStreaming || sketch?.finishing) && !review && <BoardInkPen />}
+    {preview && !review && (sketch?.finishing || observing || (live && (latestDiagram?.scene || (sketch && !sketch.opening)))) && <BoardInkPen />}
     {report && onCodeReview && <CodeReviewPreview report={report} onOpen={onCodeReview} />}
     {!plan && !delivered && <BoardAnswerFiles targets={changes?.targets ?? boardToolFiles(turnEvent, cwd || '')} onOpenFile={onOpenFile} changes={changes} tools={tools} preview={preview} />}
 

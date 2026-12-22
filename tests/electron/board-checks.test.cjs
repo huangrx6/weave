@@ -1,10 +1,10 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { setImmediate: next } = require('node:timers/promises');
-const { applyCheck, checkInputs, sourceTable } = require('../../electron/main/domains/team/board-checks.cjs');
+const { applyCheck, checkInputs, reviseTable, sourceTable } = require('../../electron/main/domains/team/board-checks.cjs');
 const { startLiveBoard } = require('../../electron/main/domains/team/board-live-director.cjs');
 
-const question = '每道工序仅一台设备，顺序必须一致。用时（分钟）为剪辑、调色、导出。A(4,8,3)、B(7,2,6)、C(3,5,7)、D(6,4,2)。';
+const question = '每道工序仅一台设备，顺序必须一致。用时（分钟）依次为剪辑、调色、导出。数据为 A(4,8,3)、B(7,2,6)、C(3,5,7)、D(6,4,2)。';
 const correction = 'B 是 (2,2,6)，其他条件不变。';
 const table = {
   columns: ['片名', '剪辑', '调色', '导出'],
@@ -77,65 +77,78 @@ test('compare same-unit excerpts without inventing conversions or values', () =>
   assert.equal(attempt(input, { kind: 'gap', left: 4, right: 2 }), undefined);
 });
 
-test('feedback passes use only accepted checks, and public text preserves the study until explicit cancellation', async () => {
-  const calls = [], scenes = [];
+test('the final artist can stream split checks but cannot supply their result or schedule a separate study', async () => {
+  const calls = [];
   const board = startLiveBoard({
-    signal: new AbortController().signal, question: 'cos 和余弦是什么？', publish: s => scenes.push(s),
+    signal: new AbortController().signal, question: 'cos 和余弦是什么？', publish() {},
   }, async request => {
     calls.push(request);
-    if (!request.study) request.push('{"op":"title","text":"方向"}\n');
-    else if (calls.length === 2) {
-      request.push('{"op":"title","text":"不要写入"}\n{"op":"ch');
-      request.push('eck","kind":"cos","a":[1,0],"b":[1,1],"result":"9000"}\n');
-    } else await new Promise(resolve => request.signal.addEventListener('abort', resolve));
+    request.push('{"op":"ch');
+    request.push('eck","kind":"cos","a":[1,0],"b":[1,1],"result":"9000"}\n');
+    request.push('{"op":"conclude","text":"两向量余弦约为 0.707","source":1}\n');
   }, 'test/artist');
   await next();
-  assert.equal(calls.length, 3);
-  assert.equal(calls[2].input.sketch.checks[0].result, '≈ 0.707');
-  assert.doesNotMatch(JSON.stringify(calls[2].input), /9000|不要写入/);
-  board.observe('答', []);
-  assert.equal(calls[2].signal.aborted, false);
-  calls[2].push('{"op":"check","kind":"cos","a":[1,0],"b":[0,1]}\n');
-  await next();
-  assert.equal(scenes.at(-1).checks.length, 2);
-  board.stop();
-  assert.equal(calls[2].signal.aborted, true);
+  assert.deepEqual(calls, []);
+  const result = await board.finalize('两向量的余弦约为 0.707。', new AbortController().signal, () => {});
+  assert.deepEqual(calls.map(c => c.phase), ['final']);
+  assert.equal(calls[0].input.evidence.cosine, true);
+  assert.equal(result.checks[0].result, '≈ 0.707');
+  assert.doesNotMatch(JSON.stringify(result), /9000/);
+  assert.equal(result.finalized, true);
 });
 
-test('same-row user revision re-evaluates committed trials synchronously, invalidates ambiguous revisions', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('a table correction updates only the source frame until the final answer supplies the comparison', async () => {
+  const calls = [];
   let latest;
-  let firstStudyAfterEdit;
   const board = startLiveBoard({
     signal: new AbortController().signal, question, publish: s => { latest = s; },
-  }, async ({ study, push, input }) => {
-    if (study) {
-      if (input.steering) {
-        firstStudyAfterEdit = input;
-        push(cmd({ kind: 'enumerate' }) + '\n');
-        return;
-      }
-      push(cmd({ kind: 'sum', column: 1 }) + '\n' + cmd({ kind: 'trial', order: [...'BCAD'] }) + '\n');
-      return;
-    }
-    push('{"op":"add","id":"process","text":"剪辑"}\n');
-    push(JSON.stringify({ op: 'columns', labels: table.columns }) + '\n');
-    for (const r of table.rows) push(JSON.stringify({ op: 'row', ...r }) + '\n');
+  }, async request => {
+    calls.push(request);
+    request.push(cmd({ kind: 'trial', order: [...'BCAD'] }) + '\n');
+    request.push(cmd({ kind: 'enumerate' }) + '\n');
+    request.push('{"op":"conclude","text":"最短 24 分钟","source":1}\n');
   }, 'test/artist');
-  await next();
-  assert.equal(latest.checks[1].result, '29分钟');
+  assert.equal(board.frame.rows[1].cells[1], '7');
   board.steer(correction);
-  assert.deepEqual(latest.checks.map(c => [c.before, c.result]), [['20分钟', '15分钟'], ['29分钟', '24分钟']]);
   assert.equal(latest.rows[1].before[1], '7');
   assert.equal(latest.rows[1].cells[1], '2');
-  t.mock.timers.tick(700);
+  assert.equal(latest.checks?.length || 0, 0);
   await next();
-  assert.equal(firstStudyAfterEdit.sketch.checks[1].result, '24分钟');
-  assert.equal(latest.checks[2].kind, 'enumerate');
+  assert.deepEqual(calls, []);
+  const result = await board.finalize('B → C → A → D 耗时最短，为 24 分钟。', new AbortController().signal, () => {});
+  assert.deepEqual(calls.map(c => c.phase), ['final']);
+  assert.equal(calls[0].input.steering, correction);
+  assert.deepEqual(calls[0].input.evidence.table.values[1], [2, 2, 6]);
+  assert.deepEqual(result.checks.map(c => c.result), ['24分钟', '最短 24分钟']);
+});
+
+test('local table revisions recompute existing trials and invalidate ambiguous revisions', () => {
+  const inputs = checkInputs(table, question, '');
+  const totals = applyCheck(table, inputs, cmd({ kind: 'sum', column: 1 }));
+  const trials = applyCheck(totals, inputs, cmd({ kind: 'trial', order: [...'BCAD'] }));
+  const revised = reviseTable(trials, question, correction);
+  assert.deepEqual(revised.checks.map(c => [c.before, c.result]), [['20分钟', '15分钟'], ['29分钟', '24分钟']]);
+  assert.equal(reviseTable(revised, question, correction + '\n机器条件变了'), undefined);
+});
+
+test('an ambiguous follow-up drops obsolete rows from the opening and the final artist input', async () => {
+  const calls = [];
+  const board = startLiveBoard({
+    question, signal: new AbortController().signal, publish() {},
+  }, async ({ input, push }) => {
+    calls.push(input);
+    push(cmd({ kind: 'sum', column: 1 }) + '\n');
+    push('{"op":"conclude","text":"需确认设备条件","source":1}\n');
+  }, 'test/artist');
+  assert.ok(board.frame.rows.length);
   board.steer('机器条件变了');
-  assert.equal(latest.checks.length, 0);
-  assert.ok(latest.revisionPending);
-  board.stop();
+  assert.equal(board.frame.rows, undefined);
+  assert.deepEqual(calls, []);
+  const result = await board.finalize('需确认设备条件。', new AbortController().signal, () => {});
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].evidence, undefined);
+  assert.equal(calls[0].sketch.rows, undefined);
+  assert.equal(result.checks, undefined);
 });
 
 test('spread derives a spherical standard deviation only from validated dimensions', () => {
@@ -147,17 +160,24 @@ test('spread derives a spherical standard deviation only from validated dimensio
   assert.equal(attempt(checkInputs({}, 'cos 表示什么？'), cmd), undefined);
 });
 
-test('the opening stream can request a verified example before the solver beats a second request', async () => {
+test('cancelling a final illustration discards late checks even if the provider ignores abort', async () => {
   const seen = [];
+  let pending;
   const board = startLiveBoard({
-    question: '高维向量的余弦', signal: new AbortController().signal, publish: scene => seen.push(scene),
-  }, async ({ phase, input, push }) => {
-    if (phase !== 'sketch') return;
-    assert.equal(input.evidence.dimensions, true);
-    push('{"op":"title","text":"维度与余弦"}\n{"op":"check","kind":"spread","dimension":64,"result":"假"}\n');
-  }, 'test/artist');
-  board.observe('已回答', []);
-  board.stop();
+    question: '高维向量的余弦', signal: new AbortController().signal, publish() {},
+  }, request => new Promise(resolve => { pending = { ...request, resolve }; }), 'test/artist');
+  const controller = new AbortController();
+  const task = board.finalize('维度为 64 时标准差约为 0.125。', controller.signal, frame => seen.push(frame));
+  await next();
+  assert.equal(pending.phase, 'final');
+  assert.equal(pending.input.evidence.dimensions, true);
+  pending.push('{"op":"check","kind":"spread","dimension":64,"result":"假"}\n');
   assert.equal(seen.at(-1).checks[0].result, 'σ ≈ 0.125');
-  assert.equal(seen.at(-1).fromAnswer, false);
+  const count = seen.length;
+  controller.abort();
+  assert.ok(pending.signal.aborted);
+  pending.push('{"op":"check","kind":"spread","dimension":256}\n');
+  pending.resolve();
+  assert.equal(await task, undefined);
+  assert.equal(seen.length, count);
 });

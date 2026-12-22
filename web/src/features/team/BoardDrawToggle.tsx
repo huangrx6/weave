@@ -35,7 +35,7 @@ export function BoardDrawMenu({ position, id, scope = 'thread', hasDiagram, onRe
 
   const canDraw = scope === 'card' && !!onRegenerate;
   return <ActionMenu {...position} id={id} className="board-draw-menu" label="图解设置" onClose={onClose}
-    hint="图解模型 · 所有画板通用"
+    hint="所有画板通用 · 指定模型后在回答完成时绘制"
     maxHeight={440} initialFocus={options && (selected || 'auto')}
     items={[
       ...(canDraw ? [{
