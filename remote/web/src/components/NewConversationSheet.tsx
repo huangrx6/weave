@@ -1,3 +1,4 @@
+import { ModalSheet } from './ModalSheet.tsx';
 import { FolderGit2, Plus, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import type { WorkspaceSummary } from '../types.ts';
@@ -37,8 +38,8 @@ export function NewConversationSheet({
   }
 
   return (
-    <div className="rc-sheet-backdrop" onClick={onClose}>
-      <div className="rc-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="新建会话">
+    <ModalSheet label="新建会话" onClose={onClose}>
+      <div className="rc-sheet">
         <div className="rc-sheet-handle" />
         <div className="rc-sheet-header">
           <h2>新建会话</h2>
@@ -96,6 +97,6 @@ export function NewConversationSheet({
           </button>
         </form>
       </div>
-    </div>
+    </ModalSheet>
   );
 }

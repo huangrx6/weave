@@ -1,3 +1,4 @@
+import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bot, Check, Sparkles } from 'lucide-react';
 import { CatalogModelDialog } from '../models/CatalogModelDialog';
@@ -161,12 +162,11 @@ function PickerDialog({ executors, value, cwd, locked, disabled, deferredNotice,
     onManage={onManage}
     saving={saving} confirmDisabled={disabled || !actor} onClose={close} onConfirm={confirmDefaultEngine}>
     <p className="thread-picker-default-intro">未手动指定执行者时，将使用下方选定的默认引擎启动画板任务。</p>
-    <div className="thread-picker-default-list" role="radiogroup" aria-label="默认执行引擎">
+    <ChoiceGroup className="thread-picker-default-list" role="radiogroup" aria-label="默认执行引擎">
       <button
         type="button"
         role="radio"
         aria-checked={selectedDefaultEngine === ''}
-        aria-pressed={selectedDefaultEngine === ''}
         disabled={saving}
         className="thread-picker-default-option"
         onClick={() => setSelectedDefaultEngine('')}
@@ -184,7 +184,6 @@ function PickerDialog({ executors, value, cwd, locked, disabled, deferredNotice,
           key={item.value}
           role="radio"
           aria-checked={selectedDefaultEngine === item.engineId}
-          aria-pressed={selectedDefaultEngine === item.engineId}
           disabled={saving}
           className="thread-picker-default-option"
           onClick={() => setSelectedDefaultEngine(item.engineId)}
@@ -197,6 +196,6 @@ function PickerDialog({ executors, value, cwd, locked, disabled, deferredNotice,
           {selectedDefaultEngine === item.engineId && <Check size={15} className="thread-picker-default-check" />}
         </button>
       ))}
-    </div>
+    </ChoiceGroup>
   </ModelPickerDialog>;
 }

@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { ModalSheet } from './ModalSheet.tsx';
+import { useRef, useState } from 'react';
 import { ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import type { RemoteApprovalItem } from '../types.ts';
 
 interface ApprovalSheetProps {
+  visible: boolean;
   items: RemoteApprovalItem[];
   onRespond: (requestId: string, decision: 'allow_once' | 'deny') => Promise<void>;
   onClose: () => void;
@@ -23,28 +25,32 @@ const CATEGORY_LABEL: Record<string, string> = {
  * Displays full untruncated command/path; equal-weight "拒绝" and "允许一次" buttons
  * with no default focus; never offers "always allow"; high-risk items are read-only desktop-only.
  */
-export function ApprovalSheet({ items, onRespond, onClose }: ApprovalSheetProps) {
+export function ApprovalSheet({ visible, items, onRespond, onClose }: ApprovalSheetProps) {
+  const pending = useRef(false);
   const [busyId, setBusyId] = useState<string>('');
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState<{ id: string; message: string } | null>(null);
+  const error = failure && items.some(item => item.requestId === failure.id) ? failure.message : '';
 
-  if (items.length === 0) return null;
+  if (!visible || items.length === 0) return null;
 
   async function handle(requestId: string, decision: 'allow_once' | 'deny') {
-    if (busyId) return;
+    if (pending.current) return;
+    pending.current = true;
     setBusyId(requestId);
-    setError('');
+    setFailure(null);
     try {
       await onRespond(requestId, decision);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '提交审批失败');
+      setFailure({ id: requestId, message: err instanceof Error ? err.message : '提交审批失败' });
     } finally {
+      pending.current = false;
       setBusyId('');
     }
   }
 
   return (
-    <div className="rc-sheet-backdrop" onClick={onClose}>
-      <div className="rc-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="权限审批">
+    <ModalSheet label="权限审批" onClose={onClose}>
+      <div className="rc-sheet">
         <div className="rc-sheet-handle" />
         <div className="rc-sheet-header">
           <h2>待审批请求（{items.length}）</h2>
@@ -53,7 +59,8 @@ export function ApprovalSheet({ items, onRespond, onClose }: ApprovalSheetProps)
           </button>
         </div>
 
-        {error && <div className="rc-alert rc-alert-error rc-composer-error">{error}</div>}
+        {busyId && <div role="status" className="rc-muted">正在提交审批 · {items.find(item => item.requestId === busyId)?.title || '等待桌面端确认'}…</div>}
+        {error && <div role="alert" className="rc-alert rc-alert-error rc-composer-error">{error}</div>}
 
         <div className="rc-approval-list">
           {items.map((item) => (
@@ -73,7 +80,7 @@ export function ApprovalSheet({ items, onRespond, onClose }: ApprovalSheetProps)
                   <button
                     type="button"
                     className="rc-btn-secondary"
-                    disabled={busyId === item.requestId}
+                    disabled={Boolean(busyId)}
                     onClick={() => void handle(item.requestId, 'deny')}
                   >
                     拒绝
@@ -81,7 +88,7 @@ export function ApprovalSheet({ items, onRespond, onClose }: ApprovalSheetProps)
                   <button
                     type="button"
                     className="rc-btn-secondary rc-btn-equal-allow"
-                    disabled={busyId === item.requestId}
+                    disabled={Boolean(busyId)}
                     onClick={() => void handle(item.requestId, 'allow_once')}
                   >
                     允许一次
@@ -96,6 +103,6 @@ export function ApprovalSheet({ items, onRespond, onClose }: ApprovalSheetProps)
           ))}
         </div>
       </div>
-    </div>
+    </ModalSheet>
   );
 }

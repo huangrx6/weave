@@ -146,7 +146,6 @@ export function DiffView({
   const channels: Channel[] = split ? (wrap ? [] : ['left', 'right']) : ['unified'];
 
   useEffect(() => {
-    if (!embedded) { setTracks({}); return; }
     const nodes = channels.map(name => scrollers.current[name]).filter((node): node is HTMLDivElement => Boolean(node));
     if (!nodes.length) { setTracks({}); return; }
     const measure = () => {
@@ -161,9 +160,17 @@ export function DiffView({
     };
     measure();
     const observer = new ResizeObserver(measure);
-    for (const node of nodes) observer.observe(node);
+    for (const node of nodes) {
+      observer.observe(node);
+      if (node.firstElementChild) observer.observe(node.firstElementChild);
+    }
     return () => observer.disconnect();
   }, [embedded, rows, split, wrap]);
+
+  const scrollRegion = (name: Channel) => tracks[name] ? {
+    role: 'region', tabIndex: 0,
+    'aria-label': file.label + ' · ' + ({ left: '修改前', right: '修改后', unified: '单列差异' })[name],
+  } : {};
 
   const mirror = (name: Channel) => { const node = scrollers.current[name], bar = mirrors.current[name]; if (node && bar && bar.scrollLeft !== node.scrollLeft) bar.scrollLeft = node.scrollLeft; };
   const drive = (name: Channel) => { const node = scrollers.current[name], bar = mirrors.current[name]; if (node && bar && node.scrollLeft !== bar.scrollLeft) node.scrollLeft = bar.scrollLeft; };
@@ -244,12 +251,12 @@ export function DiffView({
       <button type="button" className="icon-button" aria-label={split ? '切换为单列差异' : '切换为左右对照'} title={split ? '单列差异' : '左右对照'} onClick={() => setSplit(!split)}>{split ? <Rows3 /> : <Columns2 />}</button>
     </div>}
     {rows.length ? <div className="diff-view-body">
-      {split && wrap ? <div className="diff-paired"><div className="diff-pair"><div className="diff-column-title">修改前</div><div className="diff-column-title">修改后</div></div>{rows.map((row, i) => row.gap ? <div className="diff-gap" key={i}>{row.gap}</div> : <div key={i}><div className="diff-pair"><Line wordDiff={wordDiff} line={row.left} other={row.right} side="left" annotatable={hasAnnotationInteraction} selected={isLineInDraftRange(row.left, 'left')} onSelectLine={handleSelectLine} /><Line wordDiff={wordDiff} line={row.right} other={row.left} side="right" annotatable={hasAnnotationInteraction} selected={isLineInDraftRange(row.right, 'right')} onSelectLine={handleSelectLine} /></div>{renderSlot(row.left, 'left')}{renderSlot(row.right, 'right')}</div>)}</div> : split ? <div className="diff-columns">{(['left', 'right'] as const).map(side => <div className="diff-pane" key={side} ref={node => { scrollers.current[side] = node; }} onScroll={() => mirror(side)}>
+      {split && wrap ? <div className="diff-paired"><div className="diff-pair"><div className="diff-column-title">修改前</div><div className="diff-column-title">修改后</div></div>{rows.map((row, i) => row.gap ? <div className="diff-gap" key={i}>{row.gap}</div> : <div key={i}><div className="diff-pair"><Line wordDiff={wordDiff} line={row.left} other={row.right} side="left" annotatable={hasAnnotationInteraction} selected={isLineInDraftRange(row.left, 'left')} onSelectLine={handleSelectLine} /><Line wordDiff={wordDiff} line={row.right} other={row.left} side="right" annotatable={hasAnnotationInteraction} selected={isLineInDraftRange(row.right, 'right')} onSelectLine={handleSelectLine} /></div>{renderSlot(row.left, 'left')}{renderSlot(row.right, 'right')}</div>)}</div> : split ? <div className="diff-columns">{(['left', 'right'] as const).map(side => <div className="diff-pane" key={side} {...scrollRegion(side)} ref={node => { scrollers.current[side] = node; }} onScroll={() => mirror(side)}>
         <div className="diff-pane-inner">
           <div className="diff-column-title">{side === 'left' ? '修改前' : '修改后'}</div>
           {rows.map((row, i) => row.gap ? <div className="diff-gap" key={i}>{row.gap}</div> : <div key={i}><Line wordDiff={wordDiff} line={row[side]} other={row[side === 'left' ? 'right' : 'left']} side={side} annotatable={hasAnnotationInteraction} selected={isLineInDraftRange(row[side], side)} onSelectLine={handleSelectLine} />{renderSlot(row[side], side)}</div>)}
         </div>
-      </div>)}</div> : <div className="diff-unified" ref={node => { scrollers.current.unified = node; }} onScroll={() => mirror('unified')}><div className="diff-pane-inner">{rows.map((row, i) => row.gap ? <div className="diff-gap" key={i}>{row.gap}</div> : <div key={i}>
+      </div>)}</div> : <div className="diff-unified" {...scrollRegion('unified')} ref={node => { scrollers.current.unified = node; }} onScroll={() => mirror('unified')}><div className="diff-pane-inner">{rows.map((row, i) => row.gap ? <div className="diff-gap" key={i}>{row.gap}</div> : <div key={i}>
         {row.left?.changed && <><Line wordDiff={wordDiff} line={row.left} other={row.right} side="left" annotatable={hasAnnotationInteraction} selected={isLineInDraftRange(row.left, 'left')} onSelectLine={handleSelectLine} />{renderSlot(row.left, 'left')}</>}
         {row.right ? <><Line wordDiff={wordDiff} line={row.right} other={row.left} side="right" annotatable={hasAnnotationInteraction} selected={isLineInDraftRange(row.right, 'right')} onSelectLine={handleSelectLine} />{renderSlot(row.right, 'right')}</> : !row.left?.changed && <><Line wordDiff={wordDiff} line={row.left} side="left" annotatable={hasAnnotationInteraction} selected={isLineInDraftRange(row.left, 'left')} onSelectLine={handleSelectLine} />{renderSlot(row.left, 'left')}</>}
       </div>)}</div></div>}
@@ -257,7 +264,7 @@ export function DiffView({
       ? <pre className="diff-tool-output">{file.patch}</pre> : <div className="diff-empty"><FileCode2 /><strong>{file.binary ? '二进制文件' : '没有可展示的文本差异'}</strong>{!file.binary && <span>当前记录未提供补丁内容。</span>}</div>}
     {file.truncated && <p className="diff-note">补丁过大，仅显示部分内容。</p>}
     {embedded && channels.some(name => tracks[name]) && (split && !wrap
-      ? <div className="diff-hscroll-row">{channels.map(name => <div className="diff-hscroll" key={name} ref={node => { mirrors.current[name] = node; }} onScroll={() => drive(name)} aria-hidden="true">{tracks[name] ? <div style={{ width: tracks[name] }} /> : null}</div>)}</div>
-      : <div className="diff-hscroll" ref={node => { mirrors.current.unified = node; }} onScroll={() => drive('unified')} aria-hidden="true">{tracks.unified ? <div style={{ width: tracks.unified }} /> : null}</div>)}
+      ? <div className="diff-hscroll-row">{channels.map(name => <div className="diff-hscroll" tabIndex={-1} key={name} ref={node => { mirrors.current[name] = node; }} onScroll={() => drive(name)} aria-hidden="true">{tracks[name] ? <div style={{ width: tracks[name] }} /> : null}</div>)}</div>
+      : <div className="diff-hscroll" tabIndex={-1} ref={node => { mirrors.current.unified = node; }} onScroll={() => drive('unified')} aria-hidden="true">{tracks.unified ? <div style={{ width: tracks.unified }} /> : null}</div>)}
   </div>;
 }

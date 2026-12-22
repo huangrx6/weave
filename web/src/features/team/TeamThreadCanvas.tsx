@@ -1810,7 +1810,7 @@ export function TeamThreadCanvas({
                 </div>
               )}
               <div className="t2-inbox-reply-row">
-                <input
+                <input aria-label={`回复当前请求：${ev.content}`}
                   className="t2-input"
                   value={draft}
                   placeholder="选择选项或填写决定，确认后继续…"
@@ -2000,7 +2000,7 @@ export function TeamThreadCanvas({
       )}
 
       {renaming ? (
-        <input
+        <input aria-label="编辑画板标题"
           className="t2-title-input"
           value={renameDraft}
           autoFocus

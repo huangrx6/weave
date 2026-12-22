@@ -23,7 +23,7 @@
 .mcp-detail-dialog .mcp-detail-section > summary { padding-inline: 0; }
 .mcp-detail-dialog .mcp-detail-section > summary:is(:hover, :focus-visible) {
   background: transparent;
-  color: color-mix(in srgb, var(--accent) 55%, var(--text));
+  color: var(--mix-accent-55-text);
   outline-offset: 2px;
 }
 .mcp-detail-section > summary:is(:hover, :focus-visible) > .pi-accordion-chevron { color: inherit; }

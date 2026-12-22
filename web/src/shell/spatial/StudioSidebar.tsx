@@ -211,7 +211,7 @@ export function StudioSidebar({ name, collapsed, onCollapsedChange, history, con
           ref={brandBtnRef}
           type="button"
           className="studio-sidebar-brand-btn"
-          aria-label="切换空间"
+          aria-label="切换空间，Weave"
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           onClick={() => setMenuOpen(prev => !prev)}
@@ -221,7 +221,7 @@ export function StudioSidebar({ name, collapsed, onCollapsedChange, history, con
             setMenuOpen(true);
           }}
         >
-          <WindowBrand />
+          <WindowBrand decorative />
           <ChevronDown size={14} className="studio-sidebar-brand-caret" aria-hidden="true" />
         </button>
         <div className="studio-sidebar-actions">

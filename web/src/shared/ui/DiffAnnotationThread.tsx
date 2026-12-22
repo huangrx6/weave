@@ -1,3 +1,4 @@
+import { ChoiceGroup } from './ChoiceGroup';
 import { useState } from 'react';
 import { Check, Edit3, MessageSquarePlus, Send, Trash2 } from 'lucide-react';
 import { isComposingKey } from '../lib/keyboard-navigation';
@@ -72,7 +73,7 @@ export function DiffAnnotationEditor({
           {startLine && <span>{formatLineRange(startLine, endLine)}</span>}
           {side === 'left' && <span className="diff-annot-side-tag">修改前</span>}
         </span>
-        <div className="diff-annot-severity-group" role="radiogroup" aria-label="批注级别">
+        <ChoiceGroup className="diff-annot-severity-group" role="radiogroup" aria-label="批注级别">
           {SEVERITY_OPTIONS.map((option) => (
             <button
               key={option.value}
@@ -86,9 +87,9 @@ export function DiffAnnotationEditor({
               {option.label}
             </button>
           ))}
-        </div>
+        </ChoiceGroup>
       </div>
-      <textarea
+      <textarea aria-label="批注正文"
         autoFocus
         rows={3}
         maxLength={4_000}

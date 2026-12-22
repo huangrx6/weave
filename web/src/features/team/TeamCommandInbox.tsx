@@ -307,7 +307,7 @@ export function TeamCommandInbox({
                 </div>
               )}
               <div className="t2-inbox-reply-row">
-                <input
+                <input aria-label={`回复任务 #${item.threadSeqNo} ${item.threadTitle} 的请求：${item.content}`}
                   className="t2-input"
                   value={draft}
                   placeholder="选择选项或填写决定，确认后继续…"

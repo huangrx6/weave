@@ -17,7 +17,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.locator('.spatial-shell').waitFor();
-  await page.getByRole('button', { name: '切换空间', exact: true }).click();
+  await page.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
   await page.locator('.studio-sidebar-space-menu').getByText('系统设置', { exact: true }).click();
   await page.locator('.settings-nav-row').filter({ hasText: '外观' }).click();
   const select = name => page.getByRole('button', { name, exact: true }).click();

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ConversationSubmissions } from '../../client-ui/submissions';
 import {
   ActivityIndicator,
   AppState,
@@ -97,7 +98,8 @@ function RemoteAppRoot() {
   const [canContinue, setCanContinue] = useState(false);
   const [loadingConv, setLoadingConv] = useState(false);
   const [convLoadError, setConvLoadError] = useState('');
-  const [sending, setSending] = useState(false);
+  const submissions = useMemo(() => new ConversationSubmissions(), [activeHostId]);
+  const submission = useSyncExternalStore(submissions.subscribe, () => submissions.get(selectedConv?.id ?? ''));
   const [sendError, setSendError] = useState('');
   const [models, setModels] = useState<RemoteModelOption[]>([]);
   const [selectedModelRef, setSelectedModelRef] = useState('');
@@ -160,6 +162,11 @@ function RemoteAppRoot() {
     [hosts, activeHostId]
   );
 
+  useEffect(() => {
+    setApprovals([]);
+    setApprovalsOpen(false);
+  }, [activeHostId]);
+
   const activeScopes = status?.scopes || activeHost?.scopes || ['read'];
   const canWrite = activeScopes.includes('write');
   const canControl = activeScopes.includes('control');
@@ -213,6 +220,7 @@ function RemoteAppRoot() {
             ? { convId: conv.id, epochId: prev.epochId, fromRev: prev.rev }
             : { convId: conv.id }
         );
+        if (clientRef.current !== client || selectedConvRef.current?.id !== conv.id) return;
         subCursorRef.current = { convId: conv.id, epochId: sub.epochId, rev: sub.latestRev };
         if (forceSnapshot || sub.mode === 'snapshot_required' || !resumeOnly) {
           const seqBeforeSnap = deltaSeqRef.current;
@@ -220,6 +228,7 @@ function RemoteAppRoot() {
             convId: conv.id,
             limit: 40,
           });
+          if (clientRef.current !== client || selectedConvRef.current?.id !== conv.id) return;
           const state = snap.state || snap;
           if (Array.isArray(state.messages)) {
             setMessages(state.messages);
@@ -237,11 +246,11 @@ function RemoteAppRoot() {
         }
         void refreshWorkDetails(conv.id);
       } catch (err) {
-        if (!resumeOnly) {
+        if (!resumeOnly && clientRef.current === client && selectedConvRef.current?.id === conv.id) {
           setConvLoadError(err instanceof Error ? err.message : '同步对话记录失败，请点击重试');
         }
       } finally {
-        setLoadingConv(false);
+        if (clientRef.current === client && selectedConvRef.current?.id === conv.id) setLoadingConv(false);
       }
     },
     [refreshWorkDetails]
@@ -254,7 +263,7 @@ function RemoteAppRoot() {
       client.rpc<{ items?: RemoteApprovalItem[] }>('permission.list', {}).catch(() => ({ items: [] })),
       client.rpc<{ models?: RemoteModelOption[] }>('models.list', {}).catch(() => ({ models: [] })),
     ]);
-    if (Array.isArray(permRes.items)) setApprovals(permRes.items);
+    if (client === clientRef.current && Array.isArray(permRes.items)) setApprovals(permRes.items);
     if (Array.isArray(modelRes.models)) setModels(modelRes.models);
   }, []);
 
@@ -393,6 +402,7 @@ function RemoteAppRoot() {
         void clientRef.current.rpc('conversation.unsubscribe', { convId: prev.id }).catch(() => {});
       }
       subCursorRef.current = null;
+      selectedConvRef.current = conv;
       setSelectedConv(conv);
       setLoadingConv(true);
       setConvLoadError('');
@@ -439,6 +449,7 @@ function RemoteAppRoot() {
       void clientRef.current.rpc('conversation.unsubscribe', { convId: cur.id }).catch(() => {});
     }
     subCursorRef.current = null;
+    selectedConvRef.current = null;
     setSelectedConv(null);
     setWorkSheetOpen(false);
     setConvLoadError('');
@@ -453,27 +464,19 @@ function RemoteAppRoot() {
   const handleSend = useCallback(async (text: string) => {
     const conv = selectedConvRef.current;
     const client = clientRef.current;
-    if (!conv || !client) return;
-    setSending(true);
+    if (!conv || !client || client.getPhase() !== 'online') return false;
     setSendError('');
-    setStreamingText('');
-    setStreamingThinking('');
-    setStreamingTools([]);
-    const clientRequestId = generateUuidV4();
-    setMessages((prev) => [
-      ...prev,
-      { id: clientRequestId, role: 'user', content: [{ type: 'text', text }], timestamp: Date.now() },
-    ]);
-    try {
-      await client.rpc('conversation.submit', { convId: conv.id, clientRequestId, text });
-      setConvRunning(true);
-      setCanContinue(false);
-    } catch (err) {
-      setSendError(err instanceof Error ? err.message : '发送失败');
-    } finally {
-      setSending(false);
+    const result = await submissions.send(conv.id, text, generateUuidV4, params =>
+      client.rpc('conversation.submit', params)
+    );
+    if (!result && submissions.get(conv.id)?.status !== 'unknown') return false;
+    if (client === clientRef.current && conv === selectedConvRef.current) {
+      // A retry may acknowledge an already finished turn. Use the desktop's
+      // snapshot for both the transcript and running state, never append twice.
+      void loadSnapshotAndSubscribe(conv, { resumeOnly: true, forceSnapshot: true });
     }
-  }, []);
+    return Boolean(result);
+  }, [submissions, loadSnapshotAndSubscribe]);
 
   const handleInterrupt = useCallback(async () => {
     const conv = selectedConvRef.current;
@@ -538,8 +541,9 @@ function RemoteAppRoot() {
 
   const handleApprovalRespond = useCallback(async (requestId: string, decision: 'allow_once' | 'deny') => {
     const client = clientRef.current;
-    if (!client) return;
+    if (!client || client.getPhase() !== 'online') throw new Error('请连接桌面端后重试审批');
     await client.rpc('permission.respond', { requestId, decision });
+    if (client !== clientRef.current) return;
     setApprovals((prev) => prev.filter((a) => a.requestId !== requestId));
   }, []);
 
@@ -619,7 +623,8 @@ function RemoteAppRoot() {
           canContinue={canContinue}
           loading={loadingConv}
           loadError={convLoadError}
-          sending={sending}
+          submission={submission}
+          onDismissSubmission={() => submissions.dismiss(selectedConv.id)}
           sendError={sendError}
           models={models}
           selectedModelRef={selectedModelRef}
@@ -704,6 +709,7 @@ function RemoteAppRoot() {
       />
 
       <ApprovalSheet
+        key={activeHostId}
         visible={approvalsOpen}
         theme={theme}
         items={approvals}

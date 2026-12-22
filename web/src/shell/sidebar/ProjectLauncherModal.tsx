@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useModalDialog } from '../../shared/ui/useModalDialog';
 import { LoadingState } from '../../shared/ui/LoadingState';
+import { isComposingKey } from '../../shared/lib/keyboard-navigation';
 import { compactWorkspaceParent } from '../../shared/lib/workspace-path';
 import { ProjectCoverPicker } from './ProjectCoverPicker';
 import { projectArtwork, type ProjectCover } from '../spatial/project-covers';
@@ -378,7 +379,7 @@ export function ProjectLauncherModal({
                     </div>
                     <div className="project-launcher-path-bar">
                       <FolderOpen className="project-launcher-path-icon" aria-hidden="true" />
-                      <input
+                      <input aria-label="服务器目录路径"
                         type="text"
                         placeholder="输入服务器目录路径，例如 /data/project"
                         value={remotePath}
@@ -386,6 +387,7 @@ export function ProjectLauncherModal({
                           setRemotePath(event.target.value);
                         }}
                         onKeyDown={(event) => {
+                          if (isComposingKey(event.nativeEvent)) return;
                           if (event.key === 'Enter') {
                             event.preventDefault();
                             void handleOpenRemotePath();

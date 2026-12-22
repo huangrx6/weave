@@ -8,7 +8,7 @@
   flex: none;
   contain: layout style;
   transform: translateZ(0);
-  color: var(--live-tone, color-mix(in srgb, var(--live) 76%, var(--text)));
+  color: var(--live-tone, var(--mix-live-76-text));
 }
 
 /* 1. Matrix Pulse: 3×3 diagonal luminous pixel wave */
@@ -46,7 +46,7 @@
   38% {
     opacity: 1;
     transform: scale(1.12);
-    box-shadow: 0 0 4px color-mix(in srgb, currentColor 65%, transparent);
+    box-shadow: 0 0 4px var(--mix-current-65);
   }
   72% {
     opacity: 0.26;
@@ -88,7 +88,7 @@
   50% {
     opacity: 1;
     transform: scale(1.06) rotate(12deg);
-    filter: drop-shadow(0 0 3px color-mix(in srgb, currentColor 62%, transparent));
+    filter: drop-shadow(0 0 3px var(--mix-current-62));
   }
 }
 
@@ -132,7 +132,7 @@
 }
 
 .live-glyph-orbit-dot.is-primary {
-  box-shadow: 0 0 4px color-mix(in srgb, currentColor 68%, transparent);
+  box-shadow: 0 0 4px var(--mix-current-68);
 }
 
 .live-glyph-orbit-dot.is-secondary {
@@ -216,7 +216,7 @@
   width: 22px;
   height: 3.5px;
   border-radius: var(--radius-round);
-  background: color-mix(in srgb, currentColor 18%, transparent);
+  background: var(--mix-current-18);
   overflow: hidden;
 }
 
@@ -229,9 +229,9 @@
     90deg,
     transparent 0%,
     currentColor 60%,
-    color-mix(in srgb, currentColor 65%, var(--text)) 100%
+    var(--mix-current-65-text) 100%
   );
-  box-shadow: 0 0 6px color-mix(in srgb, currentColor 68%, transparent);
+  box-shadow: 0 0 6px var(--mix-current-68);
   animation: live-beam-sweep 1.35s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite alternate;
 }
 
@@ -293,7 +293,7 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  border: 1.5px solid color-mix(in srgb, currentColor 18%, transparent);
+  border: 1.5px solid var(--mix-current-18);
 }
 
 .live-glyph--ring::after {
@@ -304,13 +304,13 @@
   background: conic-gradient(
     from 0deg,
     transparent 0deg 200deg,
-    color-mix(in srgb, currentColor 40%, transparent) 288deg,
+    var(--mix-current-40) 288deg,
     currentColor 354deg,
     transparent 360deg
   );
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.75px), currentColor calc(100% - 1.25px));
   mask: radial-gradient(farthest-side, transparent calc(100% - 1.75px), currentColor calc(100% - 1.25px));
-  filter: drop-shadow(0 0 3px color-mix(in srgb, currentColor 42%, transparent));
+  filter: drop-shadow(0 0 3px var(--mix-current-42));
   animation: live-ring-orbit 1.05s linear infinite;
 }
 

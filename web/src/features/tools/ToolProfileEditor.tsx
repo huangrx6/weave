@@ -1,3 +1,4 @@
+import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { PathLabel } from '../../shared/files/PathLabel';
 import { useId, useMemo, useState } from 'react';
 import {
@@ -460,7 +461,7 @@ export function ToolProfileEditor({
                     管理扩展<ChevronRight aria-hidden="true" />
                   </button>}
                 </div>
-                <div className="settings-segments tool-profile-segments" role="radiogroup" aria-label="已安装扩展策略">
+                <ChoiceGroup className="settings-segments tool-profile-segments" role="radiogroup" aria-label="已安装扩展策略">
                   {EXTENSION_MODE_OPTIONS.map(option => {
                     const selected = draft.extensionMode === option.id;
                     return <button
@@ -468,14 +469,13 @@ export function ToolProfileEditor({
                       type="button"
                       role="radio"
                       aria-checked={selected}
-                      aria-pressed={selected}
                       title={option.hint}
                       onClick={() => setDraft(current => ({ ...current, extensionMode: option.id }))}
                     >
                       {option.shortLabel}
                     </button>;
                   })}
-                </div>
+                </ChoiceGroup>
               </div>
             </div>
 
@@ -487,7 +487,7 @@ export function ToolProfileEditor({
                     管理 MCP<ChevronRight aria-hidden="true" />
                   </button>
                 </div>
-                <div className="settings-segments tool-profile-segments" role="radiogroup" aria-label="MCP 服务策略">
+                <ChoiceGroup className="settings-segments tool-profile-segments" role="radiogroup" aria-label="MCP 服务策略">
                   {MCP_MODE_OPTIONS.map(option => {
                     const selected = draft.mcpMode === option.id;
                     return <button
@@ -495,14 +495,13 @@ export function ToolProfileEditor({
                       type="button"
                       role="radio"
                       aria-checked={selected}
-                      aria-pressed={selected}
                       title={option.hint}
                       onClick={() => setDraft(current => ({ ...current, mcpMode: option.id }))}
                     >
                       {option.shortLabel}
                     </button>;
                   })}
-                </div>
+                </ChoiceGroup>
               </div>
 
               {draft.mcpMode === 'picked' && <div className="tool-profile-mcp-picker">

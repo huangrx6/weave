@@ -83,7 +83,7 @@
   color: var(--error);
 }
 .mcp-server-error > .pi-accordion-trigger:hover {
-  background: color-mix(in srgb, var(--error-soft) 86%, var(--error));
+  background: var(--mix-error-soft-86-error);
 }
 .mcp-server-error > .pi-accordion-trigger > .pi-accordion-chevron {
   color: inherit;

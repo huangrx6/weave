@@ -244,7 +244,7 @@
 
 /* 详情入口与同行操作分别反馈，标题和指示图标共用主题色。 */
 .settings-row-link:not(:disabled):is(:hover, :focus-visible) {
-  color: color-mix(in srgb, var(--accent) 55%, var(--text));
+  color: var(--mix-accent-55-text);
 }
 .settings-row-link:not(:disabled):is(:hover, :focus-visible) .settings-row-link-indicator {
   color: inherit;

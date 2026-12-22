@@ -18,6 +18,7 @@ import type {
 } from '../../types/team';
 import { DiffView, type NewDiffAnnotationPayload } from '../../shared/ui/DiffView';
 import { LoadingIndicator, LoadingState } from '../../shared/ui/LoadingState';
+import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { useToast } from '../../shared/ui/Toast';
 import { errorText } from '../../shared/lib/error-text';
 import { AnnotationDraftBar } from '../../features/conversation/diff-and-trace/AnnotationDraftBar';
@@ -50,6 +51,7 @@ export function TeamThreadDiffView({
   onSubmittedBatch?: () => void;
 }) {
   const toast = useToast();
+  const confirmation = useActionConfirmation();
   const [annotations, setAnnotations] = useState<ReviewAnnotation[]>([]);
   const [fileFilter, setFileFilter] = useState<'all' | 'annotated'>('all');
   const [internalSelected, setInternalSelected] = useState('');
@@ -186,11 +188,22 @@ export function TeamThreadDiffView({
   }
 
   async function handleDeleteAnnotation(id: string) {
+    const item = annotations.find(annotation => annotation.id === id);
+    if (!item) return;
+    const location = item.filePath + (item.startLine ? ` 第 ${item.startLine} 行` : '');
+    const accepted = await confirmation.confirm({
+      title: '删除这条批注？',
+      description: `将删除${location ? '「' + location + '」的' : ''}批注${item.attachmentPath ? '及其附件' : ''}。删除后无法恢复。`,
+      kind: 'delete',
+      tone: 'danger',
+      confirmLabel: '删除批注',
+    });
+    if (!accepted) return;
     try {
       await window.piApi.reviewDeleteAnnotation(id);
       await loadAnnotations();
     } catch (cause) {
-      toast.error(errorText(cause));
+      toast.error(`删除批注失败，请刷新后重试。${errorText(cause)}`);
     }
   }
 
@@ -421,6 +434,7 @@ export function TeamThreadDiffView({
         </div>
       </div>
 
+      {confirmation.dialog}
       <AnnotationDraftBar
         drafts={draftAnnotations}
         busy={submittingBatch}

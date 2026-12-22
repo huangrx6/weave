@@ -44,7 +44,7 @@
 }
 
 .model-picker-banner.is-pending {
-  background: color-mix(in srgb, var(--accent-soft) 55%, transparent);
+  background: var(--mix-accent-soft-55);
   color: var(--accent-foreground);
 }
 
@@ -127,7 +127,7 @@
 }
 
 .model-group-quota.is-warning {
-  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  background: var(--mix-warning-14);
   color: var(--warning);
 }
 
@@ -224,7 +224,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 14px 16px;
-  background: color-mix(in srgb, var(--surface-soft) 45%, transparent);
+  background: var(--mix-surface-soft-45);
 }
 
 .model-picker-right .thinking-effort {

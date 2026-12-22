@@ -223,13 +223,13 @@ export function TeamThreadInspector({
 
                     {editing ? (
                       <div className="t2-bb-editor">
-                        <input
+                        <input aria-label="结论摘要"
                           className="t2-input t2-input-sm"
                           value={summaryDraft}
                           placeholder="一句话结论摘要"
                           onChange={(e) => setSummaryDraft(e.target.value)}
                         />
-                        <textarea
+                        <textarea aria-label="黑板 JSON 内容"
                           className="t2-bb-json-input"
                           rows={7}
                           value={jsonDraft}
@@ -319,7 +319,7 @@ export function TeamThreadInspector({
             <div className="t2-artifact-viewer">
               <div className="t2-artifact-viewer-head">
                 <PathLabel path={artifactPreview.ref} />
-                <button type="button" className="t2-icon-btn" onClick={() => setArtifactPreview(null)}>
+                <button type="button" className="t2-icon-btn" aria-label="关闭产物预览" onClick={() => setArtifactPreview(null)}>
                   <X size={12} />
                 </button>
               </div>

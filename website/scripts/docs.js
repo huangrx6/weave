@@ -39,29 +39,72 @@
     applyTheme(root.dataset.theme === "dark" ? "light" : "dark");
   });
 
-  function closeSidebar() {
-    body.classList.remove("sidebar-open");
-    menuToggle?.setAttribute("aria-expanded", "false");
+  // WebKit skips scroll containers without an explicit keyboard stop.
+  const scrollers = document.querySelectorAll(".table-wrap, .code-block pre");
+  function updateScrollRegion(node) {
+    if (node.scrollWidth <= node.clientWidth) {
+      node.removeAttribute("tabindex");
+      node.removeAttribute("role");
+      node.removeAttribute("aria-label");
+      return;
+    }
+    const code = node.closest(".code-block");
+    const title = code?.querySelector(".code-head span") || node.querySelector("caption, th");
+    node.tabIndex = 0;
+    node.setAttribute("role", "region");
+    node.setAttribute("aria-label", [code ? "代码" : "表格", title?.textContent.trim(), "可横向滚动"].filter(Boolean).join("，"));
+  }
+  const scrollObserver = new ResizeObserver(entries => {
+    for (const entry of entries) updateScrollRegion(entry.target);
+  });
+  scrollers.forEach(node => {
+    scrollObserver.observe(node);
+    node.addEventListener("keydown", event => {
+      if (event.target !== node || event.defaultPrevented || event.isComposing || event.altKey ||
+          event.ctrlKey || event.metaKey || event.shiftKey || !node.hasAttribute("tabindex")) return;
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      node.scrollLeft += event.key === "ArrowRight" ? 40 : -40;
+    });
+  });
+  document.fonts.ready.then(() => scrollers.forEach(updateScrollRegion));
+
+  const sidebar = document.querySelector(".docs-sidebar");
+  const main = document.querySelector(".docs-main");
+  const narrow = window.matchMedia("(max-width: 860px)");
+
+  function setSidebar(open) {
+    const expanded = narrow.matches && open;
+    const restore = sidebar?.contains(document.activeElement) || document.activeElement === sidebarScrim;
+    body.classList.toggle("sidebar-open", expanded);
+    menuToggle?.setAttribute("aria-expanded", String(expanded));
+    if (sidebar) sidebar.inert = narrow.matches && !expanded;
+    if (sidebarScrim) sidebarScrim.inert = !expanded;
+    if (main) main.inert = expanded;
+    if (expanded) {
+      if (sidebar) sidebar.scrollTop = 0;
+      searchInput?.focus({ preventScroll: true });
+    } else if (narrow.matches && restore) menuToggle?.focus({ preventScroll: true });
   }
 
-  menuToggle?.addEventListener("click", () => {
-    const open = !body.classList.contains("sidebar-open");
-    body.classList.toggle("sidebar-open", open);
-    menuToggle.setAttribute("aria-expanded", String(open));
-  });
-  sidebarScrim?.addEventListener("click", closeSidebar);
+  setSidebar(false);
+  narrow.addEventListener("change", () => setSidebar(false));
+  menuToggle?.addEventListener("click", () => setSidebar(!body.classList.contains("sidebar-open")));
+  sidebarScrim?.addEventListener("click", () => setSidebar(false));
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      closeSidebar();
+    if (event.isComposing) return;
+    if (event.key === "Escape" && body.classList.contains("sidebar-open")) {
+      setSidebar(false);
+      menuToggle?.focus({ preventScroll: true });
+      return;
     }
     const target = event.target;
     const typing = target instanceof HTMLElement
       && (target.matches("input, textarea, select") || target.isContentEditable);
     if (!typing && (event.key === "/" || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k"))) {
       event.preventDefault();
-      searchInput?.focus();
-      body.classList.add("sidebar-open");
-      menuToggle?.setAttribute("aria-expanded", "true");
+      if (narrow.matches) setSidebar(true);
+      else searchInput?.focus();
     }
   });
 
@@ -121,7 +164,16 @@
   backTop?.addEventListener("click", () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
-  navLinks.forEach((link) => link.addEventListener("click", closeSidebar));
+  navLinks.forEach((link) => link.addEventListener("click", () => {
+    if (!narrow.matches) return;
+    setSidebar(false);
+    const href = link.getAttribute("href");
+    const section = href?.startsWith("#") && document.getElementById(href.slice(1));
+    if (section) {
+      section.tabIndex = -1;
+      section.focus({ preventScroll: true });
+    }
+  }));
 
   document.querySelectorAll(".code-copy").forEach((button) => {
     button.addEventListener("click", async () => {

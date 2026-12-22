@@ -1,7 +1,10 @@
+import { useReducedMotion } from '../useReducedMotion';
+import type { Submission } from '../../../client-ui/submissions';
 import React, { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  FlatList,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -66,7 +69,8 @@ interface ConversationScreenProps {
   canContinue: boolean;
   loading: boolean;
   loadError?: string;
-  sending: boolean;
+  submission?: Submission;
+  onDismissSubmission: () => void;
   sendError: string;
   models: RemoteModelOption[];
   selectedModelRef: string;
@@ -77,7 +81,7 @@ interface ConversationScreenProps {
   onBack: () => void;
   onReconnect: () => void;
   onRetryLoad?: () => void;
-  onSend: (text: string) => Promise<void>;
+  onSend: (text: string) => Promise<boolean>;
   onInterrupt: () => Promise<void>;
   onContinue: () => Promise<void>;
   onOpenModelPicker: () => void;
@@ -107,6 +111,12 @@ type TranscriptTurn =
       messages: ConversationMessage[];
       orphanResults: ConversationMessage[];
     };
+
+const LIVE_TURN: TranscriptTurn = { kind: 'assistant', key: 'live', messages: EMPTY_MESSAGES, orphanResults: EMPTY_MESSAGES };
+
+function TurnSeparator() {
+  return <View style={styles.turnSeparator} />;
+}
 
 function formatToolLabel(rawName: string): { badge?: string; title: string } {
   const name = (rawName || 'tool').trim();
@@ -200,9 +210,14 @@ function groupConversationTurns(messages: ConversationMessage[]): {
 }
 
 function PulseDot({ color }: { color: string }) {
+  const reduced = useReducedMotion();
   const opacity = useRef(new Animated.Value(0.35)).current;
 
   useEffect(() => {
+    if (reduced) {
+      opacity.setValue(1);
+      return;
+    }
     const anim = Animated.loop(
       Animated.sequence([
         Animated.timing(opacity, { toValue: 1, duration: 650, useNativeDriver: true }),
@@ -211,7 +226,7 @@ function PulseDot({ color }: { color: string }) {
     );
     anim.start();
     return () => anim.stop();
-  }, [opacity]);
+  }, [opacity, reduced]);
 
   return <Animated.View style={[styles.pulseDot, { backgroundColor: color, opacity }]} />;
 }
@@ -220,7 +235,22 @@ function PulseDot({ color }: { color: string }) {
  * Thinking block with Markdown rendering and bounded live preview height
  * so long reasoning never causes a jarring full-screen collapse when done.
  */
+// Virtualized rows unmount off screen. Keep only explicit disclosures for this conversation.
+type Disclosure = { expanded: Set<string>; id: string };
+function useDisclosure(saved?: Disclosure) {
+  const [open, setOpen] = useState(() => saved?.expanded.has(saved.id) ?? false);
+  function toggle() {
+    if (saved) {
+      if (open) saved.expanded.delete(saved.id);
+      else saved.expanded.add(saved.id);
+    }
+    setOpen(!open);
+  }
+  return [open, toggle] as const;
+}
+
 function ThinkingBlock({
+  disclosure,
   text,
   theme,
   active = false,
@@ -228,8 +258,9 @@ function ThinkingBlock({
   text: string;
   theme: AppTheme;
   active?: boolean;
+  disclosure?: Disclosure;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, toggle] = useDisclosure(disclosure);
   const innerScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
 
   const showCompactLive = active && !expanded && Boolean(text.trim());
@@ -251,7 +282,7 @@ function ThinkingBlock({
         style={styles.thinkingHeader}
         onPress={() => {
           void Haptics.selectionAsync();
-          setExpanded((v) => !v);
+          toggle();
         }}
       >
         <View style={styles.stepLeadingIcon}>
@@ -301,6 +332,7 @@ function ThinkingBlock({
  * Pairs invocation and output in one card with strict horizontal ellipsis (zero overflow).
  */
 function ToolExecutionRow({
+  disclosure,
   name,
   argSummary,
   result,
@@ -310,10 +342,11 @@ function ToolExecutionRow({
   name: string;
   argSummary?: string;
   result?: ConversationMessage;
+  disclosure?: Disclosure;
   liveRunning?: boolean;
   theme: AppTheme;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, toggle] = useDisclosure(disclosure);
   const { badge, title } = formatToolLabel(name);
   const isError = Boolean(result?.isError);
   const output = result ? extractPlainText(result.content) : '';
@@ -337,7 +370,7 @@ function ToolExecutionRow({
         onPress={() => {
           if (!expandable) return;
           void Haptics.selectionAsync();
-          setOpen((v) => !v);
+          toggle();
         }}
       >
         <View style={styles.stepLeadingIcon}>
@@ -499,6 +532,7 @@ const UserTurnRow = React.memo(function UserTurnRow({
 });
 
 const AssistantTurnCard = React.memo(function AssistantTurnCard({
+  expanded, turnKey,
   messages,
   orphanResults,
   toolResults,
@@ -508,6 +542,8 @@ const AssistantTurnCard = React.memo(function AssistantTurnCard({
   streamingThinking = '',
   streamingTools = EMPTY_STREAM_TOOLS,
 }: {
+  expanded: Set<string>;
+  turnKey: string;
   messages: ConversationMessage[];
   orphanResults: ConversationMessage[];
   toolResults: Map<string, ConversationMessage>;
@@ -517,6 +553,7 @@ const AssistantTurnCard = React.memo(function AssistantTurnCard({
   streamingThinking?: string;
   streamingTools?: Array<{ id: string; name: string }>;
 }) {
+  const disclosure = (key: string) => ({ expanded, id: JSON.stringify([turnKey, key]) });
   const [copied, setCopied] = useState(false);
 
   const modelLabel = useMemo(() => {
@@ -603,7 +640,7 @@ const AssistantTurnCard = React.memo(function AssistantTurnCard({
             }
             if (block.type === 'thinking' && typeof block.thinking === 'string') {
               if (!block.thinking.trim()) return null;
-              return <ThinkingBlock key={key} text={block.thinking} theme={theme} />;
+              return <ThinkingBlock key={key} disclosure={disclosure(key)} text={block.thinking} theme={theme} />;
             }
             if (block.type === 'toolCall' || block.type === 'tool_use') {
               const callId = typeof block.id === 'string' ? block.id : '';
@@ -612,6 +649,7 @@ const AssistantTurnCard = React.memo(function AssistantTurnCard({
               return (
                 <ToolExecutionRow
                   key={key}
+                  disclosure={disclosure(key)}
                   name={String(block.name || 'tool')}
                   argSummary={summarizeToolArgs(block)}
                   result={pairedResult}
@@ -643,6 +681,7 @@ const AssistantTurnCard = React.memo(function AssistantTurnCard({
         {orphanResults.map((res, idx) => (
           <ToolExecutionRow
             key={res.id || `orphan-${idx}`}
+            disclosure={disclosure(`orphan-${res.id || idx}`)}
             name={typeof res.toolName === 'string' && res.toolName ? res.toolName : '工具结果'}
             result={res}
             theme={theme}
@@ -693,7 +732,7 @@ const AssistantTurnCard = React.memo(function AssistantTurnCard({
 
       {!isLive && copyableAnswer ? (
         <View style={styles.msgActionBar}>
-          <Pressable style={styles.msgActionBtn} onPress={() => void handleCopy()} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={copied ? '已复制回复' : '复制回复'} style={styles.msgActionBtn} onPress={() => void handleCopy()} hitSlop={8}>
             {copied ? <Check size={13} color={theme.ok} /> : <Copy size={13} color={theme.text3} />}
             <Text style={[styles.msgActionText, { color: copied ? theme.ok : theme.text3 }]}>
               {copied ? '已复制' : '复制回复'}
@@ -718,7 +757,8 @@ export function ConversationScreen({
   canContinue,
   loading,
   loadError,
-  sending,
+  submission,
+  onDismissSubmission,
   sendError,
   models,
   selectedModelRef,
@@ -738,15 +778,16 @@ export function ConversationScreen({
   onOpenWorkSheet,
 }: ConversationScreenProps) {
   const insets = useSafeAreaInsets();
-  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
-  const stickToBottomRef = useRef(true);
-  const isUserDraggingRef = useRef(false);
-  const userGestureActiveRef = useRef(false);
-  const lastContentHeightRef = useRef(0);
-  const initialScrolledConvRef = useRef('');
-  const scrollRafRef = useRef<number | null>(null);
-
+  const reduced = useReducedMotion();
+  const scrollRef = useRef<FlatList<TranscriptTurn>>(null);
+  const expanded = useMemo(() => new Set<string>(), [conversation.id]);
   const [draft, setDraft] = useState('');
+  const sending = submission?.status === 'sending';
+  const blocked = sending || Boolean(submission && draft.trim() !== submission.text);
+  // A failed request can outlive the screen if the user returns to the list.
+  useEffect(() => {
+    if (submission && !sending) setDraft(current => current || submission.text);
+  }, [submission, sending]);
   const [showScrollDown, setShowScrollDown] = useState(false);
 
   const canWrite = scopes.includes('write');
@@ -754,101 +795,28 @@ export function ConversationScreen({
   const workBadge = todoCount + diffFileCount;
   const shadow = useMemo(() => cardShadowStyle(theme), [theme]);
 
-  useEffect(() => () => {
-    if (scrollRafRef.current !== null) {
-      cancelAnimationFrame(scrollRafRef.current);
-      scrollRafRef.current = null;
-    }
-  }, []);
-
   const { turns, toolResults } = useMemo(() => groupConversationTurns(messages), [messages]);
   const showLive = running || Boolean(streamingText) || Boolean(streamingThinking) || streamingTools.length > 0;
   const lastTurnIsAssistant = turns.length > 0 && turns[turns.length - 1].kind === 'assistant';
-  const needsStandaloneLiveTurn = showLive && !lastTurnIsAssistant;
+  const needsStandaloneLiveTurn = showLive && !lastTurnIsAssistant && (messages.length > 0 || (!loading && !loadError));
 
-  // Reset scroll tracking when switching conversations
-  useEffect(() => {
-    stickToBottomRef.current = true;
-    isUserDraggingRef.current = false;
-    userGestureActiveRef.current = false;
-    lastContentHeightRef.current = 0;
-    initialScrolledConvRef.current = '';
+  // Start the window at the newest turn without estimating heights of older Markdown.
+  // The live row is only inserted when there isn't already an assistant turn to extend.
+  const newestFirst = useMemo(() => {
+    const data = [...turns].reverse();
+    if (needsStandaloneLiveTurn) data.unshift(LIVE_TURN);
+    return data;
+  }, [turns, needsStandaloneLiveTurn]);
+
+  useEffect(() => { setShowScrollDown(false); }, [conversation.id]);
+
+  function scrollToBottom() {
     setShowScrollDown(false);
-  }, [conversation.id]);
-
-  // Snap to bottom once when initial messages load for a conversation
-  useEffect(() => {
-    if (messages.length > 0 && initialScrolledConvRef.current !== conversation.id) {
-      initialScrolledConvRef.current = conversation.id;
-      stickToBottomRef.current = true;
-      requestAnimationFrame(() => {
-        scrollRef.current?.scrollToEnd({ animated: false });
-      });
-    }
-  }, [messages.length, conversation.id]);
-
-  function scrollToBottom(animated = true) {
-    stickToBottomRef.current = true;
-    userGestureActiveRef.current = false;
-    setShowScrollDown(false);
-    scrollRef.current?.scrollToEnd({ animated });
-  }
-
-  function handleContentSizeChange(_w: number, contentHeight: number) {
-    const prevHeight = lastContentHeightRef.current;
-    lastContentHeightRef.current = contentHeight;
-    // Coalesce rapid streaming layout bumps into a single per-frame scroll update
-    if (stickToBottomRef.current && !isUserDraggingRef.current && contentHeight > prevHeight) {
-      if (scrollRafRef.current === null) {
-        scrollRafRef.current = requestAnimationFrame(() => {
-          scrollRafRef.current = null;
-          if (stickToBottomRef.current && !isUserDraggingRef.current) {
-            scrollRef.current?.scrollToEnd({ animated: false });
-          }
-        });
-      }
-    }
+    scrollRef.current?.scrollToOffset({ offset: 0, animated: !reduced });
   }
 
   function handleScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
-    const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
-    const distanceFromBottom = contentSize.height - (layoutMeasurement.height + contentOffset.y);
-
-    if (userGestureActiveRef.current) {
-      if (distanceFromBottom > 48) {
-        // User scrolled or flicked upward — immediately unlock sticky bottom
-        stickToBottomRef.current = false;
-      } else if (distanceFromBottom <= 28) {
-        stickToBottomRef.current = true;
-      }
-    }
-
-    const shouldShowBtn = distanceFromBottom > 120;
-    setShowScrollDown((prev) => (prev === shouldShowBtn ? prev : shouldShowBtn));
-  }
-
-  function handleScrollEndDrag(e: NativeSyntheticEvent<NativeScrollEvent>) {
-    isUserDraggingRef.current = false;
-    const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
-    const distanceFromBottom = contentSize.height - (layoutMeasurement.height + contentOffset.y);
-    if (distanceFromBottom > 48) {
-      stickToBottomRef.current = false;
-    } else if (distanceFromBottom <= 28) {
-      stickToBottomRef.current = true;
-      setShowScrollDown(false);
-    }
-  }
-
-  function handleMomentumScrollEnd(e: NativeSyntheticEvent<NativeScrollEvent>) {
-    userGestureActiveRef.current = false;
-    const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
-    const distanceFromBottom = contentSize.height - (layoutMeasurement.height + contentOffset.y);
-    if (distanceFromBottom > 48) {
-      stickToBottomRef.current = false;
-    } else if (distanceFromBottom <= 28) {
-      stickToBottomRef.current = true;
-      setShowScrollDown(false);
-    }
+    setShowScrollDown(e.nativeEvent.contentOffset.y > 120);
   }
 
   async function submitText(raw: string) {
@@ -856,16 +824,14 @@ export function ConversationScreen({
     if (!text || !canWrite || sending || phase !== 'online') return;
     Keyboard.dismiss();
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setDraft('');
-    stickToBottomRef.current = true;
-    setShowScrollDown(false);
-    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
-    await onSend(text);
+    if (draft.trim() === text) setDraft('');
+    scrollToBottom();
+    if (!await onSend(text)) setDraft(current => current || raw);
   }
 
   const hasDraft = Boolean(draft.trim());
   const showStopAction = running && !hasDraft && canWrite && phase === 'online';
-  const sendDisabled = !hasDraft || sending || phase !== 'online';
+  const sendDisabled = !hasDraft || blocked || phase !== 'online';
 
   const statusHint = streamingTools.length > 0
     ? `正在调用 ${formatToolLabel(streamingTools[streamingTools.length - 1].name).title}…`
@@ -892,6 +858,8 @@ export function ConversationScreen({
         ]}
       >
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="返回会话列表"
           activeOpacity={0.6}
           style={[
             styles.iconBtn,
@@ -947,23 +915,23 @@ export function ConversationScreen({
       )}
 
       <View style={styles.flex}>
-        <ScrollView
+        <FlatList
+          key={conversation.id}
           ref={scrollRef}
+          data={newestFirst}
+          inverted
+          initialNumToRender={10}
+          windowSize={7}
+          keyExtractor={turn => turn === LIVE_TURN ? 'live' : turn.kind + ':' + turn.key}
+          ItemSeparatorComponent={TurnSeparator}
+          maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 28 }}
           style={styles.flex}
           contentContainerStyle={styles.thread}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          onScrollBeginDrag={() => {
-            isUserDraggingRef.current = true;
-            userGestureActiveRef.current = true;
-          }}
           onScroll={handleScroll}
-          onScrollEndDrag={handleScrollEndDrag}
-          onMomentumScrollEnd={handleMomentumScrollEnd}
-          onContentSizeChange={handleContentSizeChange}
           scrollEventThrottle={32}
-        >
-          {loading && messages.length === 0 ? (
+          ListEmptyComponent={loading && messages.length === 0 ? (
             <View style={styles.centerEmpty}>
               <ActivityIndicator size="small" color={theme.text3} />
               <Text style={[styles.emptyDesc, { color: theme.text3 }]}>正在加载会话…</Text>
@@ -984,7 +952,7 @@ export function ConversationScreen({
                 </Pressable>
               )}
             </View>
-          ) : turns.length === 0 && !showLive ? (
+          ) : (
             <View style={styles.centerEmpty}>
               <Text style={[styles.emptyTitle, { color: theme.text1 }]}>
                 {conversation.title || '新会话'}
@@ -993,53 +961,31 @@ export function ConversationScreen({
                 发送消息开始对话
               </Text>
             </View>
-          ) : (
-            <>
-              {turns.map((turn, idx) => {
-                if (turn.kind === 'user') {
-                  return (
-                    <UserTurnRow
-                      key={turn.key}
-                      content={turn.message.content}
-                      theme={theme}
-                    />
-                  );
-                }
-
-                const attachLive = showLive && idx === turns.length - 1;
-                return (
-                  <AssistantTurnCard
-                    key={turn.key}
-                    messages={turn.messages}
-                    orphanResults={turn.orphanResults}
-                    toolResults={toolResults}
-                    theme={theme}
-                    isLive={attachLive}
-                    streamingText={attachLive ? streamingText : ''}
-                    streamingThinking={attachLive ? streamingThinking : ''}
-                    streamingTools={attachLive ? streamingTools : EMPTY_STREAM_TOOLS}
-                  />
-                );
-              })}
-
-              {needsStandaloneLiveTurn && (
-                <AssistantTurnCard
-                  messages={EMPTY_MESSAGES}
-                  orphanResults={EMPTY_MESSAGES}
-                  toolResults={toolResults}
-                  theme={theme}
-                  isLive
-                  streamingText={streamingText}
-                  streamingThinking={streamingThinking}
-                  streamingTools={streamingTools}
-                />
-              )}
-            </>
           )}
-        </ScrollView>
+          renderItem={({ item: turn, index }) => {
+            if (turn.kind === 'user') return <UserTurnRow content={turn.message.content} theme={theme} />;
+            const attachLive = showLive && index === 0;
+            return (
+              <AssistantTurnCard
+                expanded={expanded}
+                turnKey={turn.key}
+                messages={turn.messages}
+                orphanResults={turn.orphanResults}
+                toolResults={toolResults}
+                theme={theme}
+                isLive={attachLive}
+                streamingText={attachLive ? streamingText : ''}
+                streamingThinking={attachLive ? streamingThinking : ''}
+                streamingTools={attachLive ? streamingTools : EMPTY_STREAM_TOOLS}
+              />
+            );
+          }}
+        />
 
         {showScrollDown && (
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="回到最新消息"
             style={[
               styles.scrollDownBtn,
               shadow,
@@ -1049,7 +995,7 @@ export function ConversationScreen({
                 borderWidth: 1,
               },
             ]}
-            onPress={() => scrollToBottom(true)}
+            onPress={scrollToBottom}
             hitSlop={8}
           >
             <View pointerEvents="none">
@@ -1069,6 +1015,27 @@ export function ConversationScreen({
           },
         ]}
       >
+        {submission ? (
+          <View style={[styles.errorBar, { backgroundColor: sending ? theme.subtle : theme.dangerSoft }]}>
+            <Text accessibilityLiveRegion="polite" style={[styles.errorText, { color: sending ? theme.text2 : theme.danger }]}>
+              {sending ? '正在发送…' : submission.error}
+            </Text>
+            <Text selectable numberOfLines={2} style={[styles.errorText, { color: theme.text1 }]}>{submission.text}</Text>
+            {!sending && (
+              <View style={styles.submissionActions}>
+                <Pressable accessibilityRole="button" hitSlop={6} onPress={onDismissSubmission}>
+                  <Text style={{ color: theme.text2 }}>{draft && draft.trim() !== submission.text ? '放弃原消息' : '关闭提示'}</Text>
+                </Pressable>
+                {canWrite && (
+                  <Pressable accessibilityRole="button" hitSlop={6} disabled={phase !== 'online'}
+                    onPress={() => void submitText(submission.text)}>
+                    <Text style={{ color: phase === 'online' ? theme.accent : theme.text3 }}>重试发送</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
+          </View>
+        ) : null}
         {sendError ? (
           <View style={[styles.errorBar, { backgroundColor: theme.dangerSoft }]}>
             <Text style={[styles.errorText, { color: theme.danger }]}>{sendError}</Text>
@@ -1166,6 +1133,7 @@ export function ConversationScreen({
 
             <View style={styles.inputRow}>
               <TextInput
+                accessibilityLabel="消息内容"
                 style={[styles.input, { color: theme.text1 }]}
                 placeholder={running ? '输入追问并加入队列…' : '给本机 Weave 发消息…'}
                 placeholderTextColor={theme.text3}
@@ -1179,6 +1147,8 @@ export function ConversationScreen({
 
               {showStopAction ? (
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="中断生成"
                   style={({ pressed }) => [
                     styles.circleBtn,
                     {
@@ -1200,6 +1170,9 @@ export function ConversationScreen({
                 </Pressable>
               ) : (
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={running ? '发送追问并加入队列' : '发送消息'}
+                  accessibilityState={{ disabled: sendDisabled, busy: sending }}
                   style={({ pressed }) => [
                     styles.circleBtn,
                     {
@@ -1271,7 +1244,9 @@ const styles = StyleSheet.create({
   bannerLeft: { flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 },
   bannerText: { fontSize: 13 },
   bannerCta: { fontSize: 13, fontWeight: '700' },
-  thread: { paddingHorizontal: 18, paddingTop: 18, paddingBottom: 28, gap: 22 },
+  // Inverted list: end is the visual top, including for short conversations.
+  thread: { flexGrow: 1, justifyContent: 'flex-end', paddingHorizontal: 18, paddingTop: 28, paddingBottom: 18 },
+  turnSeparator: { height: 22 },
   centerEmpty: { alignItems: 'center', paddingVertical: 84, paddingHorizontal: 24, gap: 8 },
   emptyTitle: { fontSize: 16.5, fontWeight: '600', textAlign: 'center' },
   emptyDesc: { fontSize: 13.5, textAlign: 'center', lineHeight: 20 },
@@ -1406,6 +1381,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dock: { paddingHorizontal: 12, paddingTop: 8, borderTopWidth: 1, gap: 8 },
+  submissionActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 20, paddingVertical: 8 },
   errorBar: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
   errorText: { fontSize: 13 },
   continueBar: {

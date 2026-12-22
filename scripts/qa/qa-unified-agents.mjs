@@ -39,7 +39,7 @@ try {
   await page.locator('.launch-screen').waitFor({ state: 'hidden' });
   await configureTestModel(page, workspace, 'http://127.0.0.1:' + server.address().port + '/v1');
   const menu = async name => {
-    await page.getByRole('button', { name: '切换空间', exact: true }).click();
+    await page.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
     await page.locator('.studio-sidebar-space-menu').getByRole('menuitemradio', { name, exact: true }).click();
   };
   await menu('系统设置');

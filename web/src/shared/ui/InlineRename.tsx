@@ -23,7 +23,7 @@ export function InlineRename({ label, value, maxLength, busy, error, onChange, o
     if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
     if (e.key === 'Enter' && e.target === input.current) { e.preventDefault(); submit(); }
   }}>
-    <input ref={input} type="text" aria-label={label} autoFocus maxLength={maxLength}
+    <input ref={input} type="text" name="inline-rename" autoComplete="off" aria-label={label} autoFocus maxLength={maxLength}
       readOnly={busy} value={value} onChange={e => onChange(e.target.value)}
       aria-invalid={!!error} aria-describedby={error ? id : undefined} />
     <button type="button" className="icon-button" disabled={busy || !value.trim()} onClick={submit}

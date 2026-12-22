@@ -1,4 +1,4 @@
-/** Measure real routes using one shared inspector. Emulate viewport and native fullscreen chrome separately. */
+/** Check route widths, the skill source inspector and the separate inbox dialog. Emulate viewport and native fullscreen chrome separately. */
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -11,7 +11,9 @@ const output = fileURLToPath(new URL('../../.qa/content-widths/', import.meta.ur
 await mkdir(output, { recursive: true });
 const profile = await mkdtemp(path.join(output, 'profile-'));
 const workspace = path.join(profile, 'demo');
+const widths = [760, 960, 1024, 1440, 1920, 2560];
 const rows = [], routes = [], errors = [];
+let inboxChecks = 0;
 let app, page;
 try {
   await mkdir(workspace);
@@ -21,6 +23,12 @@ try {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.evaluate(() => Object.assign(document.documentElement.dataset, { theme: 'dark', reducedMotion: 'true' }));
   await app.evaluate(({ ipcMain }) => {
+    // No saved sources, prior runs or external services are required.
+    ipcMain.removeHandler('pi:skill-hub');
+    ipcMain.handle('pi:skill-hub', () => ({
+      sources: [{ id: 'qa', type: 'directory', name: '本地示例', location: 'demo', enabled: false, itemCount: 0 }],
+      catalogs: [], errors: [],
+    }));
     const now = Date.now();
     const record = { id: 'qa-draft', title: '整理评审要点', createdAt: now - 60000, updatedAt: now, modelRef: 'demo/model', thinkingLevel: 'off' };
     ipcMain.removeHandler('pi:temporary-model');
@@ -41,7 +49,6 @@ try {
     await document.fonts.ready;
     for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
   });
-  const click = selector => page.locator(selector).first().evaluate(el => el.click());
   async function viewport(width, closed, fullscreen) {
     await session.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
     await page.evaluate(({ closed, fullscreen }) => {
@@ -51,13 +58,39 @@ try {
     }, { closed, fullscreen });
     await settle();
   }
-  const frame = page.locator('.studio-panel-frame');
+  // The workbench keeps a hidden frame mounted even when no drawer is open.
+  const frame = page.locator('.rw-frame[data-mode]');
+  const mode = async expected => {
+    await page.locator(`.rw-frame[data-mode="${expected}"]`).waitFor();
+    await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
+    await settle();
+  };
+  async function inbox() {
+    const stage = page.locator('.spatial-stage');
+    const width = await stage.evaluate(el => el.clientWidth);
+    await page.locator('.spatial-inbox-btn').click();
+    const dialog = page.getByRole('dialog', { name: '收件箱', exact: true });
+    await dialog.waitFor();
+    await settle();
+    assert.equal(await frame.count(), 0);
+    assert.equal(await stage.evaluate(el => el.clientWidth), width);
+    assert.ok(await dialog.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return el.matches(':modal') && box.left >= -1 && box.right <= innerWidth + 1 &&
+        box.top >= -1 && box.bottom <= innerHeight + 1 && el.scrollWidth <= el.clientWidth + 1;
+    }), 'inbox must fit the viewport');
+    await dialog.getByRole('button', { name: '关闭收件箱' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    inboxChecks++;
+  }
   async function measure(name, selector, width, closed, fullscreen, state) {
     await settle();
     const metrics = await page.evaluate(selector => {
       const source = document.querySelector(selector);
       const stage = document.querySelector('.spatial-stage');
-      const panel = document.querySelector('.pi-side-drawer');
+      const frame = document.querySelector('.rw-frame[data-mode]');
+      const panel = frame?.querySelector('.rw-shell');
+      const form = frame?.querySelector('.skill-source-panel > fieldset');
       const body = document.querySelector('.spatial-workspace');
       const edges = (owner, node) => {
         const rect = node.getBoundingClientRect(), area = owner.getBoundingClientRect();
@@ -69,9 +102,9 @@ try {
       return {
         stage: stage.clientWidth, pane: body.clientWidth, source: edges(body, source),
         text: source.matches('.composer-wrap') ? edges(body, document.querySelector('.temporary-scroll .chat-column')) : null,
-        mode: panel?.parentElement.dataset.mode || 'closed', detail: panel?.clientWidth,
-        data: panel && edges(panel, panel.querySelector('.needs-you-body')),
-        overflow: [source, body, stage, panel, ...document.querySelectorAll('.settings-content, .plg-workspace, .temporary-chat, .needs-you-body')]
+        mode: frame?.dataset.mode || 'closed', detail: panel?.clientWidth,
+        data: panel && frame.dataset.mode !== 'source' ? edges(panel, form) : null,
+        overflow: [source, body, stage, panel, ...document.querySelectorAll('.settings-content, .plg-workspace, .temporary-chat, .skill-source-panel > fieldset')]
           .filter(el => el && el.scrollWidth > el.clientWidth + 1).map(el => el.className),
       };
     }, selector);
@@ -87,7 +120,7 @@ try {
   ]) {
     await viewport(1396, false, false);
     if (name === 'chat') {
-      await click('.temp-history-row');
+      await page.locator('.temp-history-row').filter({ hasText: '整理评审要点' }).click();
       await page.locator('.temporary-messages').waitFor();
     } else {
       await page.getByRole('button', { name: /^切换空间/ }).click();
@@ -97,95 +130,129 @@ try {
     await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
     if (name === 'empty' || name === 'chat') {
       await page.locator('.temporary-composer').getByText('示例模型', { exact: true }).waitFor();
-      if (name === 'empty') await page.locator('.temporary-empty-hero img').evaluate(img => img.decode());
+      await page.getByRole('textbox', { name: '临时聊天消息' }).waitFor();
+      if (name === 'empty') await page.getByRole('heading', { name: '想聊点什么？' }).waitFor();
       for (const theme of ['light', 'dark']) {
         await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
         await settle();
         await page.screenshot({ path: path.join(output, name + '-' + theme + '.png'), scale: 'css' });
       }
     }
-    for (const width of [760, 960, 1024, 1440, 1920, 2560]) for (const closed of [false, true]) {
+    for (const width of widths) for (const closed of [false, true]) {
       await viewport(width, closed, false);
-      const check = async state => {
-        for (const fullscreen of [false, true]) {
-          await page.evaluate(value => { document.documentElement.dataset.windowFullscreen = String(value); }, fullscreen);
-          await measure(name, selector, width, closed, fullscreen, state);
-        }
-      };
-      await check('closed');
-      await click('.spatial-inbox-btn');
-      await frame.waitFor();
-      await settle();
-      const { compact } = panelDimensions(rows.at(-1).stage, null);
-      assert.equal(await frame.getAttribute('data-mode'), compact ? 'detail' : 'split');
-      if (!compact) {
-        await check('split');
-        await click('.studio-panel-actions [aria-label="放大面板"]');
+      for (const fullscreen of [false, true]) {
+        await page.evaluate(value => { document.documentElement.dataset.windowFullscreen = String(value); }, fullscreen);
+        await measure(name, selector, width, closed, fullscreen, 'closed');
+        if (width === 760 || width === 1440) await inbox();
       }
-      await check('detail');
-      await click('.studio-panel-tab.is-source');
-      await check('source');
-      await click('.studio-panel-actions > button:last-child');
-      await frame.waitFor({ state: 'detached' });
     }
-    console.log(name, rows.length);
     if (name === 'chat' || name === 'empty') continue;
 
-    // Check each subpage in a large workspace and at the minimum usable source width.
+    // Every route is measured independently. Opening a drawer belongs to its owning route.
     const settings = name === 'settings';
     const nav = page.locator(settings ? '[data-settings-page]' : '.spatial-subnav button');
     const shell = settings ? selector : '.spatial-cap-stage :is(.plg-workspace-shell,.ps-workspace-shell,.ps-stage,.rh-workspace-shell,.stage-content)';
     await viewport(1920, false, false);
     const chrome = await page.evaluate(() => innerWidth - document.querySelector('.spatial-stage').clientWidth);
-    for (const entry of await nav.all()) {
+    const entries = await nav.all();
+    assert.ok(entries.length, name + ' navigation is empty');
+    for (const entry of entries) {
       const route = await entry.evaluate(el => el.dataset.settingsPage || el.textContent.trim());
       await entry.evaluate(el => el.click());
       await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
       await page.locator(shell).first().waitFor();
-      if (settings) await page.locator('.settings-content h1').first().waitFor();
-      for (const split of [false, true]) {
-        if (split) {
-          await viewport(chrome + MIN_SPLIT_WIDTH, false, false);
-          await click('.spatial-inbox-btn');
-          const separator = page.getByRole('separator', { name: '调整详情宽度' });
-          await separator.press('ArrowLeft');
-          await separator.press('ArrowLeft');
-        }
-        await settle();
-        if (!settings) {
-          const header = page.locator(shell).first().locator(':scope > .capability-header');
-          const heading = header.locator('h1');
-          assert.equal((await heading.textContent()).replaceAll(' ', ''), route.replaceAll(' ', ''), route);
-          assert.equal(await heading.evaluate(el => el.clientWidth <= 1), split, route);
-          const aligned = await header.evaluate(el => {
-            const shell = el.parentElement;
-            const box = el.getBoundingClientRect();
-            const style = getComputedStyle(shell);
-            const bounds = shell.getBoundingClientRect();
-            return (Math.abs(box.left - bounds.left - parseFloat(style.paddingLeft)) < 1 &&
-              Math.abs(bounds.right - box.right - parseFloat(style.paddingRight)) < 1 &&
-              Math.abs(box.top - bounds.top - parseFloat(style.getPropertyValue('--cap-top'))) < 1);
+      if (settings) {
+        assert.equal(await entry.getAttribute('aria-current'), 'page', route);
+        await page.locator('.settings-page-frame h1:visible').first().waitFor();
+      }
+      for (const available of [1920 - chrome, MIN_SPLIT_WIDTH, MIN_SPLIT_WIDTH - 1, 390]) {
+        for (const fullscreen of [false, true]) {
+          // The open rail itself shrinks below 38vw. Collapse it for the minimum source width.
+          const narrow = available === 390;
+          await viewport(narrow ? available : chrome + available, narrow, fullscreen);
+          if (!settings) {
+            const header = page.locator(shell).first().locator(':scope > .capability-header');
+            const heading = header.locator('h1');
+            assert.equal((await heading.textContent()).replaceAll(' ', ''), route.replaceAll(' ', ''), route);
+            assert.ok(await heading.isVisible(), route);
+            const aligned = await header.evaluate(el => {
+              const shell = el.parentElement;
+              const box = el.getBoundingClientRect();
+              const style = getComputedStyle(shell);
+              const bounds = shell.getBoundingClientRect();
+              return (Math.abs(box.left - bounds.left - parseFloat(style.paddingLeft)) < 1 &&
+                Math.abs(bounds.right - box.right - parseFloat(style.paddingRight)) < 1 &&
+                Math.abs(box.top - bounds.top - parseFloat(style.getPropertyValue('--cap-top'))) < 1);
+            });
+            assert.ok(aligned, route + ' header alignment');
+            if (process.env.CAPTURE_HEADERS) await page.screenshot({ path: path.join(output, route + '-' + available + '-' + fullscreen + '.png') });
+          }
+          const stats = await page.locator(shell).first().evaluate(el => {
+            const pane = document.querySelector('.spatial-workspace');
+            const left = el.getBoundingClientRect().left - pane.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft);
+            const right = pane.getBoundingClientRect().right - el.getBoundingClientRect().right + parseFloat(getComputedStyle(el).paddingRight);
+            const overflow = [el, el.closest('main'), ...el.querySelectorAll('header, .settings-preference-card, .settings-card, .plg-workspace-body, .ps-workspace-body, .rh-workspace-body')]
+              .filter(node => node && node.scrollWidth > node.clientWidth + 1).map(node => [node.className, node.scrollWidth - node.clientWidth]);
+            return { left, right, width: pane.clientWidth, canvas: !!el.querySelector('.pcal-board'), overflow };
           });
-          assert.ok(aligned, route + ' header alignment');
-          if (process.env.CAPTURE_HEADERS) await page.screenshot({ path: path.join(output, route + (split ? '-split' : '') + '.png') });
-        }
-        const stats = await page.locator(shell).first().evaluate(el => {
-          const pane = document.querySelector('.spatial-workspace');
-          const left = el.getBoundingClientRect().left - pane.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft);
-          const right = pane.getBoundingClientRect().right - el.getBoundingClientRect().right + parseFloat(getComputedStyle(el).paddingRight);
-          const overflow = [el, el.closest('main'), ...el.querySelectorAll('header, .settings-preference-card, .settings-card, .plg-workspace-body, .ps-workspace-body, .rh-workspace-body')]
-            .filter(node => node && node.scrollWidth > node.clientWidth + 1).map(node => [node.className, node.scrollWidth - node.clientWidth]);
-          return { left, right, width: pane.clientWidth, canvas: !!el.querySelector('.pcal-board'), overflow };
-        });
-        routes.push({ route, split, settings, ...stats });
-        if (stats.overflow.length) console.log(route, stats);
-        if (split) {
-          await page.getByRole('separator', { name: '调整详情宽度' }).press('Enter');
-          await click('.studio-panel-actions > button:last-child');
-          await frame.waitFor({ state: 'detached' });
-          await viewport(1920, false, false);
+          routes.push({ route, available, fullscreen, settings, ...stats });
         }
       }
+      await viewport(1920, false, false);
+    }
+    console.log(name, entries.length, 'subpages measured');
+    if (settings) continue;
+    await page.locator('.spatial-subnav').getByRole('button', { name: '技能管理' }).click();
+    const manage = page.getByRole('button', { name: '管理源', exact: true });
+    await manage.waitFor();
+    for (const closed of [false, true]) for (const fullscreen of [false, true]) {
+      await viewport(1440, closed, fullscreen);
+      const inset = await page.evaluate(() => innerWidth - document.querySelector('.spatial-stage').clientWidth);
+      await manage.click();
+      await frame.locator('.skill-source-panel').waitFor();
+      // Resize a single open inspector across the breakpoint in both directions.
+      for (const available of [MIN_SPLIT_WIDTH, MIN_SPLIT_WIDTH - 1, MIN_SPLIT_WIDTH]) {
+        await viewport(inset + available, closed, fullscreen);
+        const expected = available === MIN_SPLIT_WIDTH ? 'split' : 'detail';
+        await mode(expected);
+        assert.equal(await page.locator('.spatial-stage').evaluate(el => el.clientWidth), available);
+        await measure('skills', selector, inset + available, closed, fullscreen, expected);
+      }
+      const grip = frame.getByRole('separator', { name: '调整右侧面板宽度' });
+      await grip.press('ArrowLeft');
+      await grip.press('ArrowLeft');
+      await settle();
+      assert.equal(await page.locator('.spatial-workspace').evaluate(el => el.clientWidth), 390);
+      await grip.press('Enter');
+      await settle();
+      assert.equal(await page.locator('.spatial-workspace').evaluate(el => el.clientWidth), MIN_SPLIT_WIDTH - panelDimensions(MIN_SPLIT_WIDTH, null).panelWidth);
+      for (const width of widths) {
+        await viewport(width, closed, fullscreen);
+        const stage = await page.locator('.spatial-stage').evaluate(el => el.clientWidth);
+        const { compact } = panelDimensions(stage, null);
+        await mode(compact ? 'detail' : 'split');
+        if (!compact) {
+          await measure('skills', selector, width, closed, fullscreen, 'split');
+          await frame.getByRole('button', { name: '铺满主区' }).click();
+          await mode('detail');
+        }
+        await measure('skills', selector, width, closed, fullscreen, 'detail');
+        await frame.locator('.studio-panel-tab.is-source').click();
+        await mode('source');
+        await measure('skills', selector, width, closed, fullscreen, 'source');
+        if (!compact) {
+          await frame.getByRole('button', { name: '退出全屏视图' }).click();
+          await mode('split');
+          await measure('skills', selector, width, closed, fullscreen, 'split');
+        } else {
+          await frame.getByRole('button', { name: '关闭详情' }).click();
+          await frame.waitFor({ state: 'detached' });
+          await manage.click();
+          await mode('detail');
+        }
+      }
+      await frame.getByRole('button', { name: '关闭详情' }).click();
+      await frame.waitFor({ state: 'detached' });
     }
   }
   await writeFile(path.join(output, 'measurements.json'), JSON.stringify(rows, null, 2));
@@ -193,7 +260,7 @@ try {
   const issues = [];
   for (const r of routes) {
     const gap = columnInset(r.width, r.settings ? 'form' : 'list');
-    if (r.split) assert.equal(r.width, 390, r.route);
+    assert.equal(r.width, r.available, r.route);
     if (r.overflow.length || Math.abs(r.left - gap) > 1 || Math.abs(r.right - gap) > 1) issues.push(r);
   }
   console.log(routes.length + ' subpage widths');
@@ -205,12 +272,13 @@ try {
       return edges.every((n, i) => Math.abs(n - (i === 2 ? size - 2 * gap : gap)) < 1);
     };
     if (r.mode !== r.state || r.overflow.length || r.pane !== r.stage - (split ? panelWidth : 0) ||
-        !aligned(r.source, r.pane, r.name === 'capabilities' ? 'list' : 'reading') ||
+        !aligned(r.source, r.pane, ['capabilities', 'skills'].includes(r.name) ? 'list' : 'reading') ||
         (r.text && !aligned(r.text, r.pane, 'reading')) ||
-        (r.data && (r.detail !== (split ? panelWidth - 1 : r.stage) || !aligned(r.data, r.detail, 'list')))) issues.push(r);
+        (r.data && (r.detail !== (split ? panelWidth - 1 : r.stage) || !aligned(r.data, r.detail, 'form')))) issues.push(r);
   }
   assert.equal(issues.length, 0, JSON.stringify(issues.slice(0, 3)));
   assert.deepEqual(errors, []);
+  console.log(inboxChecks + ' independent inbox dialogs checked');
   console.log(rows.length + ' source/detail layouts aligned');
 } catch (error) {
   await page?.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});

@@ -7,7 +7,7 @@
   color: var(--text);
   --answer-bg: var(--board-surface, var(--surface));
   --answer-accent: var(--spatial-accent, var(--accent));
-  --answer-line: color-mix(in srgb, var(--answer-accent) 34%, var(--board-border, var(--border)));
+  --answer-line: var(--mix-answer-accent-34-board-border);
 }
 .studio-openui[aria-busy=true] { min-height: 96px; }
 .studio-openui :is(.openui-card, .openui-stack) {

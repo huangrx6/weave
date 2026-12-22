@@ -1,3 +1,4 @@
+import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { TabIndicator } from '../../shared/ui/TabIndicator';
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, RefreshCw, Search, SquareCheck, Trash2, X } from 'lucide-react';
@@ -96,6 +97,18 @@ export function TeamThreadTodoDrawer({
     setTab(next);
   }
 
+  async function handleDeleteHistory(plan: TodoHistoryPlan) {
+    if (!canDeleteHistory || deleting) return;
+    const accepted = await confirmation.confirm({
+      title: '删除这条历史任务？',
+      description: `将删除「${plan.title || '任务清单 #' + plan.planId}」的任务记录，不影响对话消息。删除后无法恢复。`,
+      kind: 'delete',
+      tone: 'danger',
+      confirmLabel: '删除记录',
+    });
+    if (accepted) await deleteHistoryPlan(plan.planId);
+  }
+
   async function handleClearAllHistory() {
     if (!canDeleteHistory || deleting || history.length === 0) return;
     const accepted = await confirmation.confirm({
@@ -118,7 +131,7 @@ export function TeamThreadTodoDrawer({
     >
       <div className="t2-todo-shell" id="thread-todo-drawer">
         <div className="t2-todo-bar">
-          <div className="t2-todo-tabs panel-tabs" role="tablist" aria-label="任务清单视图">
+          <ChoiceGroup className="t2-todo-tabs panel-tabs" role="tablist" aria-label="任务清单视图">
             <button
               type="button"
               role="tab"
@@ -144,7 +157,7 @@ export function TeamThreadTodoDrawer({
               )}
             </button>
             <TabIndicator />
-          </div>
+          </ChoiceGroup>
           <button
             type="button"
             className="t2-icon-btn"
@@ -345,7 +358,7 @@ export function TeamThreadTodoDrawer({
                                   onClick={(e) => {
                                     e.preventDefault();
                                     e.stopPropagation();
-                                    void deleteHistoryPlan(plan.planId);
+                                    void handleDeleteHistory(plan);
                                   }}
                                 >
                                   <Trash2 size={12} aria-hidden="true" />

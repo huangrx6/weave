@@ -23,7 +23,7 @@ async function count(method) { return page.evaluate((method) => window.__setting
 async function hold(method, key = true) { await page.evaluate(({ method, key }) => window.__settingsCompletionQa.hold(method, key), { method, key }); }
 async function pending(method) { await page.waitForFunction((method) => window.__settingsCompletionQa.pending(method) > 0, method); }
 async function calls(method, expected) { await page.waitForFunction(({ method, expected }) => window.__settingsCompletionQa.calls.filter((call) => call.method === method).length >= expected, { method, expected }); await settle(); }
-async function select(label, option, scope = content()) { await scope.getByRole('button', { name: label, exact: true }).click(); await page.getByRole('option').filter({ has: page.locator('.pi-select-option-label', { hasText: new RegExp(`^${option}$`) }) }).click(); await settle(); }
+async function select(label, option, scope = content()) { await scope.getByRole('button', { name: label + '，' }).click(); await page.getByRole('option').filter({ has: page.locator('.pi-select-option-label', { hasText: new RegExp(`^${option}$`) }) }).click(); await settle(); }
 async function showSubagentAdvanced() {
   await subagentAdvanced().waitFor();
   if (!await subagentAdvanced().evaluate(details => details.open)) await subagentAdvanced().locator('summary').click();

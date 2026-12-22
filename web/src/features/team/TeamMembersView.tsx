@@ -1,3 +1,4 @@
+import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { PageLoading } from '../../shared/ui/PageLoading';
 import { FeatureEmptyState } from '../../shared/ui/StudioArtwork';
 import { LiveIndicatorGlyph } from '../../shared/ui/LiveIndicatorGlyph';
@@ -228,7 +229,7 @@ export function BotEditorDialog({
         <h3>执行引擎</h3>
         <span>切换引擎后，下方模型与权限能力会自动适配</span>
       </div>
-      <div className="tm-engine-picker-grid" role="radiogroup" aria-label="选择执行引擎">
+      <ChoiceGroup className="tm-engine-picker-grid" role="radiogroup" aria-label="选择执行引擎">
         {engines.map((engine) => {
           const meta = ENGINE_META[engine.id];
           const selected = engineId === engine.id;
@@ -289,7 +290,7 @@ export function BotEditorDialog({
             </button>
           );
         })}
-      </div>
+      </ChoiceGroup>
       {selectedEngine && (
         <div className="tm-engine-banner">
           {isCustomEngine ? (
@@ -419,7 +420,7 @@ export function BotEditorDialog({
       ) : (
         <>
           <div className="tm-engine-banner">
-            <div className="tm-segmented" role="radiogroup" aria-label="能力托管模式">
+            <ChoiceGroup className="tm-segmented" role="radiogroup" aria-label="能力托管模式">
               <button
                 type="button"
                 role="radio"
@@ -438,7 +439,7 @@ export function BotEditorDialog({
               >
                 启用 Weave 扩展能力
               </button>
-            </div>
+            </ChoiceGroup>
             <span>
               {capabilityMode === 'cli_native'
                 ? '沿用该命令行工具自带的技能、MCP 与登录状态'

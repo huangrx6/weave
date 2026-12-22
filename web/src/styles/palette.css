@@ -1473,3 +1473,365 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
   --board-table-blue: color-mix(in srgb, var(--wb-blue) 11%, var(--wb-paper));
   --board-grid-dot: color-mix(in srgb, var(--wb-dot) 54%, transparent);
 }
+
+/* 共用混色按前景、占比和底色命名。省略底色时表示与透明色混合。 */
+:where(.canvas-appearance-light, .canvas-appearance-dark, .theme-sample-stage),
+:root {
+  --mix-accent-42: color-mix(in srgb, var(--accent) 42%, transparent);
+  --mix-accent-82: color-mix(in srgb, var(--accent) 82%, transparent);
+  --mix-add-78-text-2: color-mix(in srgb, var(--add) 78%, var(--text-2));
+  --mix-current-10: color-mix(in srgb, currentColor 10%, transparent);
+  --mix-current-14: color-mix(in srgb, currentColor 14%, transparent);
+  --mix-current-18: color-mix(in srgb, currentColor 18%, transparent);
+  --mix-current-24: color-mix(in srgb, currentColor 24%, transparent);
+  --mix-current-32: color-mix(in srgb, currentColor 32%, transparent);
+  --mix-current-36: color-mix(in srgb, currentColor 36%, transparent);
+  --mix-current-40: color-mix(in srgb, currentColor 40%, transparent);
+  --mix-current-42: color-mix(in srgb, currentColor 42%, transparent);
+  --mix-current-62: color-mix(in srgb, currentColor 62%, transparent);
+  --mix-current-65: color-mix(in srgb, currentColor 65%, transparent);
+  --mix-current-68: color-mix(in srgb, currentColor 68%, transparent);
+  --mix-del-78-text-2: color-mix(in srgb, var(--del) 78%, var(--text-2));
+  --mix-error-18: color-mix(in srgb, var(--error) 18%, transparent);
+  --mix-error-28: color-mix(in srgb, var(--error) 28%, transparent);
+  --mix-error-30: color-mix(in srgb, var(--error) 30%, transparent);
+  --mix-error-soft-86-error: color-mix(in srgb, var(--error-soft) 86%, var(--error));
+  --mix-scrim-26: color-mix(in srgb, var(--scrim) 26%, transparent);
+  --mix-scrim-60: color-mix(in srgb, var(--scrim) 60%, transparent);
+  --mix-studio-surface-93: color-mix(in srgb, var(--studio-surface) 93%, transparent);
+  --mix-success-26: color-mix(in srgb, var(--success) 26%, transparent);
+  --mix-success-82-text-2: color-mix(in srgb, var(--success) 82%, var(--text-2));
+  --mix-surface-subtle-58: color-mix(in srgb, var(--surface-subtle) 58%, transparent);
+  --mix-surface-subtle-65: color-mix(in srgb, var(--surface-subtle) 65%, transparent);
+  --mix-warning-14: color-mix(in srgb, var(--warning) 14%, transparent);
+  --mix-warning-18: color-mix(in srgb, var(--warning) 18%, transparent);
+  --mix-warning-28: color-mix(in srgb, var(--warning) 28%, transparent);
+  --mix-warning-30: color-mix(in srgb, var(--warning) 30%, transparent);
+}
+
+/* 壁纸越透，分组标题的局部衬底越实。默认透明度下无需额外衬底。 */
+.has-custom-background {
+  --sidebar-group-wash: color-mix(in srgb, var(--studio-chrome) clamp(0%, (0.76 - var(--background-surface-opacity)) * 400%, 76%), transparent);
+}
+
+.terminal-settings-preview {
+  --terminal-preview-detail: contrast-color(var(--terminal-bg, var(--studio-chrome)));
+}
+
+/* 局部令牌在使用点解析，以保留画板、终端、壁纸及设置页覆盖的颜色。 */
+.live-glyph {
+  --mix-live-76-text: color-mix(in srgb, var(--live) 76%, var(--text));
+}
+.live-glyph--beam i {
+  --mix-current-65-text: color-mix(in srgb, currentColor 65%, var(--text));
+}
+.page-mask {
+  --mix-veil-69: color-mix(in srgb, var(--veil) 69%, transparent);
+}
+.studio-artwork {
+  --mix-accent-70-text: color-mix(in srgb, var(--accent) 70%, var(--text));
+  --mix-art-ink-18-studio-line: color-mix(in srgb, var(--art-ink) 18%, var(--studio-line));
+}
+.studio-artwork .studio-artwork-paper {
+  --mix-art-ink-9-art-paper: color-mix(in srgb, var(--art-ink) 9%, var(--art-paper));
+}
+.studio-artwork .studio-artwork-paper rect + rect {
+  --mix-art-ink-8: color-mix(in srgb, var(--art-ink) 8%, transparent);
+}
+.t2-thread-page .board-viewport {
+  --mix-sketch-dot-color-70: color-mix(in srgb, var(--sketch-dot-color) 70%, transparent);
+}
+textarea:is(:hover, :focus)::-webkit-resizer {
+  --mix-muted-45: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+.settings-row-link:not(:disabled):is(:hover, :focus-visible) {
+  --mix-accent-55-text: color-mix(in srgb, var(--accent) 55%, var(--text));
+}
+.general-palette-swatch,
+.general-thinking-swatch {
+  --mix-text-18: color-mix(in srgb, var(--text) 18%, transparent);
+}
+.general-live-indicator-swatch {
+  --mix-live-78-text: color-mix(in srgb, var(--live) 78%, var(--text));
+}
+.general-thinking-style-card.is-selected .general-live-indicator-swatch {
+  --mix-accent-42-divider: color-mix(in srgb, var(--accent) 42%, var(--divider));
+}
+.browser-viewport-pill {
+  --mix-accent-40-border: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+.browser-agent-banner {
+  --mix-warning-18-bg: color-mix(in srgb, var(--warning) 18%, var(--bg));
+}
+.browser-external-banner {
+  --mix-accent-14-bg: color-mix(in srgb, var(--accent) 14%, var(--bg));
+}
+.browser-stage.is-agent-active::after {
+  --mix-accent-68: color-mix(in srgb, var(--accent) 68%, transparent);
+  --mix-accent-24: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.browser-chrome-permission-notice {
+  --mix-warning-35-border: color-mix(in srgb, var(--warning) 35%, var(--border));
+}
+.attachment-strip .attachment-icon {
+  --mix-attachment-ink-70-text: color-mix(in srgb, var(--attachment-ink) 70%, var(--text));
+}
+:root[data-theme="light"] .attachment-strip .attachment-icon {
+  --mix-attachment-light-ink-72-text: color-mix(in srgb, var(--attachment-light-ink) 72%, var(--text));
+}
+.narrative-step-body.is-thought-surface::before {
+  --mix-accent-46-divider: color-mix(in srgb, var(--accent) 46%, var(--divider));
+}
+.narrative-live-status {
+  --mix-live-76-text: color-mix(in srgb, var(--live) 76%, var(--text));
+}
+.narrative-live-label {
+  --mix-live-tone-82-muted: color-mix(in srgb, var(--live-tone) 82%, var(--muted));
+  --mix-live-tone-88-text: color-mix(in srgb, var(--live-tone) 88%, var(--text));
+}
+.narrative-live-sep,
+.narrative-live-duration {
+  --mix-live-tone-54-muted: color-mix(in srgb, var(--live-tone) 54%, var(--muted));
+}
+.turn-todo-card.is-live {
+  --mix-border-82-accent: color-mix(in srgb, var(--border) 82%, var(--accent));
+}
+.turn-todo-card.is-all-done .turn-todo-rail-fill {
+  --mix-success-80-accent: color-mix(in srgb, var(--success) 80%, var(--accent));
+}
+.turn-todo-item.is-active {
+  --mix-accent-soft-45: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+}
+.git-diff-preview figcaption {
+  --mix-surface-55-surface-canvas: color-mix(in srgb, var(--surface) 55%, var(--surface-canvas));
+}
+.mcp-detail-dialog .mcp-detail-section > summary:is(:hover, :focus-visible) {
+  --mix-accent-55-text: color-mix(in srgb, var(--accent) 55%, var(--text));
+}
+.model-picker-banner.is-pending {
+  --mix-accent-soft-55: color-mix(in srgb, var(--accent-soft) 55%, transparent);
+}
+.model-picker-right {
+  --mix-surface-soft-45: color-mix(in srgb, var(--surface-soft) 45%, transparent);
+}
+.shortcut-settings .shortcut-keys kbd {
+  --mix-text-4: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.shortcut-key.is-custom:hover kbd {
+  --mix-accent-14-settings-card-bg: color-mix(in srgb, var(--accent) 14%, var(--settings-card-bg));
+}
+.board-reading .answer-panel h4 > svg.lucide {
+  --mix-ink-10: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.answer-panels[data-layout=compare] > :last-child {
+  --mix-success-32-divider: color-mix(in srgb, var(--success) 32%, var(--divider));
+}
+.answer-panel[data-focused] {
+  --mix-ink-42-divider: color-mix(in srgb, var(--ink) 42%, var(--divider));
+}
+.board-reading .answer-panel .answer-focus:is(:hover, :focus-visible, [aria-pressed=true]) {
+  --mix-ink-10: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.answer-path button:not(:last-child)::after {
+  --mix-path-ink-40-divider: color-mix(in srgb, var(--path-ink) 40%, var(--divider));
+}
+.board-canvas-v2 [data-scene-element]:is([aria-pressed="true"], :focus-visible) .bcv-zone {
+  --mix-bcv-accent-13-scene-paper: color-mix(in srgb, var(--bcv-accent) 13%, var(--scene-paper));
+}
+.board-canvas-v2 [data-scene-element]:is([aria-pressed="true"], :focus-visible) .bcv-shape:not([data-fill]) {
+  --mix-bcv-accent-12-bcv-card: color-mix(in srgb, var(--bcv-accent) 12%, var(--bcv-card));
+}
+.bcv-world [data-kind="box"]:is([data-tone="accent"], [data-tone="teal"], [data-tone="violet"], [data-tone="positive"], [data-tone="warning"], [data-tone="negative"]) .bcv-title {
+  --mix-current-24-text: color-mix(in srgb, currentColor 24%, var(--text));
+}
+.bcv-symbol .bcv-medallion {
+  --mix-current-14-bcv-card: color-mix(in srgb, currentColor 14%, var(--bcv-card));
+}
+.bcv-symbol[data-emphasis="true"] .bcv-title {
+  --mix-current-74-text: color-mix(in srgb, currentColor 74%, var(--text));
+}
+.bcv-box-icon-bg {
+  --mix-current-13-bcv-card: color-mix(in srgb, currentColor 13%, var(--bcv-card));
+}
+.bcv-world [data-kind="box"]:is(:not([data-tone]), [data-tone="ink"], [data-tone="muted"]) .bcv-box-icon-bg {
+  --mix-bcv-neutral-stroke-11-bcv-card: color-mix(in srgb, var(--bcv-neutral-stroke) 11%, var(--bcv-card));
+  --mix-bcv-neutral-stroke-20: color-mix(in srgb, var(--bcv-neutral-stroke) 20%, transparent);
+}
+.bcv-detail {
+  --mix-muted-74-text: color-mix(in srgb, var(--muted) 74%, var(--text));
+}
+.bcv-zone {
+  --mix-current-11-scene-paper: color-mix(in srgb, currentColor 11%, var(--scene-paper));
+}
+.bcv-world [data-kind="zone"] text {
+  --mix-current-76-text: color-mix(in srgb, currentColor 76%, var(--text));
+}
+.bcv-shape {
+  --mix-current-11-bcv-card: color-mix(in srgb, currentColor 11%, var(--bcv-card));
+}
+.bcv-shape[data-emphasis="true"] {
+  --mix-current-24-bcv-card: color-mix(in srgb, currentColor 24%, var(--bcv-card));
+}
+.bcv-world [data-kind="box"]:is(:not([data-tone]), [data-tone="ink"], [data-tone="muted"]) .bcv-shape[data-emphasis="true"] {
+  --mix-bcv-accent-18-bcv-card: color-mix(in srgb, var(--bcv-accent) 18%, var(--bcv-card));
+}
+.bcv-world [data-kind="path"] .bcv-shape[data-fill="solid"] {
+  --mix-current-90-scene-paper: color-mix(in srgb, currentColor 90%, var(--scene-paper));
+}
+.bcv-world [data-kind="path"] .bcv-shape[data-fill="soft"] {
+  --mix-current-42-scene-paper: color-mix(in srgb, currentColor 42%, var(--scene-paper));
+}
+.bcv-world [data-kind="text"]:is([data-tone="accent"], [data-tone="teal"], [data-tone="violet"], [data-tone="warning"]) text {
+  --mix-current-76-text: color-mix(in srgb, currentColor 76%, var(--text));
+}
+.bcv-arrow-label {
+  --mix-current-28-scene-paper: color-mix(in srgb, currentColor 28%, var(--scene-paper));
+}
+.bcv-world [data-kind="arrow"] text {
+  --mix-current-66-text: color-mix(in srgb, currentColor 66%, var(--text));
+}
+.bcv-highlight-card {
+  --mix-current-11-bcv-card: color-mix(in srgb, currentColor 11%, var(--bcv-card));
+}
+.bcv-world [data-kind="callout"]:is([data-tone="warning"], :not([data-tone])) path.bcv-highlight {
+  --mix-bcv-warning-42: color-mix(in srgb, var(--bcv-warning) 42%, transparent);
+}
+.board-canvas-v2[data-illustrated="true"] :is(.bcv-circle, .bcv-highlight) {
+  --mix-current-10-scene-paper: color-mix(in srgb, currentColor 10%, var(--scene-paper));
+}
+.bcv-table thead {
+  --mix-current-10-bcv-card: color-mix(in srgb, currentColor 10%, var(--bcv-card));
+}
+.bcv-world [role="button"]:hover :is(.bcv-shape:not([data-fill]), .bcv-zone) {
+  --mix-current-16-bcv-card: color-mix(in srgb, currentColor 16%, var(--bcv-card));
+}
+.bcv-world [data-kind="box"]:is(:not([data-tone]), [data-tone="ink"], [data-tone="muted"])[role="button"]:hover .bcv-shape:not([data-fill]) {
+  --mix-bcv-accent-7-bcv-card: color-mix(in srgb, var(--bcv-accent) 7%, var(--bcv-card));
+}
+.board-draw-menu > button[aria-checked="true"]:enabled {
+  --mix-accent-72-text: color-mix(in srgb, var(--accent) 72%, var(--text));
+}
+.answer-insight button[aria-pressed=true] {
+  --mix-ink-80-text: color-mix(in srgb, var(--ink) 80%, var(--text));
+  --mix-ink-15-answer-bg: color-mix(in srgb, var(--ink) 15%, var(--answer-bg));
+}
+.answer-metrics dd span:first-child {
+  --mix-muted-12: color-mix(in srgb, var(--muted) 12%, transparent);
+}
+.answer-notice {
+  --mix-ink-20-board-border: color-mix(in srgb, var(--ink) 20%, var(--board-border, var(--divider)));
+  --mix-ink-6-board-surface: color-mix(in srgb, var(--ink) 6%, var(--board-surface, var(--surface)));
+}
+.studio-openui .openui-tabs .openui-tabs-trigger[data-state=active] {
+  --mix-answer-accent-16-answer-bg: color-mix(in srgb, var(--answer-accent) 16%, var(--answer-bg));
+  --mix-answer-accent-75-text: color-mix(in srgb, var(--answer-accent) 75%, var(--text));
+}
+.studio-openui {
+  --mix-answer-accent-34-board-border: color-mix(in srgb, var(--answer-accent) 34%, var(--board-border, var(--border)));
+}
+.board-reading {
+  --mix-accent-6-spatial-card: color-mix(in srgb, var(--accent) 6%, var(--spatial-card));
+}
+.reading-evolution-bar.is-warn {
+  --mix-warning-30-divider: color-mix(in srgb, var(--warning) 30%, var(--divider));
+}
+.answer-kpi-delta {
+  --mix-kpi-tone-12: color-mix(in srgb, var(--kpi-tone) 12%, transparent);
+}
+.answer-timeline-badge {
+  --mix-tl-tone-12: color-mix(in srgb, var(--tl-tone) 12%, transparent);
+}
+.board-controls, .board-nav {
+  --mix-spatial-card-88: color-mix(in srgb, var(--spatial-card) 88%, transparent);
+}
+.board-node[data-kind=goal] > .sketch-box {
+  --mix-accent-8-spatial-card: color-mix(in srgb, var(--accent) 8%, var(--spatial-card));
+  --mix-accent-40-border: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+.turn-status-dot.is-pulse {
+  --mix-accent-22: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.turn-surface[data-drawing="true"] {
+  --mix-accent-34-border: color-mix(in srgb, var(--accent) 34%, var(--border));
+}
+.turn-content[data-streaming="true"] .turn-content-frame-rect {
+  --mix-accent-72-border: color-mix(in srgb, var(--accent) 72%, var(--border));
+}
+.tm-workspace[data-visual-theme='anime'] .tm-char-stage {
+  --mix-char-accent-22: color-mix(in srgb, var(--char-accent) 22%, transparent);
+  --mix-char-accent-12: color-mix(in srgb, var(--char-accent) 12%, transparent);
+}
+.tm-workspace[data-visual-theme='anime'] .tm-char-halo {
+  --mix-char-accent-34: color-mix(in srgb, var(--char-accent) 34%, transparent);
+  --mix-char-accent-14: color-mix(in srgb, var(--char-accent) 14%, transparent);
+}
+.tm-workspace[data-visual-theme='anime'] .tm-char-portrait {
+  --mix-char-accent-28: color-mix(in srgb, var(--char-accent) 28%, transparent);
+}
+.tm-workspace[data-visual-theme='anime'] .tm-char-card:hover {
+  --mix-char-accent-44-border: color-mix(in srgb, var(--char-accent) 44%, var(--border));
+}
+.t2-quick-backdrop {
+  --mix-surface-canvas-55: color-mix(in srgb, var(--surface-canvas) 55%, transparent);
+}
+.t2-ready-card:hover {
+  --mix-surface-raised-92-accent-soft: color-mix(in srgb, var(--surface-raised) 92%, var(--accent-soft));
+}
+.t2-worker-float {
+  --mix-spatial-card-92: color-mix(in srgb, var(--spatial-card) 92%, transparent);
+}
+.t2-msg-error-card {
+  --mix-error-soft-52-spatial-card: color-mix(in srgb, var(--error-soft) 52%, var(--spatial-card));
+}
+.t2-msg-error-card[data-tone="warning"] {
+  --mix-warning-soft-48-spatial-card: color-mix(in srgb, var(--warning-soft) 48%, var(--spatial-card));
+}
+.t2-msg-error-details {
+  --mix-divider-90: color-mix(in srgb, var(--divider) 90%, transparent);
+}
+.t2-receipt-card.is-danger {
+  --mix-error-40-divider: color-mix(in srgb, var(--error) 40%, var(--divider));
+}
+.terminal-panel.has-custom-theme .terminal-toolbar,
+.terminal-panel.has-custom-theme .terminal-search {
+  --mix-terminal-fg-16: color-mix(in srgb, var(--terminal-fg) 16%, transparent);
+}
+.terminal-panel.has-custom-theme .terminal-live-state:not(.is-running):not(.is-error),
+.terminal-panel.has-custom-theme .terminal-shell,
+.terminal-panel.has-custom-theme .terminal-cwd-prefix,
+.terminal-panel.has-custom-theme .terminal-toolbar-actions > button {
+  --mix-terminal-fg-68: color-mix(in srgb, var(--terminal-fg) 68%, transparent);
+}
+.terminal-panel.has-custom-theme .terminal-search input {
+  --mix-terminal-fg-22: color-mix(in srgb, var(--terminal-fg) 22%, transparent);
+  --mix-terminal-fg-8: color-mix(in srgb, var(--terminal-fg) 8%, transparent);
+}
+.terminal-panel.has-custom-theme .terminal-stage {
+  --mix-terminal-fg-16: color-mix(in srgb, var(--terminal-fg) 16%, transparent);
+}
+.terminal-stage.is-drag-active::after {
+  --mix-accent-soft-72: color-mix(in srgb, var(--accent-soft) 72%, transparent);
+}
+.terminal-panel.has-custom-theme .jump-to-latest {
+  --mix-terminal-fg-14-terminal-bg: color-mix(in srgb, var(--terminal-fg) 14%, var(--terminal-bg));
+  --mix-terminal-fg-32-terminal-bg: color-mix(in srgb, var(--terminal-fg) 32%, var(--terminal-bg));
+}
+.terminal-panel.has-custom-theme .terminal-port-badge {
+  --mix-terminal-fg-10: color-mix(in srgb, var(--terminal-fg) 10%, transparent);
+  --mix-terminal-fg-72: color-mix(in srgb, var(--terminal-fg) 72%, transparent);
+}
+.terminal-settings-chrome {
+  --mix-terminal-fg-10-preview: color-mix(in srgb, var(--terminal-fg, var(--text)) 10%, transparent);
+}
+.terminal-settings-dots i {
+  --mix-terminal-fg-28-preview: color-mix(in srgb, var(--terminal-fg, var(--muted)) 28%, transparent);
+}
+.terminal-settings-swatch {
+  --mix-text-20: color-mix(in srgb, var(--text) 20%, transparent);
+}
+.usage-token-split .is-cache {
+  --mix-muted-42-settings-card-bg: color-mix(in srgb, var(--muted) 42%, var(--settings-card-bg));
+}
+.usage-heat-cell, .usage-legend-scale i {
+  --mix-muted-12-settings-card-bg: color-mix(in srgb, var(--muted) 12%, var(--settings-card-bg));
+}

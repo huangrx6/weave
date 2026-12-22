@@ -154,4 +154,4 @@ dialog.settings-dialog[data-layout="sheet"] {
 }
 dialog.settings-dialog[data-layout="sheet"] > form { height: 100%; max-height: none; }
 dialog.settings-dialog[data-layout="sheet"] .plan-form-pair { grid-template-columns: 1fr; }
-dialog.settings-dialog[data-layout="sheet"][open]::backdrop { animation: none; backdrop-filter: none; background: color-mix(in srgb, var(--scrim) 26%, transparent); }
+dialog.settings-dialog[data-layout="sheet"][open]::backdrop { animation: none; backdrop-filter: none; background: var(--mix-scrim-26); }

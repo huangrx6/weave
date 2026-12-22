@@ -1,5 +1,5 @@
 .board-reading {
-  --reading-tint: color-mix(in srgb, var(--accent) 6%, var(--spatial-card));
+  --reading-tint: var(--mix-accent-6-spatial-card);
   color: var(--text);
   font-size: var(--text-body);
   line-height: 1.7;
@@ -380,7 +380,7 @@
   color: var(--text);
 }
 .reading-evolution-bar.is-warn {
-  border-color: color-mix(in srgb, var(--warning) 30%, var(--divider));
+  border-color: var(--mix-warning-30-divider);
   background: var(--warning-soft);
   color: var(--text);
 }
@@ -451,7 +451,7 @@
 .wb-page .reading-answer:not(:has(.studio-openui)) {
   padding: clamp(16px, 3cqi, 36px);
   border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--studio-surface) 93%, transparent);
+  background: var(--mix-studio-surface-93);
   box-shadow: var(--shadow-float);
   user-select: text;
 }

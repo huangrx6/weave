@@ -56,7 +56,7 @@ try {
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('.launch-screen').waitFor({state:'hidden'});
   if (!await page.locator('.spatial-folder-open').count()) {
-    await page.getByRole('button', { name: '切换空间', exact: true }).click();
+    await page.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
     await page.locator('.studio-sidebar-space-menu').getByRole('menuitemradio',{name:'项目空间',exact:true}).click();
   }
   await page.locator('.spatial-folder-open').filter({hasText:'TaskBoard'}).click();

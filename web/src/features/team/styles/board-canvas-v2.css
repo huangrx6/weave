@@ -45,7 +45,7 @@
 .board-canvas-v2 [data-scene-element] { outline: none; }
 .board-canvas-v2 [data-scene-element][role="button"] { cursor: pointer; }
 .board-canvas-v2 [data-scene-element]:is([aria-pressed="true"], :focus-visible) .bcv-zone {
-  fill: color-mix(in srgb, var(--bcv-accent) 13%, var(--scene-paper));
+  fill: var(--mix-bcv-accent-13-scene-paper);
 }
 .board-canvas-v2 [data-scene-element]:is([aria-pressed="true"], :focus-visible) .bcv-zone-outline {
   stroke: var(--bcv-accent);
@@ -53,7 +53,7 @@
   opacity: .88;
 }
 .board-canvas-v2 [data-scene-element]:is([aria-pressed="true"], :focus-visible) .bcv-shape:not([data-fill]) {
-  fill: color-mix(in srgb, var(--bcv-accent) 12%, var(--bcv-card));
+  fill: var(--mix-bcv-accent-12-bcv-card);
 }
 .board-canvas-v2 [data-scene-element]:is([aria-pressed="true"], :focus-visible) .bcv-frame {
   stroke: var(--bcv-accent);
@@ -88,15 +88,15 @@
 .bcv-headline { letter-spacing: -.025em; fill: var(--text); }
 .bcv-title { fill: var(--text); }
 .bcv-world [data-kind="box"]:is([data-tone="accent"], [data-tone="teal"], [data-tone="violet"], [data-tone="positive"], [data-tone="warning"], [data-tone="negative"]) .bcv-title {
-  fill: color-mix(in srgb, currentColor 24%, var(--text));
+  fill: var(--mix-current-24-text);
 }
 .bcv-symbol .bcv-medallion {
-  fill: color-mix(in srgb, currentColor 14%, var(--bcv-card));
-  stroke: color-mix(in srgb, currentColor 42%, transparent);
+  fill: var(--mix-current-14-bcv-card);
+  stroke: var(--mix-current-42);
   stroke-width: 1.6;
 }
 .bcv-symbol .bcv-orbit {
-  fill: color-mix(in srgb, currentColor 10%, transparent);
+  fill: var(--mix-current-10);
   stroke: currentColor;
   stroke-width: 1.6;
   stroke-dasharray: 3 6;
@@ -104,19 +104,19 @@
 }
 .bcv-symbol[data-emphasis="true"] .bcv-medallion { fill: currentColor; stroke: none; }
 .bcv-symbol[data-emphasis="true"] .lucide { color: var(--bcv-card); }
-.bcv-symbol[data-emphasis="true"] .bcv-title { fill: color-mix(in srgb, currentColor 74%, var(--text)); }
+.bcv-symbol[data-emphasis="true"] .bcv-title { fill: var(--mix-current-74-text); }
 .bcv-world :is([data-kind="icon"], .bcv-symbol) .lucide {
-  fill: color-mix(in srgb, currentColor 10%, transparent);
+  fill: var(--mix-current-10);
 }
 .bcv-symbol .lucide { stroke-linejoin: round; }
 .bcv-box-icon-bg {
-  fill: color-mix(in srgb, currentColor 13%, var(--bcv-card));
-  stroke: color-mix(in srgb, currentColor 24%, transparent);
+  fill: var(--mix-current-13-bcv-card);
+  stroke: var(--mix-current-24);
   stroke-width: 1;
 }
 .bcv-world [data-kind="box"]:is(:not([data-tone]), [data-tone="ink"], [data-tone="muted"]) .bcv-box-icon-bg {
-  fill: color-mix(in srgb, var(--bcv-neutral-stroke) 11%, var(--bcv-card));
-  stroke: color-mix(in srgb, var(--bcv-neutral-stroke) 20%, transparent);
+  fill: var(--mix-bcv-neutral-stroke-11-bcv-card);
+  stroke: var(--mix-bcv-neutral-stroke-20);
 }
 .bcv-world [data-kind="box"]:is(:not([data-tone]), [data-tone="ink"], [data-tone="muted"]) .bcv-box-icon-glyph {
   color: var(--bcv-muted);
@@ -129,17 +129,17 @@
   color: var(--bcv-card);
 }
 .bcv-world [role="button"]:hover .bcv-medallion { stroke: currentColor; stroke-width: 2; }
-.bcv-detail { fill: color-mix(in srgb, var(--muted) 74%, var(--text)); }
-.bcv-zone { fill: color-mix(in srgb, currentColor 11%, var(--scene-paper)); }
+.bcv-detail { fill: var(--mix-muted-74-text); }
+.bcv-zone { fill: var(--mix-current-11-scene-paper); }
 .bcv-world [data-kind="zone"]:is(:not([data-tone]), [data-tone="ink"], [data-tone="muted"]) .bcv-zone {
   fill: var(--bcv-zone-neutral);
 }
 .bcv-zone-outline { opacity: .34; }
-.bcv-world [data-kind="zone"] text { fill: color-mix(in srgb, currentColor 76%, var(--text)); }
+.bcv-world [data-kind="zone"] text { fill: var(--mix-current-76-text); }
 .bcv-world [data-kind="zone"]:is(:not([data-tone]), [data-tone="ink"], [data-tone="muted"]) text {
   fill: var(--text);
 }
-.bcv-shape { fill: color-mix(in srgb, currentColor 11%, var(--bcv-card)); }
+.bcv-shape { fill: var(--mix-current-11-bcv-card); }
 .bcv-world [data-kind="box"]:is(:not([data-tone]), [data-tone="ink"], [data-tone="muted"]) .bcv-shape {
   fill: var(--bcv-card);
 }
@@ -148,18 +148,18 @@
   stroke: var(--bcv-neutral-stroke);
   opacity: .76;
 }
-.bcv-shape[data-emphasis="true"] { fill: color-mix(in srgb, currentColor 24%, var(--bcv-card)); }
+.bcv-shape[data-emphasis="true"] { fill: var(--mix-current-24-bcv-card); }
 .bcv-world [data-kind="box"]:is(:not([data-tone]), [data-tone="ink"], [data-tone="muted"]) .bcv-shape[data-emphasis="true"] {
-  fill: color-mix(in srgb, var(--bcv-accent) 18%, var(--bcv-card));
+  fill: var(--mix-bcv-accent-18-bcv-card);
 }
 .bcv-world [data-kind="ellipse"] .bcv-shape,
-.bcv-world [data-kind="path"] .bcv-shape { fill: color-mix(in srgb, currentColor 14%, transparent); }
-.bcv-world [data-kind="path"] .bcv-shape[data-fill="solid"] { fill: color-mix(in srgb, currentColor 90%, var(--scene-paper)); }
-.bcv-world [data-kind="path"] .bcv-shape[data-fill="soft"] { fill: color-mix(in srgb, currentColor 42%, var(--scene-paper)); }
+.bcv-world [data-kind="path"] .bcv-shape { fill: var(--mix-current-14); }
+.bcv-world [data-kind="path"] .bcv-shape[data-fill="solid"] { fill: var(--mix-current-90-scene-paper); }
+.bcv-world [data-kind="path"] .bcv-shape[data-fill="soft"] { fill: var(--mix-current-42-scene-paper); }
 .bcv-world [data-kind="ellipse"] .bcv-shape[data-captioned] { fill: var(--bcv-card); }
 .bcv-world [data-kind="text"] text { paint-order: stroke; stroke: var(--scene-paper); stroke-width: 5px; stroke-linejoin: round; }
 .bcv-world [data-kind="text"]:is([data-tone="accent"], [data-tone="teal"], [data-tone="violet"], [data-tone="warning"]) text {
-  fill: color-mix(in srgb, currentColor 76%, var(--text)); font-weight: var(--weight-semibold);
+  fill: var(--mix-current-76-text); font-weight: var(--weight-semibold);
 }
 .bcv-world .bcv-dashed { stroke-dasharray: 8 6; }
 .bcv-world [data-kind="path"][data-tone="muted"] .bcv-dashed { opacity: .3; stroke-width: 1.25; stroke-dasharray: 4 6; }
@@ -167,36 +167,36 @@
 .bcv-hit { stroke: transparent; stroke-width: 16; fill: none; pointer-events: stroke; }
 .bcv-arrow-label {
   fill: var(--scene-paper);
-  stroke: color-mix(in srgb, currentColor 28%, var(--scene-paper));
+  stroke: var(--mix-current-28-scene-paper);
   stroke-width: 1.2;
 }
-.bcv-world [data-kind="arrow"] text { fill: color-mix(in srgb, currentColor 66%, var(--text)); font-weight: var(--weight-medium); }
+.bcv-world [data-kind="arrow"] text { fill: var(--mix-current-66-text); font-weight: var(--weight-medium); }
 .bcv-world [data-kind="callout"]:not([data-tone]) [data-style="circle"] { color: var(--bcv-negative); }
 .bcv-world [data-kind="callout"]:not([data-tone]) [data-style="highlight"],
 .bcv-world [data-kind="callout"]:not([data-tone]) [data-style="sticky"] { color: var(--bcv-warning); }
 .bcv-note { fill: var(--sketch-sticky-bg); }
 .bcv-circle { fill: transparent; }
 .bcv-highlight-card {
-  fill: color-mix(in srgb, currentColor 11%, var(--bcv-card));
-  stroke: color-mix(in srgb, currentColor 32%, transparent);
+  fill: var(--mix-current-11-bcv-card);
+  stroke: var(--mix-current-32);
   stroke-width: 1.3;
 }
 .bcv-highlight-bar {
   fill: currentColor;
 }
 .bcv-world path.bcv-highlight {
-  stroke: color-mix(in srgb, currentColor 36%, transparent);
+  stroke: var(--mix-current-36);
   stroke-linecap: square;
   fill: none;
 }
 .bcv-world [data-kind="callout"]:is([data-tone="warning"], :not([data-tone])) path.bcv-highlight {
-  stroke: color-mix(in srgb, var(--bcv-warning) 42%, transparent);
+  stroke: var(--mix-bcv-warning-42);
 }
 .bcv-callout .bcv-title { fill: var(--text); }
 .bcv-callout[data-style="sticky"] text { fill: var(--sketch-sticky-text); }
 .bcv-caption { fill: var(--text); }
 .board-canvas-v2[data-illustrated="true"] :is(.bcv-circle, .bcv-highlight) {
-  fill: color-mix(in srgb, currentColor 10%, var(--scene-paper));
+  fill: var(--mix-current-10-scene-paper);
   fill-opacity: .94;
 }
 .board-canvas-v2[data-illustrated="true"] [data-kind="arrow"] path:not(.bcv-hit) {
@@ -232,7 +232,7 @@
   vertical-align: middle;
 }
 .bcv-table th { font-weight: var(--weight-semibold); }
-.bcv-table thead { background: color-mix(in srgb, currentColor 10%, var(--bcv-card)); }
+.bcv-table thead { background: var(--mix-current-10-bcv-card); }
 .bcv-table tbody td { color: var(--text); }
 .bcv-table tbody tr:nth-child(even) { background: var(--surface-subtle); }
 .bcv-table span {
@@ -242,10 +242,10 @@
   overflow-wrap: anywhere;
 }
 .bcv-world [role="button"]:hover :is(.bcv-shape:not([data-fill]), .bcv-zone) {
-  fill: color-mix(in srgb, currentColor 16%, var(--bcv-card));
+  fill: var(--mix-current-16-bcv-card);
 }
 .bcv-world [data-kind="box"]:is(:not([data-tone]), [data-tone="ink"], [data-tone="muted"])[role="button"]:hover .bcv-shape:not([data-fill]) {
-  fill: color-mix(in srgb, var(--bcv-accent) 7%, var(--bcv-card));
+  fill: var(--mix-bcv-accent-7-bcv-card);
 }
 .bcv-world [role="button"]:hover [data-fill] { stroke: currentColor; stroke-width: 2; }
 .bcv-world [role="button"]:hover .bcv-hit { stroke: var(--accent-tint); }

@@ -1,3 +1,4 @@
+import { useReducedMotion } from '../useReducedMotion';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Linking,
@@ -26,6 +27,7 @@ type Block =
  * glides cleanly like native typewriter rendering without lagging behind fast outputs.
  */
 export function useSmoothStreamingText(target: string, active: boolean): string {
+  const reduced = useReducedMotion(active);
   const [displayed, setDisplayed] = useState(target);
   const targetRef = useRef(target);
   const shownLenRef = useRef(target.length);
@@ -34,7 +36,7 @@ export function useSmoothStreamingText(target: string, active: boolean): string 
   targetRef.current = target;
 
   useEffect(() => {
-    if (!active || !target) {
+    if (!active || reduced || !target) {
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
@@ -82,7 +84,7 @@ export function useSmoothStreamingText(target: string, active: boolean): string 
     };
 
     rafRef.current = requestAnimationFrame(tick);
-  }, [target, active]);
+  }, [target, active, reduced]);
 
   useEffect(() => () => {
     if (rafRef.current !== null) {
@@ -91,7 +93,7 @@ export function useSmoothStreamingText(target: string, active: boolean): string 
     }
   }, []);
 
-  return active ? displayed : target;
+  return active && !reduced ? displayed : target;
 }
 
 function splitTableRow(line: string): string[] {

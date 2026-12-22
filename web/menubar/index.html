@@ -23,15 +23,15 @@
             <strong>Weave</strong>
           </div>
           <div class="more-anchor">
-            <button id="more" class="icon-button" type="button" aria-label="更多操作" title="更多操作" aria-haspopup="menu" aria-expanded="false">
+            <button id="more" class="icon-button" type="button" aria-label="更多操作" title="更多操作" aria-haspopup="menu" aria-controls="more-menu" aria-expanded="false">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
             </button>
-            <div id="more-menu" class="more-menu" role="menu" hidden>
-              <button id="settings" type="button" role="menuitem">设置…</button>
-              <button id="check-updates" type="button" role="menuitem">检查更新…</button>
-              <button id="clear-recent" type="button" role="menuitem">清除最近记录</button>
+            <div id="more-menu" class="more-menu" role="menu" aria-labelledby="more" hidden>
+              <button id="settings" type="button" role="menuitem" tabindex="-1">设置…</button>
+              <button id="check-updates" type="button" role="menuitem" tabindex="-1">检查更新…</button>
+              <button id="clear-recent" type="button" role="menuitem" tabindex="-1">清除最近记录</button>
               <span class="menu-separator" aria-hidden="true"></span>
-              <button id="quit" class="is-danger" type="button" role="menuitem">退出 Weave</button>
+              <button id="quit" class="is-danger" type="button" role="menuitem" tabindex="-1">退出 Weave</button>
             </div>
           </div>
         </header>

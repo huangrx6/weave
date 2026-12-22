@@ -80,7 +80,7 @@ export function AboutSettings({
       <section className="settings-preference-card about-intro">
         <div className="about-brand">
           <WeaveThreads />
-          <div className="about-wordmark" aria-label="Weave">
+          <div className="about-wordmark" role="img" aria-label="Weave">
             <span className="studio-weave" aria-hidden="true" /><span aria-hidden="true">eave</span>
           </div>
           <div className="about-version">

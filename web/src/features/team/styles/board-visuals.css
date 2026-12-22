@@ -65,7 +65,7 @@
   font-size: var(--text-caption);
   font-weight: var(--weight-medium);
   color: var(--kpi-tone);
-  background: color-mix(in srgb, var(--kpi-tone) 12%, transparent);
+  background: var(--mix-kpi-tone-12);
 }
 .answer-kpi-value-row {
   display: flex;
@@ -172,7 +172,7 @@
   font-weight: var(--weight-medium);
   font-variant-numeric: tabular-nums;
   color: var(--tl-tone);
-  background: color-mix(in srgb, var(--tl-tone) 12%, transparent);
+  background: var(--mix-tl-tone-12);
 }
 .answer-timeline-detail {
   color: var(--text-2);

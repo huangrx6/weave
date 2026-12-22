@@ -1,8 +1,8 @@
 /* The same paper, edge and ink follow the user's palette on every surface. */
 .studio-artwork {
-  --art-ink: color-mix(in srgb, var(--accent) 70%, var(--text));
+  --art-ink: var(--mix-accent-70-text);
   --art-paper: var(--studio-surface);
-  --art-line: color-mix(in srgb, var(--art-ink) 18%, var(--studio-line));
+  --art-line: var(--mix-art-ink-18-studio-line);
   width: 76px;
   aspect-ratio: 120 / 104;
   position: relative;
@@ -26,11 +26,11 @@
   height: 100%;
   stroke: var(--art-line);
   stroke-width: 1.15;
-  fill: color-mix(in srgb, var(--art-ink) 9%, var(--art-paper));
+  fill: var(--mix-art-ink-9-art-paper);
 }
 .studio-artwork .studio-artwork-paper rect + rect {
   fill: var(--art-paper);
-  filter: drop-shadow(0 3px 3px color-mix(in srgb, var(--art-ink) 8%, transparent));
+  filter: drop-shadow(0 3px 3px var(--mix-art-ink-8));
 }
 .studio-artwork[data-size] > svg.lucide {
   position: absolute;

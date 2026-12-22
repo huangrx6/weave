@@ -94,8 +94,8 @@ textarea::-webkit-resizer {
   border-bottom-right-radius: var(--radius-tag);
 }
 textarea:is(:hover, :focus)::-webkit-resizer {
-  border-right-color: color-mix(in srgb, var(--muted) 45%, transparent);
-  border-bottom-color: color-mix(in srgb, var(--muted) 45%, transparent);
+  border-right-color: var(--mix-muted-45);
+  border-bottom-color: var(--mix-muted-45);
 }
 input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea { border-width: var(--field-border-width); }
 /* Composite fields own their surface. A transparent inner input stays transparent on hover. */

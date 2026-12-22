@@ -19,6 +19,7 @@ import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { LoadingState } from '../../shared/ui/LoadingState';
 import folderArt from '../../shared/assets/files.webp';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
+import { isComposingKey } from '../../shared/lib/keyboard-navigation';
 import { errorText } from '../../shared/lib/error-text';
 import { formatShortcut } from '../../shared/lib/shortcuts';
 import type {
@@ -368,13 +369,14 @@ function WorkspaceBrowser({ workspace, guard, onHostUpdated }: {
 
             {creatingFile && (
               <div className="remote-ide-newfile">
-                <input
+                <input aria-label="新文件名"
                   type="text"
                   autoFocus
                   placeholder="新文件名，如 config.yaml"
                   value={newFileName}
                   onChange={(event) => setNewFileName(event.target.value)}
                   onKeyDown={(event) => {
+                    if (isComposingKey(event.nativeEvent)) return;
                     if (event.key === 'Enter') handleStartNewFile();
                     else if (event.key === 'Escape') setCreatingFile(false);
                   }}

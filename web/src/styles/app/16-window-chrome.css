@@ -58,8 +58,10 @@ html[data-window-fullscreen='true'] .brand { height: var(--header-height); }
   flex: none;
   -webkit-app-region: drag;
 }
+/* The mask draws the initial W while the text keeps the wordmark intact. */
 .spatial-brand .studio-weave {
-  background-color: var(--control-accent);
+  color: var(--control-accent);
+  background-color: currentColor;
   width: 16px;
   height: 16px;
 }

@@ -33,7 +33,7 @@ try {
     await page.reload();
     await page.locator('.spatial-shell').waitFor();
     await page.locator('.launch-screen').waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: '切换空间', exact: true }).click();
+    await page.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
     await page.locator('.studio-sidebar-space-menu').getByText('系统设置', { exact: true }).click();
     await page.locator('.settings-nav-row[data-settings-page="git"]').click();
     await preview.waitFor();

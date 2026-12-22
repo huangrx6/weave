@@ -1,3 +1,4 @@
+import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, FileCode2, FileSpreadsheet, FileText, Folder, FolderSearch, ImagePlus, Images, Maximize2, Paperclip, Search, Sparkles, Upload, X } from 'lucide-react';
@@ -167,14 +168,14 @@ export function BoardAttachDialog({
   };
 
   return <Dialog title="添加文件与配图" close={close}>
-    <div className="board-attach-tabs" role="tablist" aria-label="添加类型">
+    <ChoiceGroup className="board-attach-tabs" role="tablist" aria-label="添加类型">
       <button type="button" role="tab" aria-selected={tab === 'files'} onClick={() => { setTab('files'); setError(''); }}>
         <Paperclip size={14} /><span>文件与文件夹</span>
       </button>
       <button type="button" role="tab" aria-selected={tab === 'image'} onClick={() => { setTab('image'); setError(''); }}>
         <ImagePlus size={14} /><span>画板配图与插画</span>
       </button>
-    </div>
+    </ChoiceGroup>
 
     {tab === 'files' ? <>
       {cwd ? (

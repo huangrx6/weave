@@ -305,13 +305,13 @@
 .t2-inline-alert.is-danger {
   background: var(--error-soft);
   color: var(--error);
-  border: 1px solid color-mix(in srgb, var(--error) 30%, transparent);
+  border: 1px solid var(--mix-error-30);
 }
 
 .t2-inline-alert.is-warning {
   background: var(--warning-soft);
   color: var(--warning);
-  border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
+  border: 1px solid var(--mix-warning-30);
 }
 
 .t2-code-snippet {
@@ -766,7 +766,7 @@
   position: fixed;
   inset: 0;
   z-index: 1100;
-  background: color-mix(in srgb, var(--surface-canvas) 55%, transparent);
+  background: var(--mix-surface-canvas-55);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: flex-start;
@@ -1058,7 +1058,7 @@
 
 .t2-ready-card:hover {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--surface-raised) 92%, var(--accent-soft));
+  background: var(--mix-surface-raised-92-accent-soft);
 }
 
 .t2-ready-main {
@@ -1602,28 +1602,28 @@
 
 .t2-thread-status-pill[data-tone="ready"] {
   background: var(--success-soft);
-  border-color: color-mix(in srgb, var(--success) 26%, transparent);
+  border-color: var(--mix-success-26);
   color: var(--success);
 }
 
 .t2-thread-status-pill[data-tone="warning"] {
   background: var(--warning-soft);
-  border-color: color-mix(in srgb, var(--warning) 28%, transparent);
+  border-color: var(--mix-warning-28);
   color: var(--warning);
 }
 
 .t2-thread-status-pill[data-tone="warning"] .t2-status-pill-dot {
-  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--warning) 18%, transparent);
+  box-shadow: 0 0 0 2.5px var(--mix-warning-18);
 }
 
 .t2-thread-status-pill[data-tone="error"] {
   background: var(--error-soft);
-  border-color: color-mix(in srgb, var(--error) 28%, transparent);
+  border-color: var(--mix-error-28);
   color: var(--error);
 }
 
 .t2-thread-status-pill[data-tone="error"] .t2-status-pill-dot {
-  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--error) 18%, transparent);
+  box-shadow: 0 0 0 2.5px var(--mix-error-18);
 }
 
 .t2-thread-status-pill[data-tone="settled"] {
@@ -1733,7 +1733,7 @@
   flex-direction: column;
   border-radius: var(--radius-card);
   border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--spatial-card) 92%, transparent);
+  background: var(--mix-spatial-card-92);
   backdrop-filter: blur(16px) saturate(1.2);
   -webkit-backdrop-filter: blur(16px) saturate(1.2);
   box-shadow: var(--shadow-popover);
@@ -2134,7 +2134,7 @@
   padding: 12px 14px;
   border: 1px solid var(--error-border);
   border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--error-soft) 52%, var(--spatial-card));
+  background: var(--mix-error-soft-52-spatial-card);
   color: var(--text);
   font-size: var(--text-label);
   line-height: 1.5;
@@ -2142,7 +2142,7 @@
 
 .t2-msg-error-card[data-tone="warning"] {
   border-color: var(--warning-border);
-  background: color-mix(in srgb, var(--warning-soft) 48%, var(--spatial-card));
+  background: var(--mix-warning-soft-48-spatial-card);
 }
 
 .t2-msg-error-card[data-compact="true"] {
@@ -2184,7 +2184,7 @@
 }
 
 .t2-msg-error-details {
-  border-top: 1px solid color-mix(in srgb, var(--divider) 90%, transparent);
+  border-top: 1px solid var(--mix-divider-90);
   padding-top: 8px;
 }
 
@@ -2324,7 +2324,7 @@
 }
 
 .t2-receipt-card.is-danger {
-  border-color: color-mix(in srgb, var(--error) 40%, var(--divider));
+  border-color: var(--mix-error-40-divider);
 }
 
 .t2-receipt-head {

@@ -30,7 +30,7 @@
   padding: var(--space-2) var(--space-3);
   color: var(--muted);
   font: var(--font-description);
-  background: color-mix(in srgb, var(--surface) 55%, var(--surface-canvas));
+  background: var(--mix-surface-55-surface-canvas);
 }
 
 .git-diff-preview figcaption svg {

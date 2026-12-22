@@ -217,20 +217,39 @@ function toggleMoreMenu(event) {
 }
 
 more.addEventListener('click', toggleMoreMenu);
+more.addEventListener('keydown', event => {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  event.preventDefault();
+  if (moreMenu.hidden) toggleMoreMenu(event);
+  if (event.key === 'ArrowUp') Array.from(moreMenu.querySelectorAll('button:enabled')).at(-1)?.focus();
+});
+moreMenu.addEventListener('keydown', event => {
+  if (event.key === 'Tab') {
+    closeMoreMenu({ restoreFocus: true });
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  const items = Array.from(moreMenu.querySelectorAll('button:enabled'));
+  const index = items.indexOf(event.target);
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+    : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+  items[next]?.focus();
+});
 document.querySelector('#settings').addEventListener('click', () => {
-  closeMoreMenu();
+  closeMoreMenu({ restoreFocus: true });
   api.openSettings();
 });
 document.querySelector('#check-updates').addEventListener('click', () => {
-  closeMoreMenu();
+  closeMoreMenu({ restoreFocus: true });
   api.checkUpdates();
 });
 clearRecent.addEventListener('click', () => {
   api.clearRecent();
-  closeMoreMenu();
+  closeMoreMenu({ restoreFocus: true });
 });
 document.querySelector('#quit').addEventListener('click', () => {
-  closeMoreMenu();
+  closeMoreMenu({ restoreFocus: true });
   api.quit();
 });
 document.querySelector('#open-main').addEventListener('click', () => api.openMain());

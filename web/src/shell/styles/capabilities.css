@@ -65,14 +65,18 @@
   overflow: clip;
   display: flex;
   align-items: center;
-  color: var(--muted);
-  opacity: 0.78;
+  color: var(--text-2);
   font: var(--font-description);
   font-weight: var(--weight-medium);
   padding: 0 10px;
   margin: 0 0 3px;
   height: 20px;
   line-height: 20px;
+}
+.has-custom-background :is(.spatial-subnav h2, .spatial-settings-nav .settings-nav-group > .nav-section-label) {
+  color: var(--text);
+  background: var(--sidebar-group-wash);
+  border-radius: var(--radius-control);
 }
 .spatial-subnav button, .spatial-settings-nav .settings-navigation .settings-nav-row {
   width: 100%;

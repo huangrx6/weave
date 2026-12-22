@@ -29,7 +29,7 @@ try {
   await page.getByRole('menuitemradio', { name: '系统设置' }).click();
   await page.locator('[data-settings-page=general]').click();
   const hint = page.locator('.title-hint:popover-open');
-  const picker = label => page.getByRole('button', { name: label, exact: true });
+  const picker = label => page.getByRole('button', { name: label + '，' });
   const button = picker('会话命名模型');
   await button.getByText(model, { exact: false }).waitFor();
   await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
@@ -47,6 +47,25 @@ try {
     assert.ok(await list.locator('.pi-select-option-text').evaluateAll(nodes => nodes.length > 0 &&
       nodes.every(node => getComputedStyle(node).whiteSpace === 'nowrap' && node.scrollHeight <= node.clientHeight + 1)));
   };
+  const focusChecks = [];
+  async function escape(trigger, list) {
+    await list.waitFor();
+    await trigger.evaluate(el => {
+      window.focusCheck = new Promise(resolve => {
+        const observer = new MutationObserver(() => {
+          if (el.getAttribute('aria-expanded') !== 'false') return;
+          observer.disconnect();
+          const active = () => document.activeElement === el ? 'trigger' : document.activeElement.tagName;
+          const atClose = active();
+          requestAnimationFrame(() => resolve([atClose, active()]));
+        });
+        observer.observe(el, { attributes: true, attributeFilter: ['aria-expanded'] });
+      });
+    });
+    await page.keyboard.press('Escape');
+    await list.waitFor({ state: 'hidden' });
+    focusChecks.push(await page.evaluate(() => window.focusCheck));
+  }
   for (const theme of ['light', 'dark']) {
     await page.evaluate(mode => { document.documentElement.dataset.theme = mode; }, theme);
     await page.waitForTimeout(300);
@@ -70,9 +89,16 @@ try {
     await page.mouse.move(0, 0);
     await button.evaluate(node => { node.style.width = '126.5px'; });
     await checkWidth(button, menu);
-    await page.keyboard.press('Escape');
-    await menu.waitFor({ state: 'hidden' });
-    assert.ok(await button.evaluate(node => document.activeElement === node));
+    await escape(button, menu);
+    for (let repeat = 1; repeat < 5; repeat++) {
+      await button.hover();
+      await hint.waitFor();
+      assert.equal(await hint.textContent(), model + '（不可用）');
+      await button.click();
+      await menu.locator(':focus').waitFor();
+      await page.mouse.move(0, 0);
+      await escape(button, menu);
+    }
     await button.evaluate(node => node.style.removeProperty('width'));
 
     const short = picker('工作步骤收起时机');
@@ -82,8 +108,15 @@ try {
     await list.getByRole('option').first().hover();
     await page.waitForTimeout(500);
     assert.equal(await hint.count(), 0);
-    await page.keyboard.press('Escape');
+    await escape(short, list);
+    for (let repeat = 1; repeat < 5; repeat++) {
+      await short.press('ArrowDown');
+      await list.locator(':focus').waitFor();
+      await escape(short, list);
+    }
   }
+  for (const check of focusChecks) assert.deepEqual(check, ['trigger', 'trigger']);
+  console.log(focusChecks.length, 'Escape checks retained trigger focus at close and next frame.');
   assert.deepEqual(errors, []);
   await rm(path.join(output, 'failure.png'), { force: true });
   console.log('Select sizing, hover hints, single-line options and focus restoration passed.');

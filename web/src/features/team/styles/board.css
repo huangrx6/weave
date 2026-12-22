@@ -36,7 +36,7 @@
   min-height: 34px;
   padding: 3px 4px;
   gap: 2px;
-  background: color-mix(in srgb, var(--spatial-card) 88%, transparent);
+  background: var(--mix-spatial-card-88);
   backdrop-filter: blur(14px) saturate(1.2);
   -webkit-backdrop-filter: blur(14px) saturate(1.2);
   border: 1px solid var(--border);
@@ -178,8 +178,8 @@
 }
 .board-node[data-current=true] > .sketch-box { box-shadow: 0 0 0 1px var(--accent-soft-border), var(--shadow-float); }
 .board-node[data-kind=goal] > .sketch-box {
-  background: color-mix(in srgb, var(--accent) 8%, var(--spatial-card));
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--mix-accent-8-spatial-card);
+  border-color: var(--mix-accent-40-border);
 }
 .board-node :is(.sketch-box-content, .decision-step-row, .board-decision, .decision-gate-card, .board-option) {
   display: flex;
@@ -641,7 +641,7 @@
   background: var(--accent);
 }
 .turn-status-dot.is-pulse {
-  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: 0 0 0 2.5px var(--mix-accent-22);
 }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-reduced-motion="true"]) .turn-status-dot.is-pulse {
@@ -653,23 +653,23 @@
   50% { opacity: 0.4; transform: scale(0.8); }
 }
 .turn-surface[data-drawing="true"] {
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+  border-color: var(--mix-accent-34-border);
 }
 .turn-status-badge[data-tone="warning"] {
   background: var(--warning-soft);
-  border-color: color-mix(in srgb, var(--warning) 28%, transparent);
+  border-color: var(--mix-warning-28);
   color: var(--warning);
 }
 .turn-status-badge[data-tone="warning"] .turn-status-dot {
-  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--warning) 18%, transparent);
+  box-shadow: 0 0 0 2.5px var(--mix-warning-18);
 }
 .turn-status-badge[data-tone="error"] {
   background: var(--error-soft);
-  border-color: color-mix(in srgb, var(--error) 28%, transparent);
+  border-color: var(--mix-error-28);
   color: var(--error);
 }
 .turn-status-badge[data-tone="error"] .turn-status-dot {
-  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--error) 18%, transparent);
+  box-shadow: 0 0 0 2.5px var(--mix-error-18);
 }
 .turn-status-action {
   display: inline-flex;
@@ -742,7 +742,7 @@
   transition: stroke 180ms ease;
 }
 .turn-content[data-streaming="true"] .turn-content-frame-rect {
-  stroke: color-mix(in srgb, var(--accent) 72%, var(--border));
+  stroke: var(--mix-accent-72-border);
 }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-reduced-motion="true"]) .turn-content[data-streaming="true"] .turn-content-frame-rect {

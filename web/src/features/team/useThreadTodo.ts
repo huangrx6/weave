@@ -161,7 +161,7 @@ export function useThreadTodo({
       await window.piApi.conversationTodoHistoryDelete({ id: effectiveId, planId });
       await refresh();
     } catch (cause) {
-      setError(errorText(cause));
+      setError(`删除历史任务失败，请刷新后重试。${errorText(cause)}`);
     } finally {
       setDeleting(false);
     }

@@ -63,7 +63,7 @@ export function QrScannerModal({ visible, theme, onScanned, onClose }: QrScanner
         )}
 
         <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
-          <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={10}>
+          <Pressable accessibilityRole="button" accessibilityLabel="关闭扫码配对" style={styles.closeBtn} onPress={onClose} hitSlop={10}>
             <X size={20} color="#FFFFFF" />
           </Pressable>
           <Text style={styles.headerTitle}>扫描桌面配对二维码</Text>

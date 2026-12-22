@@ -271,14 +271,14 @@
 /* 换主题后工具栏与终端底色保持一致，不能出现一条浅色的工具栏。 */
 .terminal-panel.has-custom-theme .terminal-toolbar,
 .terminal-panel.has-custom-theme .terminal-search {
-  border-bottom-color: color-mix(in srgb, var(--terminal-fg) 16%, transparent);
+  border-bottom-color: var(--mix-terminal-fg-16);
   background: transparent;
 }
 .terminal-panel.has-custom-theme .terminal-live-state:not(.is-running):not(.is-error),
 .terminal-panel.has-custom-theme .terminal-shell,
 .terminal-panel.has-custom-theme .terminal-cwd-prefix,
 .terminal-panel.has-custom-theme .terminal-toolbar-actions > button {
-  color: color-mix(in srgb, var(--terminal-fg) 68%, transparent);
+  color: var(--mix-terminal-fg-68);
 }
 .terminal-panel.has-custom-theme .terminal-cwd-leaf {
   color: var(--terminal-fg);
@@ -290,8 +290,8 @@
   color: var(--terminal-fg);
 }
 .terminal-panel.has-custom-theme .terminal-search input {
-  border-color: color-mix(in srgb, var(--terminal-fg) 22%, transparent);
-  background: color-mix(in srgb, var(--terminal-fg) 8%, transparent);
+  border-color: var(--mix-terminal-fg-22);
+  background: var(--mix-terminal-fg-8);
   color: var(--terminal-fg);
 }
 .terminal-stage {
@@ -308,7 +308,7 @@
   border-radius: var(--radius-card);
   background: var(--terminal-bg, var(--studio-chrome));
 }
-.terminal-panel.has-custom-theme .terminal-stage { border-color: color-mix(in srgb, var(--terminal-fg) 16%, transparent); }
+.terminal-panel.has-custom-theme .terminal-stage { border-color: var(--mix-terminal-fg-16); }
 .terminal-history-note {
   flex: none;
   padding: var(--space-1) var(--space-3);
@@ -328,7 +328,7 @@
   place-items: center;
   border: 1px dashed var(--accent-border);
   border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--accent-soft) 72%, transparent);
+  background: var(--mix-accent-soft-72);
   color: var(--text);
   content: '松开以粘贴路径';
   font-size: var(--text-description);
@@ -359,9 +359,9 @@
 }
 .terminal-panel.has-custom-theme .jump-to-latest {
   --surface-floating: var(--terminal-bg);
-  --surface-hover: color-mix(in srgb, var(--terminal-fg) 14%, var(--terminal-bg));
+  --surface-hover: var(--mix-terminal-fg-14-terminal-bg);
   --text: var(--terminal-fg);
-  --border-strong: color-mix(in srgb, var(--terminal-fg) 32%, var(--terminal-bg));
+  --border-strong: var(--mix-terminal-fg-32-terminal-bg);
   --border-hover: var(--terminal-fg);
   --focus-color: var(--terminal-fg);
 }
@@ -544,8 +544,8 @@
   font-variant-numeric: tabular-nums;
 }
 .terminal-panel.has-custom-theme .terminal-port-badge {
-  background: color-mix(in srgb, var(--terminal-fg) 10%, transparent);
-  color: color-mix(in srgb, var(--terminal-fg) 72%, transparent);
+  background: var(--mix-terminal-fg-10);
+  color: var(--mix-terminal-fg-72);
 }
 .terminal-panel.is-embedded:not(.has-custom-theme) {
   background: var(--transparent);

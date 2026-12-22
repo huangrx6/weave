@@ -1,3 +1,4 @@
+import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { useEffect, useState } from 'react';
 import { Activity, AlertCircle, CheckCircle2, Clock, RefreshCw } from 'lucide-react';
 import { SideDrawer } from '../../shared/ui/SideDrawer';
@@ -158,7 +159,7 @@ export function TeamTurnRequestsDrawer({
             {hasList && (
               <div className="t2-turn-req-rail">
                 {subbar}
-                <div className="t2-turn-req-list" role="tablist" aria-label="本轮请求列表">
+                <ChoiceGroup className="t2-turn-req-list" role="tablist" aria-orientation="vertical" aria-label="本轮请求列表">
                   {items.map((item, idx) => {
                     const limited = item.outcome === 'length';
                     const ok = item.status === 'done' && !limited;
@@ -188,7 +189,7 @@ export function TeamTurnRequestsDrawer({
                       </button>
                     );
                   })}
-                </div>
+                </ChoiceGroup>
               </div>
             )}
             {selected && (

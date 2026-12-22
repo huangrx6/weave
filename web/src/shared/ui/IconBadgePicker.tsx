@@ -1,3 +1,4 @@
+import { ChoiceGroup } from './ChoiceGroup';
 import { Check, ImagePlus, RotateCcw, Search, Sparkles, Upload, X } from 'lucide-react';
 import { icons } from 'lucide-react';
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
@@ -337,7 +338,7 @@ export const IconBadgePicker = memo(function IconBadgePicker({
 
         <div className="ibp-preview-right">
           {(presets.length > 0 || allowUpload) && (
-            <div className="ibp-tabs" role="tablist" aria-label="图标来源切换">
+            <ChoiceGroup className="ibp-tabs" role="tablist" aria-label="图标来源切换">
               <button
                 type="button"
                 role="tab"
@@ -368,7 +369,7 @@ export const IconBadgePicker = memo(function IconBadgePicker({
                   <span>自定义上传</span>
                 </button>
               )}
-            </div>
+            </ChoiceGroup>
           )}
           {value && (
             <button
@@ -387,7 +388,7 @@ export const IconBadgePicker = memo(function IconBadgePicker({
       {/* Tab 1: Categorized + Full Browsable Lucide Icon Library + Color Swatches */}
       {tab === 'lucide' && (
         <div className="ibp-panel" role="tabpanel">
-          <div className="ibp-color-row" role="radiogroup" aria-label="选择图标配色">
+          <ChoiceGroup className="ibp-color-row" role="radiogroup" aria-label="选择图标配色">
             <span className="ibp-row-label">配色</span>
             <div className="ibp-swatches">
               {ICON_BADGE_COLORS.map((swatch) => {
@@ -410,7 +411,7 @@ export const IconBadgePicker = memo(function IconBadgePicker({
                 );
               })}
             </div>
-          </div>
+          </ChoiceGroup>
 
           <div className="ibp-search-bar">
             <Search size={13} aria-hidden="true" />
@@ -434,7 +435,7 @@ export const IconBadgePicker = memo(function IconBadgePicker({
           </div>
 
           {!isSearching && (
-            <div className="ibp-category-bar" role="tablist" aria-label="按场景分类浏览图标">
+            <ChoiceGroup className="ibp-category-bar" role="tablist" aria-label="按场景分类浏览图标">
               {CATEGORY_TABS.map((cat) => (
                 <button
                   key={cat.id}
@@ -450,7 +451,7 @@ export const IconBadgePicker = memo(function IconBadgePicker({
                   )}
                 </button>
               ))}
-            </div>
+            </ChoiceGroup>
           )}
 
           {visibleIcons.length > 0 ? (
@@ -499,7 +500,7 @@ export const IconBadgePicker = memo(function IconBadgePicker({
       {/* Tab 2: Built-in Generated 3D Theme Icons or Single Package Default */}
       {tab === 'preset' && presets.length > 0 && (
         <div className="ibp-panel" role="tabpanel">
-          <div
+          <ChoiceGroup
             className={`ibp-preset-grid${presets.length === 1 ? ' is-single' : ''}`}
             role="radiogroup"
             aria-label="选择内置主题图标"
@@ -553,7 +554,7 @@ export const IconBadgePicker = memo(function IconBadgePicker({
                 </button>
               );
             })}
-          </div>
+          </ChoiceGroup>
         </div>
       )}
 

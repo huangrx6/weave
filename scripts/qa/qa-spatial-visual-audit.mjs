@@ -130,7 +130,7 @@ try {
   };
   const desktop = () => menu('项目空间');
   const menu = async name => {
-    await page.getByRole('button', { name: '切换空间', exact: true }).click();
+    await page.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
     await page.getByRole('menuitemradio', { name, exact: true }).click();
   };
   const checkWorkspace = async (name, selector) => {
@@ -190,7 +190,7 @@ try {
   await shot('03b-cli-models');
   await escape();
   assert.match(await page.getByRole('button', {name:'选择执行者'}).innerText(), /默认引擎/);
-  await page.getByRole('button', { name: '切换空间', exact: true }).click();
+  await page.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
   assert.equal(await page.locator('.studio-sidebar-space-option').count(), 4);
   await shot('04-drawer');
   await escape();

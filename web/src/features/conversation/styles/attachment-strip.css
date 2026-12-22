@@ -47,11 +47,11 @@
   height: var(--control-sm);
   --attachment-ink: var(--icon);
   --attachment-light-ink: var(--attachment-ink);
-  color: color-mix(in srgb, var(--attachment-ink) 70%, var(--text));
+  color: var(--mix-attachment-ink-70-text);
 }
 
 :root[data-theme="light"] .attachment-strip .attachment-icon {
-  color: color-mix(in srgb, var(--attachment-light-ink) 72%, var(--text));
+  color: var(--mix-attachment-light-ink-72-text);
 }
 
 .attachment-strip .attachment-icon > :is(svg, .studio-file-icon) {

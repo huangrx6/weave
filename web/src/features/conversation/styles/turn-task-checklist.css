@@ -8,7 +8,7 @@
   margin: var(--space-2) 0;
   border: 1px solid var(--divider);
   border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--surface-subtle) 65%, transparent);
+  background: var(--mix-surface-subtle-65);
   overflow: hidden;
   contain: layout style;
   transition: border-color var(--transition-fast), background var(--transition-fast);
@@ -20,7 +20,7 @@
   align-self: flex-start;
   margin: 0;
   border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--surface-subtle) 58%, transparent);
+  background: var(--mix-surface-subtle-58);
 }
 
 .turn-todo-card:not(.is-open):hover {
@@ -28,7 +28,7 @@
 }
 
 .turn-todo-card.is-live {
-  border-color: color-mix(in srgb, var(--border) 82%, var(--accent));
+  border-color: var(--mix-border-82-accent);
 }
 
 .turn-todo-rail {
@@ -47,7 +47,7 @@
 }
 
 .turn-todo-card.is-all-done .turn-todo-rail-fill {
-  background: color-mix(in srgb, var(--success) 80%, var(--accent));
+  background: var(--mix-success-80-accent);
 }
 
 .turn-todo-toggle {
@@ -130,7 +130,7 @@
 .turn-todo-item.is-active {
   color: var(--text-1);
   font-weight: var(--weight-medium);
-  background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+  background: var(--mix-accent-soft-45);
 }
 
 .turn-todo-item.is-completed {

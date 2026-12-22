@@ -178,17 +178,9 @@ test('all CSS color literals and color calculations live in palette.css', () => 
   const literal = /#[\da-f]{3,8}\b|rgba?\(|hsla?\(|\b(?:white|black)\b(?![\w-])/;
   for (const file of sourceFiles.filter((item) => item.endsWith('.css') && !item.endsWith('/palette.css'))) {
     postcss.parse(fs.readFileSync(file, 'utf8')).walkDecls((decl) => {
-      // 先去掉 var() 引用；color-mix() 只在完全由 token、百分比与 transparent
-      // 组成时放行（例如运行时按壁纸可见度派生的透明表面），其余仍按字面量处理。
-      const value = decl.value.replace(/var\([^)]*\)/g, '');
-      const mixes = value.match(/color-mix\((?:[^()]|\([^()]*\))*\)/g) ?? [];
-      for (const mix of mixes) {
-        assert.ok(!literal.test(mix), `${file}: ${decl.prop}: ${mix}`);
-      }
-      assert.ok(
-        !literal.test(value.replace(/color-mix\((?:[^()]|\([^()]*\))*\)/g, '')),
-        `${file}: ${decl.prop}: ${decl.value}`,
-      );
+      // Inspect the full declaration, including fallbacks and nested functions.
+      assert.doesNotMatch(decl.value, /(?:color-mix|contrast-color|light-dark)\(/i, `${file}: ${decl.prop}`);
+      assert.ok(!literal.test(decl.value.replace(/var\(--[\w-]+/g, '')), `${file}: ${decl.prop}: ${decl.value}`);
     });
   }
   for (const file of sourceFiles.filter((item) => /\.tsx?$/.test(item))) {

@@ -154,7 +154,7 @@ export function ConversationList({
       <div className="rc-search-wrap">
         <div className="rc-search-box">
           <Search size={15} className="rc-search-icon" />
-          <input
+          <input aria-label="搜索会话或工作区"
             type="text"
             placeholder="搜索会话或工作区…"
             value={query}

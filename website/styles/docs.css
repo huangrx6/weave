@@ -4,14 +4,14 @@
   --paper-3: #fafafa;
   --ink: #000000;
   --ink-2: #555555;
-  --ink-3: #858585;
+  --ink-3: #696969;
   --rule: rgba(0, 0, 0, 0.14);
   --rule-strong: rgba(0, 0, 0, 0.3);
-  --accent: #396bd6;
+  --accent: #305fc2;
   --accent-soft: rgba(56, 108, 214, 0.1);
-  --danger: #d14343;
-  --warning: #b07a18;
-  --info: #0284c7;
+  --danger: #ba3838;
+  --warning: #885c10;
+  --info: #036da1;
   --shadow: 0 20px 60px rgba(0, 0, 0, 0.12);
   --font-display: "Helvetica Neue", "SF Pro Display", "Inter", "PingFang SC", -apple-system, sans-serif;
   --font-body: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", "Segoe UI", sans-serif;
@@ -25,7 +25,7 @@ html[data-theme="dark"] {
   --paper-3: #080808;
   --ink: #ffffff;
   --ink-2: #aaaaaa;
-  --ink-3: #787878;
+  --ink-3: #919191;
   --rule: rgba(255, 255, 255, 0.15);
   --rule-strong: rgba(255, 255, 255, 0.28);
   --accent: #ff6a2b;
@@ -538,6 +538,7 @@ html[data-theme="dark"] .brand-mark {
 }
 
 .section-heading h2 {
+  overflow-wrap: anywhere;
   font-family: var(--font-display);
   font-size: clamp(35px, 4.4vw, 52px);
   font-weight: 500;
@@ -644,6 +645,7 @@ html[data-theme="dark"] .brand-mark {
 }
 
 .doc-copy code {
+  overflow-wrap: anywhere;
   padding: 1px 5px;
   border: 1px solid var(--rule);
   border-radius: 2px;
@@ -688,6 +690,11 @@ html[data-theme="dark"] .brand-mark {
 
 .code-copy:hover {
   color: var(--paper);
+}
+
+.code-block pre:focus-visible,
+.table-wrap:focus-visible {
+  outline-offset: -2px;
 }
 
 .code-block pre {
@@ -987,7 +994,8 @@ html[data-theme="dark"] .brand-mark {
     bottom: 0;
     left: 0;
     width: min(310px, 86vw);
-    height: auto;
+    height: calc(100dvh - 62px);
+    overscroll-behavior: contain;
     padding: 24px 18px 40px;
     border-right: 1px solid var(--rule-strong);
     background: var(--paper);

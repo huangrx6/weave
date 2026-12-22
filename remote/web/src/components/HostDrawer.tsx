@@ -1,3 +1,4 @@
+import { ModalSheet } from './ModalSheet.tsx';
 import {
   Check,
   Laptop,
@@ -51,8 +52,8 @@ export function HostDrawer({
   const scopes = status?.scopes || activeHost.scopes;
 
   return (
-    <div className="rc-sheet-backdrop" onClick={onClose}>
-      <div className="rc-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="主机与外观设置">
+    <ModalSheet label="主机与外观设置" onClose={onClose}>
+      <div className="rc-sheet">
         <div className="rc-sheet-handle" />
         <div className="rc-sheet-header">
           <h2>已配对主机</h2>
@@ -139,12 +140,13 @@ export function HostDrawer({
             </div>
             {canControl && (
               <div className="rc-meta-row rc-meta-row-switch">
-                <span>
+                <span id="keep-awake-label">
                   <Zap size={13} className="rc-inline-icon" /> 保持桌面防休眠
                 </span>
                 <button
                   type="button"
                   role="switch"
+                  aria-labelledby="keep-awake-label"
                   aria-checked={keepAwakeEnabled}
                   className={`rc-switch ${keepAwakeEnabled ? 'on' : ''}`}
                   onClick={() => void onToggleKeepAwake(!keepAwakeEnabled)}
@@ -167,6 +169,6 @@ export function HostDrawer({
           </div>
         </div>
       </div>
-    </div>
+    </ModalSheet>
   );
 }

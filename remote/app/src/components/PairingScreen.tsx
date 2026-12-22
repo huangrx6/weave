@@ -136,6 +136,8 @@ export function PairingScreen({
       <View style={[styles.topbar, { paddingTop: insets.top + 8 }]}>
         {hasExistingHosts && onCancel && !busy ? (
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="返回已配对主机"
             style={[
               styles.iconBtn,
               {
@@ -166,6 +168,8 @@ export function PairingScreen({
         )}
 
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`选择主题，当前为${theme.name}`}
           style={[
             styles.themeBtn,
             {

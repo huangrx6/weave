@@ -1,3 +1,4 @@
+import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { useMemo, useRef, useState } from 'react';
 import {
   Check,
@@ -393,7 +394,7 @@ export function RemoteHostEditor({
 
         <section className="remote-form-section">
           <h3>登录方式</h3>
-          <div className="remote-auth-tiles" role="radiogroup" aria-label="登录方式">
+          <ChoiceGroup className="remote-auth-tiles" role="radiogroup" aria-label="登录方式">
             {AUTH_TILES.map((tile) => {
               const Icon = tile.icon;
               const disabled = tile.value === 'agent' && !agentSupported;
@@ -414,7 +415,7 @@ export function RemoteHostEditor({
                 </button>
               );
             })}
-          </div>
+          </ChoiceGroup>
 
           {authMethod === 'password' && (
             <label className="remote-field">
@@ -503,7 +504,7 @@ export function RemoteHostEditor({
               </small>
             </summary>
             <div className="remote-advanced-body">
-              <div className="rh-cover-picker" role="radiogroup" aria-label="选择主机卡片封面">
+              <ChoiceGroup className="rh-cover-picker" role="radiogroup" aria-label="选择主机卡片封面">
                 {HOST_COVER_PRESETS.map((preset) => {
                   const selected = coverChoice.kind === 'preset' && coverChoice.id === preset.id;
                   return (
@@ -562,7 +563,7 @@ export function RemoteHostEditor({
                     void handleUploadCoverFallback(picked);
                   }}
                 />
-              </div>
+              </ChoiceGroup>
               <MediaUploadHint variant="cover" compact />
             </div>
           </details>

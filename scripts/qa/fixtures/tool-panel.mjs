@@ -22,7 +22,7 @@ export async function getToolPanel(app, mainPage) {
 export async function enterToolScope(mainPage) {
   await mainPage.locator('.spatial-shell').waitFor();
   if (await mainPage.locator('.spatial-header [aria-label$="右侧面板"]').count()) return;
-  await mainPage.getByRole('button', { name: '切换空间', exact: true }).click();
+  await mainPage.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
   await mainPage.getByRole('menuitemradio', { name: '临时对话', exact: true }).click();
   await mainPage.getByRole('button', {name:/^(展开|收起)右侧面板$/}).first().waitFor();
 }
@@ -61,7 +61,7 @@ export async function resizeToolHost(app, mainPage, width, height) {
 export async function openPluginCatalog(page) {
   await page.locator('.spatial-shell').waitFor();
   await page.locator('.launch-screen').waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: '切换空间', exact: true }).click();
+  await page.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
   await page.locator('.studio-sidebar-space-menu').getByRole('menuitemradio', { name: '能力中心', exact: true }).click();
   await page.locator('.spatial-subnav').getByRole('button', { name: '插件目录', exact: true }).click();
 }

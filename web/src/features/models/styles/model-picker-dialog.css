@@ -163,7 +163,7 @@
   border: 1px solid transparent;
   border-radius: var(--radius-control);
 }
-.thread-picker-body .thread-picker-models button.thread-picker-default-option[aria-pressed=true] {
+.thread-picker-body .thread-picker-models button.thread-picker-default-option[aria-checked=true] {
   border-color: var(--accent-soft-border);
 }
 .thread-picker-default-copy {

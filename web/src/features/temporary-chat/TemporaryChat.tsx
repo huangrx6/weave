@@ -437,6 +437,9 @@ export function TemporaryChat({ id, savedScroll, layoutReady, onScrollPosition, 
         {state.error && (hasUsableModel || !state.error.includes('请选择一个已配置的模型')) && <ComposerFeedback message={state.error} onDismiss={() => updateTemporary(id, { error: '' })} />}
         <div ref={composerRef} className={`composer temporary-composer${state.busy ? ' is-working' : ''}`} data-dictating={dictationMode}>
           {isInlineDictating && <InlineDictationBar hasExistingText={Boolean(state.draft.trim())} />}
+          <span className="sr-only" role="status" aria-atomic="true">
+            {composerMenu && !suggestions.loading ? `${composerOptionsCount} 个候选项` : ''}
+          </span>
           {state.images.length > 0 && <AttachmentStrip className="composer-attachments temporary-attachments" role="group" aria-label="待发送图片">{state.images.map((image, index) => <ComposerImageAttachment
             key={image.id}
             images={images}
@@ -454,7 +457,6 @@ export function TemporaryChat({ id, savedScroll, layoutReady, onScrollPosition, 
               aria-autocomplete="list"
               aria-controls={composerMenu ? 'composer-suggestions' : undefined}
               aria-activedescendant={composerMenu && composerOptionsCount > composerMenuIndex ? `composer-suggestion-${composerMenuIndex}` : undefined}
-              aria-expanded={Boolean(composerMenu)}
               spellCheck={false}
               placeholder={state.messages.length ? '输入消息…' : '输入问题，或按 $ 选择技能和工具'}
               onChange={(value, cursor) => {

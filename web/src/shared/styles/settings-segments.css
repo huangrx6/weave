@@ -59,19 +59,19 @@
   transition: background-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
-:is(.settings-segments, .settings-tabs) > button:not(:disabled, [aria-pressed='true'], [aria-selected='true']):hover,
+:is(.settings-segments, .settings-tabs) > button:not(:disabled, [aria-pressed='true'], [aria-checked='true'], [aria-selected='true']):hover,
 .settings-segments > label:not(:has(> input:checked)):hover {
   background: var(--nav-hover-bg);
   color: var(--text);
 }
 
-.settings-segments:not(.is-sliding) > :is(button[aria-pressed='true'], label:has(> input:checked)),
+.settings-segments:not(.is-sliding) > :is(button[aria-pressed='true'], button[aria-checked='true'], label:has(> input:checked)),
 .settings-tabs::before {
   background: var(--segment-active-bg);
   box-shadow: var(--segment-active-shadow);
 }
 
-.settings-segments > :is(button[aria-pressed='true'], label:has(> input:checked)),
+.settings-segments > :is(button[aria-pressed='true'], button[aria-checked='true'], label:has(> input:checked)),
 .settings-tabs > button[aria-selected='true'] {
   color: var(--text);
   font-weight: var(--weight-medium);

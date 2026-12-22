@@ -158,7 +158,7 @@ try {
     await page.locator('.studio-panel-outlet .pi-side-drawer').waitFor({ state: 'detached' });
   };
   const menu = async name => {
-    await page.getByRole('button', { name: '切换空间', exact: true }).click();
+    await page.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
     await page.locator('.studio-sidebar-space-menu').getByText(name, { exact: true }).click();
     await page.locator('.studio-panel-outlet .pi-side-drawer').waitFor({ state: 'detached' });
   };

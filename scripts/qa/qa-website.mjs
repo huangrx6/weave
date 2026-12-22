@@ -9,7 +9,20 @@ import assert from 'node:assert/strict';
 import { access, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { textContrast } from './fixtures/text-contrast.mjs';
 import { chromium } from 'playwright-core';
+
+async function checkContrast(page, selectors) {
+  await page.evaluate(async () => {
+    await Promise.allSettled(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished));
+  });
+  const samples = page.locator(selectors);
+  const values = await samples.evaluateAll(textContrast);
+  assert.ok(values.length, selectors);
+  for (const [index, value] of values.entries()) {
+    if (value < 4.5) assert.fail(`${page.url()} ${await samples.nth(index).evaluate(e => e.outerHTML.slice(0, 100))}: ${value}`);
+  }
+}
 
 const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
 const output = path.join(projectRoot, '.qa/website-preview');
@@ -99,6 +112,69 @@ try {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(overflow <= 1, `${file} desktop overflow: ${overflow}px`);
 
+    for (const width of [320, 360, 375, 390, 412, 430]) {
+      await page.setViewportSize({ width, height: 750 });
+      const excess = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(excess <= 1, `${file} overflow at ${width}px: ${excess}px`);
+    }
+    await page.setViewportSize(desktopViewport);
+    for (const theme of ['dark', 'light']) {
+      await page.locator('#themeToggle').click();
+      assert.equal(await page.locator('html').getAttribute('data-theme'), theme, file);
+      await checkContrast(page, '.sidebar-label, .eyebrow, .section-kicker, .chapter-number, .doc-meta dt');
+    }
+
+    // The offscreen directory and transparent scrim must never consume Tab.
+    await page.setViewportSize({ width: 375, height: 750 });
+    await page.waitForFunction(() => document.querySelector('.docs-sidebar').inert);
+    if (file === 'plugin-dev.html') {
+      for (const selector of ['.table-wrap', '.code-block pre']) {
+        const region = page.locator(selector).first();
+        await region.waitFor();
+        await region.evaluate(node => {
+          const start = document.createElement('button');
+          start.id = 'qa-start';
+          node.before(start);
+          start.focus();
+        });
+        await page.keyboard.press('Tab');
+        assert.ok(await region.evaluate(node => node === document.activeElement && node.scrollWidth > node.clientWidth));
+        assert.match(await region.ariaSnapshot(), /^- region ".*可横向滚动"/);
+        await page.keyboard.press('ArrowRight');
+        assert.ok(await region.evaluate(node => node.scrollLeft > 0));
+        await page.keyboard.press('ArrowLeft');
+        assert.equal(await region.evaluate(node => node.scrollLeft), 0);
+        await page.locator('#qa-start').evaluate(node => node.remove());
+      }
+      await page.setViewportSize(desktopViewport);
+      await page.waitForFunction(() => [...document.querySelectorAll('.table-wrap, .code-block pre')]
+        .every(el => el.hasAttribute('tabindex') === (el.scrollWidth > el.clientWidth)));
+      await page.setViewportSize({ width: 375, height: 750 });
+    }
+    const toggle = page.locator('#menuToggle');
+    await toggle.focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.matches('.docs-sidebar *, #sidebarScrim')), false, file);
+    await page.keyboard.press('/');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'docsSearch', file);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'menuToggle', file);
+    await page.keyboard.press('Enter');
+    const sectionLink = page.locator('.nav-group a[href^="#"]').first();
+    const target = await sectionLink.getAttribute('href');
+    await sectionLink.click();
+    assert.equal(await page.evaluate(() => '#' + document.activeElement.id), target, file);
+    await page.setViewportSize(desktopViewport);
+    await page.waitForFunction(() => !document.querySelector('.docs-sidebar').inert);
+    await page.locator('#docsSearch').focus();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'docsSearch', file);
+    await page.evaluate(async () => {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      await Promise.all(Array.from(document.images, image => {
+        image.loading = 'eager';
+        return image.decode();
+      }));
+    });
     if (file === 'plugin-dev.html') {
       await page.screenshot({ path: path.join(output, 'plugin-dev-desktop-light.png'), animations: 'disabled' });
     }
@@ -214,9 +290,12 @@ try {
   assert.deepEqual(guideBrandStyle, homeBrandStyle, 'guide and home brand typography should match');
   assert.deepEqual(guideNavLinkStyle, homeNavLinkStyle, 'guide and home navigation typography should match');
   await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(255, 255, 255)');
+  const homeSamples = '.hero-figure figcaption a, .bridge-track span, .eyebrow.is-on-orange, .atlas-header-row h2, .atlas-tabs button, .atlas-pane .text-link';
+  await checkContrast(page, homeSamples);
   await page.screenshot({ path: path.join(output, 'index-desktop-light.png'), animations: 'disabled' });
   await page.getByRole('button', { name: '切换到深色', exact: true }).click();
   await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(0, 0, 0)');
+  await checkContrast(page, homeSamples);
   await page.screenshot({ path: path.join(output, 'index-desktop-dark.png'), animations: 'disabled' });
 
   const heroShot = page.locator('.hero-screen');

@@ -1,3 +1,4 @@
+import { ModalSheet } from './ModalSheet.tsx';
 import { CheckCircle2, Circle, Clock3, FileDiff, ListTodo, RefreshCw, X } from 'lucide-react';
 import { useState } from 'react';
 import type { RemoteTodoItem, RemoteTurnDiff } from '../types.ts';
@@ -24,8 +25,8 @@ export function WorkDrawer({
   );
 
   return (
-    <div className="rc-sheet-backdrop" onClick={onClose}>
-      <div className="rc-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="任务与代码变更">
+    <ModalSheet label="任务与代码变更" onClose={onClose}>
+      <div className="rc-sheet">
         <div className="rc-sheet-handle" />
         <div className="rc-sheet-header">
           <h2>会话工作区</h2>
@@ -120,6 +121,6 @@ export function WorkDrawer({
           )}
         </div>
       </div>
-    </div>
+    </ModalSheet>
   );
 }

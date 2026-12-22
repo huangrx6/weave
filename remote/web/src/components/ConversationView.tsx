@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import type { Submission } from '../../../client-ui/submissions.ts';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
   ArrowUp,
   Brain,
   ChevronDown,
+  ArrowDown,
   ChevronLeft,
   FolderKanban,
   Play,
@@ -30,7 +32,8 @@ interface ConversationViewProps {
   running: boolean;
   canContinue: boolean;
   loading: boolean;
-  sending: boolean;
+  submission?: Submission;
+  onDismissSubmission: () => void;
   sendError: string;
   models: RemoteModelOption[];
   selectedModelRef: string;
@@ -40,7 +43,7 @@ interface ConversationViewProps {
   diffFileCount: number;
   onBack: () => void;
   onReconnect: () => void;
-  onSend: (text: string) => Promise<void>;
+  onSend: (text: string) => Promise<boolean>;
   onInterrupt: () => Promise<void>;
   onContinue: () => Promise<void>;
   onSelectModel: (modelRef: string) => Promise<void>;
@@ -128,7 +131,8 @@ export function ConversationView({
   running,
   canContinue,
   loading,
-  sending,
+  submission,
+  onDismissSubmission,
   sendError,
   models,
   selectedModelRef,
@@ -147,7 +151,30 @@ export function ConversationView({
   onOpenWorkDrawer,
 }: ConversationViewProps) {
   const [draft, setDraft] = useState('');
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const sending = submission?.status === 'sending';
+  const blocked = sending || Boolean(submission && draft.trim() !== submission.text);
+  // A failed request can outlive the screen if the user returns to the list.
+  useEffect(() => {
+    if (submission && !sending) setDraft(current => current || submission.text);
+  }, [submission, sending]);
+  const transcript = useRef<HTMLElement>(null);
+  const following = useRef(true);
+  const [showLatest, setShowLatest] = useState(false);
+
+  function trackReadingPosition() {
+    const body = transcript.current!;
+    const nearEnd = body.scrollHeight - body.clientHeight - body.scrollTop <= 32;
+    following.current = nearEnd;
+    setShowLatest(!nearEnd);
+  }
+
+  function jumpToLatest() {
+    const body = transcript.current!;
+    body.scrollTop = body.scrollHeight;
+    following.current = true;
+    setShowLatest(false);
+    body.focus({ preventScroll: true });
+  }
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const canWrite = scopes.includes('write');
   const activeModel = models.find((m) => m.ref === selectedModelRef);
@@ -155,9 +182,17 @@ export function ConversationView({
     ? activeModel.thinkingLevels
     : ['auto', 'off', 'low', 'medium', 'high'];
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length, streamingText]);
+  useLayoutEffect(() => {
+    const body = transcript.current!;
+    const follow = () => {
+      if (following.current) body.scrollTop = body.scrollHeight;
+    };
+    follow();
+    const observer = new ResizeObserver(follow);
+    observer.observe(body);
+    observer.observe(body.firstElementChild!);
+    return () => observer.disconnect();
+  }, [loading, messages.length === 0, Boolean(streamingText)]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -166,22 +201,22 @@ export function ConversationView({
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
   }, [draft]);
 
-  async function submitDraft() {
-    const text = draft.trim();
+  async function submitDraft(raw = draft) {
+    const text = raw.trim();
     if (!text || !canWrite || sending || phase !== 'online') return;
-    setDraft('');
-    await onSend(text);
+    if (draft.trim() === text) setDraft('');
+    if (!await onSend(text)) setDraft(current => current || raw);
   }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    await submitDraft();
+    if (!blocked) await submitDraft();
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      void submitDraft();
+      if (!blocked) void submitDraft();
     }
   }
 
@@ -236,7 +271,7 @@ export function ConversationView({
         </button>
       )}
 
-      <main className="rc-chat-body">
+      <main className="rc-chat-body" ref={transcript} tabIndex={-1} onScroll={trackReadingPosition}>
         {loading && messages.length === 0 ? (
           <div className="rc-empty">
             <p className="rc-empty-desc">正在加载对话记录…</p>
@@ -305,11 +340,28 @@ export function ConversationView({
             )}
           </div>
         )}
-        <div ref={bottomRef} />
       </main>
 
       <div className="rc-composer-dock">
-        {sendError && <div className="rc-alert rc-alert-error rc-composer-error">{sendError}</div>}
+        {showLatest && (
+          <button type="button" className="rc-icon-btn rc-latest" aria-label="回到最新消息" onClick={jumpToLatest}>
+            <ArrowDown size={18} />
+          </button>
+        )}
+        {submission && (
+          <div className={`rc-alert rc-composer-error ${sending ? 'rc-muted' : 'rc-alert-error'}`}>
+            <div role="status">{sending ? '正在发送…' : submission.error}</div>
+            <div className="rc-ellipsis">{submission.text}</div>
+            {!sending && (
+              <div className="rc-approval-actions">
+                <button type="button" className="rc-btn-secondary" onClick={onDismissSubmission}>{draft && draft.trim() !== submission.text ? '放弃原消息' : '关闭提示'}</button>
+                {canWrite && <button type="button" className="rc-btn-secondary"
+                  disabled={phase !== 'online'} onClick={() => void submitDraft(submission.text)}>重试发送</button>}
+              </div>
+            )}
+          </div>
+        )}
+        {sendError && <div role="alert" className="rc-alert rc-alert-error rc-composer-error">{sendError}</div>}
 
         {canContinue && !running && canWrite && phase === 'online' && (
           <button type="button" className="rc-continue-bar" onClick={() => void onContinue()}>
@@ -358,7 +410,7 @@ export function ConversationView({
             )}
 
             <form className="rc-composer-row" onSubmit={handleSubmit}>
-              <textarea
+              <textarea aria-label="消息内容"
                 ref={textareaRef}
                 rows={1}
                 placeholder={running ? '输入追问并加入桌面队列…' : '给本机 Weave 发消息…'}
@@ -381,7 +433,7 @@ export function ConversationView({
                 <button
                   type="submit"
                   className="rc-circle-btn rc-circle-send"
-                  disabled={!draft.trim() || sending || phase !== 'online'}
+                  disabled={!draft.trim() || blocked || phase !== 'online'}
                   aria-label="发送"
                 >
                   <ArrowUp size={17} strokeWidth={2.2} />

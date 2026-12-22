@@ -49,6 +49,7 @@ export function ThemeGallerySheet({
   return (
     <View style={styles.overlayRoot} pointerEvents="box-none">
       <Pressable
+        accessible={false}
         style={[StyleSheet.absoluteFill, { backgroundColor: theme.scrim }]}
         onPress={onClose}
       />
@@ -69,7 +70,7 @@ export function ThemeGallerySheet({
             <Palette size={18} color={theme.accent} />
             <Text style={[styles.title, { color: theme.text1 }]}>主题风格</Text>
           </View>
-          <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={10}>
+          <Pressable accessibilityRole="button" accessibilityLabel="关闭主题选择" style={styles.closeBtn} onPress={onClose} hitSlop={10}>
             <View pointerEvents="none">
               <X size={20} color={theme.text2} />
             </View>

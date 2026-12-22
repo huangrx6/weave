@@ -316,7 +316,7 @@ export function TeamNewThreadComposer({
 
         <div ref={composerCardRef} className="t2-composer-card" data-dictating={dictationMode}>
           {isInlineDictating && <InlineDictationBar hasExistingText={Boolean(prompt.trim())} />}
-          <textarea
+          <textarea aria-label="新任务描述"
             ref={textareaRef}
             className="t2-composer-textarea"
             value={prompt}

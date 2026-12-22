@@ -36,8 +36,8 @@
 .answer-insight button svg { width: 14px; height: 14px; }
 .answer-insight button:hover:enabled { color: var(--text); background: var(--surface-hover); }
 .answer-insight button[aria-pressed=true] {
-  color: color-mix(in srgb, var(--ink) 80%, var(--text));
-  background: color-mix(in srgb, var(--ink) 15%, var(--answer-bg));
+  color: var(--mix-ink-80-text);
+  background: var(--mix-ink-15-answer-bg);
 }
 .answer-insight button:focus-visible { outline-offset: -2px; }
 .answer-insight-grid {
@@ -91,7 +91,7 @@
 .answer-metrics dd span:first-child {
   position: relative;
   height: 7px;
-  background: color-mix(in srgb, var(--muted) 12%, transparent);
+  background: var(--mix-muted-12);
   border-radius: var(--radius-round);
 }
 .answer-metrics dd b { position: absolute; height: 100%; border-radius: inherit; background: var(--muted); }

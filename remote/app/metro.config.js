@@ -6,7 +6,7 @@ const protocolRoot = path.resolve(projectRoot, '../protocol');
 
 const config = getDefaultConfig(projectRoot);
 
-config.watchFolders = [protocolRoot];
+config.watchFolders = [protocolRoot, path.resolve(projectRoot, '../client-ui')];
 config.resolver.nodeModulesPaths = [path.resolve(projectRoot, 'node_modules')];
 config.resolver.extraNodeModules = {
   '@pi-studio/remote-protocol': protocolRoot,

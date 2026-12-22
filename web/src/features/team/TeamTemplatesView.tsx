@@ -1,3 +1,4 @@
+import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { PageLoading } from '../../shared/ui/PageLoading';
 import { FeatureEmptyState } from '../../shared/ui/StudioArtwork';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -78,7 +79,7 @@ function ExtractFromBotDialog({
         await dismiss(() => onSelect(selectedBot));
       }}
     >
-      <div className="tm-extract-list" role="radiogroup" aria-label="选择要提取为模板的 Bot">
+      <ChoiceGroup className="tm-extract-list" role="radiogroup" aria-label="选择要提取为模板的 Bot">
         {bots.map((bot) => {
           const active = bot.id === selectedBot?.id;
           return (
@@ -103,7 +104,7 @@ function ExtractFromBotDialog({
             </button>
           );
         })}
-      </div>
+      </ChoiceGroup>
     </SettingsDialog>
   );
 }
@@ -340,7 +341,7 @@ export function TeamTemplatesView({
       {/* Filter & Search Bar */}
       <section className="tm-template-toolbar" aria-label="筛选模板">
         <div className="tm-template-toolbar-left">
-          <div className="tm-segmented" role="tablist" aria-label="按来源筛选">
+          <ChoiceGroup className="tm-segmented" role="tablist" aria-label="按来源筛选">
             {([
               { id: 'all', label: `全部 (${allTemplates.length})` },
               { id: 'custom', label: `我的模板 (${customTemplates.length})` },
@@ -357,9 +358,9 @@ export function TeamTemplatesView({
                 {item.label}
               </button>
             ))}
-          </div>
+          </ChoiceGroup>
 
-          <div className="tm-segmented" role="tablist" aria-label="按岗位筛选">
+          <ChoiceGroup className="tm-segmented" role="tablist" aria-label="按岗位筛选">
             {TEAM_BOT_TEMPLATE_CATEGORIES.map((cat) => (
               <button
                 key={cat.id}
@@ -372,7 +373,7 @@ export function TeamTemplatesView({
                 {cat.label}
               </button>
             ))}
-          </div>
+          </ChoiceGroup>
         </div>
 
         <label className="tm-template-search">

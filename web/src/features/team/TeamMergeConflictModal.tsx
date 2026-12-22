@@ -1,3 +1,4 @@
+import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { useCallback, useMemo, useState } from 'react';
 import { useModalDialog } from '../../shared/ui/useModalDialog';
 import './styles/team-merge-conflict.css';
@@ -246,7 +247,7 @@ export function TeamMergeConflictModal({
         </header>
 
         {/* Conflict File Tabs */}
-        <div className="tmc-file-tabs" role="tablist" aria-label="冲突文件列表">
+        <ChoiceGroup className="tmc-file-tabs" role="tablist" aria-label="冲突文件列表">
           {report.conflicts.map((file) => {
             const st = statesByFile[file.filePath];
             const solved = st ? isFileResolved(st) : false;
@@ -272,7 +273,7 @@ export function TeamMergeConflictModal({
               </button>
             );
           })}
-        </div>
+        </ChoiceGroup>
 
         {/* Column Action Bar */}
         {activeFile && activeState && (
@@ -357,7 +358,7 @@ export function TeamMergeConflictModal({
                     {activeFile.oursContent || '（左侧无此文件）'}
                   </pre>
                   <div className="tmc-manual-editor-wrap">
-                    <textarea
+                    <textarea aria-label={`手动合并内容：${activeFile.filePath}`}
                       className="tmc-manual-editor"
                       spellCheck={false}
                       value={activeState.manualText}

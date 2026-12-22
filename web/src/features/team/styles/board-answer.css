@@ -40,7 +40,7 @@
   height: 24px;
   padding: 4px;
   color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  background: var(--mix-ink-10);
   border-radius: var(--radius-control);
 }
 .answer-panel[data-tone=note] h4 { color: var(--ink); }
@@ -58,7 +58,7 @@
 .answer-panel-text .markdown > :last-child, .answer-intro .markdown > :last-child { margin-bottom: 0; }
 .answer-panel-text .markdown pre { overflow-x: auto; }
 .answer-panels[data-layout=compare] { gap: 30px; }
-.answer-panels[data-layout=compare] > :last-child { --ink: var(--success); border-color: color-mix(in srgb, var(--success) 32%, var(--divider)); }
+.answer-panels[data-layout=compare] > :last-child { --ink: var(--success); border-color: var(--mix-success-32-divider); }
 .answer-panels[data-layout=steps] { grid-template-columns: minmax(0, 1fr); gap: 22px; }
 .answer-panel h4 .step-index { flex: none; border-radius: 50%; width: 21px; height: 21px; display: grid; place-items: center; background: var(--accent-soft); color: var(--ink); font: var(--font-label); }
 .answer-next { width: 16px; height: 16px; color: var(--muted); position: absolute; }
@@ -159,7 +159,7 @@
 .board-reading[data-preview=true] .answer-files { padding: 10px 14px; }
 .board-reading[data-preview=true] .answer-panel-text :is(p,li) { font-size: var(--text-body); line-height: 1.55; }
 
-.answer-panel[data-focused] { grid-column: 1 / -1; border-color: color-mix(in srgb, var(--ink) 42%, var(--divider)); }
+.answer-panel[data-focused] { grid-column: 1 / -1; border-color: var(--mix-ink-42-divider); }
 .answer-panel[hidden] { display: none; }
 .board-reading .answer-panel .answer-focus {
   flex: none;
@@ -177,7 +177,7 @@
 .board-reading .answer-panel .answer-focus svg { width: 13px; height: 13px; }
 .board-reading .answer-panel .answer-focus:is(:hover, :focus-visible, [aria-pressed=true]) {
   color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  background: var(--mix-ink-10);
   opacity: 1;
 }
 .answer-panel-text > * + * { margin-top: 10px; }
@@ -245,7 +245,7 @@
   top: 15px;
   left: calc(50% + 16px);
   width: calc(100% - 32px);
-  border-top: 1px solid color-mix(in srgb, var(--path-ink) 40%, var(--divider));
+  border-top: 1px solid var(--mix-path-ink-40-divider);
 }
 .answer-path b {
   display: grid;

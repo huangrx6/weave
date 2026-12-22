@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
-  ScrollView,
+  FlatList,
   StyleSheet,
   Text,
   TextInput,
@@ -50,6 +50,13 @@ interface ConversationListScreenProps {
   onOpenThemeGallery: () => void;
   onOpenApprovals: () => void;
 }
+
+type ConversationRow = {
+  conv: ConversationSummary;
+  workspace: string;
+  index: number;
+  count: number;
+};
 
 const PHASE_LABEL: Record<ConnectionPhase, string> = {
   idle: '未连接',
@@ -103,14 +110,14 @@ export function ConversationListScreen({
   onOpenApprovals,
 }: ConversationListScreenProps) {
   const insets = useSafeAreaInsets();
-  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const scrollRef = useRef<FlatList<ConversationRow>>(null);
   const [query, setQuery] = useState('');
   const [pullRefreshing, setPullRefreshing] = useState(false);
   const shadow = cardShadowStyle(theme);
 
   useEffect(() => {
     // Always start cleanly at the top when returning to the home list.
-    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    scrollRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, []);
 
   useEffect(() => {
@@ -127,7 +134,7 @@ export function ConversationListScreen({
     setTimeout(() => setPullRefreshing(false), 1500);
   }
 
-  const grouped = useMemo(() => {
+  const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     const filtered = q
       ? items.filter(
@@ -143,7 +150,10 @@ export function ConversationListScreen({
       list.push(item);
       map.set(key, list);
     }
-    return [...map.entries()];
+    // A single workspace can contain the entire history. Window individual conversations.
+    return [...map].flatMap(([workspace, list]) =>
+      list.map((conv, index) => ({ conv, workspace, index, count: list.length }))
+    );
   }, [items, query]);
 
   const runningConv = useMemo(() => items.find((i) => i.running) || null, [items]);
@@ -154,12 +164,232 @@ export function ConversationListScreen({
         ? theme.danger
         : theme.warn;
 
+  const header = (
+    <View style={styles.header}>
+      {/* Top Greeting Header */}
+      <View style={styles.heroHeader}>
+        <View style={styles.brandRow}>
+          <ThemeArt theme={theme} slot="assistantAvatar" size={40} />
+          <View style={styles.brandTextCol}>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.greetingTitle,
+                {
+                  color: theme.text1,
+                  fontWeight: theme.heroTitleWeight,
+                  fontStyle: theme.heroTitleItalic ? 'italic' : 'normal',
+                },
+              ]}
+            >
+              {timeGreeting()}，Weave
+            </Text>
+            <View style={styles.hostSubRow}>
+              <View style={[styles.dot, { backgroundColor: dotColor }]} />
+              <Text numberOfLines={1} style={[styles.greetingSub, { color: theme.text2 }]}>
+                {host.hostName} · {PHASE_LABEL[phase]}
+              </Text>
+            </View>
+          </View>
+        </View>
+      </View>
+
+      {/* Connection Warning Banner */}
+      {phase !== 'online' && (
+        <View
+          style={[
+            styles.banner,
+            {
+              backgroundColor: phase === 'revoked' || phase === 'error' ? theme.dangerSoft : theme.warnSoft,
+              borderColor: phase === 'revoked' || phase === 'error' ? theme.dangerBorder : theme.border,
+              borderWidth: theme.borderWidth,
+              borderRadius: Math.min(theme.cardRadius, 16),
+            },
+          ]}
+        >
+          <View style={styles.bannerLeft}>
+            <WifiOff size={15} color={phase === 'revoked' || phase === 'error' ? theme.danger : theme.warn} />
+            <Text
+              numberOfLines={2}
+              style={[
+                styles.bannerText,
+                { color: phase === 'revoked' || phase === 'error' ? theme.danger : theme.warn },
+              ]}
+            >
+              {PHASE_LABEL[phase]}
+              {phaseDetail ? ` · ${phaseDetail}` : ''}
+            </Text>
+          </View>
+          <Pressable
+            style={[
+              styles.bannerBtn,
+              { borderColor: phase === 'revoked' || phase === 'error' ? theme.danger : theme.warn },
+            ]}
+            onPress={onReconnect}
+          >
+            <Text
+              style={[
+                styles.bannerBtnText,
+                { color: phase === 'revoked' || phase === 'error' ? theme.danger : theme.warn },
+              ]}
+            >
+              重试
+            </Text>
+          </Pressable>
+        </View>
+      )}
+
+      {/* Spotlight Card — shown only when a task is actively running */}
+      {runningConv && (
+        <Pressable
+          style={({ pressed }) => [
+            styles.heroCard,
+            shadow,
+            {
+              backgroundColor: theme.heroCardBg,
+              borderColor: theme.heroCardBorder,
+              borderWidth: theme.borderWidth,
+              borderRadius: theme.cardRadius,
+              opacity: pressed ? 0.92 : 1,
+            },
+          ]}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            onSelectConversation(runningConv);
+          }}
+        >
+          <View style={styles.heroCardTop}>
+            <View style={[styles.heroBadge, { backgroundColor: theme.heroCardAccent }]}>
+              <View style={[styles.dot, { backgroundColor: theme.heroCardAccentText }]} />
+              <Text style={[styles.heroBadgeText, { color: theme.heroCardAccentText }]}>
+                正在执行
+              </Text>
+            </View>
+
+            <View style={[styles.heroArrowBtn, { backgroundColor: theme.heroCardAccent }]}>
+              <ArrowUpRight size={16} color={theme.heroCardAccentText} strokeWidth={2.4} />
+            </View>
+          </View>
+
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.heroCardTitle,
+              {
+                color: theme.heroCardText,
+                fontWeight: theme.heroTitleWeight,
+              },
+            ]}
+          >
+            {runningConv.title || '正在执行任务'}
+          </Text>
+
+          <Text numberOfLines={1} style={[styles.heroCardSub, { color: theme.heroCardSub }]}>
+            {runningConv.workspaceName || '工作区'} · 点击实时查看输出
+          </Text>
+        </Pressable>
+      )}
+
+      {/* Highlight Approval Card (Bento Lavender / Paper Coral / etc.) */}
+      {pendingApprovalCount > 0 && (
+        <Pressable
+          style={({ pressed }) => [
+            styles.approvalCard,
+            shadow,
+            {
+              backgroundColor: theme.approvalCardBg,
+              borderColor: theme.approvalCardBorder,
+              borderWidth: theme.borderWidth,
+              borderRadius: theme.cardRadius,
+              opacity: pressed ? 0.9 : 1,
+            },
+          ]}
+          onPress={() => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            onOpenApprovals();
+          }}
+        >
+          <View style={styles.approvalLeft}>
+            <ShieldAlert size={20} color={theme.approvalCardText} />
+            <View style={styles.flex}>
+              <Text style={[styles.approvalTitle, { color: theme.approvalCardText }]}>
+                {pendingApprovalCount} 项工具权限等待你确认
+              </Text>
+              <Text style={[styles.approvalSub, { color: theme.approvalCardText, opacity: 0.78 }]}>
+                点击查看完整命令并决定是否放行
+              </Text>
+            </View>
+          </View>
+          <ArrowUpRight size={18} color={theme.approvalCardText} />
+        </Pressable>
+      )}
+
+      {/* Search Input + New Conversation Action */}
+      <View style={styles.searchActionRow}>
+        <View
+          style={[
+            styles.searchBox,
+            {
+              backgroundColor: theme.chrome,
+              borderColor: theme.border,
+              borderWidth: theme.borderWidth,
+              borderRadius: Math.min(theme.cardRadius, 16),
+            },
+          ]}
+        >
+          <Search size={15} color={theme.text3} />
+          <TextInput
+            accessibilityLabel="搜索会话标题或工作区"
+            style={[styles.searchInput, { color: theme.text1 }]}
+            placeholder="搜索会话标题或工作区…"
+            placeholderTextColor={theme.text3}
+            value={query}
+            onChangeText={setQuery}
+            returnKeyType="search"
+          />
+          {query ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="清除搜索" onPress={() => setQuery('')} hitSlop={8}>
+              <X size={15} color={theme.text3} />
+            </Pressable>
+          ) : null}
+        </View>
+
+        {canWrite && phase === 'online' && (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="新建会话"
+            activeOpacity={0.72}
+            style={[
+              styles.newConvBtn,
+              {
+                backgroundColor: theme.primaryBtn,
+                borderColor: theme.border,
+                borderWidth: theme.id === 'paper-pop' ? theme.borderWidth : 0,
+                borderRadius: Math.min(theme.cardRadius, 16),
+              },
+            ]}
+            onPress={() => {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              onOpenNewConversation();
+            }}
+          >
+            <Plus size={18} color={theme.onPrimaryBtn} strokeWidth={2.3} />
+            <Text style={[styles.newConvBtnText, { color: theme.onPrimaryBtn }]}>新建</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    </View>
+  );
+
   return (
     <View style={[styles.screen, { backgroundColor: theme.canvas }]}>
       <ThemeBackdrop theme={theme} />
 
-      <ScrollView
-        key="conv-list-scroll"
+      <FlatList
+        data={rows}
+        keyExtractor={item => item.conv.id}
+        initialNumToRender={10}
+        windowSize={7}
         ref={scrollRef}
         style={styles.flex}
         contentInsetAdjustmentBehavior="never"
@@ -179,219 +409,8 @@ export function ConversationListScreen({
             tintColor={theme.text3}
           />
         }
-      >
-        {/* Top Greeting Header */}
-        <View style={styles.heroHeader}>
-          <View style={styles.brandRow}>
-            <ThemeArt theme={theme} slot="assistantAvatar" size={40} />
-            <View style={styles.brandTextCol}>
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.greetingTitle,
-                  {
-                    color: theme.text1,
-                    fontWeight: theme.heroTitleWeight,
-                    fontStyle: theme.heroTitleItalic ? 'italic' : 'normal',
-                  },
-                ]}
-              >
-                {timeGreeting()}，Weave
-              </Text>
-              <View style={styles.hostSubRow}>
-                <View style={[styles.dot, { backgroundColor: dotColor }]} />
-                <Text numberOfLines={1} style={[styles.greetingSub, { color: theme.text2 }]}>
-                  {host.hostName} · {PHASE_LABEL[phase]}
-                </Text>
-              </View>
-            </View>
-          </View>
-        </View>
-
-        {/* Connection Warning Banner */}
-        {phase !== 'online' && (
-          <View
-            style={[
-              styles.banner,
-              {
-                backgroundColor: phase === 'revoked' || phase === 'error' ? theme.dangerSoft : theme.warnSoft,
-                borderColor: phase === 'revoked' || phase === 'error' ? theme.dangerBorder : theme.border,
-                borderWidth: theme.borderWidth,
-                borderRadius: Math.min(theme.cardRadius, 16),
-              },
-            ]}
-          >
-            <View style={styles.bannerLeft}>
-              <WifiOff size={15} color={phase === 'revoked' || phase === 'error' ? theme.danger : theme.warn} />
-              <Text
-                numberOfLines={2}
-                style={[
-                  styles.bannerText,
-                  { color: phase === 'revoked' || phase === 'error' ? theme.danger : theme.warn },
-                ]}
-              >
-                {PHASE_LABEL[phase]}
-                {phaseDetail ? ` · ${phaseDetail}` : ''}
-              </Text>
-            </View>
-            <Pressable
-              style={[
-                styles.bannerBtn,
-                { borderColor: phase === 'revoked' || phase === 'error' ? theme.danger : theme.warn },
-              ]}
-              onPress={onReconnect}
-            >
-              <Text
-                style={[
-                  styles.bannerBtnText,
-                  { color: phase === 'revoked' || phase === 'error' ? theme.danger : theme.warn },
-                ]}
-              >
-                重试
-              </Text>
-            </Pressable>
-          </View>
-        )}
-
-        {/* Spotlight Card — shown only when a task is actively running */}
-        {runningConv && (
-          <Pressable
-            style={({ pressed }) => [
-              styles.heroCard,
-              shadow,
-              {
-                backgroundColor: theme.heroCardBg,
-                borderColor: theme.heroCardBorder,
-                borderWidth: theme.borderWidth,
-                borderRadius: theme.cardRadius,
-                opacity: pressed ? 0.92 : 1,
-              },
-            ]}
-            onPress={() => {
-              void Haptics.selectionAsync();
-              onSelectConversation(runningConv);
-            }}
-          >
-            <View style={styles.heroCardTop}>
-              <View style={[styles.heroBadge, { backgroundColor: theme.heroCardAccent }]}>
-                <View style={[styles.dot, { backgroundColor: theme.heroCardAccentText }]} />
-                <Text style={[styles.heroBadgeText, { color: theme.heroCardAccentText }]}>
-                  正在执行
-                </Text>
-              </View>
-
-              <View style={[styles.heroArrowBtn, { backgroundColor: theme.heroCardAccent }]}>
-                <ArrowUpRight size={16} color={theme.heroCardAccentText} strokeWidth={2.4} />
-              </View>
-            </View>
-
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.heroCardTitle,
-                {
-                  color: theme.heroCardText,
-                  fontWeight: theme.heroTitleWeight,
-                },
-              ]}
-            >
-              {runningConv.title || '正在执行任务'}
-            </Text>
-
-            <Text numberOfLines={1} style={[styles.heroCardSub, { color: theme.heroCardSub }]}>
-              {runningConv.workspaceName || '工作区'} · 点击实时查看输出
-            </Text>
-          </Pressable>
-        )}
-
-        {/* Highlight Approval Card (Bento Lavender / Paper Coral / etc.) */}
-        {pendingApprovalCount > 0 && (
-          <Pressable
-            style={({ pressed }) => [
-              styles.approvalCard,
-              shadow,
-              {
-                backgroundColor: theme.approvalCardBg,
-                borderColor: theme.approvalCardBorder,
-                borderWidth: theme.borderWidth,
-                borderRadius: theme.cardRadius,
-                opacity: pressed ? 0.9 : 1,
-              },
-            ]}
-            onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              onOpenApprovals();
-            }}
-          >
-            <View style={styles.approvalLeft}>
-              <ShieldAlert size={20} color={theme.approvalCardText} />
-              <View style={styles.flex}>
-                <Text style={[styles.approvalTitle, { color: theme.approvalCardText }]}>
-                  {pendingApprovalCount} 项工具权限等待你确认
-                </Text>
-                <Text style={[styles.approvalSub, { color: theme.approvalCardText, opacity: 0.78 }]}>
-                  点击查看完整命令并决定是否放行
-                </Text>
-              </View>
-            </View>
-            <ArrowUpRight size={18} color={theme.approvalCardText} />
-          </Pressable>
-        )}
-
-        {/* Search Input + New Conversation Action */}
-        <View style={styles.searchActionRow}>
-          <View
-            style={[
-              styles.searchBox,
-              {
-                backgroundColor: theme.chrome,
-                borderColor: theme.border,
-                borderWidth: theme.borderWidth,
-                borderRadius: Math.min(theme.cardRadius, 16),
-              },
-            ]}
-          >
-            <Search size={15} color={theme.text3} />
-            <TextInput
-              style={[styles.searchInput, { color: theme.text1 }]}
-              placeholder="搜索会话标题或工作区…"
-              placeholderTextColor={theme.text3}
-              value={query}
-              onChangeText={setQuery}
-              returnKeyType="search"
-            />
-            {query ? (
-              <Pressable onPress={() => setQuery('')} hitSlop={8}>
-                <X size={15} color={theme.text3} />
-              </Pressable>
-            ) : null}
-          </View>
-
-          {canWrite && phase === 'online' && (
-            <TouchableOpacity
-              activeOpacity={0.72}
-              style={[
-                styles.newConvBtn,
-                {
-                  backgroundColor: theme.primaryBtn,
-                  borderColor: theme.border,
-                  borderWidth: theme.id === 'paper-pop' ? theme.borderWidth : 0,
-                  borderRadius: Math.min(theme.cardRadius, 16),
-                },
-              ]}
-              onPress={() => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                onOpenNewConversation();
-              }}
-            >
-              <Plus size={18} color={theme.onPrimaryBtn} strokeWidth={2.3} />
-              <Text style={[styles.newConvBtnText, { color: theme.onPrimaryBtn }]}>新建</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {/* Workspace Groups or Illustrated Empty State */}
-        {grouped.length === 0 ? (
+        ListHeaderComponent={header}
+        ListEmptyComponent={
           <View
             style={[
               styles.emptyCard,
@@ -431,82 +450,88 @@ export function ConversationListScreen({
               </Pressable>
             )}
           </View>
-        ) : (
-          grouped.map(([workspace, list]) => (
-            <View key={workspace} style={styles.wsGroup}>
-              <View style={styles.wsHeader}>
-                <FolderGit2 size={14} color={theme.text3} />
-                <Text numberOfLines={1} style={[styles.wsTitle, { color: theme.text2 }]}>
-                  {workspace}
-                </Text>
-                <View style={[styles.wsCountBadge, { backgroundColor: theme.subtle }]}>
-                  <Text style={[styles.wsCount, { color: theme.text2 }]}>{list.length}</Text>
+        }
+        renderItem={({ item: { conv, workspace, index, count } }) => {
+          const first = index === 0;
+          const last = index === count - 1;
+          return (
+            <View>
+              {first && (
+                <View style={styles.wsHeader}>
+                  <FolderGit2 size={14} color={theme.text3} />
+                  <Text numberOfLines={1} style={[styles.wsTitle, { color: theme.text2 }]}>
+                    {workspace}
+                  </Text>
+                  <View style={[styles.wsCountBadge, { backgroundColor: theme.subtle }]}>
+                    <Text style={[styles.wsCount, { color: theme.text2 }]}>{count}</Text>
+                  </View>
                 </View>
-              </View>
-
-              <View
-                style={[
-                  styles.groupCard,
-                  shadow,
-                  {
-                    backgroundColor: theme.chrome,
-                    borderColor: theme.border,
-                    borderWidth: theme.borderWidth,
-                    borderRadius: theme.cardRadius,
-                  },
-                ]}
-              >
-                {list.map((conv, index) => (
-                  <Pressable
-                    key={conv.id}
-                    style={({ pressed }) => [
-                      styles.convRow,
-                      index < list.length - 1 && { borderBottomWidth: 1, borderBottomColor: theme.divider },
-                      pressed && { backgroundColor: theme.subtle },
+              )}
+              <View style={[
+                styles.groupCard,
+                last && shadow,
+                last && styles.groupEnd,
+                {
+                  backgroundColor: theme.chrome,
+                  borderColor: theme.border,
+                  borderLeftWidth: theme.borderWidth,
+                  borderRightWidth: theme.borderWidth,
+                  borderTopWidth: first ? theme.borderWidth : 0,
+                  borderBottomWidth: last ? theme.borderWidth : 0,
+                  borderTopLeftRadius: first ? theme.cardRadius : 0,
+                  borderTopRightRadius: first ? theme.cardRadius : 0,
+                  borderBottomLeftRadius: last ? theme.cardRadius : 0,
+                  borderBottomRightRadius: last ? theme.cardRadius : 0,
+                },
+              ]}>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.convRow,
+                    !last && { borderBottomWidth: 1, borderBottomColor: theme.divider },
+                    pressed && { backgroundColor: theme.subtle },
+                  ]}
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    onSelectConversation(conv);
+                  }}
+                >
+                  <View
+                    style={[
+                      styles.convIconBox,
+                      {
+                        backgroundColor: conv.running ? theme.accentSoft : theme.elevated,
+                        borderColor: conv.running ? theme.accentBorder : theme.divider,
+                      },
                     ]}
-                    onPress={() => {
-                      void Haptics.selectionAsync();
-                      onSelectConversation(conv);
-                    }}
                   >
-                    <View
-                      style={[
-                        styles.convIconBox,
-                        {
-                          backgroundColor: conv.running ? theme.accentSoft : theme.elevated,
-                          borderColor: conv.running ? theme.accentBorder : theme.divider,
-                        },
-                      ]}
-                    >
-                      <MessageSquare size={15} color={conv.running ? theme.accent : theme.text3} />
+                    <MessageSquare size={15} color={conv.running ? theme.accent : theme.text3} />
+                  </View>
+                  <View style={styles.convMain}>
+                    <View style={styles.convTitleWrap}>
+                      {conv.pinned && <Pin size={12} color={theme.accent} />}
+                      <Text numberOfLines={1} style={[styles.convTitle, { color: theme.text1 }]}>
+                        {conv.title || '未命名会话'}
+                      </Text>
                     </View>
-                    <View style={styles.convMain}>
-                      <View style={styles.convTitleWrap}>
-                        {conv.pinned && <Pin size={12} color={theme.accent} />}
-                        <Text numberOfLines={1} style={[styles.convTitle, { color: theme.text1 }]}>
-                          {conv.title || '未命名会话'}
-                        </Text>
-                      </View>
-                      <View style={styles.convMetaRow}>
-                        {conv.running ? (
-                          <View style={[styles.runningPill, { backgroundColor: theme.accentSoft }]}>
-                            <View style={[styles.runningDot, { backgroundColor: theme.accent }]} />
-                            <Text style={[styles.runningText, { color: theme.accent }]}>正在执行</Text>
-                          </View>
-                        ) : null}
-                        <Text style={[styles.convTime, { color: theme.text3 }]}>
-                          {formatRelativeTime(conv.updatedAt)}
-                        </Text>
-                      </View>
+                    <View style={styles.convMetaRow}>
+                      {conv.running ? (
+                        <View style={[styles.runningPill, { backgroundColor: theme.accentSoft }]}>
+                          <View style={[styles.runningDot, { backgroundColor: theme.accent }]} />
+                          <Text style={[styles.runningText, { color: theme.accent }]}>正在执行</Text>
+                        </View>
+                      ) : null}
+                      <Text style={[styles.convTime, { color: theme.text3 }]}>
+                        {formatRelativeTime(conv.updatedAt)}
+                      </Text>
                     </View>
-                    <ChevronRight size={15} color={theme.text3} />
-                  </Pressable>
-                ))}
+                  </View>
+                  <ChevronRight size={15} color={theme.text3} />
+                </Pressable>
               </View>
             </View>
-          ))
-        )}
-      </ScrollView>
+          );
+        }}
+      />
 
       {/* Floating Bottom Navigation Pill Bar */}
       <View pointerEvents="box-none" style={[styles.tabWrap, { bottom: Math.max(insets.bottom, 12) }]}>
@@ -525,7 +550,7 @@ export function ConversationListScreen({
             style={[styles.tabItem, { backgroundColor: theme.tabBarActiveBg }]}
             onPress={() => {
               void Haptics.selectionAsync();
-              scrollRef.current?.scrollTo({ y: 0, animated: true });
+              scrollRef.current?.scrollToOffset({ offset: 0, animated: true });
             }}
           >
             <MessageSquare size={16} color={theme.tabBarActiveText} />
@@ -574,7 +599,8 @@ export function ConversationListScreen({
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   flex: { flex: 1 },
-  scroll: { paddingHorizontal: 16, gap: 14 },
+  scroll: { paddingHorizontal: 16 },
+  header: { gap: 14, marginBottom: 14 },
   heroHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -653,12 +679,12 @@ const styles = StyleSheet.create({
   },
   newConvBtnText: { fontSize: 14, fontWeight: '600' },
   searchInput: { flex: 1, fontSize: 14.5, paddingVertical: 0 },
-  wsGroup: { gap: 8, marginTop: 2 },
-  wsHeader: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 4 },
+  wsHeader: { marginTop: 2, marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 4 },
   wsTitle: { fontSize: 12.5, fontWeight: '600', flex: 1 },
   wsCountBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
   wsCount: { fontSize: 11, fontWeight: '600' },
   groupCard: { overflow: 'hidden' },
+  groupEnd: { marginBottom: 14 },
   convRow: {
     flexDirection: 'row',
     alignItems: 'center',

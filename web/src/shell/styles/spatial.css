@@ -489,7 +489,7 @@ html[data-window-fullscreen='true'] .app {
 }
 .t2-thread-page .board-viewport {
   background-color: var(--sketch-canvas-bg);
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--sketch-dot-color) 70%, transparent) .85px, transparent 1px);
+  background-image: radial-gradient(circle, var(--mix-sketch-dot-color-70) .85px, transparent 1px);
   background-size: 20px 20px;
 }
 .spatial-page-hero {
@@ -666,7 +666,7 @@ html[data-window-fullscreen='true'] .app {
   overflow: hidden;
 }
 .spatial-drawer { width: var(--dialog-picker-width); margin: min(14dvh, 124px) auto auto; }
-.spatial-drawer:modal::backdrop { background: color-mix(in srgb, var(--scrim) 60%, transparent); backdrop-filter: none; }
+.spatial-drawer:modal::backdrop { background: var(--mix-scrim-60); backdrop-filter: none; }
 .spatial-drawer[data-switch] {
   width: min(344px, 94vw);
   background: var(--dialog-surface);

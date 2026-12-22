@@ -36,8 +36,8 @@
   color: var(--text);
 }
 .studio-openui .openui-tabs .openui-tabs-trigger[data-state=active] {
-  background: color-mix(in srgb, var(--answer-accent) 16%, var(--answer-bg));
-  color: color-mix(in srgb, var(--answer-accent) 75%, var(--text));
+  background: var(--mix-answer-accent-16-answer-bg);
+  color: var(--mix-answer-accent-75-text);
   font-weight: var(--weight-semibold);
 }
 /* An outer focus ring gets clipped to two vertical strokes by the scrollport. */

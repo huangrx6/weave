@@ -1,3 +1,4 @@
+import { useReducedMotion } from '../useReducedMotion';
 import { useEffect, useRef } from 'react';
 import {
   Animated,
@@ -64,10 +65,11 @@ export function ThemeArt({
   size?: number;
   animated?: boolean;
 }) {
+  const reduced = useReducedMotion(animated);
   const pulse = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    if (!animated) {
+    if (!animated || reduced) {
       pulse.setValue(1);
       return;
     }
@@ -79,7 +81,7 @@ export function ThemeArt({
     );
     loop.start();
     return () => loop.stop();
-  }, [animated, pulse]);
+  }, [animated, reduced, pulse]);
 
   const defaultSize = slot === 'onboardingHero' ? 192 : slot === 'emptyWorkspace' ? 168 : 32;
   const dim = size ?? defaultSize;

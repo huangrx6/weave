@@ -17,7 +17,7 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   const button = name => page.getByRole('button', { name, exact: true });
   const go = async name => {
-    await button('切换空间').click();
+    await button('切换空间，Weave').click();
     await page.getByRole('menuitemradio', { name, exact: true }).click();
   };
   const native = value => page.waitForFunction(async next => await window.piApi.toolWindowVisible() === next, value, { timeout: 6000 });

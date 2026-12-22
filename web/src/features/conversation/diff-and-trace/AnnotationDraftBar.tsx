@@ -36,7 +36,7 @@ export function AnnotationDraftBar({
           {visualCount > 0 ? `${visualCount} 视觉` : ''}
         </span>
       </div>
-      <input
+      <input aria-label="总体修订说明"
         type="text"
         className="diff-annot-draft-input"
         placeholder="追加总体修订说明（可选）…"

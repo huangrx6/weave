@@ -89,7 +89,7 @@ export function DestinationPicker({ threads, transfer, cancel, select }: {
         <button className="window-nav-btn" aria-label="取消" onClick={cancel}><X /></button></header>
       {transfer.text && <p>{transfer.text}</p>}
       <button className="rw-start-card" onClick={() => select({ level: 'scratchpad' })}>临时对话</button>
-      {threads.length > 0 && <input type="search" placeholder="搜索画板" value={query} onChange={e => setQuery(e.target.value)} />}
+      {threads.length > 0 && <input aria-label="搜索画板" type="search" placeholder="搜索画板" value={query} onChange={e => setQuery(e.target.value)} />}
       {matches.map(t => <button className="rw-start-card" key={t.id}
         onClick={() => select({ level: 'board', threadId: t.id, cwd: t.workspace, tab: 'chat' })}>
         <span className="rw-start-copy"><strong>{t.title}</strong><small>{t.workspace}</small></span>

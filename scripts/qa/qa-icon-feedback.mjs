@@ -121,7 +121,7 @@ try {
     console.log(theme, 'icon feedback, menu and dialog surfaces passed');
   }
 
-  await page.getByRole('button', { name: '切换空间', exact: true }).click();
+  await page.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
   await page.getByRole('menuitemradio', { name: '临时对话', exact: true }).click();
   const attach = page.getByRole('button', { name: '临时聊天添加图片' });
   const mic = page.locator('.temporary-chat .composer-mic-button');

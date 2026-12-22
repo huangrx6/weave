@@ -61,6 +61,6 @@
 }
 .board-draw-menu > button > span { overflow-wrap: anywhere; }
 .board-draw-menu > button[aria-checked="true"]:enabled {
-  color: color-mix(in srgb, var(--accent) 72%, var(--text));
+  color: var(--mix-accent-72-text);
   background: var(--accent-soft);
 }

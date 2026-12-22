@@ -941,14 +941,14 @@ export function SpeechSettings({
             </div>
 
             <form className="speech-vocab-form" onSubmit={(event) => void handleAddVocab(event)}>
-              <input
+              <input aria-label="词语或代码术语"
                 type="text"
                 className="settings-input"
                 placeholder="词语或代码术语"
                 value={termInput}
                 onChange={(event) => setTermInput(event.target.value)}
               />
-              <input
+              <input aria-label="常见误识别"
                 type="text"
                 className="settings-input"
                 placeholder="常见误识别（可选，逗号分隔）"

@@ -207,6 +207,10 @@ body { background: var(--bg); color: var(--text); }
   border-block-end: 1px solid var(--border);
 }
 .diff-pane, .diff-unified { overflow-x: auto; min-width: 0; }
+.diff-view :is(.diff-pane, .diff-unified)[tabindex="0"]:focus-visible {
+  outline: 1.5px solid var(--focus-color);
+  outline-offset: -1.5px;
+}
 .diff-pane-inner { width: max-content; min-width: 100%; }
 /* Embedded diffs share the round's vertical surface, so a diff's own horizontal
    bar would sit at the end of a long file. Each horizontal scroller therefore

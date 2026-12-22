@@ -27,7 +27,7 @@ async function pending(method) { await page.waitForFunction((method) => window._
 async function fail(method) { await page.evaluate((method) => window.__settingsExecutionQa.fail(method), method); }
 async function hold(method, key = true) { await page.evaluate(({ method, key }) => window.__settingsExecutionQa.hold(method, key), { method, key }); }
 async function release(method) { await page.evaluate((method) => window.__settingsExecutionQa.release(method), method); await settle(); }
-async function select(label, option, scope = content()) { await scope.getByRole('button', { name: label, exact: true }).click(); await page.getByRole('option').filter({ has: page.locator('.pi-select-option-label', { hasText: new RegExp(`^${option}$`) }) }).click(); }
+async function select(label, option, scope = content()) { await scope.getByRole('button', { name: label + '，' }).click(); await page.getByRole('option').filter({ has: page.locator('.pi-select-option-label', { hasText: new RegExp(`^${option}$`) }) }).click(); }
 async function confirm(title, action = '取消') { const dialog = page.getByRole('alertdialog', { name: title, exact: true }); await dialog.waitFor(); await dialog.getByRole('button', { name: action, exact: true }).click(); await dialog.waitFor({ state: 'detached' }); }
 // These regression journeys intentionally discard edits when moving to another case.
 // Cancellation and concurrent destinations are covered by qa-settings-completion.
@@ -105,7 +105,7 @@ try {
   await page.locator('[data-sidebar-section="conversations"]').click();
   result.checks.push('context usage shortcut waits for policy data, opens and focuses compression, restores trigger focus, and stays local to that visit');
 
-  const permissionMode = page.getByRole('button', { name: '权限模式', exact: true });
+  const permissionMode = page.getByRole('button', { name: /^权限模式，/ });
   await openSession('perf-1');
   assert.match(await permissionMode.locator('.pi-select-value').innerText(), /请求批准/);
   await hold('modeGet', '/qa/synthetic/performance');
@@ -122,7 +122,7 @@ try {
   await permissionRetry.waitFor();
   assert.equal(await permissionMode.count(), 0, 'failed read never exposes an unverified permission mode');
   await permissionRetry.click();
-  await page.waitForFunction(() => document.querySelector('button[aria-label="权限模式"] .pi-select-value')?.textContent?.includes('帮我批准'));
+  await page.waitForFunction(() => document.querySelector('button[aria-label^="权限模式，"] .pi-select-value')?.textContent?.includes('帮我批准'));
   await permissionMode.waitFor();
   assert.equal(await composerValue(composer), mainDraft, 'permission scope races preserve the original conversation draft');
   result.checks.push('permission reads are scope-owned, stale and failed results never expose another mode, explicit retry restores the current selector');

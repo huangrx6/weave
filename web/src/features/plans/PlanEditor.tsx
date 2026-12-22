@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CalendarClock, Clock3, FolderOpen, Plus, Shield, X } from 'lucide-react';
 import { DatePicker } from '../../shared/ui/DatePicker';
 import { addPickerDays, todayIsoDay } from '../../shared/ui/date-picker';
+import { isComposingKey } from '../../shared/lib/keyboard-navigation';
 import { errorText } from '../../shared/lib/error-text';
 import { customIconBadgeSrc, type IconBadgeValue } from '../../shared/ui/IconBadge';
 import { IconBadgePicker } from '../../shared/ui/IconBadgePicker';
@@ -68,6 +69,8 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
   quick?: boolean; initial: Partial<StudioPlan>; workspaces: { cwd: string; name: string }[]; currentWorkspace: string;
   onChooseWorkspace: () => Promise<string | null | undefined>; onClose: (saved?: boolean) => void;
 }) {
+  const outputDirId = useId();
+  const readRootId = useId();
   const [compact, setCompact] = useState(!!quick);
   const rule = initial.schedule;
   const initialPolicy = initial.permissionPolicy;
@@ -484,9 +487,9 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
               />
             </div>
             <div className="settings-field">
-              <span>产出目录（留空使用按次托管目录）</span>
+              <span><label htmlFor={outputDirId}>产出目录（留空使用按次托管目录）</label></span>
               <div className="plan-dir-row">
-                <input
+                <input id={outputDirId}
                   value={outputDir}
                   placeholder="默认：每次运行独立 files/ 目录"
                   onChange={(e) => setOutputDir(e.target.value)}
@@ -505,13 +508,14 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
           </div>
 
           <div className="settings-field">
-            <span>额外可读目录（严格只读白名单）</span>
+            <span><label htmlFor={readRootId}>额外可读目录（严格只读白名单）</label></span>
             <div className="plan-dir-row">
-              <input
+              <input id={readRootId}
                 value={readRootDraft}
                 placeholder="输入绝对路径或点击右侧按钮添加只读目录"
                 onChange={(e) => setReadRootDraft(e.target.value)}
                 onKeyDown={(e) => {
+                  if (isComposingKey(e.nativeEvent)) return;
                   if (e.key === 'Enter') {
                     e.preventDefault();
                     addReadRoot(readRootDraft);

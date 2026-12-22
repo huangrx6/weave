@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
   KeyboardAvoidingView,
@@ -77,6 +77,7 @@ function SheetContainer({
       pointerEvents="box-none"
     >
       <Pressable
+        accessible={false}
         style={[StyleSheet.absoluteFill, { backgroundColor: theme.scrim }]}
         onPress={onClose}
       />
@@ -95,7 +96,7 @@ function SheetContainer({
           <Text style={[styles.sheetTitle, { color: theme.text1 }]}>{title}</Text>
           <View style={styles.sheetHeaderRight}>
             {headerRight}
-            <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={10}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`关闭${title}`} style={styles.closeBtn} onPress={onClose} hitSlop={10}>
               <View pointerEvents="none">
                 <X size={20} color={theme.text2} />
               </View>
@@ -415,7 +416,7 @@ export function WorkSheet({
       theme={theme}
       onClose={onClose}
       headerRight={
-        <Pressable style={styles.closeBtn} onPress={onRefresh} hitSlop={10}>
+        <Pressable accessibilityRole="button" accessibilityLabel="刷新任务与代码变更" style={styles.closeBtn} onPress={onRefresh} hitSlop={10}>
           <View pointerEvents="none">
             <RefreshCw size={16} color={theme.text2} />
           </View>
@@ -531,25 +532,34 @@ export function ApprovalSheet({
   onRespond: (requestId: string, decision: 'allow_once' | 'deny') => Promise<void>;
   onClose: () => void;
 }) {
+  const pending = useRef(false);
   const [busyId, setBusyId] = useState('');
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState<{ id: string; message: string } | null>(null);
+  const error = failure && items.some(item => item.requestId === failure.id) ? failure.message : '';
 
   async function decide(requestId: string, decision: 'allow_once' | 'deny') {
-    if (busyId) return;
+    if (pending.current) return;
+    pending.current = true;
     setBusyId(requestId);
-    setError('');
+    setFailure(null);
     try {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       await onRespond(requestId, decision);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '提交审批失败');
+      setFailure({ id: requestId, message: err instanceof Error ? err.message : '提交审批失败' });
     } finally {
+      pending.current = false;
       setBusyId('');
     }
   }
 
   return (
     <SheetContainer visible={visible && items.length > 0} title={`待审批请求（${items.length}）`} theme={theme} onClose={onClose}>
+      {busyId ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.approvalExp, { color: theme.text2 }]}>
+          正在提交审批 · {items.find(item => item.requestId === busyId)?.title || '等待桌面端确认'}…
+        </Text>
+      ) : null}
       {error ? (
         <View style={[styles.errorBox, { backgroundColor: theme.dangerSoft, marginBottom: 10 }]}>
           <Text style={[styles.errorText, { color: theme.danger }]}>{error}</Text>
@@ -594,17 +604,23 @@ export function ApprovalSheet({
               ) : null}
 
               {item.remoteApprovable ? (
-                <View style={styles.approvalActions}>
+                <View style={[styles.approvalActions, busyId ? { opacity: 0.5 } : null]}>
                   <Pressable
                     style={[styles.equalBtn, { backgroundColor: theme.subtle, borderColor: theme.border }]}
-                    disabled={busyId === item.requestId}
+                    accessibilityRole="button"
+                    accessibilityLabel={`拒绝 · ${item.title}`}
+                    accessibilityState={{ disabled: Boolean(busyId), busy: busyId === item.requestId }}
+                    disabled={Boolean(busyId)}
                     onPress={() => void decide(item.requestId, 'deny')}
                   >
                     <Text style={[styles.equalBtnText, { color: theme.text1 }]}>拒绝</Text>
                   </Pressable>
                   <Pressable
                     style={[styles.equalBtn, { backgroundColor: theme.accentSoft, borderColor: theme.accent }]}
-                    disabled={busyId === item.requestId}
+                    accessibilityRole="button"
+                    accessibilityLabel={`允许一次 · ${item.title}`}
+                    accessibilityState={{ disabled: Boolean(busyId), busy: busyId === item.requestId }}
+                    disabled={Boolean(busyId)}
                     onPress={() => void decide(item.requestId, 'allow_once')}
                   >
                     <Text style={[styles.equalBtnText, { color: theme.accent }]}>允许一次</Text>

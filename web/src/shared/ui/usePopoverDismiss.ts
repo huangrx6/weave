@@ -19,8 +19,9 @@ export function usePopoverDismiss(
       if (event.key !== 'Escape' || isComposingKey(event)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      // Restore before React removes the focused portal. A deferred focus can also steal the next Tab.
+      trigger.current?.focus({ preventScroll: true });
       setOpen(false);
-      requestAnimationFrame(() => trigger.current?.focus());
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onEscape, true);

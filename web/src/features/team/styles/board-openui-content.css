@@ -79,10 +79,10 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   border-radius: var(--radius-card);
-  border: 1px solid color-mix(in srgb, var(--ink) 20%, var(--board-border, var(--divider)));
+  border: 1px solid var(--mix-ink-20-board-border);
   border-left: 3px solid var(--ink);
   padding: 11px 14px;
-  background: color-mix(in srgb, var(--ink) 6%, var(--board-surface, var(--surface)));
+  background: var(--mix-ink-6-board-surface);
   color: var(--text);
   font: var(--font-body);
   overflow-wrap: anywhere;
