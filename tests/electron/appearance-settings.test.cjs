@@ -152,21 +152,27 @@ test('detached tool chrome stays in sync until the window closes', t => {
   const { trackCompanionWindow, nativeTheme, watchSystemTheme } = mockWindowService(t);
   const win = new EventEmitter();
   const positions = [];
-  let backgrounds = 0;
+  const backgrounds = [];
+  const position = { x: 14, y: 15 };
   Object.assign(win, {
     isDestroyed: () => false,
     isFullScreen: () => false,
     setWindowButtonPosition: value => positions.push(value),
-    setBackgroundColor: () => backgrounds++,
+    setBackgroundColor: color => backgrounds.push(color),
   });
-  trackCompanionWindow(win);
+  const { themeBackground } = require('../../electron/main/domains/appearance/index.cjs');
+  nativeTheme.themeSource = 'dark';
+  trackCompanionWindow(win, position);
+  assert.deepEqual(backgrounds, [themeBackground('dark', false)]);
   watchSystemTheme();
   win.isFullScreen = () => true;
+  nativeTheme.themeSource = 'light';
   nativeTheme.emit('updated');
   win.emit('closed');
   nativeTheme.emit('updated');
-  assert.equal(backgrounds, 2);
-  if (process.platform === 'darwin') assert.deepEqual(positions, [{ x: 16, y: 17 }]);
+  assert.equal(backgrounds.length, 3);
+  assert.equal(backgrounds.at(-1), themeBackground('light', false));
+  if (process.platform === 'darwin') assert.deepEqual(positions, [position]);
 });
 
 test('fullscreen chrome ignores size changes and resyncs with the native window', t => {
@@ -203,4 +209,31 @@ test('fullscreen chrome ignores size changes and resyncs with the native window'
     win.emit('show');
     assert.deepEqual(changes, [true, false, true, false]);
   }
+});
+
+test('confirmed quit releases the main Space during cleanup and conceals floating content before destruction', t => {
+  const { EventEmitter } = require('node:events');
+  const { setWindow } = require('../../electron/main/core/state.cjs');
+  const { installCloseToHide } = require('../../electron/main/services/window/close-to-hide.cjs');
+  const { trackCompanionWindow, concealFullscreenWindowsForQuit } = mockWindowService(t);
+  function fullscreenWindow() {
+    const win = Object.assign(new EventEmitter(), {
+      opacity: 1, isFullScreen: () => true, isDestroyed: () => false,
+      getOpacity() { return this.opacity; },
+      setOpacity(value) { this.opacity = value; },
+      setBackgroundColor() {},
+    });
+    installCloseToHide(win, () => false, 'darwin');
+    return win;
+  }
+  const main = fullscreenWindow();
+  const floating = fullscreenWindow();
+  const transitions = [];
+  main.setFullScreen = value => transitions.push([value, main.opacity]);
+  setWindow(main);
+  t.after(() => setWindow(null));
+  trackCompanionWindow(floating);
+  concealFullscreenWindowsForQuit();
+  assert.deepEqual(transitions, [[false, 0]]);
+  assert.equal(floating.opacity, 0);
 });

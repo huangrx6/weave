@@ -6,7 +6,7 @@ const { app, BaseWindow, WebContentsView, ipcMain, screen, dialog } = require('e
 const { DEV, getWindow } = require('../../core/state.cjs');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { extensionUiSnapshot } = require('../../domains/extensions/index.cjs');
-const { installRendererSecurity, showMainWindow, watchWindowFullscreen } = require('../window/index.cjs');
+const { installRendererSecurity, showMainWindow, watchWindowFullscreen, trackCompanionWindow } = require('../window/index.cjs');
 const { installCloseToHide, hideWindow, cancelWindowHide } = require('../window/close-to-hide.cjs');
 
 const { applicationBounds, embeddedToolBounds } = require('./bounds.cjs');
@@ -68,16 +68,16 @@ function leaveWindow(s) {
 }
 
 function park(s) {
-  detach(s);
   s.mode = 'parked';
   leaveWindow(s);
+  detach(s);
   publish();
 }
 
 function dispose(s) {
   if (!sessions.delete(s.key)) return;
-  detach(s);
   leaveWindow(s);
+  detach(s);
   if (!s.contents.isDestroyed()) s.contents.close();
   publish();
 }
@@ -138,9 +138,11 @@ function ensureWindow(item) {
   const valid = saved && ['x', 'y', 'width', 'height'].every(k => Number.isSafeInteger(saved[k]));
   const display = valid ? screen.getDisplayMatching(saved) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const bounds = applicationBounds(item, valid ? saved : null, display.workArea);
+  const trafficLightPosition = { x: 14, y: (titleHeight - 14) / 2 };
   floating = new BaseWindow({ ...bounds, title: 'Weave', show: false, minWidth: Math.min(440, bounds.width),
     minHeight: Math.min(340, bounds.height), ...(process.platform === 'darwin' ?
-      { titleBarStyle: 'hidden', trafficLightPosition: { x: 14, y: (titleHeight - 14) / 2 } } : {}) });
+      { titleBarStyle: 'hidden', trafficLightPosition } : {}) });
+  trackCompanionWindow(floating, trafficLightPosition);
   bar = hostView();
   bar.setBackgroundColor('#00000000');
   floating.contentView.addChildView(bar);
@@ -199,9 +201,9 @@ function launch(id, mode = 'window', options = {}) {
   if (itemId && typeof options.title === 'string') s.title = options.title.trim().slice(0, 120);
   if (mode === 'tab') {
     if (s.mode !== 'tab') {
-      detach(s);
       s.mode = 'tab';
       leaveWindow(s);
+      detach(s);
     }
     publish();
   } else show(s);

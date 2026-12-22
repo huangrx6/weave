@@ -40,12 +40,12 @@ const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { themeBackground } = require('../../domains/appearance/index.cjs');
 const { publishMenuBarEvent } = require('../menu-bar/events.cjs');
 const { mayAttachBrowserGuest } = require('../../domains/browser/index.cjs');
-const { installCloseToHide, cancelWindowHide } = require('./close-to-hide.cjs');
+const { installCloseToHide, cancelWindowHide, concealFullscreenWindow } = require('./close-to-hide.cjs');
 
 const configuredCspSessions = new WeakMap();
 const trustedWebContents = new WeakSet();
 const trafficLightPosition = { x: 16, y: 17 };
-const companionWindows = new Set();
+const companionWindows = new Map();
 let awaitingFirstPaint;
 let lastAppliedIconKey = '';
 let dockIconTimer;
@@ -437,17 +437,26 @@ function applyAppearance(theme, palette, radiusStyle, visualStyle) {
   });
 }
 
-function trackCompanionWindow(win) {
-  companionWindows.add(win);
+function trackCompanionWindow(win, buttonPosition = trafficLightPosition) {
+  companionWindows.set(win, buttonPosition);
+  win.setBackgroundColor(themeBackground(nativeTheme.themeSource, nativeTheme.shouldUseDarkColors));
   win.once('closed', () => companionWindows.delete(win));
 }
 
+// Called only after quit confirmation, before any native views are torn down.
+function concealFullscreenWindowsForQuit() {
+  // The main window survives asynchronous service cleanup. Release its Space now.
+  const main = getWindow();
+  if (concealFullscreenWindow(main) && main.isFullScreen()) main.setFullScreen(false);
+  for (const win of companionWindows.keys()) concealFullscreenWindow(win);
+}
+
 function syncWindowAppearance() {
-  for (const win of [getWindow(), ...companionWindows]) {
+  for (const [win, position] of [[getWindow(), trafficLightPosition], ...companionWindows]) {
     if (!win || win.isDestroyed()) continue;
     // AppKit 会在外观切换时重排红绿灯。必须在本轮绘制前恢复位置，不能等 updated。
     if (process.platform === 'darwin' && !win.isFullScreen()) {
-      win.setWindowButtonPosition(trafficLightPosition);
+      win.setWindowButtonPosition(position);
     }
     win.setBackgroundColor(themeBackground(nativeTheme.themeSource, nativeTheme.shouldUseDarkColors));
   }
@@ -459,4 +468,4 @@ function watchSystemTheme() {
   syncWindowAppearance();
 }
 
-module.exports = { installRendererSecurity, isTrustedStudioWebContents, createWindow, showMainWindow, installMenu, applyAppearance, watchSystemTheme, watchWindowFullscreen, windowState, trafficLightPosition, trackCompanionWindow };
+module.exports = { installRendererSecurity, isTrustedStudioWebContents, createWindow, showMainWindow, installMenu, applyAppearance, watchSystemTheme, watchWindowFullscreen, windowState, trafficLightPosition, trackCompanionWindow, concealFullscreenWindowsForQuit };

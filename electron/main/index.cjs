@@ -39,7 +39,7 @@ const { recoverPlacementsOnStartup, shutdownRemoteHosts } = require('./domains/r
 const { startRemoteControlOnStartup, shutdownRemoteControl } = require('./domains/remote-control/index.cjs');
 const { stopDesktopControlHelper } = require('./domains/desktop-control/service/index.cjs');
 const { stopSpeechRuntime } = require('./domains/speech/index.cjs');
-const { createWindow, showMainWindow, installMenu, watchSystemTheme } = require('./services/window/index.cjs');
+const { createWindow, showMainWindow, installMenu, watchSystemTheme, concealFullscreenWindowsForQuit } = require('./services/window/index.cjs');
 const { BACKGROUND_SCHEME } = require('./domains/appearance/background-media.cjs');
 const { EXTENSION_VIEW_SCHEME } = require('./domains/extensions/extension-view.cjs');
 const { registerBackgroundProtocol } = require('./domains/appearance/background.cjs');
@@ -145,6 +145,7 @@ if (primaryInstance) {
       return require('./services/tool-window/index.cjs').confirmQuitIfToolsActive();
     },
     stopUi: () => {
+      concealFullscreenWindowsForQuit();
       shutdownNotifications();
       require('./services/tool-window/applications.cjs').closeApplications();
       shutdownMenuBar();
