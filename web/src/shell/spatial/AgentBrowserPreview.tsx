@@ -1,19 +1,29 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ToolWindowState } from '../../types/tool-window';
 
-export function AgentBrowserPreview({ id, ownerKey, onReadyChange }: {
+export type PreviewStatus = '连接中' | '重试中' | '实时';
+
+export function AgentBrowserPreview({ id, ownerKey, onStatusChange }: {
   id: string;
   ownerKey: string;
-  onReadyChange: (ready: boolean) => void;
+  onStatusChange: (status: PreviewStatus) => void;
 }) {
-  const [frame, setFrame] = useState('');
+  const [frame, setFrame] = useState<string | null>();
+  const image = useRef<HTMLImageElement>(null);
   useEffect(() => {
     let stopped = false;
     let timer: number;
     const capture = async () => {
       if (!document.hidden) {
         const next = await window.piApi.agentBrowserPreview(ownerKey, id).catch(() => null);
-        if (!stopped && next) setFrame(next);
+        if (stopped) return;
+        if (!next) {
+          onStatusChange('重试中');
+          setFrame(previous => previous ?? null);
+        } else if (image.current?.src === next && image.current.naturalWidth) {
+          // Identical frames after a missed poll do not fire another load event.
+          onStatusChange('实时');
+        } else setFrame(next);
       }
       if (!stopped) timer = window.setTimeout(capture, 350);
     };
@@ -21,10 +31,12 @@ export function AgentBrowserPreview({ id, ownerKey, onReadyChange }: {
     return () => {
       stopped = true;
       window.clearTimeout(timer);
-      onReadyChange(false);
+      onStatusChange('连接中');
     };
-  }, [id, ownerKey, onReadyChange]);
-  return frame ? <img src={frame} alt="" draggable={false} onLoad={() => onReadyChange(true)} /> : <span>正在读取画面…</span>;
+  }, [id, ownerKey, onStatusChange]);
+  if (!frame) return <span>{frame === null ? '暂未收到画面，正在重试…' : '正在读取画面…'}</span>;
+  return <img ref={image} src={frame} alt="" draggable={false} onLoad={() => onStatusChange('实时')}
+    onError={() => { setFrame(null); onStatusChange('重试中'); }} />;
 }
 
 export function browserStage(ownerKey: string, state: ToolWindowState | null) {

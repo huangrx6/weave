@@ -201,25 +201,37 @@ test('preview releases background rendering after a stalled frame and can captur
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const owner = 'thread:preview';
   const stage = {};
+  const subscriptions = [];
   const guest = {
     id: 135, hostWebContents: stage, backgroundThrottling: true, isDestroyed: () => false,
     capturePage: () => new Promise(() => {}),
+    beginFrameSubscription: dirty => subscriptions.push(['begin', dirty]),
+    endFrameSubscription: () => subscriptions.push(['end']),
   };
   registerBrowserTab({ id: 'preview', isAgentTab: true, ownerKey: owner, webContentsId: guest.id });
   fakeContents.set(guest.id, guest);
   try {
     assert.equal(await captureAgentPreview('preview', 'thread:other', stage), null);
+    assert.equal(await captureAgentPreview('preview', owner, {}), null);
+    assert.deepEqual(subscriptions, []);
     const stalled = captureAgentPreview('preview', owner, stage);
     assert.equal(guest.backgroundThrottling, false);
+    assert.deepEqual(subscriptions, [['begin', true]]);
     t.mock.timers.tick(1000);
     await assert.rejects(stalled, { code: 'ETIMEDOUT' });
     assert.equal(guest.backgroundThrottling, true);
+    assert.deepEqual(subscriptions, [['begin', true], ['end']]);
     guest.capturePage = async () => ({
       isEmpty: () => false,
       resize: () => ({ toJPEG: () => Buffer.from('fresh') }),
     });
     assert.equal(await captureAgentPreview('preview', owner, stage), 'data:image/jpeg;base64,ZnJlc2g=');
     assert.equal(guest.backgroundThrottling, true);
+    const pending = captureAgentPreview('preview', owner, stage);
+    guest.hostWebContents = {};
+    assert.equal(await pending, null);
+    assert.equal(guest.backgroundThrottling, true);
+    assert.deepEqual(subscriptions.slice(2), [['begin', true], ['end'], ['begin', true], ['end']]);
   } finally {
     unregisterBrowserTab('preview');
     fakeContents.delete(guest.id);

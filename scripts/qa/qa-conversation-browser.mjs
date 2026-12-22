@@ -86,28 +86,32 @@ try {
   const input = page.locator('.temporary-question');
   await input.click();
   const focus = await page.evaluateHandle(() => document.activeElement);
-  // Simulate a compositor that never answers the first preview request.
-  // Every subsequent frame must come from the real guest, without a panel mount.
+  // A parked guest may never answer native captures until it is mounted.
+  // Both the first frame and later pixel changes must still reach the preview.
   await app.evaluate(({app}) => {
-    function stallFirstFrame(_event, guest) {
+    function stallPreview(_event, guest) {
       if (guest.getType() !== 'webview') return;
-      app.off('web-contents-created', stallFirstFrame);
+      app.off('web-contents-created', stallPreview);
       const capture = guest.capturePage;
+      guest.qaStalls = 0;
+      const stalled = Promise.withResolvers();
+      guest.qaRestoreCapture = () => {
+        guest.capturePage = capture;
+        stalled.reject(new Error('late native failure'));
+      };
       guest.capturePage = function (...args) {
         if (!args[1]?.stayHidden) return capture.apply(this, args);
-        guest.capturePage = capture;
-        guest.qaInitialCaptureStalled = true;
-        return new Promise(() => {});
+        guest.qaStalls++;
+        return stalled.promise;
       };
     }
-    app.on('web-contents-created', stallFirstFrame);
+    app.on('web-contents-created', stallPreview);
   });
   const {tab} = await tool('browser_open', {url});
   assert.equal(tab.isAgentTab, true);
   assert.equal((await state()).visible, false);
   await frame.waitFor({timeout: 8000});
   await live.waitFor();
-  assert.equal(await app.evaluate(({webContents}, id) => webContents.fromId(id).qaInitialCaptureStalled, tab.webContentsId), true);
   assert.equal((await state()).agentStageStates[tab.id], 'parked');
   const measure = async () => frame.evaluate(img => {
     const box = img.parentElement.getBoundingClientRect();
@@ -120,6 +124,20 @@ try {
   console.log('Recovered stalled first frame without opening the panel', initial);
   const before = await frame.getAttribute('src');
   assert.match(before, /^data:image\/jpeg;base64,/);
+  // Also interrupt the fallback. Keep the last frame, but do not label it live.
+  await app.evaluate(({webContents}, id) => {
+    const guest = webContents.fromId(id);
+    const send = guest.debugger.sendCommand;
+    guest.qaResumeViewport = () => { guest.debugger.sendCommand = send; };
+    guest.debugger.sendCommand = function (method, ...args) {
+      if (method === 'Page.captureScreenshot') return Promise.reject(new Error('viewport unavailable'));
+      return send.call(this, method, ...args);
+    };
+  }, tab.webContentsId);
+  await preview.getByText('重试中', { exact: true }).waitFor();
+  assert.equal(await frame.isVisible(), true);
+  await app.evaluate(({webContents}, id) => webContents.fromId(id).qaResumeViewport(), tab.webContentsId);
+  await live.waitFor();
   const other = await tool('browser_open', { url: url + '/other' });
   await preview.getByText('第二个网页').waitFor();
   await tool('browser_tabs', { action: 'focus', tabId: tab.id });
@@ -137,6 +155,12 @@ try {
     const [red, green, blue] = ctx.getImageData(5, 5, 1, 1).data;
     return green > red + 20 && green > blue + 10;
   }, before);
+  assert.equal(await app.evaluate(({webContents}, id) => {
+    const guest = webContents.fromId(id);
+    guest.qaRestoreCapture();
+    return guest.qaStalls;
+  }, tab.webContentsId), 1, 'Polling must not pile up hung native captures');
+  assert.equal((await state()).agentStageStates[tab.id], 'parked');
   assert.equal(await page.evaluate(handle => document.activeElement === handle, focus), true);
   assert.equal(await page.evaluate(id => window.piApi.agentBrowserPreview('temporary:other', id), tab.id), null);
   const guest = script => app.evaluate(({ webContents }, { id, script }) =>

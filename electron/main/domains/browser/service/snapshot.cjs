@@ -1181,31 +1181,46 @@ async function captureBrowserScreenshot(contents, options = {}) {
   return withScreenshotFrameAccess(contents, () => captureApprovedScreenshot(contents, options));
 }
 
-// A parked guest can stop producing compositor frames. Give the normal
-// capture a head start, then keep both paths eligible under one deadline.
-async function captureViewport(contents, rect, options) {
-  const native = async () => {
+// Electron cannot cancel capturePage. While one preview is still outstanding,
+// later polls use a fresh viewport from the same guest, never the late image.
+const pendingPreviews = new WeakSet();
+async function nativeViewport(contents, rect, preview) {
+  if (preview) pendingPreviews.add(contents);
+  try {
     const image = await contents.capturePage(rect, { stayHidden: true, stayAwake: true });
     if (!image || image.isEmpty()) throw new Error('无法截取当前页面');
     return image;
-  };
-  const primary = native();
+  } finally {
+    if (preview) pendingPreviews.delete(contents);
+  }
+}
+
+// A parked guest can stop producing compositor frames. Give the normal
+// capture a head start, then keep both paths eligible under one deadline.
+async function captureViewport(contents, rect, {
+  tabId, signal: callerSignal, nativeWaitMs = 1000, preview = false,
+}) {
+  const primary = preview && contents.debugger && pendingPreviews.has(contents)
+    ? null : nativeViewport(contents, rect, preview);
   const stop = new AbortController();
-  const signal = options.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
+  const signal = callerSignal ? AbortSignal.any([callerSignal, stop.signal]) : stop.signal;
   const fallback = async () => {
-    try {
-      return await withTimeout(primary, options.timeoutMs || 1000, '等待原生截图', signal);
-    } catch (error) {
-      if (signal.aborted || contents.isDestroyed() || !contents.debugger) throw error;
-      const { captureViewportScreenshotCdp } = require('./cdp.cjs');
-      return captureViewportScreenshotCdp(contents, options.tabId || contents.id, { rect, signal });
+    if (primary) {
+      try {
+        return await withTimeout(primary, nativeWaitMs, '等待原生截图', signal);
+      } catch (error) {
+        if (signal.aborted || contents.isDestroyed() || !contents.debugger) throw error;
+      }
     }
+    const { captureViewportScreenshotCdp } = require('./cdp.cjs');
+    return captureViewportScreenshotCdp(contents, tabId || contents.id, { rect, signal });
   };
   try {
     return await withTimeout(
-      Promise.any([primary, fallback()]), CAPTURE_PAGE_TIMEOUT_MS,
-      '页面截图超时。请在同一标签页用 browser_snapshot({viewportOnly:true}) 核对页面，再按需截图。',
-      options.signal,
+      primary ? Promise.any([primary, fallback()]) : fallback(),
+      preview ? 1000 : CAPTURE_PAGE_TIMEOUT_MS,
+      preview ? '浏览器预览帧未就绪' : '页面截图超时。请在同一标签页用 browser_snapshot({viewportOnly:true}) 核对页面，再按需截图。',
+      callerSignal,
     );
   } catch (error) {
     if (error instanceof AggregateError) throw error.errors.at(-1);
@@ -1237,7 +1252,9 @@ async function captureApprovedScreenshot(contents, options) {
       height: Math.max(1, Math.round(options.rect.height)),
     }
     : undefined;
-  const image = await captureViewport(contents, rect, options);
+  const image = await captureViewport(contents, rect, {
+    tabId: options.tabId, signal: options.signal, nativeWaitMs: options.timeoutMs || undefined,
+  });
   let working = image;
   // Cap Retina 2x captures to logical 1x desktop edge (<=1440px) so vision turns stay fast and crisp.
   const initialSize = working.getSize();
@@ -1284,6 +1301,7 @@ module.exports = {
   buildSnapshotScript,
   captureBrowserScreenshot,
   captureBrowserSnapshot,
+  captureViewport,
   clearTabOutline,
   computeTabOutlineDelta,
   diffSnapshotOutlines,

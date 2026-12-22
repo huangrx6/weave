@@ -6,10 +6,9 @@
  */
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { webContents } = require('electron');
-const { withTimeout } = require('../../../core/abortable.cjs');
 const { clearLocalHtmlRoot, isManagedBrowserSession } = require('./session.cjs');
 const { attachWebContentsTelemetry } = require('./telemetry.cjs');
-const { clearTabOutline } = require('./snapshot.cjs');
+const { captureViewport, clearTabOutline } = require('./snapshot.cjs');
 const { releaseBrowserTabControl } = require('./queue.cjs');
 
 /** @type {Map<string, object>} */
@@ -162,12 +161,12 @@ async function captureAgentPreview(tabId, ownerKey, stageContents) {
   return withBrowserOwner({ key: ownerKey }, async () => {
     const guest = getTabWebContents(tab);
     if (!guest || guest.hostWebContents !== stageContents) return null;
-    // A stalled compositor must not hold the preview's single capture slot.
-    const frame = await withTimeout(
-      guest.capturePage(undefined, { stayHidden: true, stayAwake: true }),
-      1000, '浏览器预览帧未就绪',
-    );
-    if (frame.isEmpty() || guest.isDestroyed() || getBrowserTab(tabId)?.webContentsId !== guest.id) return null;
+    // A parked guest may never answer capturePage until mounted. Drive its
+    // compositor and allow a same-guest viewport capture within the same slot.
+    keepGuestRendering(guest, true);
+    const frame = await captureViewport(guest, undefined, { tabId, nativeWaitMs: 250, preview: true });
+    if (guest.isDestroyed() || guest.hostWebContents !== stageContents
+      || getBrowserTab(tabId)?.webContentsId !== guest.id) return null;
     const thumb = frame.resize({ width: 512 });
     return 'data:image/jpeg;base64,' + thumb.toJPEG(76).toString('base64');
   });

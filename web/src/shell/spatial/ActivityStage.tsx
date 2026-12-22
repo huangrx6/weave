@@ -4,7 +4,7 @@ import { DesktopControlPreview, useDesktopPreview } from '../../features/desktop
 import { errorText } from '../../shared/lib/error-text';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import type { ToolWindowState } from '../../types/tool-window';
-import { AgentBrowserPreview, browserStage } from './AgentBrowserPreview';
+import { AgentBrowserPreview, browserStage, type PreviewStatus } from './AgentBrowserPreview';
 import '../styles/activity-stage.css';
 
 function Control({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
@@ -53,7 +53,7 @@ function StageView({ ownerKey, browser, desktop }: {
   desktop: ReturnType<typeof useDesktopPreview>;
 }) {
   const [selected, select] = useState<'desktop' | 'browser'>('browser');
-  const [webReady, setWebReady] = useState(false);
+  const [webStatus, setWebStatus] = useState<PreviewStatus>('连接中');
   const [hiddenWeb, hideWeb] = useState(false);
   const [hiddenApp, hideApp] = useState<string>();
   const [compact, setCompact] = useState(false);
@@ -89,10 +89,10 @@ function StageView({ ownerKey, browser, desktop }: {
       Icon: grant ? Shield : Globe,
       name: grant?.name || '浏览器',
       title: grant && grant.name + ' · 仅限 ' + grant.origin,
-      status: status.state,
-      activity: status.state === 'needs_you' ? '需要你处理' : status.state === 'paused' ? '已接管' : webReady || compact ? '实时' : '连接中',
+      status: status.state === 'running' && webStatus !== '实时' ? 'idle' : status.state,
+      activity: status.state === 'needs_you' ? '需要你处理' : status.state === 'paused' ? '已接管' : compact ? '已收起' : webStatus,
       label: status.needsYou || page.customTitle || page.title || '网页',
-      frame: <AgentBrowserPreview key={page.id} id={page.id} ownerKey={ownerKey} onReadyChange={setWebReady} />,
+      frame: <AgentBrowserPreview key={page.id} id={page.id} ownerKey={ownerKey} onStatusChange={setWebStatus} />,
       hide: () => hideWeb(true),
     };
   } else if (app) {
