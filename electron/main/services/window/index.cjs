@@ -262,69 +262,23 @@ function windowState(win = getWindow()) {
   return { fullscreen: Boolean(win && !win.isDestroyed() && win.isFullScreen()) };
 }
 
-function isFullScreenLikeBounds(win) {
-  try {
-    const bounds = win.getBounds();
-    const display = screen.getDisplayMatching(bounds);
-    if (!display) return false;
-    const full = display.bounds;
-    const work = display.workArea;
-    // Covers standard displays and notch MacBooks during native fullscreen transition,
-    // without falsely matching a normal maximized window (which stays within workArea).
-    const fullWidth = Math.abs(bounds.x - full.x) <= 2 && Math.abs(bounds.width - full.width) <= 2;
-    const touchesBottom = Math.abs((bounds.y + bounds.height) - (full.y + full.height)) <= 2;
-    const exceedsWorkHeight = bounds.height > work.height + 4;
-    return fullWidth && touchesBottom && exceedsWorkHeight;
-  } catch {
-    return false;
-  }
-}
-
-/** macOS 在全屏动画开始时就会改变窗口尺寸，等结束事件才让位会压住红黄绿按钮。 */
+/** 只根据原生全屏状态调整标题栏。全屏空间内的尺寸变化不代表退出全屏。 */
 function watchWindowFullscreen(win, onChange) {
   let fullscreen = win.isFullScreen();
-  let fullscreenBounds = fullscreen ? win.getBounds() : null;
-  let leavingFullScreen = false;
-  const emit = (next) => {
-    if (win.isDestroyed()) return;
-    const value = Boolean(next);
-    if (value === fullscreen) return;
-    fullscreen = value;
-    fullscreenBounds = value ? win.getBounds() : null;
+  const emit = next => {
+    if (win.isDestroyed() || next === fullscreen) return;
+    fullscreen = next;
     onChange(fullscreen);
   };
   if (process.platform === 'darwin') {
-    win.on('resize', () => {
-      if (win.isDestroyed()) return;
-      const nativeFull = win.isFullScreen();
-      if (fullscreen) {
-        const cur = win.getBounds();
-        const shrunkFromFull = Boolean(
-          fullscreenBounds
-          && (cur.width < fullscreenBounds.width - 2 || cur.height < fullscreenBounds.height - 2),
-        );
-        if (!nativeFull || shrunkFromFull) {
-          // Latch leaving state so subsequent resize frames during exit animation
-          // cannot flip back to fullscreen=true while nativeFull is still true.
-          leavingFullScreen = nativeFull;
-          emit(false);
-        }
-      } else if (!leavingFullScreen && (nativeFull || isFullScreenLikeBounds(win))) {
-        emit(true);
-      }
-    });
+    // 动画期间原生标记可能先于完成事件变化，及时为窗口按钮让位。
+    const sync = () => emit(windowState(win).fullscreen);
+    win.on('resize', sync);
+    win.on('show', sync);
+    win.on('focus', sync);
   }
-  // 保留原生完成事件作为最终权威状态，覆盖没有触发 resize 的切换。
-  win.on('enter-full-screen', () => {
-    leavingFullScreen = false;
-    fullscreenBounds = win.isDestroyed() ? null : win.getBounds();
-    emit(true);
-  });
-  win.on('leave-full-screen', () => {
-    leavingFullScreen = false;
-    fullscreenBounds = null;
-    emit(false);
-  });
+  win.on('enter-full-screen', () => emit(true));
+  win.on('leave-full-screen', () => emit(false));
 }
 
 /**

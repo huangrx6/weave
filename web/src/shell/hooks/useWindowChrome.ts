@@ -13,10 +13,20 @@ export function useWindowChrome() {
     const apply = (state: { fullscreen: boolean } | undefined) => {
       root.dataset.windowFullscreen = state?.fullscreen ? 'true' : 'false';
     };
-    const unsubscribe = window.piApi.onWindowState(apply);
-    void window.piApi.windowState().then(apply).catch(() => {
+    // A transition can arrive while the initial IPC snapshot is in flight.
+    let awaitingInitialState = true;
+    const unsubscribe = window.piApi.onWindowState(state => {
+      awaitingInitialState = false;
+      apply(state);
+    });
+    void window.piApi.windowState().then(state => {
+      if (awaitingInitialState) apply(state);
+    }).catch(() => {
       // Browser-only development has no native chrome; stay in the windowed layout.
     });
-    return () => { unsubscribe(); };
+    return () => {
+      awaitingInitialState = false;
+      unsubscribe();
+    };
   }, []);
 }

@@ -168,3 +168,39 @@ test('detached tool chrome stays in sync until the window closes', t => {
   assert.equal(backgrounds, 2);
   if (process.platform === 'darwin') assert.deepEqual(positions, [{ x: 16, y: 17 }]);
 });
+
+test('fullscreen chrome ignores size changes and resyncs with the native window', t => {
+  const { EventEmitter } = require('node:events');
+  const { watchWindowFullscreen } = mockWindowService(t);
+  const win = Object.assign(new EventEmitter(), {
+    fullscreen: false,
+    height: 1080,
+    isDestroyed: () => false,
+    isFullScreen() { return this.fullscreen; },
+    getBounds() { return { x: 0, y: 0, width: 1920, height: this.height }; },
+  });
+  const changes = [];
+  watchWindowFullscreen(win, value => changes.push(value));
+  win.fullscreen = true;
+  win.emit('resize');
+  win.emit('enter-full-screen');
+  win.height -= 32;
+  win.emit('resize');
+  win.height += 32;
+  win.emit('resize');
+  assert.deepEqual(changes, [true], 'a smaller fullscreen Space still hides the traffic lights');
+
+  win.fullscreen = false;
+  win.emit('resize');
+  if (process.platform === 'darwin') assert.deepEqual(changes, [true, false]);
+  win.emit('leave-full-screen');
+  assert.deepEqual(changes, [true, false]);
+
+  if (process.platform === 'darwin') {
+    win.fullscreen = true;
+    win.emit('focus');
+    win.fullscreen = false;
+    win.emit('show');
+    assert.deepEqual(changes, [true, false, true, false]);
+  }
+});
