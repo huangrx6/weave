@@ -1,3 +1,4 @@
+import type { LinkPassage } from './useBoardPassageLinks';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownUp, ArrowLeftRight, MessageCirclePlus, Network, RotateCcw, StepForward } from 'lucide-react';
 import { inkConnector, RevisedBadge } from './BoardInk';
@@ -17,15 +18,13 @@ export function BoardFlow({
   ask,
   streaming,
   precision,
-  activePassageId,
-  onHoverPassage,
+  linkPassage,
 }: BoardFlowData & {
   ask?: (prompt: string) => void;
   streaming?: boolean;
   /** When true (finalized board), render crisp precision vector strokes; when false (draft), hand-drawn rough strokes. */
   precision?: boolean;
-  activePassageId?: number | null;
-  onHoverPassage?: (id: number | null) => void;
+  linkPassage?: LinkPassage;
 }) {
   const canvasStyle = useCanvasStyle();
   // Line style distinguishes draft (hand-drawn) from final (precise) when precision prop is provided.
@@ -186,15 +185,12 @@ export function BoardFlow({
                 return `${src}${e.status === 'pending' ? '（待确认）' : ''}`;
               });
             const selected = selectedNode?.id === node.id;
-            const linked = activePassageId != null && node.source === activePassageId;
             return (
               <li
                 key={node.id}
                 className="answer-flow-list-item"
                 data-selected={selected || undefined}
-                data-linked={linked || undefined}
-                onMouseEnter={() => onHoverPassage?.(node.source ?? null)}
-                onMouseLeave={() => onHoverPassage?.(null)}
+                {...linkPassage?.(node.source, 'flow:' + node.id)}
               >
                 <button
                   type="button"
@@ -276,7 +272,6 @@ export function BoardFlow({
             ))}
             {layout.nodes.map((node, index) => {
               const selected = selectedNode?.id === node.id;
-              const linked = activePassageId != null && node.source === activePassageId;
               return (
                 <button
                   key={node.id}
@@ -286,11 +281,9 @@ export function BoardFlow({
                   style={{ left: node.x, top: node.y, width: node.width }}
                   data-tone={node.tone}
                   data-selected={selected || undefined}
-                  data-linked={linked || undefined}
                   data-dim={!!selectedNode && !connectedNodeIds.has(node.id) || undefined}
                   aria-pressed={selected}
-                  onMouseEnter={() => onHoverPassage?.(node.source ?? null)}
-                  onMouseLeave={() => onHoverPassage?.(null)}
+                  {...linkPassage?.(node.source, 'flow:' + node.id)}
                   onClick={() => { setPlayIndex(null); setSelectedId(selected ? null : node.id); }}
                 >
                   {sketch && <InkOutline seed={17 + index} />}

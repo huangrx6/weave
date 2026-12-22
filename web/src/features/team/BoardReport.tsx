@@ -1,3 +1,4 @@
+import type { LinkPassage } from './useBoardPassageLinks';
 import {
   CheckCircle2, ChevronDown, CircleAlert, CircleDashed,
   Loader2,
@@ -35,8 +36,6 @@ const statusIcons: Record<BoardStatus, typeof CheckCircle2> = {
   failed: CircleAlert,
   running: Loader2,
 };
-
-const priority: Record<BoardStatus, number> = { failed: 0, pending: 1, running: 2, passed: 3 };
 
 export function BoardStatusBadge({ status, label, note }: {
   status: BoardStatus; label?: string; note?: string;
@@ -77,28 +76,23 @@ export function ClaimCardsZone({
   layout,
   report,
   precision,
-  activePassageId,
-  onHoverPassage,
+  linkPassage,
   onLocatePassage,
 }: {
   claims: ReadonlyArray<SketchPoint & { resolvedStatus?: BoardStatus }>;
   layout?: LiveSketch['layout'];
   report: boolean;
   precision: boolean;
-  activePassageId: number | null;
-  onHoverPassage: (id: number | null) => void;
+  linkPassage: LinkPassage;
   onLocatePassage: (id: number) => void;
 }) {
   const sketch = useCanvasStyle() === 'sketch' && !precision;
-  const rank = (item: typeof claims[number]) => item.resolvedStatus ? priority[item.resolvedStatus] : priority.passed;
-  const ordered = report ? [...claims].sort((a, b) => rank(a) - rank(b)) : claims;
   if (!claims.length) return null;
 
   return (
     <section className="board-zone board-zone-claims" data-zone="claims" aria-label="核心主张">
       <div className={report ? 'report-points' : 'sketch-story'} data-layout={layout || (report ? 'report' : 'outline')}>
-        {ordered.map((point, index) => {
-          const linked = activePassageId != null && point.source === activePassageId;
+        {claims.map((point, index) => {
           const statusLabel = point.kind === 'change' && point.resolvedStatus === 'passed' ? '已改动'
             : point.kind === 'finding' && !point.status ? '问题'
             : undefined;
@@ -108,9 +102,7 @@ export function ClaimCardsZone({
               className={report ? 'report-point' : 'sketch-point'}
               data-kind={point.kind}
               data-status={point.resolvedStatus}
-              data-linked={linked || undefined}
-              onMouseEnter={() => onHoverPassage(point.source ?? null)}
-              onMouseLeave={() => onHoverPassage(null)}
+              {...linkPassage(point.source, 'claim:' + point.id)}
             >
               <summary title={point.before ? `原值：${point.before}（点击查看原文依据）` : '点击就地展开原文依据'}>
                 {report ? (
@@ -157,12 +149,10 @@ export function ClaimCardsZone({
 
 export function EvidenceTableZone({
   table,
-  activePassageId,
-  onHoverPassage,
+  linkPassage,
 }: {
   table: UnifiedEvidenceTable;
-  activePassageId: number | null;
-  onHoverPassage: (id: number | null) => void;
+  linkPassage: LinkPassage;
 }) {
   return (
     <section className="board-zone board-zone-evidence" data-zone="evidence" aria-label={table.ariaLabel}>
@@ -175,27 +165,22 @@ export function EvidenceTableZone({
             </tr>
           </thead>
           <tbody>
-            {table.rows.map(row => {
-              const linked = activePassageId != null && row.source === activePassageId;
-              return (
-                <tr
-                  key={row.id}
-                  data-linked={linked || undefined}
-                  onMouseEnter={() => onHoverPassage(row.source ?? null)}
-                  onMouseLeave={() => onHoverPassage(null)}
-                >
-                  {row.cells.map((cell, index) => (
-                    <td key={index} data-label={table.columns[index]}>
-                      {cell.badge ? (
-                        <BoardStatusBadge status={cell.badge.status} label={cell.badge.label} note={cell.badge.note} />
-                      ) : (
-                        <Revision before={cell.before} value={cell.raw} />
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              );
-            })}
+            {table.rows.map(row => (
+              <tr
+                key={row.id}
+                {...linkPassage(row.source, 'evidence:' + row.id)}
+              >
+                {row.cells.map((cell, index) => (
+                  <td key={index} data-label={table.columns[index]}>
+                    {cell.badge ? (
+                      <BoardStatusBadge status={cell.badge.status} label={cell.badge.label} note={cell.badge.note} />
+                    ) : (
+                      <Revision before={cell.before} value={cell.raw} />
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
@@ -206,14 +191,12 @@ export function EvidenceTableZone({
 export function TodoZone({
   todos,
   retracted,
-  activePassageId,
-  onHoverPassage,
+  linkPassage,
   onLocatePassage,
 }: {
   todos: readonly BoardTodoItem[];
   retracted: readonly string[];
-  activePassageId: number | null;
-  onHoverPassage: (id: number | null) => void;
+  linkPassage: LinkPassage;
   onLocatePassage: (id: number) => void;
 }) {
   if (!todos.length && !retracted.length) return null;
@@ -225,16 +208,13 @@ export function TodoZone({
       {todos.length > 0 && (
         <div className="board-todo-list">
           {todos.map(item => {
-            const linked = activePassageId != null && item.source === activePassageId;
             if (item.quote) {
               return (
                 <details
                   key={item.id}
                   className="board-todo-item"
                   data-kind={item.kind}
-                  data-linked={linked || undefined}
-                  onMouseEnter={() => onHoverPassage(item.source ?? null)}
-                  onMouseLeave={() => onHoverPassage(null)}
+                  {...linkPassage(item.source, 'todo:' + item.id)}
                 >
                   <summary>
                     <strong>{item.heading || item.text}{item.before && <RevisedBadge before={item.before} />}</strong>

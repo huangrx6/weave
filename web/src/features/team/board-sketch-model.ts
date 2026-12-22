@@ -327,23 +327,23 @@ export function computeConclusionMetrics(params: {
   checkPending: boolean;
 }): BoardMetricPill[] {
   const { claims, todos, evidenceTable, checks, checkPending } = params;
-  const pills: BoardMetricPill[] = [];
-  const changedCount = claims.filter(c => c.kind === 'change' && c.resolvedStatus === 'passed').length;
+  // Keep the strip in reading order, even when several cards share a status.
+  type Metric = BoardStatus | 'changed' | 'checks';
+  const counts = new Map<Metric, number>();
+  const increment = (key: Metric) => counts.set(key, (counts.get(key) ?? 0) + 1);
   // Match the same scenario across sections once, preserving conflicting outcomes.
-  const counts = { passed: 0, pending: 0, failed: 0, running: 0 };
   const seen = new Set<string>();
   const count = (name: string, status: BoardStatus) => {
     const key = JSON.stringify([name.trim().replace(/\s+/g, ' '), status]);
     if (seen.has(key)) return;
     seen.add(key);
-    counts[status]++;
+    increment(status);
   };
   for (const c of claims) {
-    if (c.resolvedStatus && (c.kind !== 'change' || c.resolvedStatus !== 'passed')) {
-      count(c.heading || c.text, c.resolvedStatus);
-    }
+    if (!c.resolvedStatus) continue;
+    if (c.kind === 'change' && c.resolvedStatus === 'passed') increment('changed');
+    else count(c.heading || c.text, c.resolvedStatus);
   }
-  for (const t of todos) if (t.kind === 'next') count(t.heading || t.text, 'pending');
   if (evidenceTable?.hasStatusCells) {
     for (const row of evidenceTable.rows) {
       const status = (['failed', 'running', 'pending', 'passed'] as const)
@@ -351,28 +351,18 @@ export function computeConclusionMetrics(params: {
       if (status) count(row.cells.find(c => !c.badge)?.raw || row.id, status);
     }
   }
-  const { pending: pendingTotal, failed: failedTotal, passed: passedTotal, running: runningTotal } = counts;
+  if (checks.length) counts.set('checks', checks.length);
+  if (checkPending && !counts.has('running')) counts.set('running', 0);
+  for (const t of todos) if (t.kind === 'next') count(t.heading || t.text, 'pending');
 
-  if (changedCount > 0) {
-    pills.push({ key: 'changed', label: '已改动', value: changedCount, status: 'passed' });
-  }
-  if (passedTotal > 0) {
-    pills.push({ key: 'passed', label: '通过', value: passedTotal, status: 'passed' });
-  }
-  if (checks.length > 0) {
-    pills.push({ key: 'checks', label: '桌面复算', value: checks.length, status: 'passed' });
-  }
-  if (pendingTotal > 0) {
-    pills.push({ key: 'pending', label: '待验证', value: pendingTotal, status: 'pending' });
-  }
-  if (runningTotal > 0 || checkPending) {
-    pills.push({ key: 'running', label: checkPending ? '核验中' : '进行中', value: runningTotal || '…', status: 'running' });
-  }
-  if (failedTotal > 0) {
-    pills.push({ key: 'failed', label: '失败', value: failedTotal, status: 'failed' });
-  }
-
-  return pills;
+  const labels = {
+    ...STATUS_LABELS, changed: '已改动', checks: '桌面复算', pending: '待验证',
+    running: checkPending ? '核验中' : '进行中',
+  };
+  return Array.from(counts, ([key, value]) => ({
+    key, label: labels[key], value: value || '…',
+    status: key === 'changed' || key === 'checks' ? 'passed' : key,
+  }));
 }
 
 export function buildBoardZones(

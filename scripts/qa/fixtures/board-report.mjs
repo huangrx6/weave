@@ -39,6 +39,47 @@ export async function checkBoardReport(page, output) {
   await board.locator('.sketch-full[open] .answer-panel').last().waitFor();
   assert.equal(await board.locator('.report-point').count(), 3);
   assert.equal(await board.locator('.board-todo-item').count(), 1);
+  const shared = {
+    ...scene,
+    points: [
+      ...scene.points.slice(0, 2),
+      { ...scene.points[2], status: 'passed' },
+      { ...scene.points[2], id: 'p5', heading: '继续复测', text: '准备复测', status: 'running' },
+      scene.points[3],
+    ],
+  };
+  await render(shared, false);
+  const cards = board.locator('.report-point');
+  await cards.nth(3).waitFor();
+  const verified = cards.filter({ hasText: '已验证' });
+  const running = cards.filter({ hasText: '继续复测' });
+  const linked = board.locator('[data-linked]:not([data-passage-id])');
+  await running.hover();
+  assert.equal(await linked.count(), 1, 'a shared citation must not light up sibling cards, conclusions or todos');
+  assert.equal(await running.getAttribute('data-linked'), 'true');
+  assert.deepEqual(await cards.locator('summary > strong').allTextContents(), ['任务进度', '改派成员', '已验证', '继续复测']);
+  assert.deepEqual(await board.locator('.board-metric-pill span').allTextContents(), ['已改动', '通过', '进行中', '待验证']);
+  await verified.hover();
+  assert.equal(await linked.count(), 1);
+  assert.equal(await verified.getAttribute('data-linked'), 'true');
+  await page.mouse.move(0, 0);
+  assert.equal(await linked.count(), 0);
+  await verified.locator('summary').focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await running.getAttribute('data-linked'), 'true');
+  assert.equal(await linked.count(), 1);
+  await page.keyboard.press('Enter');
+  await running.locator('.board-cite-jump').click();
+  const passage = board.locator('[data-passage-id="6"]');
+  await passage.waitFor();
+  await verified.hover();
+  assert.equal(await passage.getAttribute('data-linked'), 'true');
+  assert.equal(await linked.count(), 1);
+  await passage.hover();
+  assert.equal(await board.locator('.report-point[data-linked]').count(), 2);
+  await board.getByText('阅读完整回答', { exact: true }).click();
+  await render(scene, false);
+  await cards.nth(3).waitFor({ state: 'detached' });
   const point = board.locator('.report-point').filter({ hasText: '任务进度' });
   await point.locator('summary').click();
   assert.match(await point.locator('blockquote').innerText(), /个人进度显示 2\/2/);

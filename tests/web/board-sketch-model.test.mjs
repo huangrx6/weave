@@ -129,6 +129,30 @@ test('identical descriptions retain distinct failures and unknown checks, and ev
   assert.equal(resolveBoardStage({ ...scene, finishing: true }, false, true), 'draft');
 });
 
+test('progress keeps the authored order and counts statuses in order of first appearance', () => {
+  const points = [
+    ['finding', undefined, 1], ['next', 'running', 1], ['finding', undefined, 2],
+    ['check', 'passed', 3], ['check', 'passed', 4], ['next', 'running', 4],
+    ['change', 'running', 5], ['change', undefined, 6],
+  ].map(([kind, status, source], i) => ({
+    id: 'p' + (i + 1), heading: '项目' + i, text: '内容' + i, kind, status, source, quote: String(source),
+  }));
+  const render = () => buildBoardZones({
+    layout: 'report', fromAnswer: true, nodes: [], notes: [], points,
+  }, '1\n\n2\n\n3\n\n4\n\n5\n\n6', { live: true, completed: false, report: true });
+  const zones = render();
+  assert.deepEqual(zones.claims.map(c => c.id), points.map(p => p.id));
+  assert.deepEqual(zones.metrics.map(m => [m.key, m.value]), [
+    ['failed', 2], ['running', 3], ['passed', 2], ['changed', 1],
+  ]);
+  points[1].status = 'passed';
+  const updated = render();
+  assert.deepEqual(updated.claims.map(c => c.id), zones.claims.map(c => c.id));
+  assert.deepEqual(updated.metrics.map(m => [m.key, m.value]), [
+    ['failed', 2], ['passed', 3], ['running', 2], ['changed', 1],
+  ]);
+});
+
 test('the evidence table adds detail instead of repeating cards, preserving independent citations and revisions', () => {
   const point = { id: 'p1', kind: 'check', heading: '同步', text: '已通过', status: 'passed', source: 1 };
   const row = { id: 'e1', scenario: '同步', detail: point.text, status: point.status, source: 1 };

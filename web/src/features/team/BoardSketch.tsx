@@ -13,6 +13,7 @@ import {
   TodoZone,
 } from './BoardReport';
 import { BlockLayout } from './WhiteboardBlock';
+import { useBoardPassageLinks } from './useBoardPassageLinks';
 import { BoardFlow } from './BoardFlow';
 import { BoardChecks } from './BoardChecks';
 import { NotebookStatus, Paper, SectionTitle } from './BoardNotebook';
@@ -293,7 +294,7 @@ export function BoardSketch({
 }) {
   const scene = useInkSteps(target, live);
   const [startedLive] = useState(live);
-  const [activePassageId, setActivePassageId] = useState<number | null>(null);
+  const { linkPassage, active } = useBoardPassageLinks();
   const [sourceChoice, setSourceOpen] = useState<boolean>();
   const [indexed, setIndexed] = useState(false);
   const [locatedId, setLocatedId] = useState<number>();
@@ -352,7 +353,7 @@ export function BoardSketch({
 
   const showFrameBrief = zones.stage === 'frame' && !zones.claims.length && !zones.conclusion && !zones.showSubjects && !zones.hasFlow;
   const evidence = zones.evidenceTable && (
-    <EvidenceTableZone table={zones.evidenceTable} activePassageId={activePassageId} onHoverPassage={setActivePassageId} />
+    <EvidenceTableZone table={zones.evidenceTable} linkPassage={linkPassage} />
   );
   const showRawInlineFallback = writing && (!hasStory || fallback) && !timeoutDraft && !partial;
 
@@ -402,9 +403,7 @@ export function BoardSketch({
         {!fallback && zones.conclusion && (
           <details
             className="board-conclusion-card"
-            data-linked={activePassageId != null && zones.conclusion.source === activePassageId || undefined}
-            onMouseEnter={() => setActivePassageId(zones.conclusion!.source ?? null)}
-            onMouseLeave={() => setActivePassageId(null)}
+            {...linkPassage(zones.conclusion.source, 'conclusion')}
           >
             <summary>
               <b className="board-conclusion-text">
@@ -454,15 +453,14 @@ export function BoardSketch({
         data-table={(!report && Boolean(zones.evidenceTable)) || undefined}
         data-checking={zones.checks.length > 0 || undefined}
       >
-        {/* Zone B: Claim Cards (prioritize unresolved items) */}
+        {/* Zone B: Claim cards keep their positions as statuses change */}
         {!fallback && zones.claims.length > 0 && (
           <ClaimCardsZone
             claims={zones.claims}
             layout={scene.layout}
             report={!!report}
             precision={precision}
-            activePassageId={activePassageId}
-            onHoverPassage={setActivePassageId}
+            linkPassage={linkPassage}
             onLocatePassage={locatePassage}
           />
         )}
@@ -477,8 +475,7 @@ export function BoardSketch({
               ask={ask}
               streaming={live || !!scene.finishing}
               precision={precision}
-              activePassageId={activePassageId}
-              onHoverPassage={setActivePassageId}
+              linkPassage={linkPassage}
             />
           </section>
         )}
@@ -521,8 +518,7 @@ export function BoardSketch({
         <TodoZone
           todos={zones.todos}
           retracted={zones.retracted}
-          activePassageId={activePassageId}
-          onHoverPassage={setActivePassageId}
+          linkPassage={linkPassage}
           onLocatePassage={locatePassage}
         />
 
@@ -596,10 +592,8 @@ export function BoardSketch({
                       <li
                         key={p.id}
                         data-passage-id={p.id}
-                        data-linked={activePassageId === p.id || undefined}
-                        data-located={locatedId === p.id || undefined}
-                        onMouseEnter={() => setActivePassageId(p.id)}
-                        onMouseLeave={() => setActivePassageId(null)}
+                        {...linkPassage(p.id)}
+                        data-located={!active && locatedId === p.id || undefined}
                       >
                         <span className="board-passage-num">§{p.id}</span>
                         <span className="board-passage-text">{p.text}</span>
