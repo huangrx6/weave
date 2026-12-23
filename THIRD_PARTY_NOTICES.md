@@ -2,11 +2,11 @@
 
 Weave 以 MIT 许可证发布（见 [LICENSE](./LICENSE)）。安装包内含下列第三方组件，
 它们各自保留原作者的版权与许可证。每个组件的完整许可文本随包内
-`node_modules/<组件>/LICENSE` 一同分发；本文件按许可证汇总全文，便于直接查阅。
+`node_modules/<组件>/LICENSE` 或表中列出的资源文件一同分发。本文件按许可证汇总全文。
 
-共 82 个运行时组件：MIT：61 个、Apache-2.0：10 个、ISC：5 个、BSD-3-Clause：3 个、BlueOak-1.0.0：1 个、Python-2.0：1 个、Unlicense：1 个。
+共 79 个运行时组件：MIT：58 个、Apache-2.0：10 个、ISC：5 个、BSD-3-Clause：3 个、BlueOak-1.0.0：1 个、Python-2.0：1 个、Unlicense：1 个。
 
-本文件由 `pnpm run release:notices` 按 `pnpm list --prod` 的依赖图生成，请勿手工编辑。
+本文件由 `pnpm run release:notices` 根据 `pnpm list --prod` 的依赖图和渲染包引用生成，请勿手工编辑。
 
 | 组件 | 版本 | 许可证 | 包内许可文件 |
 | --- | --- | --- | --- |
@@ -23,7 +23,6 @@ Weave 以 MIT 许可证发布（见 [LICENSE](./LICENSE)）。安装包内含下
 | `@noble/ciphers` | 2.4.0 | MIT | LICENSE |
 | `@noble/curves` | 2.4.0 | MIT | LICENSE |
 | `@noble/hashes` | 2.4.0 | MIT | LICENSE |
-| `@openuidev/lang-core` | 1.3.0 | MIT | LICENSE |
 | `@silvia-odwyer/photon` | 0.3.3 | Apache-2.0 | LICENSE.md |
 | `@vscode/ripgrep` | 1.18.0 | MIT | LICENSE |
 | `@vscode/ripgrep-darwin-arm64` | 1.18.0 | MIT | LICENSE |
@@ -46,30 +45,28 @@ Weave 以 MIT 许可证发布（见 [LICENSE](./LICENSE)）。安装包内含下
 | `cross-spawn` | 7.1.2 | MIT | LICENSE |
 | `debug` | 4.4.3 | MIT | LICENSE |
 | `diff` | 8.0.4 | BSD-3-Clause | LICENSE |
+| `drawcast-org/drawcast.me` | 04e2cf2 | MIT | resources/licenses/drawcast/LICENSE |
 | `electron-updater` | 6.8.11 | MIT | LICENSE |
 | `fast-deep-equal` | 3.1.3 | MIT | LICENSE |
 | `fast-uri` | 3.1.9 | BSD-3-Clause | LICENSE |
 | `fs-extra` | 10.1.0 | MIT | LICENSE |
 | `graceful-fs` | 4.2.11 | ISC | LICENSE |
-| `hachure-fill` | 0.5.2 | MIT | LICENSE |
 | `isexe` | 2.0.0 | ISC | LICENSE |
+| `js-tokens` | 4.0.0 | MIT | LICENSE |
 | `js-yaml` | 4.3.2 | MIT | LICENSE |
 | `json-schema-traverse` | 1.0.0 | MIT | LICENSE |
 | `jsonfile` | 6.2.1 | MIT | LICENSE |
 | `lazy-val` | 1.0.5 | MIT | — |
 | `lodash.escaperegexp` | 4.1.2 | MIT | LICENSE |
 | `lodash.isequal` | 4.5.0 | MIT | LICENSE |
+| `loose-envify` | 1.4.0 | MIT | LICENSE |
 | `nan` | 2.30.0 | MIT | LICENSE.md |
 | `node-addon-api` | 7.1.1 | MIT | LICENSE.md |
 | `node-pty` | 1.1.0 | MIT | LICENSE |
-| `path-data-parser` | 0.1.0 | MIT | LICENSE |
 | `path-key` | 3.1.1 | MIT | license |
-| `points-on-curve` | 0.2.0 | MIT | LICENSE |
-| `points-on-path` | 0.2.1 | MIT | LICENSE |
 | `quickjs-wasi` | 3.6.2 | MIT | LICENSE |
+| `react` | 18.3.1 | MIT | LICENSE |
 | `require-from-string` | 2.0.2 | MIT | license |
-| `rough-notation` | 0.5.1 | MIT | LICENSE |
-| `roughjs` | 4.6.6 | MIT | LICENSE |
 | `safer-buffer` | 2.1.2 | MIT | LICENSE |
 | `sax` | 1.6.1 | BlueOak-1.0.0 | LICENSE.md |
 | `semver` | 7.7.4 | ISC | LICENSE |

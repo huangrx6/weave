@@ -10,8 +10,9 @@ const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { redactToolSecrets } = require('../secrets/index.cjs');
 const { redactDrawingText } = require('./board-records.cjs');
 const { compileBoardHtmlDiagram, parseBoardHtmlCard, projectBoardHtmlCard } = require('./board-html-card.cjs');
-const { OPENUI_REDRAW_PROMPT } = require('../../core/openui-prompt.cjs');
-const { parseOpenUI, parseOpenUIWithReason, MAX_BYTES } = require('./board-openui.cjs');
+const { BOARD_REDRAW_PROMPT } = require('../../core/board-prompt.cjs');
+const { parseBoard, MAX_BYTES } = require('weave-board/protocol');
+const { parseOpenUI } = require('./board-openui.cjs');
 const { enabledRuntimeModel, getStudioModelsRuntime, splitModelRef } = require('../models/index.cjs');
 const { projectBoardPresentation } = require('./board-evolution-service.cjs');
 const { extractAnswerText } = require('./board-answer.cjs');
@@ -38,7 +39,7 @@ function logObserverEvent(level, eventName, message, { model, meta }) {
 }
 
 // Retain at most the latest applied diagram plus the latest attempt record so
-// repeated manual redraws never accumulate unbounded OpenUI blobs or noise.
+// repeated manual redraws never accumulate unbounded diagram blobs or noise.
 function compactReadingLog(entries) {
   if (!Array.isArray(entries) || entries.length <= 1) return Array.isArray(entries) ? entries : [];
   const last = entries[entries.length - 1];
@@ -165,7 +166,7 @@ function beginRedrawRequest(threadId, answerId, record, model) {
   }
 }
 
-async function generateManualOpenUI(threadId, id, notify, { timeoutMs = OBSERVER_TIMEOUT_MS } = {}) {
+async function generateManualBoard(threadId, id, notify, { timeoutMs = OBSERVER_TIMEOUT_MS } = {}) {
   const settings = getTeamSettings();
   if (!settings.boardAutoDraw || settings.boardModelRef === 'local') {
     return { ok: false, reason: 'local' };
@@ -251,7 +252,7 @@ async function generateManualOpenUI(threadId, id, notify, { timeoutMs = OBSERVER
     throwIfAborted();
 
     const callContext = {
-      systemPrompt: OPENUI_REDRAW_PROMPT,
+      systemPrompt: BOARD_REDRAW_PROMPT,
       messages: [{ role: 'user', content: JSON.stringify(safe), timestamp: Date.now() }],
     };
     const callOptions = {
@@ -283,7 +284,7 @@ async function generateManualOpenUI(threadId, id, notify, { timeoutMs = OBSERVER
         }
         clearTrailing();
         lastPushAt = now;
-        const partial = parseOpenUIWithReason(textBuf, { streaming: true });
+        const partial = parseBoard(textBuf, { streaming: true });
         const fp = partial.scene?.response || '';
         if (!fp || fp === lastFingerprint) return;
         lastFingerprint = fp;
@@ -299,7 +300,7 @@ async function generateManualOpenUI(threadId, id, notify, { timeoutMs = OBSERVER
           const ev = step.value;
           if (ev.type === 'error') {
             request?.received(ev.error);
-            throw new Error('OpenUI provider failed');
+            throw new Error('Board provider failed');
           }
           if (ev.type === 'thinking_delta') {
             if (ev.delta) request?.firstToken();
@@ -330,32 +331,32 @@ async function generateManualOpenUI(threadId, id, notify, { timeoutMs = OBSERVER
       const response = await Promise.race([aborted, models.completeSimple(model, callContext, callOptions)]);
       request?.received(response);
       throwIfAborted();
-      if (response?.stopReason === 'error' || response?.stopReason === 'aborted') throw new Error('OpenUI provider failed');
+      if (response?.stopReason === 'error' || response?.stopReason === 'aborted') throw new Error('Board provider failed');
       textBuf = response?.content?.filter(b => b.type === 'text').map(b => b.text).join('') || '';
     }
 
-    const parsed = parseOpenUIWithReason(textBuf, { streaming: false });
+    const parsed = parseBoard(textBuf, { streaming: false });
     if (!parsed.scene) {
-      outcome = 'invalid_openui';
+      outcome = 'invalid_board';
       patch = { detail: parsed.reason };
-      logObserverEvent('warn', 'team.board_openui_failed', 'Manual OpenUI redraw failed validation', {
+      logObserverEvent('warn', 'team.board_redraw_failed', 'Manual board redraw failed validation', {
         model: ref, meta: { threadId, eventId: id, reason: parsed.reason },
       });
       return { ok: false, reason: outcome, detail: parsed.reason };
     }
     outcome = 'applied';
-    patch = { alt: parsed.scene.alt, openui: parsed.scene.response };
+    patch = { alt: parsed.scene.alt, board: parsed.scene.response };
     return { ok: true, outcome, alt: parsed.scene.alt };
   } catch {
     if (controller.signal.reason === 'size') {
-      outcome = 'invalid_openui';
+      outcome = 'invalid_board';
       patch = { detail: 'size' };
       return { ok: false, reason: outcome, detail: 'size' };
     }
     const timedOut = controller.signal.aborted && controller.signal.reason === 'timeout';
     outcome = timedOut ? 'timeout' : (controller.signal.aborted ? 'cancelled' : 'provider_error');
     if (timedOut || !controller.signal.aborted) {
-      logObserverEvent('warn', 'team.board_openui_failed', timedOut ? 'Manual OpenUI redraw timed out' : 'Manual OpenUI redraw threw error', {
+      logObserverEvent('warn', 'team.board_redraw_failed', timedOut ? 'Manual board redraw timed out' : 'Manual board redraw threw error', {
         model: record?.model || '',
         meta: { threadId, eventId: id, phase: 'manual', outcome, ...(timedOut ? { timeoutMs } : {}) },
       });
@@ -425,6 +426,16 @@ async function observeReading(threadId, id, phase, notify, director) {
     if (!answer) return;
     jobs.get(key)?.controller.abort('superseded');
     const controller = new AbortController();
+    if (director.local) {
+      const sketch = await director.finalize(answer, controller.signal);
+      if (!sketch || jobs.has(key)) return;
+      const latest = getThreadEvent(id);
+      if (!latest?.resolved || latest.threadId !== threadId || latest.payload.readingLog?.length ||
+          latest.payload.stopped || latest.payload.error || extractAnswerText(latest) !== answer) return;
+      updateThreadEvent(id, { payload: { boardSketch: sketch } });
+      notify();
+      return;
+    }
     job = { id, phase, controller, draft: {
       nodes: [], notes: [], ...current.event.payload.boardSketch, finishing: true,
     } };
@@ -463,7 +474,7 @@ async function observeReading(threadId, id, phase, notify, director) {
 }
 
 async function generateReadingDiagramNow(threadId, id, notify, options) {
-  return generateManualOpenUI(threadId, id, notify, options);
+  return generateManualBoard(threadId, id, notify, options);
 }
 
 function cancelReading(threadId, id) {
@@ -484,13 +495,13 @@ function projectReading(event) {
   const boardPresentation = projectBoardPresentation(event, job && event.id && job.id === event.id ? job.preview : null);
   if (!log?.length && !hasLegacySnapshots && boardPresentation === undefined) return event;
   const readingLog = log?.map(r => {
-    if (r.outcome === 'pending' && job?.recordId === r.id && job?.stage && !Object.hasOwn(r, 'openui') && !Object.hasOwn(r, 'spec')) {
+    if (r.outcome === 'pending' && job?.recordId === r.id && job?.stage && !Object.hasOwn(r, 'board') && !Object.hasOwn(r, 'openui') && !Object.hasOwn(r, 'spec')) {
       return { ...r, stage: job.stage };
     }
-    if (Object.hasOwn(r, 'openui') || Object.hasOwn(r, 'spec')) {
-      const { openui, spec, ...metadata } = r;
-      const scene = openui && (r.outcome === 'pending' || r.outcome === 'applied' || r.outcome === 'incomplete')
-        ? parseOpenUI(openui)
+    if (Object.hasOwn(r, 'board') || Object.hasOwn(r, 'openui') || Object.hasOwn(r, 'spec')) {
+      const { board, openui, spec, ...metadata } = r;
+      const scene = (r.outcome === 'pending' || r.outcome === 'applied' || r.outcome === 'incomplete')
+        ? (board ? parseBoard(board).scene : parseOpenUI(openui))
         : null;
       return { ...metadata, scene, ...(spec ? { archived: true } : {}) };
     }

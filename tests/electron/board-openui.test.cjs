@@ -3,34 +3,43 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  OPENUI_PROMPT,
   MAX_BYTES,
   extractOpenUIBlock,
   parseOpenUI,
   parseOpenUIWithReason,
 } = require('../../electron/main/domains/team/board-openui.cjs');
 const { projectReading } = require('../../electron/main/domains/team/board-observer.cjs');
-const { OPENUI_REDRAW_PROMPT } = require('../../electron/main/core/openui-prompt.cjs');
+const { BOARD_PROMPT, BOARD_REDRAW_PROMPT } = require('../../electron/main/core/board-prompt.cjs');
+const { parseBoard } = require('weave-board/protocol');
 
-test('inline and manual diagrams share evidence rules and numeric component signatures', () => {
-  for (const prompt of [OPENUI_PROMPT, OPENUI_REDRAW_PROMPT]) {
-    assert.match(prompt, /CheckReport\(title: string, items: CheckItem\[\]\)/);
-    assert.match(prompt, /"passed" \| "failed" \| "untested" \| "blocked"/);
+test('both explicit board prompts use valid native examples and preserve evidence and measurement rules', () => {
+  for (const prompt of [BOARD_PROMPT, BOARD_REDRAW_PROMPT]) {
+    assert.doesNotMatch(prompt, /OpenUI|root = Card|@openuidev/i);
+    assert.match(prompt, /passed、failed、untested、blocked/);
     assert.match(prompt, /不能从计划、工具调用成功或未提及推断验证结果/);
-    assert.match(prompt, /MetricCompare\(beforeLabel: string, afterLabel: string, items: MetricChange\[\]\)/);
-    assert.match(prompt, /before: number \| null, after: number \| null/);
+    assert.match(prompt, /before 和 after 必须是同单位数字，缺测写 null/);
+    const examples = prompt.split('\n').filter(s => s.startsWith('{'));
+    for (const line of examples) assert.ok(parseBoard(line).scene, line);
+    for (const type of ['heading', 'flow', 'checks', 'metrics', 'timeline', 'numbers', 'chart', 'compare']) {
+      assert.ok(examples.some(s => JSON.parse(s).type === type));
+    }
   }
 });
 
-test('OPENUI_PROMPT targets official openuiChatLibrary Card root and documents expanded dynamic components', () => {
-  assert.match(OPENUI_PROMPT, /root = Card\(/);
-  assert.match(OPENUI_PROMPT, /CardHeader/);
-  assert.match(OPENUI_PROMPT, /FollowUpBlock/);
-  assert.match(OPENUI_PROMPT, /KpiStrip/);
-  assert.match(OPENUI_PROMPT, /ArchitectureFlow/);
-  assert.match(OPENUI_PROMPT, /Timeline/);
-  assert.match(OPENUI_PROMPT, /Stack\(/);
-  assert.doesNotMatch(OPENUI_PROMPT, /root = Board\(/);
+test('v2 redraws admit complete lines, reject unsafe graphs and project only validated scenes', () => {
+  const line = '{"type":"heading","title":"核对传输链路"}';
+  const partial = line + '\n{"type":"flow","nodes":';
+  assert.equal(parseBoard(partial).scene, null);
+  assert.equal(parseBoard(partial, { streaming: true }).scene.response, line);
+  assert.equal(parseBoard('{"type":"flow","nodes":[{"id":"a","label":"A"}],"edges":[{"from":"a","to":"b"}]}').scene, null);
+  assert.equal(parseBoard('{"type":"script","src":"no"}').scene, null);
+  const projected = projectReading({ payload: { readingLog: [
+    { outcome: 'applied', board: line }, { outcome: 'applied', board: partial },
+  ] } }).payload.readingLog;
+  assert.equal(projected[0].scene.kind, 'board');
+  assert.equal(projected[0].scene.version, 2);
+  assert.equal(projected[1].scene, null);
+  assert.ok(projected.every(r => !Object.hasOwn(r, 'board')));
 });
 
 test('extractTitle falls back to ArchitectureFlow, Timeline, or CheckReport titles when no CardHeader exists', () => {

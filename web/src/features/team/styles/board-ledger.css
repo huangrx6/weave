@@ -1,0 +1,91 @@
+/* Ruled on the same sheet as the surrounding explanation. */
+:root .answer-table.answer-ledger {
+  container: ledger / inline-size;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: none;
+
+  & + .answer-ledger { margin-block-start: 30px; }
+  & table {
+    width: 100%;
+    color: var(--text-2);
+    font: var(--font-body);
+    font-variant-numeric: tabular-nums;
+  }
+  & tr:hover { background: none; }
+  & :is(th, td) {
+    padding: 10px 12px;
+    border: 0;
+    vertical-align: baseline;
+    overflow-wrap: anywhere;
+  }
+  & :is(th, td):first-child { padding-inline-start: 4px; }
+  & :is(th, td):last-child { padding-inline-end: 4px; }
+  & th {
+    padding-block: 6px;
+    border-bottom: 1px solid var(--board-table-rule);
+    background: none;
+    color: var(--shuttle-ink);
+    font: var(--font-item);
+  }
+  & th button { max-width: 100%; min-height: 26px; margin: 0; gap: 5px; text-align: inherit; }
+  & th button > svg { width: 12px; height: 12px; }
+  & th:not([aria-sort]) button:not(:hover, :focus-visible) > svg { opacity: .5; }
+  & th[aria-sort], & th button:is(:hover, :focus-visible) { color: var(--shuttle-thread); }
+  & :is(button, input):focus-visible { outline: 2px solid var(--shuttle-ink); outline-offset: 1px; }
+  & td:first-child { color: var(--wb-navy); font-weight: var(--weight-semibold); }
+  & tbody tr + tr td { border-top: 1px solid var(--divider); }
+  & tbody tr:hover td:first-child { color: var(--shuttle-ink); }
+  & :is(label, footer) { padding: 6px 4px; }
+  & input, & footer button { min-height: 28px; }
+  & footer button { min-width: 28px; justify-content: center; }
+
+  @container ledger (max-width: 460px) {
+    & :is(th, td) { min-width: 5em; padding: 8px 6px; }
+  }
+}
+
+/* The original column labels stay sortable. Each pair reads across the
+   page and reflows into a single list when its own column is narrow. */
+.answer-table.answer-ledger[data-pair] {
+  & :is(table, thead, tbody, tr, th, td) { display: block; min-width: 0; }
+  & thead tr { display: flex; align-items: baseline; border-bottom: 1px solid var(--board-table-rule); }
+  & thead th { display: flex; align-items: baseline; border: 0; }
+  & thead th + th::before { content: '/'; color: var(--muted); margin-inline-end: 16px; }
+  & tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-block: 11px; }
+  & tbody tr {
+    position: relative;
+    padding: 4px 16px 4px 70px;
+  }
+  & tbody tr + tr { border-inline-start: 1px solid var(--board-table-rule); }
+  & tbody tr td:is(:first-child, :last-child) { padding: 0; border: 0; }
+  & tbody td:first-child { font: var(--font-heading); margin-block-end: 4px; }
+  & .ledger-mark {
+    position: absolute;
+    width: 46px;
+    height: 44px;
+    inset-inline-start: 11px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--shuttle-thread);
+  }
+  & .ledger-mark[data-mark=yes] { color: var(--success); }
+
+  @container ledger (max-width: 480px) {
+    & tbody { grid-template-columns: minmax(0, 1fr); padding-block: 0; }
+    & tbody tr { padding: 10px 0 10px 54px; }
+    & tbody tr + tr { border-inline-start: 0; border-block-start: 1px solid var(--divider); }
+    & .ledger-mark { width: 38px; inset-inline-start: 4px; }
+    & tbody td:first-child { font: var(--font-subtitle); }
+  }
+}
+
+:root[data-canvas-style=minimal] .answer-ledger[data-pair] {
+  & .ledger-mark { display: none; }
+  & tbody tr { padding-inline-start: 4px; }
+  & tbody tr + tr { padding-inline-start: 16px; }
+  @container ledger (max-width: 480px) {
+    & tbody tr + tr { padding-inline-start: 4px; }
+  }
+}

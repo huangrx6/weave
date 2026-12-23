@@ -47,7 +47,7 @@
 .answer-compare button:enabled:hover { color: var(--answer-accent); background: var(--accent-soft); }
 .answer-compare footer { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 7px 14px; color: var(--muted); font: var(--font-description); }
 .answer-compare footer button { font: inherit; }
-@container openui-board (max-width: 500px) {
+@container board-document (max-width: 500px) {
   .answer-compare thead th:nth-child(2) { width: 25%; }
   .answer-compare :is(th, td), .answer-compare th:nth-child(2) { padding: 8px 6px; }
   .answer-compare tbody button { flex-direction: column; padding: 4px; }
@@ -71,7 +71,7 @@
   & tbody button svg { position: absolute; left: 100%; }
   & footer:not(:has(button)) { display: none; }
 }
-@container openui-board (max-width: 600px) {
+@container board-document (max-width: 600px) {
   :root:not([data-canvas-style=minimal]) .board-reading .answer-compare {
     & thead th > span { flex-direction: column; align-items: start; gap: 4px; }
     & .board-doodle { width: min(72px, 90%); }

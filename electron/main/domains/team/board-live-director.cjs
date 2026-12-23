@@ -1,18 +1,10 @@
 'use strict';
 
-const { randomUUID } = require('node:crypto');
-const { getConversationTitleSettings } = require('../../core/app-settings.cjs');
-const { enabledRuntimeModel, getStudioModelsRuntime } = require('../models/index.cjs');
-const { redactToolSecrets } = require('../secrets/index.cjs');
-const { getTeamSettings } = require('./team-store.cjs');
 const { redactDrawingText } = require('./board-records.cjs');
-const { beginRedrawRequest } = require('./board-observer.cjs');
 
 const { checkInputs, applyCheck, reviseTable, sourceTable } = require('./board-checks.cjs');
 
 const {
-  COMPOSE_PROMPT,
-  RECOVER_PROMPT,
   SLIDING_WINDOW_BATCH_SIZE,
   composeLine,
   publicPassages,
@@ -21,13 +13,6 @@ const {
 const { parseStructuredAnswer } = require('./board-structured-parser.cjs');
 
 const DRAFT_TIMEOUT_MS = 24000;
-
-// Optional commands in the same pass as the answer, never a separate study.
-const WITH_EXPERIMENT = [
-  '可选：仅当正文明确做过下列核对，才在末尾附加对应 check，由桌面依据 evidence 复算，不要自行推导。',
-  '合计或极差 {"op":"check","kind":"sum","column":1}（列号从 1 开始，极差用 range），核对片序 {"op":"check","kind":"trial","order":["原代号"]}，穷举用 enumerate。',
-  '维度 {"op":"check","kind":"spread","dimension":16}，夹角 {"op":"check","kind":"cos","a":[1,0],"b":[1,1]}，差值 {"op":"check","kind":"gap","left":0,"right":1}，路径 {"op":"check","kind":"path","path":["起点","终点"]}。',
-].join('\n');
 
 function citedItems(scene) {
   return [...(scene.points || []), ...(scene.evidenceRows || []), ...(scene.flow?.nodes || []),
@@ -68,80 +53,10 @@ function lineDecoder(accept) {
   };
 }
 
-function configuredModel() {
-  const { boardAutoDraw, boardModelRef } = getTeamSettings();
-  if (!boardAutoDraw || !boardModelRef || boardModelRef === 'local') return '';
-  return boardModelRef === 'title' ? getConversationTitleSettings().modelRef : boardModelRef;
-}
-
-// Reasoning and visible JSONL share the provider's output limit. For models
-// without an off level ask Pi for the smallest supported light effort. Leave
-// the solver's settings and each adapter's wire format alone.
-function drawingOptions(model) {
-  const levels = model.thinkingLevelMap;
-  const reasoning = model.reasoning && levels?.off === null
-    && ['minimal', 'low'].find(level => levels[level] !== null);
-  // Omit maxTokens so Pi uses the model's output and context capacity.
-  return reasoning ? { reasoning } : {};
-}
-
-async function draw({ threadId, answerId, ref, input, phase, recovery, signal, push, onActivity }) {
-  const { models } = await getStudioModelsRuntime();
-  const model = enabledRuntimeModel(models, ref);
-  if (!model || signal.aborted) return;
-  const safe = await redactToolSecrets(input);
-  if (signal.aborted || !safe || configuredModel() !== ref) return;
-  const id = randomUUID();
-  const request = beginRedrawRequest(threadId, answerId, { id, model: ref, phase }, model);
-  let length = 0;
-  let receivedLine = false;
-  let truncated = false;
-  let outcome = 'provider_error';
-  try {
-    const stream = models.streamSimple(model, {
-      systemPrompt: recovery ? RECOVER_PROMPT
-        : [COMPOSE_PROMPT, input.evidence && WITH_EXPERIMENT].filter(Boolean).join('\n'),
-      messages: [{ role: 'user', content: JSON.stringify(safe), timestamp: Date.now() }],
-    }, {
-      sessionId: id, signal, ...drawingOptions(model), cacheRetention: 'none', disableContinuation: true,
-      // HY4 defaults to extended thinking. This local extraction task should not
-      // spend the whole sketch budget reasoning before emitting the first line.
-      ...(ref === 'opencode-go/hy4-flash' && model.api === 'openai-completions'
-        ? { onPayload: body => ({ ...body, thinking: { type: 'disabled' } }) } : {}),
-    });
-    for await (const event of stream) {
-      if (signal.aborted) return;
-      if (event.type === 'thinking_delta' || event.type === 'text_delta') onActivity?.();
-      if (event.type === 'error') {
-        request?.received(event.error);
-        throw new Error('Drawing failed');
-      }
-      if (event.type === 'text_delta' && event.delta) {
-        request?.firstToken();
-        length += event.delta.length;
-        receivedLine = push(event.delta) || receivedLine;
-      } else if (event.type === 'done') {
-        request?.received(event.message);
-        truncated = event.message?.stopReason === 'length';
-        const full = event.message?.content?.filter(b => b.type === 'text').map(b => b.text).join('') || '';
-        if (full.length > length) receivedLine = push(full.slice(length)) || receivedLine;
-        length = Math.max(length, full.length);
-      }
-    }
-    if (!signal.aborted) {
-      receivedLine = push('', true) || receivedLine;
-      outcome = receivedLine ? 'applied' : 'invalid_sketch';
-      if (truncated && !receivedLine) return 'truncated';
-    }
-  } finally {
-    request?.finish(signal.reason === 'timeout' ? 'timeout' : signal.aborted ? 'cancelled' : outcome, length);
-  }
-}
-
-// One instance per answer. Until the solver settles, there is no artist stream:
-// the renderer shows public text directly, without feeding progress back to the artist.
-function startLiveBoard({ threadId, answerId, question, signal, publish, resume }, generate = draw, ref = configuredModel()) {
-  if (!ref || signal.aborted || !question?.trim()) return;
+// Automatic turns are local projections. A decoder may be supplied for
+// replaying recorded command streams, but this module has no provider access.
+function startLiveBoard({ threadId, answerId, question, signal, publish, resume }, generate, ref) {
+  if (signal.aborted || !question?.trim()) return;
   const prompt = redactDrawingText(question, 2400);
   if (!prompt) return;
   const startedAt = Date.now();
@@ -309,7 +224,8 @@ function startLiveBoard({ threadId, answerId, question, signal, publish, resume 
 
   signal.addEventListener('abort', stop, { once: true });
   return {
-    model: ref,
+    // Local finalization runs inline, without an intermediate loading state.
+    local: !generate,
     get frame() { return frame; },
     seal,
     stop,
@@ -326,8 +242,16 @@ function startLiveBoard({ threadId, answerId, question, signal, publish, resume 
       const combined = AbortSignal.any([jobSignal, lifetime.signal]);
       try {
         if (combined.aborted) return;
+        // A long or unstructured answer stays intact in the local Markdown
+        // view and the player can illustrate its individual public statements.
+        if (!generate && text.length > 128 * 1024) return;
         const passages = publicPassages(text);
-        if (passages.length) return await composeFinal(text, passages, combined, preview, onActivity);
+        if (!passages.length) return;
+        if (generate) return await composeFinal(text, passages, combined, preview, onActivity);
+        const parsed = parseStructuredAnswer(text, passages);
+        if (!parsed || parsed.coverage.covered !== parsed.coverage.total) return;
+        return { ...scene, ...parsed, fromAnswer: true, title: frame.title, startedAt,
+          version: ++version, stage: 'final', finalized: true };
       } finally {
         stop();
       }

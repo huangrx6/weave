@@ -69,7 +69,7 @@
   font-weight: var(--weight-medium);
   color: var(--text);
 }
-.board-graph button:not(:where(.studio-openui *)) {
+.board-graph button:not(:where(.weave-board *)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -93,8 +93,8 @@
   color: var(--muted);
   border-radius: var(--radius-control);
 }
-.board-graph button:hover:not(:disabled):not(:where(.studio-openui *, .board-controls *)),
-.board-graph button[aria-pressed="true"]:not(:where(.studio-openui *, .board-controls *)) {
+.board-graph button:hover:not(:disabled):not(:where(.weave-board *, .board-controls *)),
+.board-graph button[aria-pressed="true"]:not(:where(.weave-board *, .board-controls *)) {
   color: var(--spatial-accent);
   background: var(--accent-soft);
 }

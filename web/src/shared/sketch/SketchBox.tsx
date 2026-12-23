@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import rough from 'roughjs';
+import { stroke as pencilStroke } from 'weave-ink';
 import { useCanvasStyle } from './useCanvasStyle';
 import './sketch.css';
 
@@ -77,7 +77,6 @@ export function SketchBox({
     const svg = svgRef.current;
     if (!svg || canvasStyle !== 'sketch' || size.w < 4 || size.h < 4) return;
     while (svg.firstChild) svg.removeChild(svg.firstChild);
-    const rc = rough.svg(svg);
     const stroke = resolveCssColor(STROKE_VAR_BY_VARIANT[variant]);
     const isDashed = variant === 'rejected';
     const inset = 2;
@@ -96,15 +95,12 @@ export function SketchBox({
       `Q ${inset} ${inset} ${inset + r} ${inset}`,
       'Z',
     ].join(' ');
-    const node = rc.path(path, {
-      seed,
-      roughness: variant === 'sticky' ? 0.95 : 0.62,
-      bowing: 0.6,
-      disableMultiStroke: true,
-      stroke,
-      strokeWidth: variant === 'adopted' || variant === 'gate' ? 1.35 : 1.05,
-      ...(isDashed ? { strokeLineDash: [6, 5] } : {}),
-    });
+    const node = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    node.setAttribute('d', pencilStroke(path, seed, variant === 'sticky' ? .95 : .62));
+    node.setAttribute('fill', 'none');
+    node.setAttribute('stroke', stroke);
+    node.setAttribute('stroke-width', variant === 'adopted' || variant === 'gate' ? '1.35' : '1.05');
+    if (isDashed) node.setAttribute('stroke-dasharray', '6 5');
     if (variant === 'default') {
       node.setAttribute('opacity', '0.38');
     }

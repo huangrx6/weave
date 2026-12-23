@@ -2,7 +2,7 @@
 
 // Minimal board snapshot metadata helpers (local Markdown-to-visual guessing
 // and custom board-kit proposal editing have been removed in favor of
-// single-pass official OpenUI Lang generation).
+// explicit Board v2 redraws).
 const { createHash } = require('node:crypto');
 
 function sha256(text) {

@@ -358,16 +358,19 @@
   --wb-paper: #ffffff;
   --flow-neutral: #6559a5;
   --flow-copy: #414d60;
-  --notebook-tape: rgb(245 195 74 / 54%);
   --notebook-label: #fff1ae;
   --notebook-mint: #e5f7ed;
-  --notebook-fold: #fff2bd;
   --wb-navy: #232c43;
   --wb-orange: #d85824;
   --wb-apricot: #ff9753;
   --wb-peach: #ffe2c4;
   --wb-ink: #1e1e1e;
   --wb-blue: #1971c2;
+  --shuttle-ink: #234b9f;
+  --shuttle-thread: #d55518;
+  --shuttle-paper: #fdfbf4;
+  --shuttle-dot: #36589119;
+  --shuttle-edge: #15295b0d;
   --wb-red: #e03131;
   --wb-green: #2f9e44;
   --wb-gold: #f08c00;
@@ -541,16 +544,19 @@
   --wb-paper: #191e27;
   --flow-neutral: #c0b6ff;
   --flow-copy: #c8d5e7;
-  --notebook-tape: rgb(160 192 255 / 38%);
   --notebook-label: #364766;
   --notebook-mint: #203d38;
-  --notebook-fold: #454660;
   --wb-navy: #e3edff;
   --wb-orange: #ffb38c;
   --wb-apricot: #ffb993;
   --wb-peach: #593d37;
   --wb-ink: #edf2fa;
   --wb-blue: #90c7ff;
+  --shuttle-ink: #99c2ff;
+  --shuttle-thread: #ffad67;
+  --shuttle-paper: #1c2330;
+  --shuttle-dot: #adc2f01c;
+  --shuttle-edge: #f9efd6a6;
   --wb-red: #ff99a9;
   --wb-green: #7fe0c1;
   --wb-gold: #ffd294;
@@ -1722,11 +1728,7 @@ textarea:is(:hover, :focus)::-webkit-resizer {
   --mix-ink-20-board-border: color-mix(in srgb, var(--ink) 20%, var(--board-border, var(--divider)));
   --mix-ink-6-board-surface: color-mix(in srgb, var(--ink) 6%, var(--board-surface, var(--surface)));
 }
-.studio-openui .openui-tabs .openui-tabs-trigger[data-state=active] {
-  --mix-answer-accent-16-answer-bg: color-mix(in srgb, var(--answer-accent) 16%, var(--answer-bg));
-  --mix-answer-accent-75-text: color-mix(in srgb, var(--answer-accent) 75%, var(--text));
-}
-.studio-openui {
+.weave-board {
   --mix-answer-accent-34-board-border: color-mix(in srgb, var(--answer-accent) 34%, var(--board-border, var(--border)));
 }
 .board-reading {

@@ -24,24 +24,71 @@ export type RoomTraceStep =
       kind: 'tool';
     } & RoomToolCallItem);
 
+// The transcript stores adjacent text parts with blank lines between them.
+// Repair only a complete tag. Open on the first part and close on the last
+// so the original public text, paragraph boundaries and step ids survive.
+function restoreReasoningTag(parts: (string | undefined)[], index: number, settled: boolean) {
+  const maxLength = '</thinking>'.length;
+  const line = parts[index]!;
+  const start = line.lastIndexOf('<');
+  if (start < 0 || line.length - start >= maxLength || line.indexOf('>', start) >= 0) return;
+  let head = line.slice(start);
+  for (let next = index + 1; next < parts.length && head.length < maxLength; next++) {
+    const part = parts[next];
+    if (part === undefined) return; // Never join through a tool or thinking step.
+    const candidate = head + part.slice(0, maxLength - head.length);
+    const tag = candidate.match(/^<\/?think(?:ing)?>/i)?.[0];
+    if (tag) {
+      const closing = tag.startsWith('</');
+      const rest = part.slice(tag.length - head.length);
+      if (!closing && line[start - 1] === '`' && rest.startsWith('`')) return; // Literal inline marker.
+      parts[index] = line.slice(0, start) + (closing ? '' : tag);
+      parts.fill('', index + 1, next);
+      parts[next] = (closing ? tag : '') + rest;
+      return;
+    }
+    head = candidate;
+  }
+  // Do not flash an unfinished marker. The next snapshot or a settled
+  // non-match restores literal text such as a comparison ending in '<'.
+  if (!settled && ('<think>'.startsWith(head.toLowerCase()) || '<thinking>'.startsWith(head.toLowerCase()))) {
+    parts[index] = line.slice(0, start);
+    parts.fill('', index + 1);
+  }
+}
+
 // Providers may put a reasoning prefix in a later text part or split it
 // across adjacent parts. Keep the original step boundaries for narration.
-function visibleAssistantText(text: string, state: { fence: string; reasoningEnd: string }) {
-  if (!state.reasoningEnd && !state.fence && !/<think(?:ing)?>|`{3,}|~{3,}/i.test(text)) return text;
+function visibleAssistantText(text: string, state: { fence: string; reasoningEnd: string }, settled: boolean) {
+  if (!state.reasoningEnd && !state.fence && !/<|`{3,}|~{3,}/.test(text)) return text;
   const visible: string[] = [];
-  for (let line of text.split(/\r?\n/)) {
-    while (!state.fence) {
-      if (!state.reasoningEnd) {
-        const tag = line.match(/^\s*<(think|thinking)>/i)?.[1];
-        if (!tag) break;
-        state.reasoningEnd = '</' + tag.toLowerCase() + '>';
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (!state.fence) restoreReasoningTag(lines, i, settled);
+    let line = lines[i];
+    if (!state.fence && (state.reasoningEnd || !/^\s*(?:\x60{3,}|~{3,})/.test(line))) {
+      let prefix = '';
+      while (line || state.reasoningEnd) {
+        if (!state.reasoningEnd) {
+          // Skip inline code examples. A provider can open a private block
+          // after visible prose or close it in a subsequent text part.
+          const tag = line.match(/\x60+[^\x60]*\x60+|<(think|thinking)>/i);
+          if (!tag) break;
+          const at = tag.index || 0;
+          prefix += line.slice(0, at);
+          line = line.slice(at + tag[0].length);
+          if (!tag[1]) { prefix += tag[0]; continue; }
+          state.reasoningEnd = '</' + tag[1].toLowerCase() + '>';
+        }
+        const end = line.toLowerCase().indexOf(state.reasoningEnd);
+        if (end < 0) { line = ''; break; }
+        line = line.slice(end + state.reasoningEnd.length);
+        if (!prefix.trim()) line = line.trimStart();
+        state.reasoningEnd = '';
       }
-      const end = line.toLowerCase().indexOf(state.reasoningEnd);
-      if (end < 0) break;
-      line = line.slice(end + state.reasoningEnd.length).trimStart();
-      state.reasoningEnd = '';
+      if (state.reasoningEnd && !prefix.trim()) continue;
+      line = prefix + line;
     }
-    if (state.reasoningEnd) continue;
     const marker = line.trimStart().match(/^(`{3,}|~{3,})/)?.[1];
     if (marker) {
       if (!state.fence) state.fence = marker;
@@ -53,7 +100,7 @@ function visibleAssistantText(text: string, state: { fence: string; reasoningEnd
 }
 
 export function stripLiveBoardProtocolText(rawText: string, { settled = true, state = { fence: '', reasoningEnd: '' } } = {}) {
-  const input = typeof rawText === 'string' ? visibleAssistantText(rawText, state) : '';
+  const input = typeof rawText === 'string' ? visibleAssistantText(rawText, state, settled) : '';
   if (!input || !input.includes(':::')) return input;
   const normalized = input.replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
@@ -124,6 +171,32 @@ export function stripLiveBoardProtocolText(rawText: string, { settled = true, st
   return settled ? out.trim() : out;
 }
 
+// A separately recorded answer can start inside a private block. Recover
+// only the open tag from its matching trace prefix. Never join fragments,
+// carry Markdown fences or forward prior public progress across work steps.
+export function stripFinalBoardText(text: string, steps: readonly { kind?: string; text?: string }[] = [], settled = true) {
+  if (typeof text !== 'string' || !text || !steps.length) return stripLiveBoardProtocolText(text, { settled });
+  const state = { fence: '', reasoningEnd: '' };
+  let rest = text.trim();
+  let start = steps.length;
+  while (rest && start && steps[start - 1]?.kind === 'text') {
+    const part = steps[--start].text;
+    const chunk = typeof part === 'string' ? part.trim() : '';
+    if (!rest.endsWith(chunk)) break;
+    rest = rest.slice(0, rest.length - chunk.length).trimEnd();
+  }
+  if (!rest) {
+    for (let i = 0; i < start;) {
+      if (steps[i]?.kind !== 'text') { i++; continue; }
+      const parts: string[] = [];
+      while (i < start && steps[i]?.kind === 'text') parts.push(steps[i++].text ?? '');
+      visibleAssistantText(parts.join('\n\n'), state, true);
+      state.fence = '';
+    }
+  }
+  return stripLiveBoardProtocolText(text, { state, settled });
+}
+
 /**
  * Partition chronological steps identically to Conversation's `partitionTurnNarrativeBlocks`:
  * - Everything up to and including the last thinking/tool step forms the process journal
@@ -141,16 +214,18 @@ export function partitionRoomTraceSteps(
   hasInterleavedText: boolean;
 } {
   const settled = options?.settled ?? true;
-  const cleanFallback = stripLiveBoardProtocolText(fallbackText, { settled });
   const steps: RoomTraceStep[] = [];
   if (Array.isArray(rawSteps)) {
-    let state = { fence: '', reasoningEnd: '' };
+    const state = { fence: '', reasoningEnd: '' };
+    const parts = rawSteps.map(step => step?.kind === 'text' ? step.text || '' : undefined);
     for (let i = 0; i < rawSteps.length; i += 1) {
       const step = rawSteps[i];
       if (!step) continue;
-      if (step.kind !== 'text') state = { fence: '', reasoningEnd: '' };
+      // Work interrupts Markdown, but cannot end an open reasoning block.
+      if (step.kind !== 'text') state.fence = '';
       if (step.kind === 'text') {
-        const cleaned = stripLiveBoardProtocolText(step.text || '', { state, settled: settled || i < rawSteps.length - 1 });
+        if (!state.fence) restoreReasoningTag(parts, i, settled);
+        const cleaned = stripLiveBoardProtocolText(parts[i]!, { state, settled: settled || i < rawSteps.length - 1 });
         if (cleaned.trim()) steps.push({ ...step, text: cleaned });
       } else if (step.kind === 'thinking') {
         if (step.text?.trim()) steps.push(step);
@@ -164,7 +239,7 @@ export function partitionRoomTraceSteps(
   // Adjacent assistant messages need not have a tool or thinking block between
   // them. The recorded final message owns only its matching suffix of steps.
   if (settled && typeof options?.finalContent === 'string') {
-    const trailingText = stripLiveBoardProtocolText(options.finalContent).trim();
+    const trailingText = stripFinalBoardText(options.finalContent, rawSteps).trim();
     let end = steps.length;
     let rest = trailingText;
     while (rest && end > 0) {
@@ -178,7 +253,7 @@ export function partitionRoomTraceSteps(
   if (!hasInterleavedText) {
     return {
       processSteps: steps,
-      trailingText: cleanFallback,
+      trailingText: stripFinalBoardText(fallbackText, rawSteps, settled),
       hasInterleavedText: false,
     };
   }
@@ -199,7 +274,7 @@ export function partitionRoomTraceSteps(
       .join('\n\n');
     return {
       processSteps: [],
-      trailingText: allText || fallbackText,
+      trailingText: allText,
       hasInterleavedText: true,
     };
   }

@@ -2,13 +2,44 @@ import type { LinkPassage } from './useBoardPassageLinks';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownUp, ArrowLeftRight, MessageCirclePlus, Network, RotateCcw, StepForward } from 'lucide-react';
 import { inkConnector, RevisedBadge } from './BoardInk';
-import { InkOutline } from './BoardMarks';
+import { iconFor } from './board-icons';
+import { SymbolMark } from './BoardSymbol';
 import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
 import { layoutArchitectureFlow, type FlowDirection, type FlowEdgeInput, type FlowNodeInput, type FlowMetrics } from './board-flow';
 import { MAX_FLOW_DIAGRAM_NODES } from './board-sketch-model';
 import './styles/board-visuals.css';
+import './styles/board-flow-illustrated.css';
 
 export type BoardFlowData = { title: string; nodes: FlowNodeInput[]; edges: FlowEdgeInput[]; direction?: FlowDirection };
+
+const markSize = 80;
+// Old ArchitectureFlow records only carry text. Prefer the named object
+// over incidental words in a caption (e.g. a source file mentioning images).
+const objectMarks: Array<[RegExp, string]> = [
+  [/\.(?:[cm]?[jt]sx?|json|css|vue|py|rs|go|md|txt|ya?ml|pdf)\b|文档|文件|文本|清单|registry/i, 'document'],
+  [/存储|数据库|缓存|\b(?:db|database|sql\w*|storage|cache)\b/i, 'database'],
+  [/网关|入口|gateway/i, 'gateway'],
+  [/接口|服务|后端|\b(?:api|server|backend)\b/i, 'server'],
+  [/工具|命令|脚本|终端|\b(?:cli|tool|terminal)\b|\b[a-z]+_\w+\b/i, 'terminal'],
+  [/界面|浏览器|客户端|页面|前端|screen|client|browser/i, 'screen'],
+  [/用户|作者|\buser\b/i, 'person'],
+  [/鉴权|登录|安全|权限|auth/i, 'lock'],
+  [/调度|时间|延迟|schedule|clock/i, 'clock'],
+  [/上传|导出|发布|upload|export/i, 'export'],
+  [/下载|download/i, 'download'],
+  [/解析|读取|parse/i, 'parse'],
+  [/图片|图像|照片|参考图|picture|image/i, 'picture'],
+  [/验证|校验|验收|verify/i, 'verify'],
+  [/搜索|查找|检索|search/i, 'search'],
+  [/对话|消息|会话|session|chat/i, 'chat'],
+  [/任务|目标|task|goal/i, 'flag'],
+  [/路由|转发|route/i, 'route'],
+];
+
+function flowMark(node: FlowNodeInput) {
+  return node.icon || objectMarks.find(([pattern]) => pattern.test(node.label))?.[1]
+    || objectMarks.find(([pattern]) => pattern.test(node.id))?.[1] || iconFor(node.label, 'box');
+}
 
 export function BoardFlow({
   title,
@@ -35,13 +66,16 @@ export function BoardFlow({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [playIndex, setPlayIndex] = useState<number | null>(null);
 
+  const stepButton = useRef<HTMLButtonElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const measured = useRef('');
   const [metrics, setMetrics] = useState<FlowMetrics>({ available: 960, nodeHeights: new Map(), labelHeights: new Map() });
   const degradedToList = nodes.length > MAX_FLOW_DIAGRAM_NODES;
+  const illustrated = sketch && !degradedToList;
   const layout = useMemo(() => layoutArchitectureFlow(nodes, edges, overrideDir || direction, {
     ...metrics, forceDirection: !!overrideDir,
-  }), [nodes, edges, overrideDir, direction, metrics]);
+    illustrationSize: illustrated ? markSize : undefined,
+  }), [nodes, edges, overrideDir, direction, metrics, illustrated]);
 
   // Topological playback order (sorted by layer then order).
   const orderedNodes = useMemo(
@@ -126,7 +160,7 @@ export function BoardFlow({
   return (
     <section
       className="answer-flow"
-      data-ink-main={layout.width <= 490 || undefined}
+      data-illustrated={illustrated || undefined}
       data-precision={precision ? 'true' : precision === false ? 'false' : undefined}
       aria-label={title || '依赖关系图'}
     >
@@ -142,6 +176,7 @@ export function BoardFlow({
               <button
                 type="button"
                 className="answer-flow-dir-btn"
+                ref={stepButton}
                 onClick={stepNext}
                 title="按上游到下游单步高亮依赖节点"
               >
@@ -152,7 +187,10 @@ export function BoardFlow({
                 <button
                   type="button"
                   className="answer-flow-dir-btn"
-                  onClick={() => setPlayIndex(null)}
+                  onClick={() => {
+                    setPlayIndex(null);
+                    stepButton.current?.focus({ preventScroll: true });
+                  }}
                   title="退出单步播放"
                 >
                   <RotateCcw size={12} aria-hidden="true" />
@@ -208,10 +246,15 @@ export function BoardFlow({
           })}
         </ol>
       ) : (
-        <div className="answer-flow-canvas" ref={canvas} data-dir={layout.direction}>
+        <div className="answer-flow-canvas" ref={canvas} data-dir={layout.direction} data-scroll-x="">
           <div className="answer-flow-stage" style={{ width: layout.width, height: layout.height }}>
             <svg className="answer-flow-svg" width={layout.width} height={layout.height} aria-hidden="true">
               <defs>
+                {illustrated && (
+                  <marker id={`origin-${markerId}`} viewBox="0 0 8 8" refX="4" refY="4" markerWidth="4" markerHeight="4">
+                    <circle cx="4" cy="4" r="3.5" fill="var(--shuttle-thread)" />
+                  </marker>
+                )}
                 <marker
                   id={`arrow-${markerId}`}
                   viewBox="0 0 10 10"
@@ -249,10 +292,11 @@ export function BoardFlow({
                   >
                     <path
                       d={lines?.[index] ?? edge.path}
-                      className={sketch ? 'ink-contour' : undefined}
-                      pathLength="1"
+                      className={sketch && !pendingEdge ? 'ink-contour' : undefined}
+                      pathLength={pendingEdge ? undefined : 1}
                       fill="none"
                       strokeDasharray={pendingEdge ? '6 4' : undefined}
+                      markerStart={illustrated ? `url(#origin-${markerId})` : undefined}
                       markerEnd={`url(#${active ? `arrow-hi-${markerId}` : `arrow-${markerId}`})`}
                     />
                   </g>
@@ -264,13 +308,14 @@ export function BoardFlow({
                 key={edge.id}
                 className="answer-flow-edge-label"
                 data-flow-label={index}
+                data-floated={edge.floated || undefined}
                 data-active={connectedEdgeIds.has(edge.id) || undefined}
                 style={{ left: edge.labelX, top: edge.labelY, width: edge.labelWidth }}
               >
                 <span>{edge.label}</span>
               </span>
             ))}
-            {layout.nodes.map((node, index) => {
+            {layout.nodes.map(node => {
               const selected = selectedNode?.id === node.id;
               return (
                 <button
@@ -286,7 +331,11 @@ export function BoardFlow({
                   {...linkPassage?.(node.source, 'flow:' + node.id)}
                   onClick={() => { setPlayIndex(null); setSelectedId(selected ? null : node.id); }}
                 >
-                  {sketch && <InkOutline seed={17 + index} />}
+                  {illustrated && (
+                    <span className="answer-flow-mark" style={{ width: markSize, height: markSize }}>
+                      <SymbolMark icon={flowMark(node)} precision={false} />
+                    </span>
+                  )}
                   {node.group && <span className="answer-flow-group">{node.group}</span>}
                   <strong className="answer-flow-node-title">
                     {node.label}

@@ -69,6 +69,21 @@ function TaskMeter({ done, total }: { done: number; total: number }) {
   </span>;
 }
 
+// Measure this attempt, including tool and permission waits. A running
+// clock says nothing about how much work is left or token generation.
+function AttemptTime({ start }: { start: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const elapsed = Math.floor((now - start) / 1000);
+  if (elapsed < 3) return null;
+  return <span className="progress-chip" role="timer" aria-live="off" title="本次执行用时，含工具和确认等待">
+    已用 {elapsed < 60 ? elapsed + ' 秒' : Math.floor(elapsed / 60) + ' 分 ' + elapsed % 60 + ' 秒'}
+  </span>;
+}
+
 export function BoardProgressDiagram({
   todos,
   tools,
@@ -80,7 +95,9 @@ export function BoardProgressDiagram({
   historyCount = 0,
   historyContent,
   expandSignal,
+  startedAt,
 }: {
+  startedAt?: number;
   docked?: boolean;
   showTrail?: boolean;
   todos?: ProgressTodo[];
@@ -212,6 +229,7 @@ export function BoardProgressDiagram({
           {subtitle && <span className="progress-subtitle">{subtitle}</span>}
         </span>
         <span className="progress-badges">
+          {live && !!startedAt && <AttemptTime start={startedAt} />}
           {hasTasks && live && !expanded && <TaskMeter done={done} total={taskSteps.length} />}
           {summary.failedCount > 0 && !(expanded && docked) && (
             <span className="progress-chip is-danger" title={`执行过程中有 ${summary.failedCount} 次调用失败`}>

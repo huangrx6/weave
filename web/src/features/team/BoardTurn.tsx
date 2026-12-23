@@ -1,8 +1,9 @@
+import { interactiveBoard } from './board-reading';
 import type { BoardChanges } from './BoardAnswerFiles';
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Activity, ArrowDown, BookOpenText, Copy, GitFork, Layers, Maximize2, MessageCircleQuestion,
+  Activity, ArrowDown, BookOpenText, Copy, GitFork, Layers, Maximize2,
   Paperclip, PencilLine, Play, Quote, Settings2, Sparkles, Square, Trash2,
 } from 'lucide-react';
 import { BoardReading, type BoardReview } from './BoardReading';
@@ -359,6 +360,7 @@ export function BoardTurn({
   const surface = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedToBottomRef = useRef(true);
+  const followedTop = useRef(0);
   const [readingBack, setReadingBack] = useState(false);
   const ready = canDrawRound(round);
   const referenceable = canReferenceRound(round);
@@ -400,7 +402,7 @@ export function BoardTurn({
   };
   const latestAttempt = round.attempts?.at(-1);
   const latestReading = latestReadingDiagram(latestAttempt);
-  const preferOpenUI = latestReading?.scene?.kind === 'openui';
+  const preferDocument = interactiveBoard(latestReading?.scene);
   const hasDiagram = Boolean(savedScene || latestReading);
   const regenerateDiagram = async () => {
     if (!round.turnId || regenerating || !window.piApi?.teamBoardDraw) return;
@@ -415,7 +417,7 @@ export function BoardTurn({
         toast.info('未找到可用的图解模型，请在「图解设置」中选择模型');
       } else if (result?.reason === 'timeout') {
         toast.error('图解生成超时，已保留当前内容');
-      } else if (result?.reason === 'invalid_openui') {
+      } else if (result?.reason === 'invalid_board') {
         toast.error('模型返回的图解格式不完整，已保留当前内容');
       } else if (result?.reason === 'rejected') {
         toast.info('本次建议与当前画板冲突，已保留当前内容');
@@ -452,10 +454,11 @@ export function BoardTurn({
   const drawingBusy = regenerating || isGenerating || imagePending || readingPending;
   const sketch = round.attempts?.at(-1)?.payload.boardSketch as { finishing?: boolean } | undefined;
   const busy = live || drawingBusy || !!sketch?.finishing;
-  const showReading = !!review || !frame || preferOpenUI;
+  const showReading = !!review || !frame || preferDocument;
   const reviewId = review?.gate.eventId;
   useEffect(() => {
     pinnedToBottomRef.current = true;
+    followedTop.current = 0;
     setReadingBack(false);
   }, [round.turnId]);
   const previouslyBusy = useRef(false);
@@ -470,11 +473,11 @@ export function BoardTurn({
     // Finish on the conclusion, without moving the canvas or a reader who
     // scrolled back. The diagram can sit under a scaled graph transform.
     const el = scrollRef.current;
-    if (el?.querySelector('.board-sketch[data-report], .board-sketch .board-conclusion-card')) {
+    if (el?.querySelector('.board-outline, .board-sketch[data-report], .board-sketch .board-conclusion-card')) {
       el.scrollTop = 0;
       return;
     }
-    const result = el?.querySelector<HTMLElement>('.reading-openui-preview, .reading-answer');
+    const result = el?.querySelector<HTMLElement>('.board-paper, .reading-document-preview, .reading-answer');
     if (!el || !result) return;
     const box = el.getBoundingClientRect();
     if (!box.height) return;
@@ -487,7 +490,17 @@ export function BoardTurn({
     const page = el?.firstElementChild;
     if (!el || !page) return;
     const follow = () => {
-      if (pinnedToBottomRef.current) el.scrollTop = el.scrollHeight;
+      // Collapsing the question or replacing a long draft can remove all
+      // overflow without a scroll event. Resume following on the next addition.
+      if (!pinnedToBottomRef.current && el.scrollHeight <= el.clientHeight + 1 &&
+          !el.querySelector(':is(.reading-previous, .sketch-question-full, .cast-quote, .paper-original)[open]')) {
+        pinnedToBottomRef.current = true;
+        setReadingBack(false);
+      }
+      if (pinnedToBottomRef.current) {
+        el.scrollTop = el.scrollHeight;
+        followedTop.current = el.scrollTop;
+      } else setReadingBack(el.scrollHeight > el.clientHeight + 1);
     };
     follow();
     const resize = new ResizeObserver(follow);
@@ -532,18 +545,24 @@ export function BoardTurn({
     const latest = busy && !review && readingBack && <button type="button" className="ink-latest" onClick={() => {
       pinnedToBottomRef.current = true;
       setReadingBack(false);
-      if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        followedTop.current = scrollRef.current.scrollTop;
+      }
     }}><ArrowDown size={14} />回到最新</button>;
     return <>
       <div ref={scrollRef} className="turn-content-scroll" data-scroll=""
         onClickCapture={e => {
-          if ((e.target as Element).closest(':is(.reading-previous, .sketch-question-full):not([open]) > summary')) {
+          if ((e.target as Element).closest(':is(.reading-previous, .sketch-question-full, .cast-quote, .paper-original):not([open]) > summary')) {
             pinnedToBottomRef.current = false;
-            setReadingBack(true);
+            setReadingBack(e.currentTarget.scrollHeight > e.currentTarget.clientHeight + 1);
           }
         }}
         onScroll={e => {
           const el = e.currentTarget;
+          // A streamed paragraph may grow again before the scroll event
+          // for our previous follow. Only the reader can unpin that scroll.
+          if (busy && pinnedToBottomRef.current && el.scrollTop === followedTop.current) return;
           pinnedToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 28;
           setReadingBack(!pinnedToBottomRef.current);
         }}>
@@ -618,10 +637,13 @@ export function BoardTurn({
     }}>
     <header className="turn-header">
       <h3 className="turn-heading" title={singleLineTitle} onClick={() => setExpanded(true)}>
-        <MessageCircleQuestion size={15} className="turn-heading-icon" aria-hidden="true" />
+        <svg className="turn-heading-icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="currentColor" d="M2 11C2 5 6 2.5 12 2.5S22 5 22 11s-4 9-10 9l-2-.2-5 2 .6-4C3.2 16.4 2 14 2 11Z" />
+          <path fill="none" stroke="var(--shuttle-paper)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" d="m6.5 7.8 2.6 6.7L12 9l2.8 5.5 2.7-6.7" />
+        </svg>
         <span className="turn-heading-text">{singleLineTitle}</span>
       </h3>
-      {round.turnId && (!frame || preferOpenUI) && (
+      {round.turnId && (!frame || preferDocument) && (
         <button type="button" className="turn-whiteboard-link" title="打开白板，写字或画图"
           onClick={e => { e.stopPropagation(); setRequestedView('diagram'); setExpanded(true); }}>
           <PencilLine size={13} />白板

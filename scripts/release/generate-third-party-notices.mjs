@@ -2,8 +2,8 @@
 /**
  * Generate `THIRD_PARTY_NOTICES.md`, the license notice shipped with the app.
  *
- * The component list is the production dependency graph (`pnpm list --prod`),
- * which is exactly what electron-builder copies into `app.asar`. License texts
+ * Include the production dependency graph (`pnpm list --prod`) and upstream
+ * code shipped in the bundled renderer (outside app.asar/node_modules). Texts
  * are read from each package's own LICENSE file, so the notice can never claim
  * something the bundle does not contain.
  *
@@ -38,9 +38,12 @@ function productionGraph() {
     }
   };
   walk(root);
-  // The linked protocol is first-party. Keep its transitive dependencies.
-  return [...found.values()].filter(entry => entry.name !== '@pi-studio/remote-protocol' ||
-    entry.dir !== path.join(rootDir, 'remote/protocol'));
+  // Omit only our local packages, retaining their transitive dependencies.
+  const dependencies = readManifest(rootDir).dependencies;
+  return [...found.values()].filter(entry => {
+    if (entry.name === '@pi-studio/remote-protocol') return entry.dir !== path.join(rootDir, 'remote/protocol');
+    return entry.name !== 'weave-board' || dependencies[entry.name] !== `file:vendor/board/weave-board-${entry.version}.tgz`;
+  });
 }
 
 function readManifest(dir) {
@@ -124,6 +127,14 @@ function collectComponents() {
       platformOnly: true,
     });
   }
+  // weave-cast bundles Drawcast's timing and arrow helpers into the renderer.
+  components.push({
+    name: 'drawcast-org/drawcast.me',
+    version: '04e2cf2',
+    license: 'MIT',
+    licenseFile: 'resources/licenses/drawcast/LICENSE',
+    text: fs.readFileSync(path.join(rootDir, 'node_modules/weave-cast/src/LICENSE.drawcast'), 'utf8').trim(),
+  });
   return components.sort((left, right) => (
     left.name.localeCompare(right.name) || left.version.localeCompare(right.version)
   ));
@@ -162,11 +173,11 @@ function render(components) {
     '',
     'Weave 以 MIT 许可证发布（见 [LICENSE](./LICENSE)）。安装包内含下列第三方组件，',
     '它们各自保留原作者的版权与许可证。每个组件的完整许可文本随包内',
-    '`node_modules/<组件>/LICENSE` 一同分发；本文件按许可证汇总全文，便于直接查阅。',
+    '`node_modules/<组件>/LICENSE` 或表中列出的资源文件一同分发。本文件按许可证汇总全文。',
     '',
     `共 ${components.length} 个运行时组件：${summary}。`,
     '',
-    '本文件由 `pnpm run release:notices` 按 `pnpm list --prod` 的依赖图生成，请勿手工编辑。',
+    '本文件由 `pnpm run release:notices` 根据 `pnpm list --prod` 的依赖图和渲染包引用生成，请勿手工编辑。',
     '',
     '| 组件 | 版本 | 许可证 | 包内许可文件 |',
     '| --- | --- | --- | --- |',

@@ -15,6 +15,7 @@ const {
   buildEditorRequestPayload,
 } = require('./board-evolution.cjs');
 const { extractAnswerText } = require('./board-answer.cjs');
+const { parseBoard } = require('weave-board/protocol');
 const { parseOpenUI } = require('./board-openui.cjs');
 
 const editors = new Map();
@@ -103,7 +104,7 @@ function prepareBoardEditor(threadId, eventId) {
 function projectBoardPresentation(event, preview) {
   try {
     if (!event || event.kind !== 'agent_turn' || !event.threadId || !event.id) return undefined;
-    if (preview?.scene?.kind === 'openui' && !isEditing(event.id)) {
+    if (['board', 'openui'].includes(preview?.scene?.kind) && !isEditing(event.id)) {
       return {
         scene: preview.scene,
         kind: 'diagram',
@@ -116,12 +117,13 @@ function projectBoardPresentation(event, preview) {
       };
     }
     // Legacy and explicitly redrawn programs remain readable. The automatic
-    // board has its own artist even if an older branch mentions UI syntax.
+    // board is composed locally even if an older branch mentions UI syntax.
     if (event.payload?.readingVersion >= 2 || event.payload?.boardDirected) return undefined;
     const text = extractAnswerText(event);
     if (!text) return undefined;
     const streaming = Boolean(event.payload?.streaming || !event.resolved);
-    const scene = parseOpenUI(text, { streaming });
+    const scene = /(?:^|\n)\s*(?:`{3,}|~{3,})\s*weave-board\b/i.test(text)
+      ? parseBoard(text, { streaming }).scene : parseOpenUI(text, { streaming });
     if (!scene) return undefined;
     return {
       scene,

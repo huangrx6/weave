@@ -1,4 +1,4 @@
-import { Paper, SectionTitle } from './BoardNotebook';
+import { SectionTitle } from './BoardNotebook';
 import { InkOutline, SketchBadge } from './BoardMarks';
 import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
 import { useId, useMemo, useState, type ReactNode } from 'react';
@@ -86,7 +86,6 @@ export function AnswerPanels({ panels, sequence = false, report }: { panels: Pan
         const Expand = focused === i ? Minimize2 : Maximize2;
         return <section className="answer-panel" id={id + i} data-tone={tone} key={i} data-focused={focused === i || undefined}
           hidden={focused !== undefined && focused !== i}>
-          {!report && !sequence && <Paper />}
           <h4>{sequence ? (sketch ? <SketchBadge number={i + 1} /> : <span className="step-index">{i + 1}</span>)
             : <Icon aria-hidden="true" />}
             <span className="panel-title">{title}</span>

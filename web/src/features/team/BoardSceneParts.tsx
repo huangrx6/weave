@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent } from 'react';
 import {
   Atom, BadgeCheck, Bird, BookOpen, Brain, Calculator, Camera, Castle, ChartNoAxesCombined,
   Clock, Cloud, CloudRain, Code2, Coins, Compass, Cpu, Crown, Database,
@@ -9,7 +9,7 @@ import {
   Server, Ship, SquareTerminal, Star, Store, Sun, Target, Telescope, Tent,
   TreePine, TriangleAlert, Trophy, UserRound, Users, Wallet, Waves, Wind, Zap,
 } from 'lucide-react';
-import rough from 'roughjs';
+import { stroke as pencilStroke } from 'weave-ink';
 
 export type SceneInteraction = {
   selectedId?: string;
@@ -56,56 +56,41 @@ export function useTarget(id: string, label: string) {
   };
 }
 
-const generator = rough.generator();
 export type InkTier = 'primary' | 'secondary' | 'zone' | 'arrow';
-const INK_PROFILES: Record<InkTier, { roughness: number; bowing: number; disableMultiStroke: boolean }> = {
-  primary: { roughness: 0.72, bowing: 0.45, disableMultiStroke: true },
-  secondary: { roughness: 0.58, bowing: 0.36, disableMultiStroke: true },
-  zone: { roughness: 0.48, bowing: 0.28, disableMultiStroke: true },
-  arrow: { roughness: 0.54, bowing: 0.4, disableMultiStroke: true },
-};
+const INK_PROFILES: Record<InkTier, number> = { primary: .72, secondary: .58, zone: .48, arrow: .54 };
 
 const MAX_INK_CACHE = 800;
-const inkPathCache = new Map<string, { stroke: string; hatch: string }>();
+const inkPathCache = new Map<string, string>();
 
-/** Only local paths reach roughjs. The ID fixes the ink across pan, zoom and rerenders. */
+/** The ID fixes the ink across pan, zoom and rerenders. */
 export function Ink({ id, d, className, width = 1.6, tier = 'secondary', hachure = false }: {
   id: string; d: string; className?: string; width?: number; tier?: InkTier; hachure?: boolean;
 }) {
   const { sketch } = useContext(SceneContext);
-  const { stroke, hatch } = useMemo(() => {
-    if (!sketch) return { stroke: d, hatch: '' };
-    const cacheKey = `${id}|${tier}|${hachure ? 1 : 0}|${d}`;
+  const clipId = useId();
+  const stroke = useMemo(() => {
+    if (!sketch) return d;
+    const cacheKey = `${id}|${tier}|${d}`;
     const cached = inkPathCache.get(cacheKey);
     if (cached) return cached;
     const seed = Array.from(id).reduce((hash, ch) => (hash * 31 + ch.charCodeAt(0)) & 0x7fffffff, 17);
-    const profile = INK_PROFILES[tier];
-    const path = generator.path(d, {
-      seed: seed || 1,
-      roughness: profile.roughness,
-      bowing: profile.bowing,
-      preserveVertices: true,
-      disableMultiStroke: profile.disableMultiStroke,
-      ...(hachure ? { fill: 'currentColor', fillStyle: 'hachure', hachureGap: 11, fillWeight: 0.75, hachureAngle: -38 } : {}),
-    });
-    let outline = '';
-    let fillLines = '';
-    for (const set of path.sets) {
-      const cmd = generator.opsToPath(set, 2);
-      if (set.type === 'fillSketch') fillLines += (fillLines ? ' ' : '') + cmd;
-      else outline += (outline ? ' ' : '') + cmd;
-    }
-    const result = { stroke: outline || d, hatch: fillLines };
+    const result = pencilStroke(d, seed, INK_PROFILES[tier]);
     if (inkPathCache.size >= MAX_INK_CACHE) {
       const firstKey = inkPathCache.keys().next().value;
       if (firstKey !== undefined) inkPathCache.delete(firstKey);
     }
     inkPathCache.set(cacheKey, result);
     return result;
-  }, [sketch, id, d, tier, hachure]);
+  }, [sketch, id, d, tier]);
   return <>
-    {hatch && <path className="bcv-hachure" d={hatch} stroke="currentColor" strokeWidth={0.85}
-      fill="none" strokeLinecap="round" pointerEvents="none" />}
+    {sketch && hachure && <>
+      <defs>
+        <pattern id={clipId} patternUnits="userSpaceOnUse" width="11" height="11">
+          <path className="bcv-hachure" d="M0 11L11 0" stroke="currentColor" strokeWidth={.85} fill="none" />
+        </pattern>
+      </defs>
+      <path d={stroke} fill={`url(#${clipId})`} stroke="none" pointerEvents="none" />
+    </>}
     <path className={className ? `bcv-ink ${className}` : 'bcv-ink'} d={stroke} stroke="currentColor" strokeWidth={width}
       fill="none" strokeLinecap="round" strokeLinejoin="round" pathLength={1} pointerEvents="none" />
   </>;

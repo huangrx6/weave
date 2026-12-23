@@ -62,8 +62,8 @@ const HARNESS_SECTIONS = Object.freeze([
   },
   {
     id: 'openui',
-    label: '交互画板（OpenUI）',
-    description: '仅用于显式选择 OpenUI 配置的独立会话。线程画板由单独的绘图模型编排。',
+    label: '交互画板',
+    description: '仅用于显式选择交互画板的独立会话。线程画板在本地实时编排。',
   },
   {
     id: 'addendum',
@@ -108,7 +108,7 @@ const DEFAULT_TEMPORARY_HARNESS_PROFILE = Object.freeze({
 });
 const DEFAULT_OPENUI_HARNESS_PROFILE = Object.freeze({
   id: 'studio-openui',
-  name: 'OpenUI 交互画板',
+  name: 'Weave 交互画板',
   builtin: true,
   icon: null,
   sections: DEFAULT_HARNESS_SECTIONS,

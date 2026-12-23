@@ -1,25 +1,13 @@
-import { memo, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
-import { InkMark, InkOutline } from './BoardMarks';
+import { InkMark } from './BoardMarks';
 
-// Local versions of SketchUI's section labels, taped paper and
-// controls. Keep the host element in charge of focus and layout, and use
-// the same local coordinate system as BoardMarks on the infinite canvas.
-// https://sketchui.sanjoydev.com/docs/components/section_title
 export function SectionTitle({ children }: { children: ReactNode }) {
   if (useCanvasStyle() !== 'sketch') return <>{children}</>;
   return <span className="notebook-title">
     <InkMark kind="underline">{children}</InkMark>
   </span>;
 }
-
-export const Paper = memo(function Paper({ taped = false }: { taped?: boolean }) {
-  if (useCanvasStyle() !== 'sketch') return null;
-  return <span className="notebook-paper" aria-hidden="true">
-    <InkOutline shape="paper" seed={68} />
-    {taped && <span className="notebook-tape" />}
-  </span>;
-});
 
 export function NotebookStatus({ writing, complete, children }: {
   writing: boolean; complete: boolean; children: ReactNode;

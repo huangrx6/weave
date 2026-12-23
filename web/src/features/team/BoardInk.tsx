@@ -1,20 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import rough from 'roughjs';
+import { stroke } from 'weave-ink';
 import { InkMark } from './BoardMarks';
 import { PencilGlyph } from './BoardDrawingPen';
 import './styles/board-ink.css';
 
-const generator = rough.generator();
-
-// Layout owns the endpoints. Only the visible connecting stroke is sketched.
+// The router owns endpoints and the pen supplies curvature.
 export function inkConnector(path: string, seed: number) {
-  const connector = generator.path(path, {
-    seed, roughness: 0.9, disableMultiStroke: true, preserveVertices: true,
-  });
-  return generator.toPaths(connector)[0]?.d ?? path;
+  return stroke(path, seed, .9);
 }
 
-const inkContent = '.reading-answer-body, .studio-openui, .ink-progress, .ink-caption, .board-sketch';
+const inkContent = '.reading-answer-body, .weave-board, .ink-progress, .ink-caption, .board-sketch';
 const ignored = '.reading-previous, [aria-hidden=true], [hidden], .answer-drawing, .ink-pen, .answer-flow-tools, .answer-flow-detail, .progress-drawer, .katex-mathml, .sketch-check > div, .sketch-cite, .sketch-ref, .sketch-full:not([open]), .report-draft:not([open])';
 
 function lastWriting(node: Node): Text | undefined {

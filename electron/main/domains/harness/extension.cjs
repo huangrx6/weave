@@ -12,7 +12,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { getHarnessProfile } = require('../../core/app-settings.cjs');
-const { OPENUI_PROMPT } = require('../../core/openui-prompt.cjs');
+const { BOARD_PROMPT } = require('../../core/board-prompt.cjs');
 const { CODING_RULES, PREAMBLE, TOOL_GUIDANCE } = require('../../core/settings/harness-prompts.cjs');
 const { globalInstructionFile, projectDataDirectoryName } = require('../../core/studio-paths.cjs');
 
@@ -240,13 +240,9 @@ function createStudioHarnessExtension(durable) {
   return durable.defineExtension({
     name: 'studio-harness',
     sections: [
-      durable.section('preamble', (input) => {
-        const preamble = renderSection(input, 'preamble', () => PREAMBLE);
-        // Old branches can contain entire board programs in the history.
-        if (input?.rolePrompt?.boardOpenUI !== false) return preamble;
-        return [preamble, 'Solve the task and give a complete, self-contained answer in ordinary prose or Markdown. A separate artist handles the board. Do not continue or emit board UI programs, drawing instructions or layout nodes from earlier turns. Preserve requested code and required tool protocols.']
-          .filter(Boolean).join('\n\n');
-      }),
+      // Automatic diagrams consume the same public updates as ordinary chat.
+      // Keep the solver prompt byte-identical, including across steering.
+      durable.section('preamble', (input) => renderSection(input, 'preamble', () => PREAMBLE)),
       durable.section('studio-tools', (input) => (
         renderSection(input, 'tools', (profile) => toolGuidance(input, profile))
       )),
@@ -267,7 +263,7 @@ function createStudioHarnessExtension(durable) {
         const cwd = input?.env?.cwd || input?.agent?.cwd;
         const profile = input?.rolePrompt?.harness || profileFor(cwd);
         if (input?.rolePrompt?.boardOpenUI !== true && profile?.id !== 'studio-openui') return undefined;
-        return renderSection(input, 'openui', () => OPENUI_PROMPT);
+        return renderSection(input, 'openui', () => BOARD_PROMPT);
       }),
       durable.section('addendum', (input) => (
         renderSection(input, 'addendum', (profile) => addendumText(profile))

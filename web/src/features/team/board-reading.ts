@@ -1,10 +1,14 @@
 import type { TeamThreadDiffFile, TeamThreadEvent } from '../../types/team';
 import type { BoardHtmlCard } from './board-v2';
-import { stripLiveBoardProtocolText } from './room-trace-text.ts';
+import { stripFinalBoardText, stripLiveBoardProtocolText } from './room-trace-text.ts';
 
 
 export type OpenUIBoard = { version: 1; kind: 'openui'; alt: string; response: string; revisions?: Record<string, number>; highlighted?: string[]; hasTodos?: boolean; implicitTitle?: boolean };
-export type ReadingScene = BoardHtmlCard | OpenUIBoard;
+export type InteractiveBoard = OpenUIBoard | (Omit<OpenUIBoard, 'version' | 'kind'> & { version: 2; kind: 'board' });
+export type ReadingScene = BoardHtmlCard | InteractiveBoard;
+export function interactiveBoard(scene?: ReadingScene): scene is InteractiveBoard {
+  return scene?.kind === 'openui' || scene?.kind === 'board';
+}
 
 export type ReadingEdit = {
   at: number;
@@ -39,10 +43,16 @@ export type OpenUIAnswerSplit = {
   closed: boolean;
 };
 
-const FENCED_OPENUI_RE = /(?:^|\n)[ \t]*(`{3,}|~{3,})[ \t]*(?:openui-lang|openui)\b[^\n]*(?:\n([\s\S]*?))?(?:\n[ \t]*\1[ \t]*(?=\n|$)|$)/i;
+const FENCED_OPENUI_RE = /(?:^|\n)[ \t]*(`{3,}|~{3,})[ \t]*(?:openui-lang|openui|weave-board)\b[^\n]*(?:\n([\s\S]*?))?(?:\n[ \t]*\1[ \t]*(?=\n|$)|$)/i;
 const ROOT_OPENUI_RE = /^\s*root\s*=\s*(?:Card|Stack)\s*\(/m;
 
 function extractOpenUITitle(code: string): string {
+  if (code.startsWith('{')) {
+    try {
+      const { title } = JSON.parse(code.split('\n')[0]);
+      if (typeof title === 'string' && title.trim()) return title.trim().slice(0, 120);
+    } catch { /* incomplete line */ }
+  }
   const header = code.match(/\b(?:CardHeader|InlineHeader)\s*\(\s*"((?:[^"\\]|\\.)*)"/);
   if (header) {
     try {
@@ -96,10 +106,11 @@ export function readingEdits(event?: TeamThreadEvent): ReadingEdit[] {
   return Array.isArray(event?.payload?.readingLog) ? event.payload.readingLog : [];
 }
 
-function hasRenderedOpenUIContent(scene?: ReadingScene): boolean {
+function hasRenderedContent(scene?: ReadingScene): boolean {
   if (!scene) return false;
   if (scene.kind === 'html') return Boolean(scene.shellHtml || scene.html);
-  if (scene.kind !== 'openui' || !scene.response) return false;
+  if (!scene.response) return false;
+  if (scene.kind === 'board') return scene.version === 2 && !!scene.response.trim();
   const source = scene.response.trim();
   if (!source) return false;
   // Only render official OpenUI programs (Card / Stack root); legacy custom Board(...) degrades to original text.
@@ -111,7 +122,7 @@ function hasRenderedOpenUIContent(scene?: ReadingScene): boolean {
 export function boardProse(text: string, streaming: boolean): string {
   const clean = stripLiveBoardProtocolText(text, { settled: !streaming });
   const visible = splitOpenUIAnswer(clean, { streaming }).prose
-    .replace(/(?:^|\n)[ \t]*(`{3,}|~{3,})[ \t]*(?:pi-(?:decision|dag|result)|openui(?:-lang)?)\b[^\n]*\n?[\s\S]*?(?:\n[ \t]*\1[ \t]*(?=\n|$)|$)/gi, '');
+    .replace(/(?:^|\n)[ \t]*(`{3,}|~{3,})[ \t]*(?:pi-(?:decision|dag|result)|openui(?:-lang)?|weave-board)\b[^\n]*\n?[\s\S]*?(?:\n[ \t]*\1[ \t]*(?=\n|$)|$)/gi, '');
   if (!streaming) return visible.trim();
   return visible.replace(/(?:^|\n)[ \t]*(?:[`~]{1,}[ \t]*[\w-]*|root\s*=\s*\w*)[ \t]*$/i, '').trim();
 }
@@ -149,8 +160,8 @@ export function hasBoardQuestion(prompt: string) {
 export function latestReadingDiagram(event?: TeamThreadEvent): ReadingEdit | undefined {
   if (event?.payload?.boardPresentation === null) return undefined;
   const presentation = event?.payload?.boardPresentation as ReadingEdit | undefined;
-  const artistOnly = event?.payload?.boardDirected || Number(event?.payload?.readingVersion) >= 2;
-  const original = (!artistOnly || presentation?.phase === 'manual') && presentation?.scene?.kind === 'openui' && hasRenderedOpenUIContent(presentation.scene)
+  const localOrDirected = event?.payload?.boardDirected || Number(event?.payload?.readingVersion) >= 2;
+  const original = (!localOrDirected || presentation?.phase === 'manual') && interactiveBoard(presentation?.scene) && hasRenderedContent(presentation.scene)
     ? presentation : undefined;
   if (original?.outcome === 'pending') return original;
   // A successful manual redraw replaces the inline diagram for this answer.
@@ -158,13 +169,13 @@ export function latestReadingDiagram(event?: TeamThreadEvent): ReadingEdit | und
   const edits = readingEdits(event);
   for (let i = edits.length - 1; i >= 0; i--) {
     const edit = edits[i];
-    if (artistOnly && edit.phase !== 'manual') continue;
+    if (localOrDirected && edit.phase !== 'manual') continue;
     if (original && (edit.phase !== 'manual' || edit.outcome !== 'applied')) continue;
     if (
       edit.kind === 'diagram'
-      && (edit.outcome === 'applied' || (edit.outcome === 'pending' && edit.scene?.kind === 'openui'))
-      && (edit.scene?.kind === 'openui' || edit.scene?.kind === 'html')
-      && hasRenderedOpenUIContent(edit.scene)
+      && (edit.outcome === 'applied' || (edit.outcome === 'pending' && interactiveBoard(edit.scene)))
+      && (interactiveBoard(edit.scene) || edit.scene?.kind === 'html')
+      && hasRenderedContent(edit.scene)
     ) {
       return edit;
     }
@@ -203,7 +214,10 @@ const SENTINEL_STOP_NOTICES = new Set([
 
 export function extractPublicFinalText(event?: TeamThreadEvent, fallback = ''): string {
   const finalContent = event?.payload?.finalContent;
-  if (typeof finalContent === 'string') return boardProse(finalContent, false);
+  if (typeof finalContent === 'string') {
+    const steps = event?.payload?.steps;
+    return boardProse(Array.isArray(steps) ? stripFinalBoardText(finalContent, steps) : finalContent, false);
+  }
   if (fallback.trim()) return fallback;
   if (event?.payload?.hasAnswer === false) return '';
   const raw = String(event?.content || '').trim();
@@ -423,6 +437,7 @@ export function publicAttempt(event: TeamThreadEvent): TeamThreadEvent {
       finalContent = trailing.join('\n\n');
     }
   }
+  if (finalContent !== undefined && Array.isArray(p.steps)) finalContent = stripFinalBoardText(finalContent, p.steps);
   return { ...event, payload: {
     stopped: p.stopped, interrupted: p.interrupted, cancelled: p.cancelled, error: p.error, hasAnswer: p.hasAnswer,
     ...(boardSketch ? { boardSketch } : {}),
@@ -457,7 +472,7 @@ export type LiveBoardProgressSummary = {
   }>;
 };
 
-function classifyBashActivity(summary: string): string | undefined {
+export function classifyBashActivity(summary: string): string | undefined {
   const text = summary.trim();
   if (!text) return undefined;
   if (/\b(?:pytest|vitest|jest|mocha|unittest|go\s+test|cargo\s+test|pnpm\s+(?:run\s+)?test|npm\s+(?:run\s+)?test|node\s+--test)\b/i.test(text)) {

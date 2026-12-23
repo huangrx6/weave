@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Revision } from './BoardInk';
 import { InkMark, InkOutline } from './BoardMarks';
-import { Paper } from './BoardNotebook';
 
 export type SketchCheck = {
   id: string; kind: 'sum' | 'range' | 'trial' | 'path' | 'cos' | 'spread' | 'gap' | 'enumerate';
@@ -99,7 +98,6 @@ function Experiment({ checks }: { checks: SketchCheck[] }) {
   const spread = current.kind === 'spread';
   const examples = spread ? [...checks].sort((a, b) => a.dimension! - b.dimension!) : checks;
   return <section className="sketch-experiment" aria-label="画板试算">
-    <Paper taped />
     {spread ? <Spread current={current} checks={checks}/> : <UnitAngle key={current.id} vectors={current.vectors!}/>}
     <div>
       <strong><InkMark kind="underline">{spread ? '独立均匀随机方向 · 余弦分布' : '把向量缩到单位长度，看投影'}</InkMark></strong>

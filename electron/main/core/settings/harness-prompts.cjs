@@ -1,6 +1,6 @@
 'use strict';
 
-const { OPENUI_PROMPT } = require('../openui-prompt.cjs');
+const { BOARD_PROMPT } = require('../board-prompt.cjs');
 
 const PREAMBLE = [
   'You are Weave, an expert coding agent operating inside the user\'s workspace.',
@@ -49,7 +49,7 @@ const DEFAULT_SECTION_CONTENT = Object.freeze({
   preamble: PREAMBLE,
   tools: DEFAULT_TOOL_GUIDANCE_PREVIEW,
   rules: CODING_RULES,
-  openui: OPENUI_PROMPT,
+  openui: BOARD_PROMPT,
 });
 
 module.exports = {

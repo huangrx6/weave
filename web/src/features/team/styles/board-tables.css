@@ -1,11 +1,7 @@
-/* The frame moves with the table in the horizontal scrollport. Keep
-   native cell layout and sorting for wide or still-growing tables. */
-.board-reading .answer-table-scroll > .board-table-grid { min-width: min-content; }
-.board-reading .answer-table + .answer-table { margin-block-start: 22px; }
+/* Report and Markdown tables. Interactive tables use board-ledger.css. */
 .board-reading .markdown-table-scroll + .markdown-table-scroll { margin-block-start: 36px; }
 
 :root:not([data-canvas-style=minimal]) .board-reading {
-  & .answer-table { background: transparent; }
   & :is(.board-table-grid, .markdown-table-scroll) {
     --table-accent: var(--wb-blue);
     --table-wash: var(--board-table-blue);
@@ -13,7 +9,6 @@
     background: var(--wb-paper);
     border-radius: var(--radius-control);
   }
-  & .answer-table:nth-child(even of .answer-table) .board-table-grid,
   & .markdown-table-scroll:nth-child(even of .markdown-table-scroll) {
     --table-accent: var(--badge-teal);
     --table-wash: var(--board-table-mint);
@@ -36,9 +31,6 @@
     overflow-wrap: anywhere;
     border-bottom: none;
   }
-  & .answer-table th[aria-sort] { color: var(--table-accent); }
-  & .answer-table th button { color: inherit; font: inherit; text-align: inherit; }
-  & .answer-table th:not([aria-sort]) button:not(:hover, :focus-visible) > svg { opacity: .48; }
   & :is(.board-table-grid, .markdown-table-scroll) :is(th, td) { padding: 10px 14px; }
   & :is(.board-table-grid, .markdown-table-scroll) :is(td + td, th + th) {
     border-left: 1px dashed var(--board-table-rule);
@@ -53,12 +45,6 @@
   & .markdown-table-scroll th {
     background: var(--table-wash);
     border-bottom: 1.5px solid var(--table-accent);
-  }
-  @container openui-board (max-width: 560px) {
-    & .answer-table :is(th, td) { padding: 7px 9px; }
-    & .answer-table th[aria-sort] { color: var(--table-accent); }
-  & .answer-table th button { gap: 3px; font-size: var(--text-body); }
-    & .answer-table th button > svg { width: 12px; height: 12px; }
   }
 }
 :root[data-theme=dark]:not([data-canvas-style=minimal]) .board-reading {

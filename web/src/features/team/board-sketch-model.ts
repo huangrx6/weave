@@ -53,6 +53,13 @@ export type SketchCoverage = {
 };
 
 export type LiveSketch = {
+  cues?: Array<{
+    view: 'compare' | 'cluster' | 'trail' | 'spotlight';
+    targets: string[];
+    focus: string;
+    gesture: 'circle' | 'underline' | 'pulse' | 'point';
+    at?: string;
+  }>;
   stage?: 'frame' | 'draft' | 'final' | 'partial';
   doodle?: DoodleSubject;
   version?: number;
@@ -211,6 +218,19 @@ function isDuplicateFact(text: string, seen: Set<string>): boolean {
 
 export function resolvePointStatus(point: SketchPoint): BoardStatus | undefined {
   return point.status ?? (point.kind === 'next' ? 'pending' : undefined);
+}
+
+export function todoStatusLabel(kind: BoardTodoItem['kind'], quote?: string) {
+  if (quote) return '待确认';
+  return kind === 'probe' ? '待验证' : '待解';
+}
+
+// A change can be in place without having passed verification.
+export function pointStatusLabel(point: SketchPoint) {
+  const status = resolvePointStatus(point);
+  if (status === 'passed' && point.kind === 'change') return '已改动';
+  if (status === 'pending' && point.kind === 'next') return todoStatusLabel(point.kind, point.quote);
+  return status && STATUS_LABELS[status];
 }
 
 // Respect the artist's layout. Older boards without a layout may still be

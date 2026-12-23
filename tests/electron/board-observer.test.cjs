@@ -292,7 +292,7 @@ test('P1 full-lifecycle timeout during slow redaction, sync cancel during pendin
   assert.equal(adapterCalls, 0);
   const logAfterTimeout = getThreadEvent(ansEv.id).payload.readingLog;
   assert.equal(logAfterTimeout.at(-1).outcome, 'timeout');
-  assert.ok(warnLogs.some(l => l.eventName === 'team.board_openui_failed' && l.payload?.meta?.outcome === 'timeout'));
+  assert.ok(warnLogs.some(l => l.eventName === 'team.board_redraw_failed' && l.payload?.meta?.outcome === 'timeout'));
 
   // 2. Synchronous cancel during first pending notify must never call adapter and must match DB outcome
   adapterCalls = 0;
@@ -311,18 +311,18 @@ test('P1 full-lifecycle timeout during slow redaction, sync cancel during pendin
   const records = () => queryRequestEventsPage({ sourceKind: 'diagram', conversationId: 'thread:' + thread.id }).items;
   assert.equal(records().length, 0, 'preflight never reaches a provider');
 
-  // 3. Invalid non-official OpenUI output logs structured failure without leaking secrets
+  // 3. Invalid manual redraw output logs structured failure without leaking secrets
   warnLogs.length = 0;
   mockResponseText = 'root = Board("旧自定义", "摘要", [a])\na = Note("T", "QA_DEMO_VALUE_ONLY")';
   const invalidRes = await freshObserver.generateReadingDiagramNow(thread.id, ansEv.id, () => {});
   assert.equal(invalidRes.ok, false);
-  assert.equal(invalidRes.reason, 'invalid_openui');
-  const failLog = warnLogs.find(l => l.eventName === 'team.board_openui_failed');
+  assert.equal(invalidRes.reason, 'invalid_board');
+  const failLog = warnLogs.find(l => l.eventName === 'team.board_redraw_failed');
   assert.ok(failLog);
   assert.equal(JSON.stringify(failLog).includes('QA_DEMO_VALUE_ONLY'), false);
 
   const run = options => freshObserver.generateReadingDiagramNow(thread.id, ansEv.id, () => {}, options);
-  mockResponseText = 'root = Card([h, body])\nh = CardHeader("官方画板", "摘要")\nbody = TextContent("保留正文")';
+  mockResponseText = '{"type":"heading","title":"本轮图解"}\n{"type":"text","text":"保留正文"}';
   assert.equal((await run()).outcome, 'applied');
   const projected = freshObserver.projectReading(getThreadEvent(ansEv.id));
   assert.match(projected.payload.readingLog.at(-1).scene.response, /保留正文/);
@@ -497,4 +497,12 @@ test('final prose filters reasoning at text-part boundaries without dropping Mar
   const example = '~~~xml\n<think>示例</think>\n~~~';
   const finalContent = '短句。\n<THINK>PRIVATE</THINK><thinking>PRIVATE</thinking>正文\n' + example;
   assert.equal(extractAnswerText({ resolved: true, payload: { finalContent } }), '短句。\n正文\n' + example);
+});
+
+test('inline private blocks never enter local drawings, while literal code examples remain readable', () => {
+  const { extractAnswerText } = require('../../electron/main/domains/team/board-answer.cjs');
+  const answer = finalContent => extractAnswerText({ resolved: true, payload: { finalContent } });
+  assert.equal(answer('可见。<think>PRIVATE → A。\nPRIVATE</think>继续。'), '可见。\n继续。');
+  assert.equal(answer('可见。<thinking>PRIVATE'), '可见。');
+  assert.equal(answer('标记是 `<think>`。'), '标记是 `<think>`。');
 });

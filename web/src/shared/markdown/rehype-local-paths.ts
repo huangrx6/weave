@@ -31,7 +31,14 @@ function splitText(value: string) {
       continue;
     }
     const path = pathToken(chunk);
-    parts.push(path ? linkFor(path) : { type: 'text', value: chunk });
+    if (!path) {
+      parts.push({ type: 'text', value: chunk });
+      continue;
+    }
+    // pathToken removes sentence punctuation from the link target. Keep
+    // that suffix as adjacent prose, even when the file does not exist.
+    parts.push(linkFor(path));
+    if (path.length < chunk.length) parts.push({ type: 'text', value: chunk.slice(path.length) });
   }
   return parts;
 }

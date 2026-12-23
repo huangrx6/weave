@@ -479,7 +479,7 @@ test('late editor response cannot replace a correction or send execution traces'
   const { readBoardDrawings, teamBoardUpdateCardState } = require('../../electron/main/domains/team/board-drawing.cjs');
   t.after(async () => { await closeStudioModelsRuntime(); await cleanup(); });
   team.saveTeamSettings({ boardAutoDraw: true, boardModelRef: providerId + '/' + modelId });
-  const thread = team.createThread(cwd, { title: '官方 OpenUI', isolation: 'workspace' });
+  const thread = team.createThread(cwd, { title: '自研画板', isolation: 'workspace' });
   const prompt = store.appendThreadEvent(thread.id, { kind: 'user_message', content: '两种方案对比', resolved: true });
   const answer = store.appendThreadEvent(thread.id, {
     kind: 'agent_turn',
@@ -490,30 +490,33 @@ test('late editor response cannot replace a correction or send execution traces'
 
   // 1. Automatic observeReading is a no-op (no extra model call).
   let calls = 0;
-  const official = 'root = Card([hdr, tbl])\nhdr = CardHeader("两种方案", "官方预制组件")\ntbl = Table([Col("方案", ["A", "B"])])';
+  const document = '{"type":"heading","title":"两种方案"}\n{"type":"table","labels":["方案"],"rows":[["A"],["B"]]}';
   const inputs = [];
   t.mock.method(models, 'streamSimple', (_m, input) => {
     calls++;
     inputs.push(input);
     return {
       async *[Symbol.asyncIterator]() {
-        yield { type: 'text_delta', delta: official };
+        yield { type: 'text_delta', delta: document };
       },
-      result: async () => ({ content: [{ type: 'text', text: official }] }),
+      result: async () => ({ content: [{ type: 'text', text: document }] }),
     };
   });
   observeReading(thread.id, answer.id, 'final', () => {});
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls, 0);
 
-  // 2. Manual redraw streams official OpenUI Lang and persists validated scene.
+  // 2. Manual redraw streams board JSONL and persists validated scene.
   const res = await generateReadingDiagramNow(thread.id, answer.id, () => {});
   assert.equal(res.ok, true);
   assert.equal(calls, 1);
-  assert.match(inputs[0].systemPrompt, /OpenUI Lang/);
+  assert.match(inputs[0].systemPrompt, /Weave Board v2/);
   assert.doesNotMatch(inputs[0].messages[0].content, /不得转交/);
   const projected = () => readBoardDrawings([store.getThreadEvent(answer.id)])[0].payload;
   assert.equal(projected().readingLog[0].scene.alt, '两种方案');
+  assert.equal(projected().readingLog[0].scene.kind, 'board');
+  assert.equal(projected().readingLog[0].scene.response, document);
+  assert.ok(!projected().readingLog[0].board);
   assert.ok(!projected().readingLog[0].openui);
 
   teamBoardUpdateCardState(thread.id, { answerEventId: answer.id, patch: { chosen: { value: 'A', label: 'A' } } });

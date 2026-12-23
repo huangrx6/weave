@@ -77,21 +77,9 @@ test('only local quoted paint references bypass color checks and widget diagnost
   }
 });
 
-test('director fixtures cover all atoms and both cached and unbound illustrations', async () => {
-  const group = await import('../../scripts/qa/fixtures/board-scenes.mjs');
-  const kinds = new Set();
-  for (const scene of [...Object.values(group),canvas([table,formula,picture])]) {
-    assert.deepEqual(parseBoardScene(JSON.stringify(scene),{assets:[{assetId}]}),scene);
-    for (const el of scene.elements) kinds.add(el.kind);
-  }
-  assert.equal(kinds.size, schema.$defs.element.oneOf.length);
-  const slot = structuredClone(group.illustration);
-  slot.imageSlot.assetId = assetId;
-  assert.equal(parseBoardScene(slot,{ assets:[{assetId}] }),null);
-  assert.deepEqual(parseBoardScene(slot,{assets:[{assetId}],allowMissingImages:true}),slot);
-  assert.deepEqual(parseBoardScene(slot,{assets:[],allowMissingImages:true}),group.illustration);
-  slot.imageSlot.annotations[0].id=slot.elements[0].id;
-  assert.equal(parseBoardScene(slot,{allowMissingImages:true}),null);
+test('canvas elements require bound images and accept the advertised icons', () => {
+  const scene = canvas([table,formula,picture]);
+  assert.deepEqual(parseBoardScene(JSON.stringify(scene),{assets:[{assetId}]}),scene);
   assert.equal(parseBoardScene(canvas([picture])),null);
   for (const name of schema.$defs.iconName.enum) {
     assert.ok(SYSTEM_PROMPT.includes(name));
@@ -117,13 +105,7 @@ test('normalized bounds, references, executable content and drawing budgets are 
   assert.equal(parseBoardScene(canvas(Array.from({length:6},(_,i)=>({...node,id:'n'+i,points:Array(90).fill([0,1])})))),null);
 });
 
-test('director routes interactive examples to validated widgets and keeps network APIs out', async () => {
-  const {widgets}=await import('../../scripts/qa/board-widget-samples.mjs');
-  for (const widget of Object.values(widgets)) {
-    assert.ok(parseBoardScene(widget),widget.alt);
-    const unsafe = {...widget,html:widget.html.replace('<script>','<script>fetch("/");')};
-    assert.equal(parseBoardScene(unsafe),null);
-  }
+test('the local reader stays content independent', () => {
   const local = readFileSync(path.resolve(__dirname,'../../web/src/features/team/board-local.ts'),'utf8');
   assert.doesNotMatch(local,/trigonometry|unitCircle|Math\.(cos|sin)|西游记|孙悟空/);
 });

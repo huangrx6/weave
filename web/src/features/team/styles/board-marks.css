@@ -105,9 +105,7 @@
   & .sketch-subject {
     --glyph-wash: var(--wb-marker);
     &:nth-child(even) { --glyph-wash: var(--step-done-paper); }
-    & .sketch-glyph { width: 66px; height: auto; max-width: 100%; color: var(--wb-navy); }
-    & .sketch-glyph path:last-child { color: var(--wb-apricot); stroke-linecap: round; }
-    & .sketch-glyph path:nth-child(2) { stroke-width: 2.6; }
+    & .sketch-symbol[data-illustration] { width: 66px; height: auto; max-width: 100%; }
   }
   & .sketch-choices {
     gap: 3px 6px;
@@ -141,7 +139,7 @@
   & .sketch-result b { color: var(--wb-blue); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduced-motion=true]) .board-reading :is(.board-sketch:not([data-settled]), .studio-openui[aria-busy=true]) .ink-mark svg path {
+  :root:not([data-reduced-motion=true]) .board-reading :is(.board-sketch:not([data-settled]), .weave-board[aria-busy=true]) .ink-mark svg path {
     stroke-dasharray: 1;
     animation: ink-trace .4s ease-out both;
   }

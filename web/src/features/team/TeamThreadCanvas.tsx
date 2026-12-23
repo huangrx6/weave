@@ -1575,7 +1575,7 @@ export function TeamThreadCanvas({
                     </div>
                     {openuiSplit.openuiCode && (
                       <details className="t2-openui-source">
-                        <summary>查看 OpenUI 源码</summary>
+                        <summary>查看图解数据</summary>
                         <pre>{openuiSplit.openuiCode}</pre>
                       </details>
                     )}

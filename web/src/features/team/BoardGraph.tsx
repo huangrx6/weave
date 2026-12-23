@@ -29,6 +29,10 @@ function scaleAt(camera: Camera, ratio: number, x: number, y: number) {
   return { scale, x: x - (x - camera.x) * scale / camera.scale, y: y - (y - camera.y) * scale / camera.scale };
 }
 
+function scrollsHorizontally(element: Element) {
+  return element.scrollWidth > element.clientWidth + 1;
+}
+
 export function BoardGraph({ items, label, navigation, live, comparison, turns }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const marker = useId().replace(/[^a-z0-9]/gi, '');
@@ -133,11 +137,13 @@ export function BoardGraph({ items, label, navigation, live, comparison, turns }
       if (!e.ctrlKey && !e.metaKey) {
         // Walk up scrollable ancestors so vertical/horizontal scroll
         // inside a card never gets stolen by canvas zoom.
+        const horizontal = e.deltaX !== 0 || (e.shiftKey && e.deltaY !== 0);
         let node = e.target as Element | null;
         while (node && node !== el) {
+          if (horizontal && node.hasAttribute('data-scroll-x') && scrollsHorizontally(node)) return;
           if (node.matches('[data-scroll]')) {
             const canY = Math.abs(e.deltaY) >= Math.abs(e.deltaX) && node.scrollHeight > node.clientHeight + 1;
-            const canX = Math.abs(e.deltaX) > 0 && node.scrollWidth > node.clientWidth + 1;
+            const canX = horizontal && scrollsHorizontally(node);
             if (canY || canX) return;
           }
           node = node.parentElement;
@@ -229,8 +235,10 @@ export function BoardGraph({ items, label, navigation, live, comparison, turns }
         if (!e.currentTarget.contains(target) || ![0, 1].includes(e.button) || !e.isPrimary) return;
         const thumbnail = target.closest('.turn-content');
         const scrollEl = target.closest('[data-scroll]');
+        const horizontal = target.closest('[data-scroll-x]');
         if (e.button === 0 && (target.closest('button,input,a,textarea,summary,select,label,[role="slider"],[role="tab"],[role="button"]') ||
             (scrollEl && !scrollEl.classList.contains('turn-content-scroll')) ||
+            (horizontal && scrollsHorizontally(horizontal)) ||
             (target.closest('[data-node-id]') && !thumbnail))) return;
         if (!thumbnail) {
           if (turns?.onClearSelection) turns.onClearSelection();

@@ -164,7 +164,7 @@ function parseDependencyChain(passage) {
 /**
  * Parse a conclusion-first structured answer into grounded board elements.
  * Returns null if the text does not clearly follow the structured format
- * (so callers cleanly fall back to the drawing model).
+ * (so callers cleanly retain the original Markdown).
  */
 function parseStructuredAnswer(text, passages) {
   if (!text || !Array.isArray(passages) || !passages.length) return null;

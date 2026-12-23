@@ -1,10 +1,13 @@
 import { Fragment } from 'react';
 import type { QuestionMap } from './board-question';
+import { iconFor } from './board-icons';
+import { BoardDoodle } from './BoardDoodle';
 import { SymbolMark } from './BoardSymbol';
 import './styles/board-question.css';
 
 export const questionHeading: Record<QuestionMap['kind'], string> = {
-  routes: '两路输入',
+  focus: '你关心的几个问题',
+  routes: '缺了哪路输入？',
   compare: '放在一起比一比',
   schedule: '怎样安排顺序？',
   chain: '题中的流向',
@@ -13,32 +16,26 @@ export const questionHeading: Record<QuestionMap['kind'], string> = {
   verify: '问题还在吗？',
 };
 
-function InputDrawing({ label }: { label: string }) {
-  const photo = /图|照片|图片|photo|image/i.test(label);
-  return <div className="question-input">
-    <svg viewBox="0 0 72 64" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
-      {photo ? <g transform="rotate(7 35 33)">
-        <path fill="var(--wb-peach)" stroke="none" d="M11 16L65 11 63 55 14 59Z" />
-        <path fill="var(--wb-paper)" d="M8 10Q35 9 62 10L63 53 9 55Z" />
-        <path fill="var(--board-wash)" d="M14 16L56 15 57 45 15 46Z" />
-        <path fill="var(--wb-peach)" d="M15 40L27 29 35 37 43 24 57 39 57 45 15 46Z" />
-        <circle cx="23" cy="23" r="3.4" fill="var(--wb-apricot)" stroke="var(--wb-orange)" />
-        <path stroke="var(--wb-orange)" d="M28 7l16 -2M32 10l9 -1" />
-      </g> : <g transform="rotate(-6 34 33)">
-        <path fill="var(--board-wash)" stroke="none" d="M19 11L58 9 60 59 20 57Z" />
-        <path fill="var(--wb-paper)" d="M15 6Q32 4 44 6L56 17 55 55 16 54Z" />
-        <path fill="var(--board-wash)" d="M44 6V18L55 17" />
-        <path d="M22 24L46 23M23 32L49 32M22 40H39" stroke="var(--wb-blue)" strokeWidth="2.5" />
-        <path d="M6 26l4 2M5 34l4 -1" stroke="var(--wb-blue)" />
-      </g>}
-    </svg>
-    <span>{label}</span>
-  </div>;
+// Keep the same visual vocabulary from the question to the explanation.
+// A request to verify an outcome must not get a success mark.
+function subjectIcon(label: string, fallback: string) {
+  if (/^[a-z][\w.:-]*_[\w.:-]+$/i.test(label) && fallback === 'terminal') return 'terminal';
+  if (/\b(?:api|server)\b|(?:^|_)service(?:$|_)/i.test(label)) return 'server';
+  if (/剪辑|剪切|裁剪/.test(label)) return 'cut';
+  if (/调色|配色/.test(label)) return 'palette';
+  if (/导出|发布|交付/.test(label)) return 'export';
+  if (/\b(?:png|jpg|webp|photo)\b|^图$/i.test(label)) return 'picture';
+  if (/\b(?:pdf|docx?|csv|md)\b/i.test(label)) return 'document';
+  const icon = iconFor(label);
+  return icon === 'light' ? fallback : icon === 'verify' ? 'search' : icon;
 }
 
 function Route({ input, unknown }: { input: string; unknown?: string }) {
   return <div className="question-route" data-uncertain={unknown ? true : undefined}>
-    <InputDrawing label={input} />
+    <div className="question-input">
+      <SymbolMark icon={subjectIcon(input, 'document')} precision={false} />
+      <span>{input}</span>
+    </div>
     <div className="question-wire">
       <span>{unknown ? unknown + '？' : '能收到'}</span>
       <svg viewBox="0 0 220 44" preserveAspectRatio="none" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -51,64 +48,95 @@ function Route({ input, unknown }: { input: string; unknown?: string }) {
   </div>;
 }
 
-function IconLabel({ label }: { label: string }) {
-  const icon = /剪辑|剪切|裁剪/.test(label) ? 'cut' : /调色|配色/.test(label) ? 'palette'
-    : /导出|发布|交付/.test(label) ? 'export' : /文件|文档/.test(label) ? 'document'
-    : /接口|服务/.test(label) ? 'server' : /客户端|页面/.test(label) ? 'screen' : 'box';
-  return <div className="question-stop"><SymbolMark icon={icon} precision={false} />{label}</div>;
+function IconLabel({ label, fallback = 'box' }: { label: string; fallback?: string }) {
+  return <div className="question-stop">
+    <SymbolMark icon={subjectIcon(label, fallback)} precision={false} />
+    <span>{label}</span>
+  </div>;
 }
 
-function Arrow() {
+function Arrow({ loop = false }: { loop?: boolean }) {
   return <svg className="question-arrow" viewBox="0 0 68 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M3 14Q29 5 64 14M53 5L65 14 51 20" />
+    <path vectorEffect="non-scaling-stroke" d={loop ? 'M2 16C24 18 45 13 35 5S19 22 64 11M54 6L65 11 57 20' : 'M3 14Q29 5 64 14M53 5L65 14 51 20'} />
   </svg>;
 }
 
+function Balance({ left, right, axis }: Extract<QuestionMap, { kind: 'compare' }>) {
+  return <>
+    <IconLabel label={left} fallback="document" />
+    <strong>{axis}？</strong>
+    <IconLabel label={right} fallback="document" />
+    <svg className="question-balance" viewBox="0 0 480 58" preserveAspectRatio="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" fill="none" aria-hidden="true">
+      <path fill="var(--wb-marker)" d="M5 3L157 4Q149 15 137 15L24 14Q10 14 5 3Z" />
+      <path fill="var(--wb-peach)" d="M323 4L475 3Q468 15 452 14L340 15Q328 14 323 4Z" />
+      <path d="M80 15V23M400 15V23M50 23Q236 26 430 23" />
+      <path fill="var(--wb-peach)" d="M240 22L216 50L265 49Z" />
+      <path stroke="var(--wb-orange)" d="M225 45l5 -6M233 45l8 -10M242 45l5 -6" />
+      <path stroke="var(--wb-blue)" d="M193 51Q236 50 290 52M204 55L267 55" />
+    </svg>
+  </>;
+}
+
+function focusIcons(points: string[]) {
+  const used = new Set<string>();
+  return points.map(point => {
+    const first = subjectIcon(point, 'light');
+    const icon = [first, 'pencil', 'search', 'light', 'book', 'chat'].find(key => !used.has(key)) ?? first;
+    used.add(icon);
+    return icon;
+  });
+}
+
 export function BoardQuestionMap({ map }: { map: QuestionMap }) {
-  return <div className="board-question-map" data-kind={map.kind}>
-    {map.kind === 'routes' ? <>
+  const icons = map.kind === 'focus' ? focusIcons(map.points) : [];
+  const tall = 'stages' in map && (map.stages.length > 4 || map.stages.some(stage => stage.length > 14));
+  return <div className="board-question-map" data-kind={map.kind} data-tall={tall || undefined}>
+    {map.kind === 'focus' ? <>
+      <BoardDoodle subject="inspect" />
+      <ul>{map.points.map((point, i) => {
+        const offset = (i - (map.points.length - 1) / 2) * 80;
+        return <li key={point}>
+          <svg className="question-sprig" viewBox="0 0 90 80" preserveAspectRatio="none" aria-hidden="true">
+            <path d={'M2 ' + (40 - offset) + ' C29 ' + (40 - offset) + ' 31 34 84 40'} />
+            <circle cx="84" cy="40" r="3" />
+          </svg>
+          <SymbolMark icon={icons[i]} precision={false} />
+          <span>{point}</span>
+        </li>;
+      })}</ul>
+    </> : map.kind === 'routes' ? <>
       <Route input={map.received} />
       <Route input={map.missing} unknown={map.unknown} />
       <div className="question-receiver">
-        <svg viewBox="0 0 148 86" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path fill="var(--board-wash)" stroke="none" d="M19 15Q75 10 136 15L135 81 20 79Z" />
-          <path fill="var(--wb-paper)" d="M14 10Q76 7 129 10Q132 33 130 74Q72 76 14 73Q11 39 14 10Z" />
-          <path d="M13 25Q69 23 130 25M21 17h1M29 17h1M37 17h1" />
-          <path d="M58 39L44 49 57 58M87 38L101 49 87 59M78 34L67 63" stroke="var(--wb-blue)" strokeWidth="3.5" />
-          <path stroke="var(--wb-orange)" d="M135 16l7 -6M137 23l8 -1" />
-        </svg>
+        <SymbolMark icon={subjectIcon(map.receiver, 'terminal')} precision={false} />
         <code>{map.receiver}</code>
       </div>
-    </> : map.kind === 'compare' ? <>
-      <span>{map.left}</span>
-      <strong>{map.axis}？</strong>
-      <span>{map.right}</span>
-      <svg viewBox="0 0 460 42" preserveAspectRatio="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" fill="none" aria-hidden="true">
-        <path fill="var(--wb-peach)" d="M230 10L210 36L252 37Z" />
-        <path d="M9 8Q230 11 451 8M6 4Q62 0 147 4M308 4Q391 1 454 4" />
-        <path stroke="var(--wb-orange)" d="M222 32l4 -5M229 33l6 -8" />
-      </svg>
-    </> : map.kind === 'verify' ? <>
-      <div className="question-stop">
-        <SymbolMark icon="document" precision={false} />
-        <strong>{map.subject}</strong>
-      </div>
-      <div className="question-check"><span>{map.context}</span><Arrow /></div>
-      <div className="question-stop">
-        <SymbolMark icon="search" precision={false} />
-        <strong>{map.test}？</strong>
-      </div>
-    </> : map.kind === 'cause' ? <>
-      <div className="question-mystery">？</div><Arrow /><strong>{map.symptom}</strong>
-    </> : map.kind === 'change' ? <>
-      <IconLabel label={map.from} /><Arrow /><IconLabel label={map.to} />
-    </> : <>
-      {map.stages.map((stage, i) => <Fragment key={i}>
-        {i > 0 && <Arrow />}<IconLabel label={stage} />
-      </Fragment>)}
-      {map.kind === 'schedule' && <div className="question-deadline">
-        <SymbolMark icon="clock" precision={false} /><strong>{map.goal}？</strong>
-      </div>}
-    </>}
+    </> : map.kind === 'compare' ? <Balance {...map} />
+      : map.kind === 'verify' ? <>
+        <IconLabel label={map.subject} fallback="document" />
+        <div className="question-check">{map.context && <span>{map.context}</span>}<Arrow /></div>
+        <div className="question-stop">
+          <SymbolMark icon="search" precision={false} />
+          <strong>{map.test}？</strong>
+        </div>
+      </> : map.kind === 'cause' ? <>
+        <div className="question-mystery">
+          <svg viewBox="0 0 90 78" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" fill="none" aria-hidden="true">
+            <path fill="var(--wb-peach)" strokeDasharray="5 6" d="M51 9C14 2 1 26 8 47S48 81 68 58S75 12 51 9Z" />
+            <path d="M70 8L74 2M78 14L86 10M80 22L88 23" />
+          </svg>
+          <span>？</span>
+        </div>
+        <Arrow /><IconLabel label={map.symptom} fallback="search" />
+      </> : map.kind === 'change' ? <>
+        <IconLabel label={map.from} /><Arrow loop /><IconLabel label={map.to} />
+      </> : <>
+        {map.stages.map((stage, i) => <Fragment key={i}>
+          {i > 0 && <Arrow />}<IconLabel label={stage} />
+        </Fragment>)}
+        {map.kind === 'schedule' && <div className="question-deadline">
+          <SymbolMark icon="clock" precision={false} /><strong>{map.goal}？</strong>
+        </div>}
+      </>}
   </div>;
 }

@@ -7,7 +7,11 @@ import { isAbsoluteFileToken, pathToken } from '../../shared/files/file-path-lin
 
 const markdown = unified().use(remarkParse).use(remarkGfm).freeze();
 
-function visibleText(node: Nodes): string {
+export function markdownBlocks(source: string) {
+  return markdown.parse(source).children;
+}
+
+export function visibleText(node: Nodes): string {
   if ('children' in node) return node.children.map(visibleText).join('');
   if ('alt' in node) return node.alt || '';
   return 'value' in node ? node.value : '';

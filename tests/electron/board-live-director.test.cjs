@@ -98,26 +98,17 @@ test('the artist can select an original table without adding verification status
   assert.deepEqual(result.sourceStats, { sent: 2, cited: 2 });
 });
 
-test('a silent native turn shows its local question, commits prose independently and only then draws', { timeout: 15000 }, async t => {
+test('silent native turn with a configured artist uses only the original conversation request', { timeout: 15000 }, async t => {
   const { team, cwd, models, providerId, modelId } = await nativeBoard(t);
   team.saveTeamSettings({ boardModelRef: providerId + '/' + modelId, boardAutoDraw: true });
   const primary = Promise.withResolvers();
-  const finalize = Promise.withResolvers();
   const primaryPrompts = [];
   const inputs = [];
   const original = models.streamSimple.bind(models);
   t.mock.method(models, 'streamSimple', (model, input, options) => {
     if (input.systemPrompt?.includes('JSONL')) {
       inputs.push(input);
-      return {
-        async *[Symbol.asyncIterator]() {
-          yield { type: 'thinking_delta', delta: 'PRIVATE_ARTIST' };
-          yield { type: 'text_delta', delta: '{"op":"layout","style":"steps","title":"定稿"}\n' };
-          await finalize.promise;
-          yield { type: 'text_delta', delta: '{"op":"point","id":"p1","heading":"依据","source":1,"text":"核对任务"}\n' };
-          yield { type: 'text_delta', delta: '{"op":"conclude","source":1,"text":"完成"}' };
-        },
-      };
+      throw new Error('unexpected artist request');
     }
     primaryPrompts.push(input.systemPrompt);
     return original(model, input, { ...options, apiKey: 'test-key', fetch: async () => {
@@ -143,33 +134,18 @@ test('a silent native turn shows its local question, commits prose independently
 
     primary.resolve();
     await team.waitForTeamExecutionsForTest();
-    await t.waitFor(() => assert.ok(inputs.length));
     assert.equal(current().payload.readingVersion, 2);
-    assert.equal(current().payload.boardArtist, providerId + '/' + modelId);
+    assert.equal(current().payload.boardArtist, undefined);
     assert.equal(current().content, 'FINAL_TEXT');
     assert.equal(current().resolved, true);
     assert.equal(current().payload.liveSketch, null);
-    assert.ok(primaryPrompts.length);
-    assert.doesNotMatch(primaryPrompts.join(' '), /root\s*=\s*Card\(|```openui/i);
-    assert.equal(inputs.length, 1);
-    assert.match(inputs[0].systemPrompt, /手绘/);
-    const request = JSON.parse(inputs[0].messages[0].content);
-    assert.equal(request.final, true);
-    assert.deepEqual(request.answer, [{ id: 1, text: 'FINAL_TEXT' }]);
-    assert.deepEqual(request.sketch.nodes, []);
-    assert.equal(request.tools, undefined);
+    assert.equal(primaryPrompts.length, 1);
+    assert.doesNotMatch(primaryPrompts.join(' '), /root\s*=\s*Card\(|```openui|separate artist|weave-board/i);
+    assert.equal(inputs.length, 0);
+    assert.equal(current().payload.boardSketch, undefined);
   } finally {
     primary.resolve();
-    finalize.resolve();
   }
-  await t.waitFor(() => assert.ok(current().payload.boardSketch?.finalized));
-  assert.equal(current().payload.boardSketch.title, '定稿');
-  assert.equal(current().payload.boardSketch.finalized, true);
-  assert.equal(current().payload.boardSketch.conclusion.quote, 'FINAL_TEXT');
-  assert.equal(current().payload.boardSketch.points[0].text, '核对任务');
-  assert.equal(current().content, 'FINAL_TEXT');
-  assert.equal(inputs.length, 1);
-  assert.doesNotMatch(JSON.stringify(current().payload.boardSketch), /PRIVATE|过期/);
 });
 
 test('stopped, aborted and empty answers do not start a drawing', async () => {
@@ -266,57 +242,25 @@ test('a truncated final preserves its points while recovering just the sourced c
   assert.equal(result.points[0].text, '第一步');
 });
 
-test('an artist out of tokens before visible text gets a compact, bounded retry through the Pi adapter', async t => {
-  const { db, cleanup } = fixture();
-  const { getStudioModelsRuntime, closeStudioModelsRuntime } = require('../../electron/main/domains/models/studio-models.cjs');
-  t.after(async () => { closeStudioModelsRuntime(); await cleanup(); });
-  const providerId = 'opencode-go', modelId = 'muse-ember-1.1', api = 'openai-completions';
-  db.upsertProvider({ id: providerId, name: 'Test', baseUrl: 'https://provider.invalid/v1', api, enabled: true });
-  db.upsertModel({ providerId, modelId, name: modelId, api, reasoning: true, enabled: true, source: 'custom',
-    metadataSource: 'provider', thinkingLevels: ['minimal', 'low', 'medium', 'high'], contextWindow: 1048576, maxTokens: 270000 });
-  const { models } = await getStudioModelsRuntime();
-  const team = require('../../electron/main/domains/team/index.cjs');
-  team.saveTeamSettings({ boardModelRef: providerId + '/' + modelId, boardAutoDraw: true });
-  const bodies = [], requests = [];
-  const original = models.streamSimple.bind(models);
-  t.mock.method(models, 'streamSimple', (model, input, options) => {
-    requests.push(options);
-    return original(model, input, { ...options, apiKey: 'test-only', fetch: async (_, init) => {
-      const body = JSON.parse(init.body);
-      bodies.push(body);
-      const truncated = bodies.length === 1;
-      const delta = truncated ? { reasoning_content: 'PRIVATE' } : { content: [
-        '{"op":"conclude","text":"不可见的中间段","source":3}',
-        '{"op":"conclude","text":"最终通过","source":6}',
-        '{"op":"point","id":"p1","heading":"验证","text":"已修复","source":5}',
-      ].join('\n') };
-      const chunk = { choices: [{ index: 0, delta, finish_reason: truncated ? 'length' : 'stop' }] };
-      return new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n', {
-        headers: { 'Content-Type': 'text/event-stream' },
-      });
-    } });
-  });
-  const board = startLiveBoard({ question: '早期审核未通过，修复了吗？', signal: new AbortController().signal, publish() {} });
-  let activity = 0;
-  const result = await board.finalize('第一段\n\n第二段\n\n第三段\n\n第四段\n\n问题已修复\n\n验证通过', new AbortController().signal, () => {}, () => activity++);
-  assert.ok(activity >= 4, 'both visible and reasoning deltas keep the job alive');
-  assert.equal(bodies.length, 2);
-  assert.ok(requests.every(options => !Object.hasOwn(options, 'maxTokens')));
-  assert.deepEqual(bodies.map(b => b.max_tokens ?? b.max_completion_tokens), [270000, 270000]);
-  assert.deepEqual(bodies.map(b => b.reasoning_effort), ['minimal', 'minimal']);
-  const originalRequest = JSON.parse(bodies[0].messages.at(-1).content);
-  assert.equal(originalRequest.final, true);
-  assert.deepEqual(originalRequest.answer.map(p => p.id), [1, 2, 3, 4, 5, 6]);
-  const retry = JSON.parse(bodies[1].messages.at(-1).content);
-  assert.deepEqual(retry.answer.map(p => p.id), [1, 2, 5, 6]);
-  assert.equal(retry.conclusionOnly, false);
-  assert.doesNotMatch(JSON.stringify(retry), /PRIVATE|早期审核|第三段|sketch/);
-  assert.equal(result.finalized, undefined);
-  assert.equal(result.stage, 'partial');
-  assert.deepEqual(result.coverage, { covered: 4, total: 6 });
-  assert.doesNotMatch(JSON.stringify(result), /PRIVATE|不可见的中间段/);
-  assert.equal(result.conclusion.quote, '验证通过');
-  assert.equal(result.points[0].quote, '问题已修复');
+test('local finalization never requests retries or infers completion from partial reports', async t => {
+  const { team, models, providerId, modelId } = await nativeBoard(t);
+  const calls = t.mock.method(models, 'streamSimple', () => { throw new Error('unexpected drawing request'); });
+  const text = '结论：仍有待验证项。\n\n[通过] 编译：成功\n\n[未验] 界面：缺少样本';
+  for (const ref of ['', 'local', 'title', providerId + '/' + modelId]) {
+    team.saveTeamSettings({ boardModelRef: ref, boardAutoDraw: true });
+    const finish = value => {
+      const signal = new AbortController().signal;
+      const board = startLiveBoard({ question: '验收结果如何？', signal, publish() {} });
+      return board.finalize(value, signal, () => assert.fail('no asynchronous draft'));
+    };
+    const result = await finish(text);
+    assert.equal(result?.finalized, true, ref);
+    assert.equal(result.points[1].status, 'pending');
+    assert.equal(result.points[1].source, 3);
+    assert.equal(await finish(text + '\n\n还有其他条件。'), undefined);
+    assert.equal(await finish('x'.repeat(140000)), undefined);
+  }
+  assert.equal(calls.mock.callCount(), 0);
 });
 
 test('a final can run beyond 45 seconds with activity, but a stalled provider still releases its job', async t => {
@@ -491,7 +435,7 @@ test('resume retains steering and discards old drafts, conclusions and reference
   assert.equal(sketch.nodes[0].text, '初稿');
 });
 
-test('after a failed turn, only successful final prose reaches the artist, separate from commentary, thinking and tools', { timeout: 15000 }, async t => {
+test('after a failed turn, only successful final prose becomes a local report, excluding commentary, thinking and tools', { timeout: 15000 }, async t => {
   const { team, cwd, models, providerId, modelId } = await nativeBoard(t);
   team.saveTeamSettings({ boardModelRef: providerId + '/' + modelId, boardAutoDraw: true });
   const calls = [];
@@ -520,8 +464,8 @@ test('after a failed turn, only successful final prose reaches the artist, separ
     onTranscriptUpdate(transcript);
     await primary.promise;
     return { status: 'completed', transcript: [...transcript, { role: 'assistant', content: '准备整理结果。' }, { role: 'assistant', content: [
-      { type: 'text', text: '验收结果如下。' },
-      { type: 'text', text: '全部核对成功。' },
+      { type: 'text', text: '结论：验收结果如下。' },
+      { type: 'text', text: '[通过] 核对：成功\n\n[未验] 发布：缺少样本' },
     ] }] };
   });
   t.after(() => team.setThreadExecutorForTest(null));
@@ -547,13 +491,12 @@ test('after a failed turn, only successful final prose reaches the artist, separ
   await team.waitForTeamExecutionsForTest();
   await t.waitFor(() => assert.ok(turns()[1]?.payload.boardSketch?.finalized));
   const [original, resumed] = turns();
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].final, true);
-  assert.deepEqual(calls[0].answer, [{ id: 1, text: '验收结果如下。' }, { id: 2, text: '全部核对成功。' }]);
-  assert.doesNotMatch(JSON.stringify(calls), /旧尝试|PRIVATE|先核对|待确认|准备整理结果/);
+  assert.equal(calls.length, 0);
+  assert.doesNotMatch(JSON.stringify(resumed.payload.boardSketch), /旧尝试|PRIVATE|先核对|待确认|准备整理结果/);
   assert.equal(original.content, before.content);
   assert.equal(resumed.payload.userEventId, before.payload.userEventId);
-  assert.equal(resumed.payload.boardSketch.conclusion.quote, '全部核对成功。');
+  assert.equal(resumed.payload.boardSketch.conclusion.quote, '结论：验收结果如下。');
+  assert.equal(resumed.payload.boardSketch.points.at(-1).status, 'pending');
 });
 
 test('reports separate the request from cited changes and outstanding checks', async () => {

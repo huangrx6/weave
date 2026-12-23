@@ -242,11 +242,11 @@ export function TeamOrchestrationSettings({
               <Sparkles className="agents-row-icon" />
             </span>
             <div className="agents-row-copy">
-              <div className="agents-row-head"><h3 title="每轮回答后生成图解会消耗额外额度。">画板图解模型</h3></div>
+              <div className="agents-row-head"><h3 title="实时图解不增加模型调用。只有手动重绘会额外请求所选模型。">手动重绘模型</h3></div>
             </div>
             <div className="agents-row-controls">
               <Select
-                label="画板图解模型"
+                label="手动重绘模型"
                 value={boardModelCurrent || ''}
                 options={boardModelOptions || []}
                 disabled={!boardModelOptions}

@@ -1017,8 +1017,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
     content: '',
     payload: {
       ...turn.payload,
-      // From v2 on, solver text is never a UI program, even when the
-      // artist is disabled, unavailable or the run is interrupted.
+      // From v2 on, solver text is never a UI program.
       readingVersion: 2,
       respondsToUser: turn.includeInput,
       streaming: true,
@@ -1099,7 +1098,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
           startedAt,
           engineId: bot.engineId,
           model: bot.engineModel,
-          ...(entry.board ? { boardDirected: true, boardArtist: entry.board.model, liveSketch: entry.board.frame } : {}),
+          ...(entry.board ? { liveSketch: entry.board.frame } : {}),
           thinking: live.thinking,
           toolCalls: live.toolCalls,
           steps: live.steps,
@@ -1251,7 +1250,7 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
         content: finalText,
         payload: {
           streaming: false,
-          ...(entry.board ? { boardDirected: true, boardArtist: entry.board.model, liveSketch: null } : {}),
+          ...(entry.board ? { liveSketch: null } : {}),
           error: false,
           stopped,
           hasAnswer: Boolean(reply),

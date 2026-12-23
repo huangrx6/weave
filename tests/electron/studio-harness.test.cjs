@@ -447,22 +447,25 @@ test('openui section activates only for board turns or studio-openui profile and
   const openui = extension.sections.find((section) => section.key === 'openui');
   assert.ok(openui);
 
-  // Regular non-board turn with default studio-coding profile does not emit OpenUI prompt.
+  // Regular non-board turn with default studio-coding profile does not emit board prompt.
   assert.equal(await openui.render({ agent: { cwd: '', tools: [] } }, {}), undefined);
-  // Team board turn (boardOpenUI: true) emits OpenUI prompt even under studio-coding.
+  // Team board turn (boardOpenUI: true) emits board prompt even under studio-coding.
   assert.match(
     await openui.render({ agent: { cwd: '', tools: [] }, rolePrompt: { boardOpenUI: true } }, {}),
-    /```openui/,
+    /```weave-board/,
   );
-  // Explicitly selecting studio-openui emits OpenUI prompt.
+  // Explicitly selecting studio-openui emits board prompt.
   selectHarnessProfile({ id: 'studio-openui' });
-  assert.match(await openui.render({ agent: { cwd: '', tools: [] } }, {}), /```openui/);
+  assert.match(await openui.render({ agent: { cwd: '', tools: [] } }, {}), /```weave-board/);
 
   assert.equal(await openui.render({ agent: { cwd: '', tools: [] }, rolePrompt: { boardOpenUI: false } }, {}), undefined);
 
   const preamble = extension.sections.find(s => s.key === 'preamble');
   const solver = await preamble.render({ agent: { cwd: '', tools: [] }, rolePrompt: { boardOpenUI: false } }, {});
-  assert.match(solver, /separate artist/);
+  assert.doesNotMatch(solver, /separate artist|weave-board/);
+  assert.match(solver, /short progress note/);
+  assert.equal(solver, await preamble.render({ agent: { cwd: '', tools: [] } }, {}),
+    'the live board adds no instructions to the solver');
   assert.doesNotMatch(solver, /CardHeader|ArchitectureFlow|```openui/);
 
   // Disabling openui section suppresses it even on board turns.
@@ -486,7 +489,7 @@ test('openui section activates only for board turns or studio-openui profile and
   assert.match(byId.preamble.defaultContent, /You are Weave/);
   assert.match(byId.rules.defaultContent, /Engineering rules/);
   assert.match(byId.tools.defaultContent, /Tool guidance/);
-  assert.match(byId.openui.defaultContent, /```openui/);
+  assert.match(byId.openui.defaultContent, /```weave-board/);
 
   // Subagent channel wrapper must forward ChildContext.rolePrompt to the `openui` section.
   const { createSubagentExtension } = require('../../electron/main/domains/subagents/extension.cjs');
@@ -508,5 +511,5 @@ test('openui section activates only for board turns or studio-openui profile and
     agent: { cwd: '', tools: [] },
     read: { snapshot: async () => ({ rolePrompt: { boardOpenUI: true } }) },
   }, {});
-  assert.match(renderedViaChannel, /```openui/);
+  assert.match(renderedViaChannel, /```weave-board/);
 });

@@ -43,6 +43,18 @@
 
 旧客户端若无法刷新插件目录，可添加官方源 `https://huangrx6.github.io/weave-plugins/registry.json`。旧仓库链接可通过 GitHub 跳转，Pages 资源请使用新地址。
 
+## 实时图解
+
+画板先从提问里找出目标和约束，再跟随助手公开的正文逐步成图。点击图解旁的「查看原段」可核对原文，或从该段开始听讲解。自动图解在本地完成，无需额外的绘图模型。手动重绘使用单独配置的模型。
+
+| 独立项目 | 职责 |
+| --- | --- |
+| [Weave Board](https://github.com/huangrx6/weave-board) | 文档协议、React 控件和 SVG 图表 |
+| [Weave Ink](https://github.com/huangrx6/weave-ink) | 路径、笔压、标记和纹理 |
+| [Weave Cast](https://github.com/huangrx6/weave-cast) | 公开文本分段、字幕和动作时间轴 |
+
+桌面端从 [vendor/board](./vendor/board) 安装锁定版本，单独检出本仓库即可构建。三个项目各自维护源码、测试与打包说明。
+
 ## 数据、权限与兼容性
 
 远程模型会收到执行所需的上下文。使用外部 CLI、模型辅助排版或远程主机前，请确认项目的数据约束。扩展中的 Node.js 代码以受信任代码在主进程执行。独立界面由 `pi-ext://` 和受控 iframe 承载，文件完整性校验不能限制主进程代码的访问范围。

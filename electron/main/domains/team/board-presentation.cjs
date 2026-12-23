@@ -1,8 +1,7 @@
 'use strict';
 
 // Legacy custom board-kit snapshot compiler removed.
-// Official OpenUI (@openuidev/react-ui) programs are extracted directly from
-// the model answer or manual redraw log via board-openui.cjs.
+// Saved v1 programs are read separately from local and manually requested v2 diagrams.
 function snapshotScene() {
   return null;
 }

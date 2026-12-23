@@ -73,48 +73,12 @@
   25% { translate: 0 -3px; opacity: 1; }
 }
 
-/* The fold and the tape are a single, inert layer. They never clip text,
-   block a disclosure or change the measured coordinates of a stroke. */
-.notebook-paper {
-  --fold: 21px;
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  color: var(--notebook-edge);
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 2px;
-    background-color: var(--paper-fill, var(--wb-paper));
-    clip-path: polygon(0 0, calc(100% - var(--fold)) 0, 100% var(--fold), 100% 100%, 0 100%);
-  }
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 3px 3px auto auto;
-    width: 19px;
-    height: 19px;
-    background: var(--notebook-fold);
-    clip-path: polygon(0 0, 100% 100%, 0 100%);
-  }
-}
-.notebook-tape {
-  position: absolute;
-  width: min(72px, 28%);
-  height: 18px;
-  top: -6px;
-  left: 46%;
-  background: var(--notebook-tape);
-  translate: -50%;
-  rotate: -5deg;
-  clip-path: polygon(0 0, 100% 1%, 96% 26%, 100% 44%, 96% 67%, 99% 100%, 0 96%, 4% 73%, 0 54%, 3% 32%);
-  z-index: 2;
-}
 :root:not([data-canvas-style=minimal]) .board-reading {
   & .board-sketch .sketch-details .sketch-experiment {
     margin-top: 10px;
-    padding: 20px 17px 15px;
+    padding: 16px 0;
+    background: none;
+    border-block: 1px solid var(--board-table-rule);
     & > svg { height: auto; }
     & > div > strong { font: var(--font-item); }
     & .sketch-choices { gap: 2px 3px; margin: 9px 0; }
@@ -125,37 +89,23 @@
   }
   & .board-sketch[data-story] .sketch-details .sketch-experiment > svg { max-height: 138px; }
   & .board-sketch .sketch-details .sketch-aside, & .ink-supplement, & .sketch-brief {
-    --paper-fill: var(--sketch-sticky-bg);
-    padding: 18px 26px 15px 17px;
+    padding: 5px 0 5px 16px;
     margin-top: 10px;
-    border: 0;
+    background: none;
+    border: none;
+    border-inline-start: 2px solid var(--shuttle-thread);
+    border-radius: 0;
   }
   & .sketch-brief > strong { background: none; }
   & .sketch-aside > .sketch-note:first-of-type { margin-top: 0; }
   & .sketch-aside > .sketch-note > div { min-width: 0; }
   & .sketch-checks { padding-block: 8px; }
   & .sketch-checks > div { padding-bottom: 12px; }
-  & :is(.answer-panels:not([data-layout=steps]) .answer-panel, .answer-notice) {
-    padding: 16px 26px 16px 16px;
-    margin-top: 7px;
-    &[data-tone=warning], &[data-tone=note] { --paper-fill: var(--sketch-sticky-bg); }
-    &[data-tone=info] { --paper-fill: var(--board-wash); }
-    &[data-tone=success], &[data-tone=check] { --paper-fill: var(--notebook-mint); }
-    &[data-tone=error] { --paper-fill: var(--error-soft); }
-  }
-  & :is(.sketch-brief, .sketch-aside, .sketch-experiment, .ink-supplement, .answer-panel, .answer-notice):has(> .notebook-paper) {
+  & .answer-panels:not([data-layout=steps]) .answer-panel {
     background: none;
-    position: relative;
-    isolation: isolate;
-    overflow: visible;
-  }
-}
-
-/* Native inputs and buttons stay in the tab order. */
-:root:not([data-canvas-style=minimal]) {
-  & .board-reading :is(.answer-follow, .answer-chart-tools, .answer-code header, .answer-map-paths) button {
-    position: relative;
-    max-width: 100%;
+    padding: 12px 0;
+    border-radius: 0;
+    border-top: 1px solid var(--board-table-rule);
   }
   & .board-reading .answer-follow button {
     background: none;
@@ -222,8 +172,7 @@
     }
     & footer button.spatial-primary-btn { white-space: nowrap; }
   }
-  & :is(.board-reading, .ink-decision) button > .ink-outline[data-shape=button],
-  & .board-reading .notebook-paper > .ink-outline[data-shape=paper] {
+  & :is(.board-reading, .ink-decision) button > .ink-outline[data-shape=button] {
     inset: 0;
     width: 100%;
     height: 100%;
@@ -232,49 +181,35 @@
     overflow: visible;
     & path { fill: none; }
   }
-  & .board-reading .notebook-paper > .ink-outline[data-shape=paper] { z-index: 1; }
 }
 
-/* Keep OpenUI in charge of editing, keyboard focus and submission. */
-:root:not([data-canvas-style=minimal]) .board-reading .studio-openui {
-  & :is(.openui-tabs-list, .openui-accordion-clear, .openui-foldable-section-root,
-    .openui-list-block:has(.openui-list-item-indicator-number), [role=form]) {
-    background: none;
-    border: 0;
-    border-radius: 0;
-  }
-  & [role=form] { padding: 4px 2px; }
-  & .openui-tabs-list { border-bottom: 1px dashed var(--board-rule); }
-  & .openui-tabs .openui-tabs-trigger[data-state=active] {
-    background: none;
-    color: var(--wb-navy);
-    & .openui-tabs-trigger-text { background: linear-gradient(transparent 54%, var(--wb-marker) 54%); }
-  }
-  & .openui-list-item-indicator:has(.openui-list-item-indicator-number) {
+:root:not([data-canvas-style=minimal]) .board-reading .weave-board {
+  & .wbd-tab-nav { border-bottom: 1px dashed var(--board-rule); }
+  & .wbd-tabs-list [aria-selected=true] { color: var(--wb-navy); background: var(--board-wash); }
+  & .wbd-list-item-indicator {
+    padding: 1px 6px;
     border: 1px solid var(--notebook-edge);
+    color: var(--wb-navy);
     background: var(--wb-marker);
     rotate: -5deg;
-    & .openui-list-item-indicator-number { color: var(--wb-navy); font: var(--font-label); }
+    font: var(--font-label);
   }
-  & :is(.openui-form-control .openui-label, .openui-list-item-title) {
+  & :is(.wbd-form legend, .wbd-list-item-title) {
     font: var(--weight-semibold) var(--text-subtitle)/var(--leading-normal) var(--wb-hand);
   }
-  & .openui-label { color: var(--wb-navy); }
-  & :is(.openui-option-card, .openui-chip-item), & .answer-map-paths button:not([aria-pressed=true]) {
+  & .wbd-option-card, & .answer-map-paths button:not([aria-pressed=true]) {
     background: var(--wb-paper);
     border: 1px solid var(--board-rule);
     border-radius: var(--radius-tag);
     box-shadow: none;
     &:hover { border-color: var(--notebook-edge); background: var(--board-wash); }
   }
-  & :is(.openui-chip-item[aria-selected=true], .openui-option-card[aria-checked=true]) {
+  & .wbd-option-card:is([aria-selected=true],[aria-checked=true]) {
     color: var(--wb-navy);
     border-color: var(--notebook-edge);
     background: var(--notebook-mint);
-    & .openui-option-card__title { color: inherit; }
-    &::after, & .openui-option-card__title::after { border-color: var(--wb-green); }
   }
-  & .openui-input, & .answer-table label input {
+  & .wbd-form input, & .answer-table label input {
     background: none;
     color: var(--wb-ink);
     border: 0;
@@ -283,7 +218,7 @@
     box-shadow: none;
     &:focus { border-color: var(--wb-blue); }
   }
-  & [role=form] .openui-button-base {
+  & .wbd-form > div > button {
     color: var(--wb-ink);
     background-color: var(--notebook-label);
     border: 1.5px solid var(--notebook-edge);
@@ -295,25 +230,12 @@
   & .answer-map-detail { border: 0; border-left: 2px solid var(--wb-gold); border-radius: 0; background: none; }
 }
 
-/* On dark paper the outlines, tape and folded corners compete with the
-   text. Use one quiet surface, keeping colour on controls and meaningful marks. */
 :root[data-theme=dark]:not([data-canvas-style=minimal]) .board-reading {
   --wb-navy: var(--text);
   --wb-ink: var(--text);
   --wb-paper: var(--board-surface-elevated);
   & .board-sketch > header strong, & .answer-lead h3,
   & .answer-path-tools > span { font: var(--font-heading); }
-  & .notebook-paper {
-    background: var(--surface-subtle);
-    border-radius: var(--radius-control);
-    &::before, &::after { content: none; }
-    & > :is(.ink-outline, .notebook-tape) { display: none; }
-  }
-  & :is(.answer-panel, .answer-notice, .sketch-aside, .sketch-experiment):has(> .notebook-paper) {
-    padding: 14px 16px;
-    margin-top: 0;
-    background-image: none;
-  }
   & .board-sketch .sketch-details .sketch-aside { margin-top: 0; }
   & .ink-badge path:first-of-type { opacity: 0; }
   & .ink-badge path:not(:first-of-type) { opacity: .34; }
@@ -324,8 +246,6 @@
     & > .ink-outline { display: none; }
     &:hover, &[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
   }
-  & .sketch-subject .sketch-glyph path:first-child { opacity: .5; }
-  & .sketch-subject .sketch-glyph path:last-child { opacity: 0; }
   & .sketch-conclusion .ink-mark > svg { opacity: .4; }
   & .sketch-link svg { color: var(--muted); }
   & .sketch-replacement { background: none; }

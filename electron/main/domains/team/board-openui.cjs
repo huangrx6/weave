@@ -1,8 +1,6 @@
 'use strict';
 
-const { OPENUI_PROMPT } = require('../../core/openui-prompt.cjs');
-
-// Official OpenUI Lang (@openuidev/react-ui) extraction, validation, and prompt.
+// Extract archived v1 declarations only. New drawings use weave-board/protocol.
 const MAX_BYTES = 128 * 1024;
 const ROOT_RE = /^\s*root\s*=\s*(Card|Stack)\s*\(/m;
 const FENCED_OPENUI_RE = /(?:^|\n)[ \t]*(`{3,}|~{3,})[ \t]*(?:openui-lang|openui)\b[^\n]*\n([\s\S]*?)(?:\n[ \t]*\1[ \t]*(?=\n|$)|$)/i;
@@ -76,7 +74,6 @@ function parseOpenUI(raw, options = {}) {
 
 module.exports = {
   MAX_BYTES,
-  OPENUI_PROMPT,
   extractOpenUIBlock,
   parseOpenUI,
   parseOpenUIWithReason,

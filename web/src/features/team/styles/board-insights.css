@@ -57,7 +57,7 @@
 .answer-insight article > div { min-height: 24px; }
 .answer-insight article strong { font: var(--weight-semibold) var(--text-body)/1.45 var(--font); color: var(--text); margin-right: auto; }
 .answer-insight article p { color: var(--text-2); font: var(--font-label); margin: 5px 0 0; line-height: 1.55; }
-.studio-openui[data-preview] .answer-insight article p { font-size: var(--text-label); }
+.weave-board[data-preview] .answer-insight article p { font-size: var(--text-label); }
 
 .answer-checks [data-state=passed] { --ink: var(--success); }
 .answer-checks [data-state=failed] { --ink: var(--error); }

@@ -18,10 +18,12 @@ import { useBoardPassageLinks } from './useBoardPassageLinks';
 import { BoardFlow } from './BoardFlow';
 import { BoardChecks } from './BoardChecks';
 import { BoardDoodle } from './BoardDoodle';
-import { NotebookStatus, Paper, SectionTitle } from './BoardNotebook';
+import { NotebookStatus } from './BoardNotebook';
 import { InkMark } from './BoardMarks';
 import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
 import { SymbolMark } from './BoardSymbol';
+import { useBoardCast } from './BoardCast';
+import type { Story } from './board-cast';
 import { BoardQuestionMap, questionHeading } from './BoardQuestionMap';
 import { RevisedBadge, Revision } from './BoardInk';
 import {
@@ -186,7 +188,7 @@ function FrameConditions({ source, scene }: { source: string; scene: LiveSketch 
   const conditions = scene.knownConditions?.length ? scene.knownConditions : undefined;
   return (
     <>
-      <strong><InkMark kind="highlight">{question || scene.title || '待解框架'}</InkMark></strong>
+      <strong>{question || scene.title || '待解框架'}</strong>
       {conditions ? (
         <ul className="sketch-frame-conditions" aria-label="已知条件">
           {conditions.map((item, i) => <li key={i}><Markdown>{item}</Markdown></li>)}
@@ -239,6 +241,7 @@ export function SketchStatus({ scene, live, directed, writing, completed, status
 
 export function BoardSketch({
   scene: target,
+  story,
   live,
   status,
   completed,
@@ -253,6 +256,7 @@ export function BoardSketch({
   onOpenProcess,
 }: {
   scene: LiveSketch;
+  story?: Story;
   live: boolean;
   report?: boolean;
   status?: ReactNode;
@@ -323,6 +327,21 @@ export function BoardSketch({
     });
   };
 
+  // Avoid an extra cluster above an illustrated report or subject diagram.
+  // Keep authored scenes and the complete narration for playback.
+  const presentPoints = (report || zones.showSubjects) && !fallback && !scene.cues?.length && zones.claims.length > 0;
+  const cast = useBoardCast(story, live, { onSource: locatePassage, passages: zones.passages, ask },
+    presentPoints ? [...zones.claims, ...zones.todos].map(item => item.id) : undefined);
+  const castHasGuide = !!(scene.opening && cast.content &&
+    (story?.sheet.question || story?.sheet.drawings[0]?.map?.kind === 'focus' || story?.sheet.drawings[0]?.title || story?.sheet.note));
+  const mapped = cast.content && story?.slides.some(s => s.graph);
+  const compared = cast.content && story?.slides.some(s => s.series) && scene.evidenceTable;
+  const dependencies = !fallback && zones.hasFlow && zones.flow && (
+    <section className="board-zone board-zone-dependencies" data-zone="dependencies" aria-label="依赖关系">
+      <BoardFlow title="依赖关系" nodes={zones.flow.nodes} edges={zones.flow.edges} ask={ask}
+        streaming={live || !!scene.finishing} precision={precision} linkPassage={linkPassage} />
+    </section>
+  );
   const coverageText = zones.coverage
     ? `已处理 ${zones.coverage.covered}/${zones.coverage.total} 段`
     : undefined;
@@ -356,13 +375,13 @@ export function BoardSketch({
     >
       {/* Zone A: Conclusion */}
       <header className="board-zone board-zone-conclusion" data-zone="conclusion">
-        <div className="board-conclusion-top">
+        <div className="board-conclusion-top" data-guided={(castHasGuide && !disclosureOnly) || undefined}>
           <div className="board-conclusion-heading">
-            {sketch && <BoardDoodle subject={scene.doodle || (zones.stage === 'frame' ? 'idea' : precision ? 'export' : 'write')} />}
+            {sketch && !castHasGuide && <BoardDoodle subject={scene.doodle || (zones.stage === 'frame' ? 'idea' : precision ? 'export' : 'write')} />}
             {disclosureOnly ? <OpeningQuestion source={frameSource} /> : <strong>
-              {scene.opening ? <SectionTitle>{map ? questionHeading[map.kind] : '你的问题'}</SectionTitle>
+              {scene.opening ? <span>{story?.slides.at(-1)?.phase === 'progress' ? '现场进展' : map ? questionHeading[map.kind] : '你的问题'}</span>
                 : report ? <ReportTitle scene={scene} live={live} completed={completed} />
-                : <SectionTitle>{scene.title || (scene.finishing ? '正在整理图解' : zones.stage === 'frame' ? '你的问题' : '本轮回答')}</SectionTitle>}
+                : <span>{scene.title || (scene.finishing ? '正在整理图解' : zones.stage === 'frame' ? '你的问题' : '本轮回答')}</span>}
             </strong>}
             {!status && !scene.opening && <span className="board-stage-chip" data-stage={zones.stage}>
               {STAGE_LABELS[zones.stage]}
@@ -370,6 +389,7 @@ export function BoardSketch({
           </div>
           <div className="board-conclusion-meta">
             {status}
+            {cast.button}
             {onOpenProcess ? (
               <button
                 type="button"
@@ -391,7 +411,7 @@ export function BoardSketch({
           >
             <summary>
               <b className="board-conclusion-text">
-                {precision ? zones.conclusion.text : <InkMark kind="highlight">{zones.conclusion.text}</InkMark>}
+                {zones.conclusion.text}
               </b>
               {zones.conclusion.before && <RevisedBadge before={zones.conclusion.before} />}
               <span className="board-conclusion-cite-toggle">
@@ -419,14 +439,18 @@ export function BoardSketch({
         <ConclusionMetricsStrip metrics={zones.metrics} />
       </header>
 
-      {map ? (
+      {cast.content ? (
+        <div className="board-opening-map">
+          {cast.content}
+          {scene.opening && !disclosureOnly && <OpeningQuestion source={frameSource} />}
+        </div>
+      ) : map ? (
         <div className="board-opening-map">
           <BoardQuestionMap map={map} />
           <OpeningQuestion source={frameSource} />
         </div>
       ) : showFrameBrief && !disclosureOnly && (
         <div className="sketch-brief" data-stage="frame">
-          <Paper taped />
           {scene.opening && richPrompt?.question ? <OpeningQuestion source={frameSource} question={richPrompt.question} />
             : scene.opening ? <Markdown>{frameSource || scene.question || scene.title || ''}</Markdown>
             : richPrompt ? <Markdown>{richPrompt.source}</Markdown> : <FrameConditions source={frameSource} scene={scene} />}
@@ -461,24 +485,18 @@ export function BoardSketch({
         )}
 
         {/* Zone C: Dependency Graph (only when real dependencies exist; <= 6 nodes or list fallback) */}
-        {!fallback && zones.hasFlow && zones.flow && (
-          <section className="board-zone board-zone-dependencies" data-zone="dependencies" aria-label="依赖关系">
-            <BoardFlow
-              title="依赖关系"
-              nodes={zones.flow.nodes}
-              edges={zones.flow.edges}
-              ask={ask}
-              streaming={live || !!scene.finishing}
-              precision={precision}
-              linkPassage={linkPassage}
-            />
-          </section>
-        )}
+        {mapped && dependencies ? <details className="board-zone board-input-table cast-details">
+          <summary>查看依赖明细</summary>
+          {dependencies}
+        </details> : dependencies}
 
         {/* Zone D: Evidence Table (with status labels) & Async Desktop Checks */}
-        {report && evidence && !scene.evidenceRows?.length && !scene.evidenceTable && scene.fromAnswer ? (
+        {compared && evidence ? <details className="board-zone board-input-table cast-details">
+          <summary>查看原始表格</summary>
+          {evidence}
+        </details> : report && evidence && !scene.evidenceRows?.length && !scene.evidenceTable && scene.fromAnswer ? (
           <details className="board-zone board-input-table">
-            <summary>提问中的表格</summary>
+            <summary><ChevronDown size={14} aria-hidden="true" />提问中的表格</summary>
             {evidence}
           </details>
         ) : evidence}
@@ -497,7 +515,6 @@ export function BoardSketch({
         {/* Key constraints (only non-process notes when present) */}
         {hasNotes && !report && (
           <div className="sketch-aside">
-            {!precision && <Paper taped />}
             {scene.notes.map(note => (
               <div key={note.id} className="sketch-note">
                 <svg viewBox="0 0 26 18" aria-hidden="true">
@@ -573,7 +590,7 @@ export function BoardSketch({
               {!coverageText && zones.passages.length > 1 && (
                 <span className="board-passage-count">共 {zones.passages.length} 段</span>
               )}
-              {sketch && <BoardDoodle subject="read" />}
+              {sketch && sourceOpen && <BoardDoodle subject="read" />}
             </summary>
             {sourceOpen && (
               <div className="sketch-answer">

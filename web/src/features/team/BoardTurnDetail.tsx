@@ -1,3 +1,4 @@
+import { interactiveBoard } from './board-reading';
 import type { BoardChanges } from './BoardAnswerFiles';
 import {
   useCallback,
@@ -197,7 +198,7 @@ export function BoardTurnDetail({
   const visible = useMemo(() => active || !record ? scene
     : record.scene.kind === 'canvas' ? layoutCardScene(record.scene) : record.scene, [scene, active, record]);
   const latestReading = latestReadingDiagram(round.attempts?.at(-1));
-  const preferOpenUI = active && latestReading?.scene?.kind === 'openui';
+  const preferDocument = active && interactiveBoard(latestReading?.scene);
   const drawingActive = regenerating
     || isReadingDiagramPending(round.attempts?.at(-1))
     || round.drawing?.drawingStatus === 'generating'
@@ -213,7 +214,7 @@ export function BoardTurnDetail({
     : latestReading && latestReading === payload?.boardPresentation && !payload?.boardDirected
       ? '旧版图解 · 主模型生成'
       : !latestReading && !live && payload?.boardDirected && artist && boardSketch && !boardSketch.opening
-        ? '绘图模型 · ' + artist : '';
+        ? '绘图模型 · ' + artist : !latestReading && Number(payload?.readingVersion) >= 2 ? '本地图解' : '';
   const durationLabel = formatTurnDuration(payload?.durationMs);
   const thinking = typeof payload?.thinking === 'string' ? payload.thinking : '';
   const rawToolCalls = Array.isArray(payload?.toolCalls) ? (payload.toolCalls as Array<{
@@ -426,7 +427,7 @@ export function BoardTurnDetail({
         </header>
         <div hidden={view !== 'diagram'} role="tabpanel" id={id + 'diagram-panel'} aria-labelledby={id + 'diagram'}
           className="board-detail-body" data-view="diagram">
-          {(!visible || preferOpenUI) ? <BoardReading turnEvent={turnEvent} cwd={cwd}
+          {(!visible || preferDocument) ? <BoardReading turnEvent={turnEvent} cwd={cwd}
               changes={changes && { ...changes, open: path => { close(); changes.open(path); } }}
               threadId={threadId}
               images={images}

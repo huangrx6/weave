@@ -22,7 +22,7 @@ async function loadOptions(): Promise<BoardModelOption[]> {
   ]);
   const models = catalog?.models.filter(m => !catalog.enabled.length || catalog.enabled.includes(m.id)) || [];
   return [
-    { value: 'local', label: '不额外生成图解', description: '直接排版原文，不消耗额外模型额度' },
+    { value: 'local', label: '仅本地图解', description: '根据公开进展和回答实时绘制，不额外调用模型' },
     { value: '', label: '自动匹配模型', description: '仅手动重绘时复用当前对话模型' },
     { value: 'title', label: '复用自动命名模型', description: title?.modelRef || '与「通用 → 自动命名」保持一致' },
     ...models.map(m => ({ value: m.id, label: m.name, provider: m.providerName, description: m.providerName + ' · ' + m.model })),
@@ -46,8 +46,8 @@ export function BoardModelFields({ settings, patch, disabled }: {
 }) {
   const value = boardModelValue(settings);
   const options = useBoardModelOptions(value);
-  return <PreferenceRow title="画板自动图解"
-    description="提问和过程旁白在本地排版。指定图解模型后，主回答完成时才会根据原文绘制图解，长文可能分段处理。「自动匹配模型」仅用于手动重绘。"
-    control={<Select label="图解模型" value={value} options={options || []} disabled={disabled || !options}
+  return <PreferenceRow title="手动重绘模型"
+    description="实时图解和最终排版都在本地完成。只有点击手动重绘才额外请求这里选择的模型。"
+    control={<Select label="手动重绘模型" value={value} options={options || []} disabled={disabled || !options}
       onChange={next => patch(boardModelPatch(next))} />} />;
 }

@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { LineChartCondensed } from '@openuidev/react-ui';
+import { BoardChart } from 'weave-board';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { intervalChange, trendShape, type ChartSeries } from './board-trend';
 
@@ -14,26 +14,18 @@ type TrendProps = {
   select: (index: number) => void;
 };
 
-// Use the SDK chart directly to expose its point click callback. Keep the
-// ordered samples independent of the table's current filter and sort order.
+// Keep the plotted samples independent of the table's current filter and sort.
 export function BoardTrend({ labels, series, variant, height, selection, select }: TrendProps) {
   const last = labels.length - 1;
   const at = Math.min(selection ?? last, last);
   const move = (index: number) => select(Math.min(last, Math.max(1, index)));
-  // Numeric height lets the SDK measure the plot without clipping its legend.
   const preview = useContext(ChartPreview);
   const detailHeight = typeof height === 'number' && Number.isFinite(height)
     ? Math.max(180, Math.min(600, height)) : 300;
-  const data = labels.map((label, index) => ({
-    category: label, ...Object.fromEntries(series.map(s => [s.category, s.values[index]])),
-  }));
-
   return <div className="answer-trend">
     <div className="answer-trend-plot" onPointerDown={e => { if (e.button === 0) e.stopPropagation(); }}
       onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
-      <LineChartCondensed data={data} categoryKey="category" variant={variant ?? 'linear'}
-        height={preview ? 196 : detailHeight} fitLegendInHeight={false} isAnimationActive={false}
-        showDots={labels.length <= 20} onClick={(_, index) => move(index)} />
+      <BoardChart kind="LineChart" data={{ labels, series, variant }} height={preview ? 196 : detailHeight} onSelect={move} />
     </div>
     <div className="answer-interval">
       <div role="group" aria-label="相邻区间" onKeyDown={e => {
