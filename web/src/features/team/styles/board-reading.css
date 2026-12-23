@@ -44,6 +44,17 @@
   overflow-wrap: anywhere;
 }
 .board-reading > * { flex: none; min-width: 0; }
+.board-prior {
+  border-bottom: 1px dashed var(--board-table-rule);
+  padding-bottom: 12px;
+  & > summary {
+    cursor: pointer;
+    pointer-events: auto;
+    color: var(--text-2);
+    font: var(--font-label);
+  }
+  &[open] > summary { margin-bottom: 12px; }
+}
 .board-reading :is(.sketch-brief, .board-narration-text) .markdown > p { text-wrap: pretty; }
 @container (width < 420px) {
   .board-reading .sketch-brief .markdown > p { text-wrap: balance; }
@@ -499,4 +510,55 @@
 }
 .reading-answer .reading-paragraph:first-child :is(h1, h2, h3):first-child {
   margin-top: 0;
+}
+
+/* Only the unfinished phrase writes here. Both lines stay reserved as
+   completed passages move onto the paper above. */
+.board-writing {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  background: var(--shuttle-paper);
+  color: var(--shuttle-ink);
+  border-block-start: 1px dashed var(--board-table-rule);
+  padding-block: 6px;
+  & > svg { width: 25px; }
+  &:has(.writing-field) { grid-template-columns: 26px fit-content(28%) minmax(0, 1fr); }
+  & .writing-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    font: var(--font-label);
+    color: var(--shuttle-ink);
+    white-space: nowrap;
+    min-width: 0;
+    & span { overflow: hidden; text-overflow: ellipsis; }
+    & span:not(:last-child) { color: var(--text-2); }
+    padding-inline-end: 10px;
+    border-inline-end: 1px solid var(--board-table-rule);
+  }
+  & > div {
+    font: var(--font-body);
+    line-height: 1.55;
+    height: 2lh;
+    overflow: hidden;
+    overflow-anchor: none;
+    text-align: start;
+  }
+  & .markdown, & .markdown :is(p,h1,h2,h3,h4,h5,h6,li,ul,ol) {
+    font: inherit;
+    line-height: inherit;
+    color: var(--text-2);
+    margin-block: 0;
+  }
+}
+.turn-content-scroll[data-follow] > .board-reading[data-live][data-preview=true]:has(> .board-guide) {
+  --board-reached: 0px;
+  min-height: max(100%, var(--board-reached));
+}
+.turn-content-scroll .board-writing { margin-top: auto; }
+.turn-content-scroll[data-follow] .board-writing {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
 }

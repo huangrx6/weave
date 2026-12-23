@@ -7,6 +7,7 @@
 import { createContext, memo, useContext, useEffect, useMemo, useState } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { quotedStrong } from './markdown-quoted-strong.ts';
 import { Check, Copy } from 'lucide-react';
 import { safeMarkdownImageSource } from '../lib/safe-url.ts';
 import rehypeLocalPaths from './rehype-local-paths.ts';
@@ -88,7 +89,8 @@ const MarkdownMath = memo(function MarkdownMath({ tex, display }: { tex: string;
 });
 
 /** Stable plugin lists — ReactMarkdown re-parses the tree when these array identities change. */
-const MARKDOWN_REMARK_PLUGINS = [remarkGfm];
+const MARKDOWN_REMARK_PLUGINS = [remarkGfm, () =>
+  (tree: import('mdast').Root, file: { toString(): string }) => quotedStrong(tree, file.toString())];
 const MARKDOWN_REHYPE_BASE = [rehypeLocalPaths];
 
 /**

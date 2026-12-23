@@ -1,9 +1,10 @@
 import { interactiveBoard } from './board-reading';
+import { finishFollowing, followStep, readingAnchor, restoreReading, type ReadingAnchor } from './board-reading-anchor';
 import type { BoardChanges } from './BoardAnswerFiles';
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Activity, ArrowDown, BookOpenText, Copy, GitFork, Layers, Maximize2,
+  Activity, ArrowDown, ArrowUp, BookOpenText, Copy, GitFork, Layers, Maximize2,
   Paperclip, PencilLine, Play, Quote, Settings2, Sparkles, Square, Trash2,
 } from 'lucide-react';
 import { BoardReading, type BoardReview } from './BoardReading';
@@ -360,7 +361,11 @@ export function BoardTurn({
   const surface = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedToBottomRef = useRef(true);
+  const readingMark = useRef<ReadingAnchor | undefined>(undefined);
   const followedTop = useRef(0);
+  const followMark = useRef<ReturnType<typeof readingAnchor>>(undefined);
+  const [showOverview, setShowOverview] = useState(false);
+  const [guideEpoch, setGuideEpoch] = useState(0);
   const [readingBack, setReadingBack] = useState(false);
   const ready = canDrawRound(round);
   const referenceable = canReferenceRound(round);
@@ -458,55 +463,116 @@ export function BoardTurn({
   const reviewId = review?.gate.eventId;
   useEffect(() => {
     pinnedToBottomRef.current = true;
+    readingMark.current = undefined;
     followedTop.current = 0;
+    followMark.current = undefined;
+    setShowOverview(false);
     setReadingBack(false);
   }, [round.turnId]);
   const previouslyBusy = useRef(false);
   useLayoutEffect(() => {
     const settled = previouslyBusy.current && !busy;
     previouslyBusy.current = busy;
+    if (busy || reviewId) setShowOverview(false);
+    if (settled) {
+      if (!pinnedToBottomRef.current && showReading && scrollRef.current) {
+        restoreReading(scrollRef.current, readingMark.current);
+      }
+      readingMark.current = undefined;
+    }
     if (reviewId) {
       if (scrollRef.current && pinnedToBottomRef.current) scrollRef.current.scrollTop = 0;
       return;
     }
     if (!settled || !showReading || !pinnedToBottomRef.current) return;
-    // Finish on the conclusion, without moving the canvas or a reader who
-    // scrolled back. The diagram can sit under a scaled graph transform.
+    // Don't rewind a long answer on the last token. Preserve the same
+    // public passage even as the pinned miniature expands above it.
     const el = scrollRef.current;
-    if (el?.querySelector('.board-outline, .board-sketch[data-report], .board-sketch .board-conclusion-card')) {
-      el.scrollTop = 0;
-      return;
-    }
-    const result = el?.querySelector<HTMLElement>('.board-paper, .reading-document-preview, .reading-answer');
-    if (!el || !result) return;
-    const box = el.getBoundingClientRect();
-    if (!box.height) return;
-    const delta = (result.getBoundingClientRect().top - box.top) * el.offsetHeight / box.height;
-    if (delta < 10) el.scrollTop += delta - 10;
-  }, [busy, showReading, reviewId]);
+    if (!el) return;
+    const release = restoreReading(el, followMark.current, true);
+    const overview = el.querySelector('.board-wave, .answer-map, .board-outline:not([hidden]), .paper-region[data-diagram], .answer-drawing');
+    setShowOverview(!!overview && el.scrollTop > 16);
+    const stop = followMark.current && el.scrollTop > 16 ? finishFollowing(el) : undefined;
+    return () => { stop?.(); release?.(); };
+  }, [busy, showReading, reviewId, round.turnId]);
   useLayoutEffect(() => {
     if (reviewId || !showReading || !busy) return;
     const el = scrollRef.current;
     const page = el?.firstElementChild;
-    if (!el || !page) return;
+    if (!el || !(page instanceof HTMLElement)) return;
+    // A diagram can be shorter than its Markdown. Keep just the space the
+    // reader has reached until the next lines fill it. Otherwise Chromium
+    // clamps scrollTop before we can restore the visible passage.
+    const rememberPosition = () => {
+      followedTop.current = el.scrollTop;
+      const lane = page.querySelector('.board-writing');
+      // A replacement answer must not leave a viewport of empty space.
+      const available = lane ? parseFloat(getComputedStyle(lane).marginTop) : 0;
+      if (el.scrollTop && available < el.clientHeight / 2 && (lane || page.querySelector('.board-guide'))) {
+        page.style.setProperty('--board-reached', Math.ceil(el.scrollTop + el.clientHeight) + 'px');
+      } else page.style.removeProperty('--board-reached');
+    };
+    let frame = 0;
+    let previous = 0;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      document.documentElement.dataset.reducedMotion === 'true';
+    const advance = (now: number) => {
+      frame = 0;
+      if (!pinnedToBottomRef.current) return;
+      const elapsed = Math.min(32, Math.max(8, now - previous));
+      previous = now;
+      const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
+      if (gap > 0.5) {
+        el.scrollTop += reduce ? gap : followStep(gap, elapsed);
+        rememberPosition();
+        if (!reduce && gap > 2) frame = requestAnimationFrame(advance);
+      }
+      followMark.current = readingAnchor(el);
+    };
     const follow = () => {
       // Collapsing the question or replacing a long draft can remove all
       // overflow without a scroll event. Resume following on the next addition.
       if (!pinnedToBottomRef.current && el.scrollHeight <= el.clientHeight + 1 &&
-          !el.querySelector(':is(.reading-previous, .sketch-question-full, .cast-quote, .paper-original)[open]')) {
+          !el.querySelector('.cast-return:focus, .cast-walk .cast-entry-text > strong:focus, .answer-map .map-proof, .answer-graph[data-fit], :is(.reading-previous, .sketch-question-full, .cast-quote, .paper-original, .answer-reference)[open]')) {
         pinnedToBottomRef.current = true;
         setReadingBack(false);
       }
       if (pinnedToBottomRef.current) {
-        el.scrollTop = el.scrollHeight;
-        followedTop.current = el.scrollTop;
-      } else setReadingBack(el.scrollHeight > el.clientHeight + 1);
+        // Compensate layout ABOVE the reader immediately. Only the new
+        // content below the last visible passage needs to be followed.
+        restoreReading(el, followMark.current);
+        rememberPosition();
+        if (!frame) {
+          previous = performance.now();
+          frame = requestAnimationFrame(advance);
+        }
+      } else {
+        restoreReading(el, readingMark.current);
+        setReadingBack(el.scrollHeight > el.clientHeight + 1 || !!el.querySelector('.map-proof'));
+      }
     };
     follow();
     const resize = new ResizeObserver(follow);
     resize.observe(page);
     resize.observe(el);
-    return () => resize.disconnect();
+    // ResizeObserver runs after animation-frame callbacks. Reconcile a
+    // replaced paragraph before those callbacks and cover same-height swaps.
+    const changes = new MutationObserver(() => {
+      if (pinnedToBottomRef.current && followMark.current && el.scrollTop === followedTop.current) {
+        restoreReading(el, followMark.current);
+        rememberPosition();
+      }
+      const mark = readingMark.current;
+      if (mark && !pinnedToBottomRef.current && (el.scrollTop === mark.top ||
+        el.scrollTop + el.clientHeight >= el.scrollHeight - 1)) restoreReading(el, mark);
+    });
+    changes.observe(page, { subtree: true, childList: true, characterData: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      resize.disconnect();
+      changes.disconnect();
+      page.style.removeProperty('--board-reached');
+    };
   }, [showReading, busy, reviewId, round.turnId]);
   const allAssets = useMemo(() => {
     const list = [...(round.userImages || []), ...(round.drawing?.assets || [])];
@@ -544,26 +610,62 @@ export function BoardTurn({
   const renderViewport = (page: ReactNode, activity: ReactNode) => {
     const latest = busy && !review && readingBack && <button type="button" className="ink-latest" onClick={() => {
       pinnedToBottomRef.current = true;
+      readingMark.current = undefined;
+      followMark.current = undefined;
       setReadingBack(false);
+      setGuideEpoch(value => value + 1);
       if (scrollRef.current) {
         scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
         followedTop.current = scrollRef.current.scrollTop;
       }
     }}><ArrowDown size={14} />回到最新</button>;
     return <>
-      <div ref={scrollRef} className="turn-content-scroll" data-scroll=""
+      <div ref={scrollRef} className="turn-content-scroll" data-scroll="" data-follow={busy && !readingBack || undefined}
+        onFocusCapture={e => {
+          if (!busy) return;
+          if (!e.target.matches('h1,h2,h3,[data-chapter-level],.answer-graph button:focus-visible, .cast-return:focus-visible, .cast-walk .cast-entry-text > strong')) return;
+          pinnedToBottomRef.current = false;
+          readingMark.current = readingAnchor(e.currentTarget, e.target);
+          setReadingBack(true);
+        }}
         onClickCapture={e => {
-          if ((e.target as Element).closest(':is(.reading-previous, .sketch-question-full, .cast-quote, .paper-original):not([open]) > summary')) {
+          const readingControl = (e.target as Element).closest('.answer-graph button, .cast-return');
+          if (busy && readingControl) {
             pinnedToBottomRef.current = false;
-            setReadingBack(e.currentTarget.scrollHeight > e.currentTarget.clientHeight + 1);
+            followMark.current = undefined;
+            readingMark.current = undefined;
+            setReadingBack(true);
+            return;
+          }
+          const source = (e.target as Element).closest<HTMLElement>('.answer-reference:not([open]) > summary');
+          if (busy && source) {
+            pinnedToBottomRef.current = false;
+            readingMark.current = readingAnchor(e.currentTarget, source);
+            setReadingBack(true);
+            return;
+          }
+          if (busy && (e.target as Element).closest(':is(.answer-map,.board-wave) button')) {
+            // A click on the pinned miniature opens the full map in place.
+            e.currentTarget.scrollTop = 0;
+          }
+          if ((e.target as Element).closest(':is(.board-wave,.answer-map,.answer-pages,.answer-table-link,.board-outline,.paper-chapters) button, :is(.reading-previous, .sketch-question-full, .cast-quote, .paper-original, .answer-reference):not([open]) > summary')) {
+            pinnedToBottomRef.current = false;
+            readingMark.current = undefined;
+            setReadingBack(e.currentTarget.scrollHeight > e.currentTarget.clientHeight + 1 ||
+              !!(e.target as Element).closest('.answer-map button[aria-expanded=false]'));
           }
         }}
         onScroll={e => {
           const el = e.currentTarget;
+          if (!busy && el.scrollTop <= 16) setShowOverview(false);
           // A streamed paragraph may grow again before the scroll event
           // for our previous follow. Only the reader can unpin that scroll.
           if (busy && pinnedToBottomRef.current && el.scrollTop === followedTop.current) return;
-          pinnedToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 28;
+          if (busy && readingMark.current?.top === el.scrollTop) return;
+          followMark.current = undefined;
+          pinnedToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 28 &&
+            !el.querySelector('.answer-map .map-proof, .answer-graph[data-fit]');
+          readingMark.current = busy && !pinnedToBottomRef.current ? readingAnchor(el) : undefined;
           setReadingBack(!pinnedToBottomRef.current);
         }}>
         {page}
@@ -653,6 +755,16 @@ export function BoardTurn({
         title="定位 AI 代码审查节点" onClick={onLocateReview}>
         <span aria-hidden />{reviewLabel}
       </button>}
+      {showOverview && !busy && !review && showReading && (
+        <button type="button" className="turn-status-badge is-clickable" onClick={event => {
+          event.stopPropagation();
+          const el = scrollRef.current;
+          if (!el) return;
+          el.scrollTop = 0;
+          setShowOverview(false);
+          el.querySelector<HTMLElement>(':is(.board-wave,.board-outline:not([hidden]),.answer-map) button, .answer-reference summary, .cast-quote summary')?.focus({ preventScroll: true });
+        }}><ArrowUp size={14} />回看图解</button>
+      )}
       {(drawingBusy || attentionLabel) && (
         <div className="turn-status-group">
           {drawingBusy && (
@@ -688,7 +800,7 @@ export function BoardTurn({
         <rect className="turn-content-frame-rect" x="0.75" y="0.75" rx="8" ry="8" />
       </svg>}
       {showReading ? (
-        <BoardReading turnEvent={turnEvent} cwd={cwd} changes={changes} round={round} images={images} live={live} liveTodos={liveTodos} preview plan={planPreview}
+        <BoardReading guideEpoch={guideEpoch} turnEvent={turnEvent} cwd={cwd} changes={changes} round={round} images={images} live={live} liveTodos={liveTodos} preview plan={planPreview}
           renderViewport={renderViewport} review={review} onReview={() => setExpanded(true)}
           onSource={onSource} onOpenFile={onOpenFile} onCardAction={onCardAction} regenerating={regenerating}
           onRegenerate={round.turnId ? () => void regenerateDiagram() : undefined} cardState={round.drawing?.cardState} />

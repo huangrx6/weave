@@ -1,0 +1,305 @@
+.answer-drawing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  container-type: inline-size;
+  text-align: start;
+  color: var(--wb-navy);
+  & [data-excerpt] > code {
+    font: var(--text-item)/1.5 var(--mono);
+    color: var(--shuttle-ink);
+    background: var(--surface-raised);
+    padding-inline: 3px;
+    border-radius: var(--radius-tag);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  & .answer-grove { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+  & .answer-tree {
+    display: grid;
+    grid-template-columns: minmax(0, 34%) minmax(0, 1fr);
+    align-items: start;
+    overflow-wrap: anywhere;
+    font: var(--font-body);
+    line-height: 1.65;
+    text-wrap: pretty;
+    & small { display: block; font: var(--font-label); color: var(--shuttle-ink); }
+  }
+  & .answer-trunk {
+    display: flex;
+    gap: 12px;
+    padding: 4px 8px 4px 0;
+    align-items: center;
+    min-height: 68px;
+    font: var(--weight-semibold) var(--text-subtitle)/1.55 var(--wb-hand);
+    & :is(.sketch-symbol, .board-doodle) { flex: none; width: clamp(38px, 8cqi, 60px); height: auto; }
+    & span { background: linear-gradient(transparent 64%, var(--wb-marker) 64% 94%, transparent 94%); }
+    & b { color: var(--shuttle-thread); }
+  }
+  & .answer-twigs { min-width: 0; }
+  /* Keep the first phrase on its original margin as the illustration
+     grows into the space between the phrase and the branches. */
+  & .answer-tree:not([data-relation=parallel]) .answer-trunk {
+    & > div { min-width: 0; }
+    & > :is(.sketch-symbol, .board-doodle) { order: 1; margin-inline-start: auto; }
+  }
+  /* A completed sentence can become the subject of a new explanation.
+     Its first line should stay on the prose baseline beside the drawing. */
+  & .answer-tree[data-relation=explain] .answer-trunk:not(:has(small, b)) > div {
+    align-self: start;
+  }
+  & .answer-twig {
+    display: grid;
+    position: relative;
+    grid-template-columns: min(11cqi, 76px) minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    min-height: 68px;
+    & > div { padding-block: 6px; }
+    & .twig-scene {
+      display: grid;
+      grid-template-columns: clamp(42px, 9cqi, 76px) minmax(0, 1fr);
+      align-items: center;
+      gap: 10px;
+      margin: 0;
+      padding-block: 6px;
+    }
+    & > svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      fill: none;
+      stroke: var(--shuttle-thread);
+      stroke-linejoin: round;
+      stroke-linecap: round;
+      & path, & circle { stroke-width: 2; vector-effect: non-scaling-stroke; }
+      & circle { fill: var(--wb-peach); }
+    }
+    & .twig-end { width: 16px; height: 20px; position: absolute; left: calc(min(11cqi, 76px) - 14px); }
+  }
+  & [data-relation=contrast] {
+    & .answer-trunk span { background: none; color: var(--text-2); }
+    & .answer-twig span { color: var(--shuttle-ink); font-weight: var(--weight-semibold); }
+  }
+  & .answer-tree[data-relation=parallel] {
+    grid-template-columns: minmax(0, 12%) minmax(0, 1fr);
+    & .answer-trunk { justify-content: center; }
+  }
+  /* In plain prose the first sentence may already be on screen when
+     a second one arrives. Grow the connector in the trailing margin.
+     Keep the leading text edge where Markdown placed it. */
+  @container (width >= 500px) {
+    & .answer-tree[data-relation=parallel] {
+      grid-template-columns: minmax(0, 1fr) 12%;
+      & .answer-trunk { grid-area: 1 / 2; }
+      & .answer-twigs { grid-area: 1 / 1; }
+      & .answer-twig {
+        grid-template-columns: minmax(0, 1fr) min(11cqi, 76px);
+        & > svg:first-child { grid-area: 1 / 2; transform: scaleX(-1); }
+        & .twig-end { left: auto; right: calc(min(11cqi, 76px) - 14px); }
+        & .twig-scene {
+          grid-template-columns: minmax(0, 1fr) clamp(42px, 9cqi, 76px);
+          & .board-scene { grid-area: 1 / 2; }
+        }
+      }
+    }
+  }
+  & [data-relation=condition] .answer-twig:first-child svg { stroke: var(--shuttle-ink); }
+  & .answer-reference {
+    pointer-events: auto;
+    & summary {
+      width: fit-content;
+      margin-inline-start: auto;
+      cursor: pointer;
+      color: var(--text-2);
+      font: var(--font-label);
+      &:hover, &:focus-visible { color: var(--shuttle-ink); }
+    }
+    &[open] .markdown { margin-top: 8px; padding: 10px; border-left: 2px solid var(--board-rule); }
+  }
+  @container (width < 500px) {
+    & .answer-tree[data-relation] { grid-template-columns: minmax(0, 1fr); }
+    & .answer-trunk { padding: 0; min-height: 44px; }
+    & .answer-twig { min-height: 44px; }
+    & .answer-twig:first-child > svg:first-child path:first-child { d: path("M26 0Q24 20 26 30"); }
+  }
+}
+
+.answer-fan {
+  text-align: center;
+  padding: 6px 0;
+  & strong {
+    display: inline;
+    font: var(--weight-semibold) var(--text-heading)/1.6 var(--wb-hand);
+    background: linear-gradient(transparent 68%, var(--wb-marker) 68% 96%, transparent 96%);
+  }
+  & ul { display: flex; list-style: none; margin: 4px 0 0; padding: 0; }
+  & li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    flex: 1;
+    min-width: 0;
+    justify-items: center;
+    align-content: start;
+    & > svg:first-child {
+      width: 100%;
+      height: 36px;
+      overflow: visible;
+      stroke: var(--shuttle-ink);
+      stroke-width: 2;
+      stroke-linecap: round;
+      fill: none;
+      & path { vector-effect: non-scaling-stroke; }
+    }
+    &:nth-child(even) > svg:first-child { stroke: var(--shuttle-thread); }
+    & .sketch-symbol { width: min(60px, 12cqi); height: auto; margin: 4px 0; }
+    & span {
+      padding: 0 clamp(6px, 1.4cqi, 16px);
+      line-height: 1.6;
+      text-wrap: balance;
+      overflow-wrap: anywhere;
+    }
+  }
+}
+.answer-fan[data-relation=fork] {
+  & li > span { text-wrap: pretty; text-align: start; }
+  &[data-stacked] {
+    text-align: start;
+    & ul { display: grid; gap: 10px; margin-block-start: 12px; }
+    & li {
+      grid-template-columns: minmax(0, 60px) minmax(0, 1fr);
+      align-items: center;
+      justify-items: start;
+      position: relative;
+      & > svg:first-child { display: none; }
+      & > .sketch-symbol { width: 46px; justify-self: center; }
+      &:not(:last-child)::after {
+        content: '';
+        position: absolute;
+        height: calc(100% - 40px);
+        top: calc(50% + 25px);
+        left: 30px;
+        border-left: 2px dotted var(--board-border-strong);
+      }
+    }
+  }
+  & li > span b {
+    font-weight: var(--weight-semibold);
+    background: linear-gradient(transparent 60%, var(--wb-marker) 60% 94%, transparent 94%);
+  }
+  & li:nth-child(even) > span b {
+    background: linear-gradient(transparent 60%, var(--wb-peach) 60% 94%, transparent 94%);
+  }
+  &:not(:has(> strong)) li > svg:first-child { display: none; }
+}
+@container (width < 520px) {
+  .answer-fan {
+    text-align: start;
+    & ul { display: grid; gap: 6px; }
+    & li {
+      grid-template-columns: 42px minmax(0, 1fr);
+      align-items: center;
+      justify-items: start;
+      & > svg:first-child { display: none; }
+      & .sketch-symbol { width: 40px; }
+    }
+  }
+}
+
+.answer-list-map {
+  pointer-events: auto;
+  & :is(button, .answer-caption) > svg:not(.sketch-symbol) {
+    fill: none;
+    stroke: var(--shuttle-thread);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    & path { vector-effect: non-scaling-stroke; }
+  }
+  & .answer-points {
+    display: flex;
+    & button {
+      flex: 1;
+      min-width: 0;
+      cursor: pointer;
+      padding: 6px 0;
+      display: grid;
+      justify-items: center;
+      align-items: center;
+      grid-template-rows: 62px 32px auto;
+      grid-template-columns: minmax(0, 1fr);
+      font: var(--weight-semibold) var(--text-body)/1.5 var(--wb-hand);
+      color: var(--wb-navy);
+      &:hover, &:focus-visible, &[aria-pressed=true] { color: var(--shuttle-ink); }
+      &[aria-pressed=true] span { background: var(--wb-marker); }
+      &[aria-pressed=true] b { border-color: currentColor; }
+      & > svg:not(.sketch-symbol) { width: 100%; height: 24px; grid-area: 2 / 1; }
+      &:first-child > svg:not(.sketch-symbol) { clip-path: inset(0 0 0 50%); }
+      &:last-child > svg:not(.sketch-symbol) { clip-path: inset(0 50% 0 0); }
+      & b {
+        grid-area: 2 / 1;
+        z-index: 1;
+        background: var(--wb-peach);
+        border: 2px solid transparent;
+        border-radius: var(--radius-round);
+        width: 24px;
+        height: 24px;
+        display: grid;
+        place-content: center;
+      }
+      & span { grid-area: 3 / 1; align-self: start; margin: 4px; overflow-wrap: anywhere; text-wrap: balance; }
+      & .sketch-symbol { grid-area: 1 / 1; width: min(58px, 11cqi); height: auto; }
+    }
+  }
+  & .answer-caption {
+    display: flex;
+    align-items: start;
+    gap: 8px;
+    margin: 6px 3% 0;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+    & > svg { flex: none; width: 32px; }
+  }
+}
+@container (width < 500px) {
+  .answer-list-map .answer-points {
+    flex-wrap: wrap;
+    & button { flex-basis: 33%; }
+    & button > svg:not(.sketch-symbol) { display: none; }
+  }
+}
+
+.answer-drawing .answer-table-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: baseline;
+  pointer-events: auto;
+  & > .markdown { grid-area: 1 / 1; min-width: 0; }
+  & > .markdown :is(h1,h2,h3,h4,h5,h6) { margin: 0; font: var(--font-subtitle); }
+  & details { grid-column: 1 / -1; min-width: 0; }
+  & details .markdown table :is(td,th):first-child { min-width: 6em; }
+  & details:first-child { grid-row: 1; }
+  & summary { margin-inline-start: 0; max-width: calc(100% - 90px); padding-block: 5px; }
+  & button {
+    grid-area: 1 / 2;
+    position: relative;
+    font: var(--font-label);
+    color: var(--shuttle-ink);
+    border: 0;
+    background: none;
+    padding: 5px 0;
+    cursor: pointer;
+    &:is(:hover, :focus-visible) { text-decoration: underline; }
+  }
+}
+
+@container (width >= 580px) {
+  .answer-drawing .answer-table-link:has(> .markdown):not(:has(details[open])) {
+    grid-template-columns: minmax(0,1fr) auto auto;
+    gap: 18px;
+    & details { grid-area: 1 / 2; }
+    & summary { max-width: none; }
+    & button { grid-column: 3; }
+  }
+}

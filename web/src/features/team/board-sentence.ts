@@ -1,5 +1,28 @@
 import { widthEm } from 'weave-cast';
 
+const sentences = new Intl.Segmenter('zh', { granularity: 'sentence' });
+
+// Splitting a flow must never leave a quotation open at either end
+// of a node, including an arrow used only as a formatting example.
+export function hasSplitQuote(s: string) {
+  return /[“”「」『』"]/u.test(s.replace(/“[^“”]+”|「[^「」]+」|『[^『』]+』|"[^"]+"/gu, ''));
+}
+
+// ICU can attach the opening quote after a full stop to the previous
+// sentence. Move the boundary, without dropping or duplicating the quote.
+export function publicSentences(text: string) {
+  const parts: string[] = [];
+  let start = 0;
+  for (const { index, segment } of sentences.segment(text)) {
+    let end = index + segment.length;
+    if (end < text.length && /[。！？][“‘「『《]$/u.test(segment)) end--;
+    const part = text.slice(start, end).trim();
+    if (part) parts.push(part);
+    start = end;
+  }
+  return parts;
+}
+
 // These readers operate on ONE completed, public sentence. Return only
 // verbatim fields. The host keeps the source range and validates chart scales.
 const label = /^[\p{L}\d][\p{L}\d _.-]{0,24}$/u;
@@ -10,6 +33,29 @@ export function uncertain(text: string) {
   return intent.test(text) || doubt.test(text) || exclusion.test(text);
 }
 
+// “1, 2, 3” can enumerate independent causes of the same symptom.
+// Keep uncertainty in the heading. Don't turn a diagnostic procedure
+// or a timeline into a set of causes just because it mentions a fault.
+export function reasonCaption(text: string) {
+  const title = text.trim().replace(/[：:？?]$/u, '');
+  if (!title || title.length > 48 ||
+    /[。！；\n]|依次|顺序|步骤|阶段|先后|流程|先看|逐步|示例|举例|假设|如何|怎么做|排查|排除|修复|解决|处理方法|预防|建议|方案|对策|撤回|作废|更正/u.test(title)) return false;
+  return /(?:造成|导致|引发|触发|产生|出现).{0,25}(?:环节|场景|情况|地方|位置|路径|途径|方式|节点|条件)$/u.test(title)
+    || /(?:原因|成因|诱因|根因|触发点|影响因素|故障点|出错点|风险点|出错的环节|可能性)(?:有(?:哪些|什么)|如下|包括|分析|在(?:哪|哪里)|有以下.{1,4})?$/u.test(title)
+    || /^(?:[一二三四五六七八九十\d]+[.、．]\s*)?(?:为什么|为何).{2,36}$/u.test(title);
+}
+
+// Numbers in a list can name independent explanations. Only use a
+// local, explicit caption, never a keyword in the surrounding paragraph.
+export function parallelCaption(text: string) {
+  if (reasonCaption(text)) return true;
+  const title = text.trim().replace(/[：:？?]$/u, '');
+  if (title.length > 32 || /[。！？?；：\n]|依次|顺序|步骤|阶段|先后|流程|先看|逐步|示例|举例|假设|如何|怎么|排查|排除/u.test(title)) return false;
+  if (/^.{0,18}(?:注意事项|易错点)[（(][^()（）]+[）)]$/u.test(title)) return true;
+  return /为什么|为何|条件(?:同时|都|一起)?(?:满足|成立)$/u.test(title)
+    || /(?:注意事项|注意点|温馨提醒|常见错误|常见问题|易错点|原因|因素|机制|选项|理由|可能性|特点|区别|风险|误区|优缺点|优点|缺点|差异|办法|方法|方面|角度|维度|条件)(?:主要)?(?:包括|如下|有|有以下[一二两三四五六七八九十\d]+[种项个条点类])?$/u.test(title);
+}
+
 function field(text: string) {
   return label.test(text) && widthEm(text) <= 13 && !uncertain(text);
 }
@@ -17,14 +63,23 @@ function field(text: string) {
 // Split conjunctions as words, not characters inside 呼和浩特, 和平 or 参与.
 // Slice the source so names, spaces and decimal precision survive intact.
 const words = new Intl.Segmenter('zh', { granularity: 'word' });
-export function listItems(text: string) {
+export function listItems(text: string, inventory = false) {
   if (!/[和与及]/u.test(text)) return text.split('、').map(v => v.trim());
   const items: string[] = [];
   let start = 0;
   for (const { segment, index } of words.segment(text)) {
-    if (!/^(?:、|和|与|及|以及)$/u.test(segment)) continue;
+    // In a long enumeration ICU may read the final conjunction and the
+    // first character of the next word as one token (e.g. 和音 + 频).
+    // Require a whole word on the right or a repeated subject prefix
+    // when the tokenizer also splits that subject into single characters.
+    // Two earlier items plus the pair at the end make four subjects.
+    const joined = inventory && items.length >= 2 && index - start >= 2 &&
+      segment.length === 2 && segment.startsWith('和') && !text.includes('、', index) &&
+      ((words.segment(text.slice(index + 1)).containing(0)?.segment.length ?? 0) >= 2 ||
+        (index - start > 2 && text.length - index > 3 && text.startsWith(text.slice(start, start + 2), index + 1)));
+    if (!joined && !/^(?:、|和|与|及|以及)$/u.test(segment)) continue;
     items.push(text.slice(start, index).trim());
-    start = index + segment.length;
+    start = index + (joined ? 1 : segment.length);
   }
   items.push(text.slice(start).trim());
   return items;
@@ -195,3 +250,6 @@ export function composition(line: string) {
     || labels.some(s => !field(s) || /^(?:以|并|且|以及)|包含|包括|构成|组成|等$|部分$|模块如下|分别|负责/u.test(s))) return;
   return { title, labels };
 }
+
+// An explicit step or chapter number belongs to the author, including zero.
+export const chapterPrefix = /^(?:第?([零一二三四五六七八九十]+|\d{1,2})(?:[、．）)]|\.(?!\d))|第\s*([零一二三四五六七八九十]+|\d{1,2})\s*[章节步](?:[：:、，\s]+|$))\s*/u;

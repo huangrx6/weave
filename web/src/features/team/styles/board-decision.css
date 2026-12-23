@@ -1,0 +1,201 @@
+:is(.answer-decision, .decision-preview) {
+  margin: 0;
+  color: var(--wb-navy);
+  font: var(--font-body);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  & .decision-note { white-space: pre-line; padding-block: 8px; }
+  & .decision-rule {
+    display: inline-block;
+    width: min(100%, 240px);
+    height: 3px;
+    overflow: hidden;
+    color: transparent;
+    background: var(--shuttle-thread);
+    vertical-align: middle;
+    transform: rotate(-.5deg);
+    border-radius: var(--radius-round);
+  }
+  & :is(.decision-split, .decision-elbow, .decision-tip) {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  & figcaption {
+    display: grid;
+    grid-template-columns: 46px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    font: var(--weight-semibold) var(--text-subtitle)/1.6 var(--wb-hand);
+  }
+  & small { color: var(--shuttle-ink); font: var(--font-label); }
+  & ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  & li {
+    --route: var(--shuttle-ink);
+    display: grid;
+    grid-template-columns: minmax(0, 35%) minmax(0, 1fr);
+    padding-block: 12px;
+    position: relative;
+    &:nth-child(even) { --route: var(--shuttle-thread); }
+  }
+  & .decision-when, & .decision-then {
+    display: flex;
+    gap: 9px;
+    align-items: flex-start;
+    & > svg { flex: none; color: var(--route); }
+  }
+  & .decision-when {
+    padding-inline-start: 21px;
+    font: var(--weight-semibold) var(--text-body)/1.65 var(--wb-hand);
+    & span[data-excerpt] {
+      background: linear-gradient(transparent 70%, var(--wb-marker) 70% 93%, transparent 93%);
+    }
+    & .decision-elbow { width: 42px; margin-top: -4px; }
+  }
+  & .decision-then {
+    padding-inline-start: 8px;
+    & .decision-tip { width: 40px; margin-top: 1px; }
+    & [data-excerpt] { min-width: 0; white-space: pre-line; }
+  }
+  & .decision-steps { min-width: 0; }
+  & .decision-step {
+    display: flex;
+    align-items: flex-start;
+    position: relative;
+    gap: 9px;
+    & .sketch-symbol { width: 38px; flex: none; margin-top: -4px; }
+    & + .decision-step { margin-top: 32px; }
+    &[data-peer] {
+      margin-top: 16px;
+      & .decision-next { top: 2px; left: -26px; transform: rotate(-90deg); }
+    }
+    &[data-stem]::after {
+      position: absolute;
+      content: '';
+      top: 13px;
+      left: -26px;
+      height: calc(100% + 16px);
+      border-left: 2px solid var(--route);
+    }
+    &[data-stem]:has(+ .decision-step:not([data-peer]))::after { height: calc(100% + 32px); }
+    & .decision-next {
+      position: absolute;
+      top: -28px;
+      left: 8px;
+      width: 20px;
+      stroke: var(--route);
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+    }
+  }
+  & .decision-step:not(:has(.sketch-symbol))::before {
+    content: '';
+    flex: none;
+    margin: 7px 14px;
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--route);
+    border-radius: var(--radius-round);
+  }
+  & ul[data-root] > li::before {
+    content: '';
+    position: absolute;
+    left: 22px;
+    top: -1px;
+    bottom: -1px;
+    border-inline-start: 2px solid var(--wb-navy);
+  }
+  & ul[data-root] > li:last-child::before { bottom: auto; height: 10px; }
+  & ul:not([data-root]) .decision-when {
+    padding-inline-start: 0;
+    & .decision-elbow { display: none; }
+    &::before {
+      content: '';
+      flex: none;
+      width: 11px;
+      height: 11px;
+      margin: 6px 5px;
+      border: 2px solid var(--route);
+      transform: rotate(43deg);
+    }
+  }
+  @container (width < 550px) {
+    & li { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    & .decision-then { padding-inline-start: 15px; }
+    & .decision-then .decision-tip { width: 26px; }
+    & ul[data-root] .decision-then { padding-inline-start: 56px; }
+  }
+}
+
+.answer-decision[data-relation="otherwise"] {
+  & figcaption {
+    display: flex;
+    justify-content: center;
+    padding-inline: 12px;
+    & > svg { flex: none; width: 44px; }
+  }
+  & ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @container (width >= 440px) {
+    & ul[data-illustrated] li:not(:has(.sketch-symbol)) > div { margin-top: 50px; }
+  }
+  & li {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+    padding: 47px min(3cqi, 20px) 8px;
+    & .sketch-symbol { width: 44px; }
+    & strong { color: var(--route); margin-inline-end: .4em; }
+    & .decision-wire, & .decision-tip {
+      position: absolute;
+      fill: none;
+      stroke: var(--route);
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      & path { vector-effect: non-scaling-stroke; }
+    }
+    & .decision-wire { inset: 0 0 auto; width: 100%; height: 40px; }
+    & .decision-tip { top: 25px; left: calc(50% - 12px); width: 24px; }
+  }
+  @container (width < 440px) {
+    & figcaption { justify-content: start; padding: 0; }
+    & ul { grid-template-columns: minmax(0, 1fr); }
+    & li {
+      flex-direction: row;
+      text-align: start;
+      padding: 12px 0 12px 56px;
+      & .sketch-symbol { flex: none; width: 32px; }
+      & .decision-wire { display: none; }
+      &::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 21px;
+        border-inline-start: 2px solid var(--wb-navy);
+      }
+      &:last-child::before { bottom: 50%; }
+      &::after {
+        content: '';
+        position: absolute;
+        width: 24px;
+        height: 1px;
+        top: 50%;
+        left: 21px;
+        border-block-start: 2px solid var(--route);
+      }
+      & .decision-tip { transform: rotate(-90deg); left: 30px; top: calc(50% - 8px); }
+    }
+  }
+}

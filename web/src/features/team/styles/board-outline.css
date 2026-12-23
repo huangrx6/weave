@@ -1,20 +1,15 @@
-.board-outline:not([hidden]) {
+.board-outline:not([hidden],[data-tree]) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, max(132px, 22%)), 1fr));
-  &[data-count="5"], &[data-count="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  &[data-count="5"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   @container (width >= 710px) {
     &[data-count="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   }
-  /* End each row at a chapter instead of trailing into empty space. */
-  @container (width >= 540px) {
-    &:is([data-count="7"], [data-count="8"]) {
-      & > button:nth-child(4) > svg:not(.sketch-symbol) { clip-path: inset(0 50% 0 0); }
-      & > button:nth-child(5) > svg:not(.sketch-symbol) { clip-path: inset(0 0 0 50%); }
+  @container (540px <= width < 710px) {
+    &[data-count="5"] {
+      & > button:nth-child(3) > svg:not(.sketch-symbol) { clip-path: inset(0 50% 0 0); }
+      & > button:nth-child(4) > svg:not(.sketch-symbol) { clip-path: inset(0 0 0 50%); }
     }
-  }
-  &[data-count="6"] {
-    & > button:nth-child(3) > svg:not(.sketch-symbol) { clip-path: inset(0 50% 0 0); }
-    & > button:nth-child(4) > svg:not(.sketch-symbol) { clip-path: inset(0 0 0 50%); }
   }
   padding-block: 14px;
   color: var(--wb-navy);
@@ -62,8 +57,24 @@
   }
 }
 .board-reading:has(.board-outline:not([hidden])) .paper-chapters { display: none; }
+/* Keep a full title next to its landmark when a horizontal path would
+   leave only a few characters per line. DOM and reading order stay aligned. */
+.board-outline:not([hidden])[data-compact] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 24px;
+  & > button {
+    grid-template: auto / 42px 25px minmax(0, 1fr);
+    gap: 9px;
+    padding-block: 5px;
+    & > svg:not(.sketch-symbol) { display: none; }
+    & .sketch-symbol { width: 42px; height: 40px; }
+    & b { grid-area: auto; }
+    & span { text-align: start; align-self: center; justify-self: stretch; padding: 0; }
+    &:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
+}
 @container (width < 540px) {
-  .board-outline:not([hidden])[data-count] {
+  .board-outline:not([hidden],[data-tree])[data-count] {
     grid-template-columns: 1fr;
     & > button {
       grid-template: auto / 38px 26px minmax(0,1fr);
@@ -71,7 +82,194 @@
       & > svg:not(.sketch-symbol) { display: none; }
       & .sketch-symbol { width: 38px; height: 38px; }
       & b { grid-area: auto; }
-      & span { text-align: start; align-self: center; padding: 0; }
+      & span { text-align: start; align-self: center; justify-self: stretch; padding: 0; }
+    }
+  }
+}
+
+.board-outline[data-tree] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--wb-navy);
+  padding: 8px 0 16px;
+  border-bottom: 1px dashed var(--board-table-rule);
+  overflow-wrap: anywhere;
+  & .chapter-root {
+    display: flex;
+    gap: 14px;
+    max-width: 710px;
+    align-items: center;
+    margin: 0 0 12px;
+    font: var(--weight-semibold) var(--text-heading)/1.55 var(--wb-hand);
+    text-wrap: pretty;
+    & .board-doodle { width: 64px; flex: none; }
+    & span { background: linear-gradient(transparent 69%, var(--wb-marker) 69% 92%, transparent 92%); }
+  }
+  & > button {
+    display: grid;
+    grid-template-columns: 36px 54px minmax(0, 28%) minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    text-align: start;
+    font: var(--font-subtitle);
+    color: inherit;
+    cursor: pointer;
+    pointer-events: auto;
+    background: none;
+    & .sketch-symbol { width: 52px; height: 46px; }
+    &:first-of-type .chapter-spine svg { clip-path: inset(50% 0 0 0); }
+    &:last-of-type .chapter-spine svg { clip-path: inset(0 0 50% 0); }
+    &:not(:has(.chapter-notes)) .chapter-name { grid-column: 3 / -1; }
+    &:is(:hover, :focus-visible) {
+      & .chapter-spine b { background: var(--wb-peach); }
+      & .chapter-name { color: var(--shuttle-ink); text-decoration: underline; text-underline-offset: 4px; }
+    }
+  }
+  & .chapter-spine {
+    display: grid;
+    place-items: center;
+    position: relative;
+    align-self: stretch;
+    min-height: 62px;
+    color: var(--shuttle-ink);
+    & svg { position: absolute; width: 100%; height: 100%; }
+    & b {
+      position: relative;
+      border: 1.5px solid currentColor;
+      border-radius: var(--radius-round);
+      width: 24px;
+      line-height: 22px;
+      text-align: center;
+      font-family: var(--wb-hand);
+      background: var(--shuttle-paper);
+    }
+  }
+  & :is(.chapter-spine, .chapter-notes) svg {
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+    & path { vector-effect: non-scaling-stroke; }
+  }
+  & .chapter-name { padding: 8px 0; line-height: 1.5; text-wrap: pretty; }
+  & .chapter-notes {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 8px 0 8px 56px;
+    gap: 5px 10px;
+    font: var(--weight-regular) var(--text-item)/1.55 var(--font);
+    text-wrap: pretty;
+    & small { color: var(--text-2); font: var(--font-label); }
+    & svg { color: var(--shuttle-thread); }
+    & .chapter-link { position: absolute; left: 0; width: 46px; }
+    & .chapter-field { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    & .chapter-field svg { width: 24px; flex: none; }
+    &:is([data-shape=subheads],[data-shape=subtitles]) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+      & .chapter-field {
+        padding-left: 12px;
+        border-inline-start: 2px solid var(--board-table-rule);
+      }
+    }
+    &[data-shape=columns] {
+      gap: 0;
+      & .chapter-field {
+        padding: 3px 8px;
+        border-block: 1px solid var(--board-table-rule);
+        background: var(--board-table-blue);
+        & + .chapter-field { border-inline-start: 1px dashed var(--shuttle-ink); }
+      }
+    }
+    &:is([data-shape=members],[data-shape=terms]) {
+      display: grid;
+      gap: 0;
+      padding-inline-start: 10px;
+      align-items: start;
+      & .chapter-link { display: none; }
+      & small {
+        grid-column: 1 / -1;
+        flex-basis: 100%;
+        text-align: center;
+      }
+      & .chapter-field {
+        display: grid;
+        grid-template-columns: minmax(0,1fr);
+        gap: 3px;
+        text-align: center;
+        & svg { width: 100%; height: 19px; overflow: visible; }
+        &:nth-child(even) svg { color: var(--shuttle-ink); }
+        & span { padding-inline: 3px; text-wrap: balance; }
+      }
+    }
+  }
+}
+@container board-answer (width < 580px) {
+  .board-outline[data-tree] {
+    & > button {
+      grid-template-columns: 28px 36px minmax(0,1fr);
+      gap: 0 6px;
+      & .sketch-symbol { width: 36px; height: 34px; }
+    }
+    & .chapter-spine { grid-row: 1 / span 2; }
+    & .chapter-notes { grid-column: 2 / -1; padding: 0 0 12px 42px; }
+    & .chapter-notes .chapter-link { width: 32px; }
+    & .chapter-notes:is([data-shape=members],[data-shape=terms]) {
+      display: flex;
+      padding-left: 42px;
+      gap: 2px 10px;
+      & small { text-align: start; }
+      & .chapter-field {
+        display: flex;
+        flex: none;
+        max-width: 100%;
+        text-align: start;
+        & svg { display: none; }
+        &::before { content: '·'; color: var(--shuttle-thread); }
+      }
+    }
+  }
+}
+
+/* When there is no more specific diagram to pin, keep the current
+   chapter and its position on the page in view. Reading back releases it. */
+@container board-answer (width >= 580px) {
+  .turn-content-scroll[data-follow] > .board-reading[data-live] > .board-guide > .board-outline[data-tree] {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--shuttle-paper);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 0;
+    & .chapter-root, & .chapter-spine svg { display: none; }
+    & > button {
+      display: flex;
+      width: auto;
+      min-width: 0;
+      gap: 6px;
+      & .chapter-spine { flex: none; min-height: 34px; }
+      & .sketch-symbol { width: 36px; height: 36px; flex: none; }
+      & .chapter-name { font: var(--font-item); padding: 2px 0; }
+      & .chapter-notes { display: none; }
+      &:not(:last-child) {
+        flex: none;
+        & :is(.sketch-symbol,.chapter-name) { display: none; }
+        &::after {
+          content: '';
+          width: 10px;
+          border-top: 1px solid var(--shuttle-thread);
+        }
+      }
+      &:last-child .chapter-spine b { background: var(--wb-peach); }
     }
   }
 }

@@ -350,6 +350,10 @@ export function BoardSketch({
   const frameSource = useMemo(() => showFrameBrief ? readableComposerReferences(prompt).trim() : '', [showFrameBrief, prompt]);
   const richPrompt = useMemo(() => frameSource ? frameMarkdown(frameSource) : undefined, [frameSource]);
   const map = scene.opening && sketch && richPrompt?.map;
+  const questionTitle = map && map.kind === 'focus' && map.question ? map.question
+    : story?.slides.at(-1)?.phase === 'progress' ? '现场进展'
+    : map && map.kind === 'compare' && /^如何(?:兼顾|平衡)$/u.test(map.axis)
+    ? '两边都要兼顾' : map ? questionHeading[map.kind] : '你的问题';
   const disclosureOnly = scene.opening && showFrameBrief && !richPrompt;
   const repeatedInput = richPrompt && !scene.evidenceTable && !scene.evidenceRows?.length && scene.columns && scene.rows
     && richPrompt.containsTable(scene.columns, scene.rows);
@@ -379,7 +383,7 @@ export function BoardSketch({
           <div className="board-conclusion-heading">
             {sketch && !castHasGuide && <BoardDoodle subject={scene.doodle || (zones.stage === 'frame' ? 'idea' : precision ? 'export' : 'write')} />}
             {disclosureOnly ? <OpeningQuestion source={frameSource} /> : <strong>
-              {scene.opening ? <span>{story?.slides.at(-1)?.phase === 'progress' ? '现场进展' : map ? questionHeading[map.kind] : '你的问题'}</span>
+              {scene.opening ? <span>{questionTitle}</span>
                 : report ? <ReportTitle scene={scene} live={live} completed={completed} />
                 : <span>{scene.title || (scene.finishing ? '正在整理图解' : zones.stage === 'frame' ? '你的问题' : '本轮回答')}</span>}
             </strong>}

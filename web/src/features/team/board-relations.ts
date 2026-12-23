@@ -123,6 +123,8 @@ function contrast(line: string): Relation | undefined {
   if (clauses.length !== 2 || /负责|分别|依次|而且|而是|然后|随后|接着|将会|建议|推荐/u.test(line)) return;
   const [left, right] = clauses;
   const second = right.replace(/^(?:而|但(?:是)?)\s*/u, '');
+  // A reference to the previous clause is not a second independent subject.
+  if (/^(?:前者|后者|二者|两者|这(?:个|种|些)|那(?:个|种|些)|它)(?:才|也|就|都|是|指|更|则)/u.test(second)) return;
   const [firstAspect, secondAspect] = [left, second].map(s =>
     s.match(/^(.+?)的(好处|优点|缺点|优势|局限|不足|难点|重点|侧重点)(?:是|在于)(.+)$/u));
   if (firstAspect && secondAspect && firstAspect[2] === secondAspect[2]) {

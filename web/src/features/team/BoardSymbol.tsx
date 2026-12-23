@@ -78,9 +78,179 @@ const illustrations = {
   person: toolsAt(26, 831), group: toolsAt(294, 831), angle: toolsAt(564, 831), vector: toolsAt(834, 831), bell: toolsAt(1109, 831),
 } satisfies Record<keyof typeof marks, ReturnType<typeof objectsAt>>;
 
+// Small relationship drawings share a 60 × 56 pen grid. The dashed
+// part describes what is missing, not a confirmed delivery or success.
+const details = {
+  'lost-ack': <>
+    <path fill="var(--wb-marker)" d="M4 9L39 8L40 32L5 33Z"/>
+    <path d="M5 10L22 23L39 9"/>
+    <path d="M55 23Q56 43 37 44" strokeDasharray="3 5"/>
+    <path d="M28 44H12L18 38M12 44L19 50"/>
+    <path stroke="var(--wb-orange)" d="M38 37L49 49M49 37L38 49"/>
+  </>,
+  identity: <>
+    <path fill="var(--wb-marker)" d="M6 11L53 9L55 22Q43 28 54 34L54 45L7 47L6 35Q17 29 6 23Z"/>
+    <path strokeDasharray="2 5" d="M40 11L41 45"/>
+    <path d="M22 19L18 38M31 19L27 38M16 25L35 24M15 33L34 32"/>
+  </>,
+  devices: <>
+    <path fill="var(--wb-marker)" d="M4 9Q22 7 47 8L48 36L4 37Z"/>
+    <path d="M25 37V45M15 46L32 45M6 31L36 30"/>
+    <path fill="var(--wb-peach)" d="M34 21L54 20L55 49L35 50Z"/>
+    <path d="M41 25H47M43 45H46"/>
+  </>,
+  sources: <>
+    <circle cx="10" cy="10" r="6" fill="var(--wb-peach)"/>
+    <circle cx="9" cy="28" r="6" fill="var(--wb-marker)"/>
+    <circle cx="10" cy="46" r="6" fill="var(--wb-peach)"/>
+    <path d="M19 10Q31 10 31 23M19 46Q31 46 31 33M18 28H36L32 24M36 28L32 32"/>
+    <path fill="var(--wb-marker)" d="M40 15L56 14L55 41L41 42Z"/>
+    <path d="M46 35H49"/>
+  </>,
+  subscriptions: <>
+    <path fill="var(--wb-marker)" d="M9 6L50 5L51 50L10 51Z"/>
+    <path d="M17 15L41 14M16 24L20 28L26 21M31 25H43M16 37L20 41L26 34M31 38H43"/>
+    <path stroke="var(--wb-orange)" d="M48 24H55V38H48"/>
+  </>,
+  sync: <>
+    <path fill="var(--wb-marker)" d="M4 13L18 12L19 42L5 43Z"/>
+    <path fill="var(--wb-peach)" d="M41 13L55 12L56 42L42 43Z"/>
+    <path d="M10 38H13M47 38H50M12 7Q30 0 45 7L40 2M45 7L38 9M48 48Q30 56 15 48L19 54M15 48L22 46"/>
+    <path stroke="var(--wb-orange)" d="M24 23H36L32 19M36 32H24L28 36"/>
+  </>,
+  replay: <>
+    <path d="M7 26C8 5 34 0 47 13L49 6M47 13L39 14M52 30C51 50 24 56 12 42L10 50M12 42L20 41" />
+    <path fill="var(--wb-peach)" d="M24 17L39 28L24 38Z"/>
+  </>,
+  overwrite: <>
+    <path d="M5 9L34 7L35 41L6 42Z" strokeDasharray="4 4"/>
+    <path fill="var(--wb-peach)" d="M20 16L50 15L52 50L21 49Z"/>
+    <path d="M27 25L43 24M27 32L45 31M28 39H39"/>
+    <path stroke="var(--wb-orange)" d="M51 10Q40 0 21 10L28 12M21 10L24 4"/>
+  </>,
+  merge: <>
+    <path d="M10 12C10 31 31 19 30 42M49 12C49 31 30 19 30 42"/>
+    <path fill="var(--wb-marker)" d="M4 5L16 6V17H4Z"/>
+    <path fill="var(--wb-peach)" d="M43 5H55V17L43 16Z"/>
+    <path fill="var(--surface-raised)" d="M22 37H38V51H22Z"/>
+    <path d="M27 44H33M30 41V47"/>
+  </>,
+  discard: <>
+    <path fill="var(--wb-peach)" d="M12 16L48 15L44 49Q29 51 17 49Z"/>
+    <path d="M7 15Q31 13 53 14M21 12V6L38 5V13M22 24L24 41M30 23V41M39 23L37 41"/>
+  </>,
+  versions: <>
+    <path fill="var(--wb-marker)" d="M6 7L35 6L36 45L7 46Z"/>
+    <path d="M13 15H29M13 23L27 22M13 30H21"/>
+    <circle cx="39" cy="35" r="16" fill="var(--surface-raised)"/>
+    <path stroke="var(--wb-orange)" d="M39 25L38 36L46 40"/>
+  </>,
+  queue: <>
+    <path fill="var(--wb-peach)" d="M5 12H18V37H5ZM24 11H36V37H24ZM42 11L55 10L54 36L42 37Z"/>
+    <path d="M5 46Q29 45 52 46L45 41M52 46L45 51"/>
+  </>,
+  sort: <>
+    <path fill="var(--wb-marker)" d="M4 24H25L23 46H6ZM34 23L55 24L53 46H36Z"/>
+    <path d="M9 30H19M39 30H49"/>
+    <circle cx="15" cy="12" r="6" fill="var(--wb-peach)"/>
+    <path fill="var(--wb-peach)" d="M38 18L44 5L51 18Z"/>
+  </>,
+};
+
 export const SymbolMark = memo(function SymbolMark({ icon, precision }: { icon: string; precision: boolean }) {
+  const style = useCanvasStyle();
+  if (Object.hasOwn(details, icon)) return <svg className="sketch-symbol" data-illustration={icon}
+    viewBox="0 0 60 56" aria-hidden="true" stroke="var(--wb-navy)" strokeWidth="2.6" strokeLinecap="round"
+    strokeLinejoin="round" fill="none">{details[icon as keyof typeof details]}</svg>;
+  if (['printer', 'building', 'room', 'broadcast', 'copies', 'qr', 'paw', 'flowchart', 'entities', 'offline', 'rejected', 'notification', 'phone', 'camera', 'shelf', 'id-card', 'tag', 'ruler', 'marker'].includes(icon)) {
+    return <svg className="sketch-symbol" data-illustration={icon} viewBox="0 0 60 56" aria-hidden="true"
+      stroke="var(--wb-navy)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" fill="none">
+      {icon === 'printer' ? <>
+        <path fill="var(--surface-raised)" d="M15 20L16 4L44 5L45 21Z"/>
+        <path fill="var(--wb-peach)" d="M6 21Q6 16 12 16L49 17Q55 17 54 23L53 40L6 39Z"/>
+        <path d="M12 32Q29 31 48 32M22 10H35"/>
+        <path fill="var(--surface-raised)" d="M16 32H44L45 51Q30 50 15 51Z"/>
+        <path stroke="var(--shuttle-ink)" d="M21 39L38 38M21 44H31"/>
+        <circle cx="45" cy="24" r="2.4" fill="var(--wb-marker)"/>
+      </> : icon === 'building' ? <>
+        <path fill="var(--wb-peach)" d="M9 49L10 17L35 16L35 49Z"/>
+        <path fill="var(--wb-marker)" d="M35 49V6L50 9L51 49Z"/>
+        <path d="M4 50Q26 49 56 50M16 23H20M25 23H29M16 31H20M25 31H29M41 16H44M41 24H44M41 32H44"/>
+        <path fill="var(--surface-raised)" d="M18 49V39L27 38L28 49Z"/>
+      </> : icon === 'room' ? <>
+        <path fill="var(--surface-raised)" d="M12 46L13 8Q31 7 47 8L48 46Z"/>
+        <path fill="var(--wb-peach)" d="M13 8L37 4L36 52L12 46Z"/>
+        <path d="M6 46H12M37 46H54M19 15L30 14L30 21L19 21Z"/>
+        <circle cx="30" cy="32" r="2.5" fill="var(--wb-marker)"/>
+      </> : icon === 'broadcast' ? <>
+        <path fill="var(--wb-peach)" d="M9 27Q30 25 51 27L50 49L9 50Z"/>
+        <path fill="var(--wb-marker)" d="M26 32L37 38L26 44Z"/>
+        <circle cx="30" cy="15" r="4" fill="var(--wb-orange)"/>
+        <path stroke="var(--shuttle-ink)" d="M21 8Q15 14 21 21M39 8Q45 14 39 21M15 4Q6 14 14 23M45 4Q54 14 46 23"/>
+      </> : icon === 'copies' ? <>
+        <path fill="var(--wb-peach)" d="M16 10L48 5L54 43L20 48Z"/>
+        <path fill="var(--surface-raised)" d="M7 15Q25 13 41 14L42 51L8 50Z"/>
+        <path d="M15 24Q24 23 34 24M15 31L31 31M15 39L25 39"/>
+      </> : icon === 'qr' ? <>
+        <path fill="var(--wb-peach)" d="M7 5H24V22H7ZM35 5H52V22H35ZM7 33H24V50H7Z"/>
+        <path strokeWidth="4" d="M15 12v3M43 12v3M15 40v3M35 33h7v7h9v10M35 41v9h6M51 32v2"/>
+      </> : icon === 'paw' ? <g fill="var(--wb-peach)">
+        <ellipse cx="9" cy="24" rx="5" ry="7"/><ellipse cx="22" cy="13" rx="5" ry="8"/>
+        <ellipse cx="38" cy="13" rx="5" ry="8"/><ellipse cx="51" cy="24" rx="5" ry="7"/>
+        <path d="M14 39Q30 10 46 39Q54 55 36 50L29 48Q5 57 14 39Z"/>
+      </g> : icon === 'flowchart' ? <>
+        <path d="M29 24V32H12V40M29 32H48V40" />
+        <path fill="var(--wb-marker)" d="M30 3L48 14L29 25L12 14Z" />
+        <path fill="var(--wb-peach)" d="M3 40L21 39V51H4ZM38 39H56L57 51L38 52Z" />
+      </> : icon === 'entities' ? <>
+        <path d="M22 18H34V37H42M35 37L41 31M35 37L41 43M28 14V22"/>
+        <path fill="var(--wb-peach)" d="M3 6L21 5L22 29H3ZM3 14H21M42 24H57V51L42 50ZM42 32H57"/>
+      </> : icon === 'id-card' ? <>
+        <path fill="var(--wb-peach)" d="M4 12L55 10Q57 29 55 46L5 47Z"/>
+        <path fill="var(--wb-marker)" d="M4 12L55 10L56 19L4 20Z"/>
+        <circle cx="19" cy="29" r="5" fill="var(--surface-raised)"/>
+        <path fill="var(--surface-raised)" d="M10 42Q11 34 19 34Q26 34 28 42Z"/>
+        <path d="M34 27L49 26M34 33H46M34 39H41"/>
+      </> : icon === 'ruler' ? <>
+        <g transform="rotate(-36 30 28)">
+          <path fill="var(--wb-marker)" d="M4 18Q26 17 56 18L55 38Q29 37 4 38Z"/>
+          <path d="M11 18V28M17 18V23M23 18V24M29 18V28M35 18V23M41 18V23M47 18V28"/>
+          <path d="M10 34Q24 33 49 34" stroke="var(--wb-orange)" strokeWidth="1.8"/>
+        </g>
+      </> : icon === 'tag' ? <>
+        <path fill="var(--wb-marker)" d="M6 28L30 6L49 7L50 27L25 50Z"/>
+        <circle cx="40" cy="16" r="4" fill="var(--surface-raised)"/>
+        <path d="M40 16C44 3 56 1 56 10Q55 15 51 16M19 28L29 38M25 23L32 30"/>
+      </> : icon === 'phone' ? <>
+        <path fill="var(--wb-peach)" d="M8 9Q13 4 18 6L24 18L18 24Q23 34 34 38L40 32L53 38Q55 44 47 49C31 57 0 24 8 9Z"/>
+        <path stroke="var(--wb-orange)" d="M33 6Q51 6 53 24M33 14Q43 14 45 24M33 21Q37 21 38 25"/>
+      </> : icon === 'camera' ? <>
+        <path fill="var(--wb-marker)" d="M5 18L19 17L23 10L37 9L42 17L55 18L54 46Q30 48 6 46Z"/>
+        <circle cx="30" cy="31" r="11" fill="var(--surface-raised)"/>
+        <path d="M24 31Q25 26 30 25M46 24H49M10 12H14"/>
+      </> : icon === 'shelf' ? <>
+        <path d="M7 6L6 51M53 5L54 51M7 25Q25 26 53 25M7 46H53"/>
+        <path fill="var(--wb-peach)" d="M12 25V10L29 9V25ZM32 46L31 32H48V46Z"/>
+        <path fill="var(--wb-marker)" d="M35 25V14H48V25ZM13 46V34L25 33V46Z"/>
+        <path d="M21 10V15M40 32V36"/>
+      </> : icon === 'notification' ? <>
+        <path d="M26 10Q25 1 30 2Q35 2 34 10M23 44Q31 59 37 44" />
+        <path fill="var(--wb-marker)" d="M30 9C12 9 16 26 12 34L7 41Q29 45 53 41L47 33C44 25 48 10 30 9Z" />
+        <path d="M22 22Q22 18 26 17" />
+        <path stroke="var(--wb-orange)" d="M10 19L4 16M15 11L11 6M49 20L56 16M44 11L49 6" />
+      </> : icon === 'rejected' ? <>
+        <path fill="var(--wb-peach)" d="M9 6L44 4L46 47L11 49Z" />
+        <path d="M16 16L36 15M17 24L30 23M17 32H23" />
+        <circle cx="41" cy="38" r="14" fill="var(--surface-raised)" />
+        <path stroke="var(--wb-orange)" strokeWidth="3.6" d="M35 32L47 44M47 32L35 44" />
+      </> : icon === 'offline' ? <>
+        <path d="M4 17Q11 10 19 10M27 9Q45 7 56 18M12 26Q20 20 27 21M37 21L48 26M21 35Q27 30 34 33M29 44L31 44" />
+        <path stroke="var(--wb-orange)" strokeWidth="4" d="M11 5L49 50"/>
+      </> : <path fill="var(--wb-marker)" d="M22 27C22 15 39 15 39 27S22 40 22 27Z" />}
+    </svg>;
+  }
   const key = Object.hasOwn(marks, icon) ? icon as keyof typeof marks : 'box';
-  if (useCanvasStyle() === 'sketch' && !precision) {
+  if (style === 'sketch' && !precision) {
     const { url, width, height, x, y, tile } = illustrations[key];
     return <svg className="sketch-symbol" data-illustration={key} viewBox="0 0 1 1" aria-hidden="true">
       <svg viewBox={[x, y, tile, tile].join(' ')} style={{ width: 1, height: 1, overflow: 'hidden' }}>

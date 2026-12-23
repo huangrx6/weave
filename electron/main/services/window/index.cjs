@@ -42,6 +42,8 @@ const { publishMenuBarEvent } = require('../menu-bar/events.cjs');
 const { mayAttachBrowserGuest } = require('../../domains/browser/index.cjs');
 const { installCloseToHide, cancelWindowHide, concealFullscreenWindow } = require('./close-to-hide.cjs');
 
+// Only isolated, unpackaged QA launches can opt out of showing the shell.
+const hiddenQA = app?.isPackaged === false && !!process.env.PI_STUDIO_USER_DATA && process.argv.includes('--weave-qa-hidden');
 const configuredCspSessions = new WeakMap();
 const trustedWebContents = new WeakSet();
 const trafficLightPosition = { x: 16, y: 17 };
@@ -293,6 +295,7 @@ function createWindow() {
   nativeTheme.themeSource = preference;
   const restored = resolveWindowBounds(getWindowBounds(), windowWorkAreas());
 
+  if (hiddenQA) app.dock?.hide();
   const win = new BrowserWindow({
     ...restored.bounds,
     show: false,
@@ -304,6 +307,7 @@ function createWindow() {
     backgroundColor: themeBackground(preference, nativeTheme.shouldUseDarkColors),
     ...(process.platform === 'darwin' ? {} : { icon: appIconPath(getVisualStyle(), nativeTheme.shouldUseDarkColors) }),
     webPreferences: {
+      ...(hiddenQA && { backgroundThrottling: false }),
       preload: path.join(__dirname, '../../../preload/index.cjs'),
       additionalArguments: [`--weave-project-dir=${projectDataDirectoryName()}`],
       contextIsolation: true,
@@ -318,7 +322,7 @@ function createWindow() {
   awaitingFirstPaint = win;
   win.once('ready-to-show', () => {
     awaitingFirstPaint = undefined;
-    if (win.isDestroyed() || app.isQuitting) return;
+    if (win.isDestroyed() || app.isQuitting || hiddenQA) return;
     if (restored.maximized) win.maximize();
     win.show();
   });
@@ -359,7 +363,7 @@ function createWindow() {
         `${error?.message || error}\n\n请重新构建前端资源后重试。`,
       );
     } catch { /* dialog 在极端环境下可能不可用 */ }
-    if (!win.isDestroyed()) win.show();
+    if (!hiddenQA && !win.isDestroyed()) win.show();
   });
   return win;
 }
@@ -369,7 +373,7 @@ function showMainWindow() {
   const win = getWindow();
   if (!win || win.isDestroyed()) return createWindow();
   cancelWindowHide(win);
-  if (win === awaitingFirstPaint) return win;
+  if (hiddenQA || win === awaitingFirstPaint) return win;
   if (win.isMinimized()) win.restore();
   if (!win.isVisible()) win.show();
   win.focus();

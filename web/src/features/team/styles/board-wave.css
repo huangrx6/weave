@@ -1,0 +1,62 @@
+.board-reading .board-wave {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 16px;
+  color: var(--wb-navy);
+  border-bottom: 1px dashed var(--board-table-rule);
+  padding-block: 6px 16px;
+  & figure { margin: 0; min-width: 0; }
+  & button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    width: 100%;
+    cursor: pointer;
+    pointer-events: auto;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    font: var(--weight-semibold) var(--text-subtitle)/1.5 var(--wb-hand);
+    &:is(:hover,:focus-visible,[aria-expanded=true]) small { color: var(--shuttle-ink); }
+  }
+  & button > svg { width: min(100%, 344px); height: auto; }
+  & .wave-subject, & .wave-action { display: flex; gap: 12px; align-items: center; }
+  & .wave-subject svg { width: 54px; color: var(--shuttle-ink); }
+  & .wave-action b {
+    font-weight: var(--weight-semibold);
+    background: linear-gradient(transparent 58%, var(--wb-marker) 58% 92%, transparent 92%);
+  }
+  & small { font: var(--font-label); color: var(--text-2); }
+  & figcaption {
+    max-width: 44em;
+    margin: 10px auto 0;
+    text-align: start;
+    font: var(--font-body);
+    line-height: 1.65;
+    border-inline-start: 2px solid var(--shuttle-ink);
+    padding-inline-start: 12px;
+  }
+}
+@container board-answer (width < 540px) {
+  .board-reading .board-wave { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); }
+  .board-reading .board-wave button > svg { width: min(100%, 240px); }
+}
+@container board-answer (width >= 580px) {
+  .turn-content-scroll[data-follow] > .board-reading[data-live] > .board-guide > .board-wave:not(:has(figcaption)) {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+    background: var(--shuttle-paper);
+    padding-block: 4px;
+    & button { font: var(--font-item); }
+    & button > svg { width: min(100%, 178px); }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion=true]) .board-wave {
+    & .wave-in, & .wave-out { stroke-dasharray: 1; animation: board-wave-draw .18s ease-out backwards; }
+  }
+}
+@keyframes board-wave-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }

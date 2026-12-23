@@ -212,6 +212,7 @@ export function partitionRoomTraceSteps(
   processSteps: RoomTraceStep[];
   trailingText: string;
   hasInterleavedText: boolean;
+  trailingLineClosed?: boolean;
 } {
   const settled = options?.settled ?? true;
   const steps: RoomTraceStep[] = [];
@@ -266,19 +267,10 @@ export function partitionRoomTraceSteps(
     }
   }
 
-  if (lastWorkIndex < 0) {
-    const allText = steps
-      .filter((s): s is Extract<RoomTraceStep, { kind: 'text' }> => s.kind === 'text')
-      .map((s) => s.text.trim())
-      .filter(Boolean)
-      .join('\n\n');
-    return {
-      processSteps: [],
-      trailingText: allText,
-      hasInterleavedText: true,
-    };
-  }
-
+  // Keep the layout signal from the filtered public stream. Consumers
+  // that display trimmed text still see exactly the same Markdown.
+  const last = steps.at(-1);
+  const trailingLineClosed = !settled && last?.kind === 'text' && /\n[ \t]*$/u.test(last.text);
   let processSteps = steps.slice(0, lastWorkIndex + 1);
   let trailingText = steps
     .slice(lastWorkIndex + 1)
@@ -317,5 +309,6 @@ export function partitionRoomTraceSteps(
     processSteps,
     trailingText,
     hasInterleavedText: true,
+    ...(trailingLineClosed && { trailingLineClosed }),
   };
 }

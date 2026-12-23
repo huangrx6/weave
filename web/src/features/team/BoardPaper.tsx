@@ -1,8 +1,12 @@
 import { BookOpen, ChevronDown, Play } from 'lucide-react';
-import { createContext, Fragment, memo, useContext, useState } from 'react';
+import { createContext, memo, useContext, useState } from 'react';
 import { Markdown } from '../../shared/markdown/Markdown';
 import { BlockLayout } from './WhiteboardBlock';
+import { BoardAnswerDrawing, Fan } from './BoardAnswerDrawing';
+import { chapterPrefix } from './board-sentence';
 import { BoardDoodle } from './BoardDoodle';
+import { connectsSteps } from './board-step-table';
+import { StepTable } from './CastSections';
 import { CastDrawing } from './CastDrawing';
 import { CastRoutes } from './CastRoutes';
 import { paperInk, type Slide, type CastNode, type Story } from './board-cast';
@@ -31,13 +35,14 @@ export function ActivityStrip({ items }: { items: CastNode[] }) {
 // rendered ink intact during unrelated token updates. The citation, actions
 // and any new qualifications remain live outside this memoized subtree.
 const PublicFigure = memo(function PublicFigure({ part }: { part: Slide }) {
+  if (part.fork) return <div className="answer-drawing"><Fan branch={part.fork} /></div>;
   const shot = paperInk(part);
   return <CastDrawing paper slide={part} shot={shot} time={shot.end} select={() => {}} />;
 }, (a, b) => a.part.beat?.quote === b.part.beat?.quote && a.part.phase === b.part.phase);
 
 // One region per relationship. Selection stays inside the drawing whose
 // evidence was opened, even when another drawing has the same local node ids.
-function Region({ part, index, onSource, passages, ask, explain }: BoardActions & { part: Slide; index: number }) {
+function Region({ part, index, onSource, passages, ask, explain, steps }: BoardActions & { part: Slide; index: number; steps?: Slide }) {
   const opened = useContext(OpenCitations);
   const [expanded, expand] = useState(() => opened?.has(part.key) ?? false);
   const [selected, select] = useState<string>();
@@ -49,15 +54,17 @@ function Region({ part, index, onSource, passages, ask, explain }: BoardActions 
   // Only pair short, independent readings. A route owns the entire width.
   const compact = part.beat && !part.change && part.nodes.length <= 3 &&
     (part.view === 'bars' || (part.view === 'cluster' && part.nodes.every(n => n.statusText)));
-  return <div className="paper-region" data-diagram={part.view} data-compact={compact || undefined}>
-    {part.beat && <span className="paper-index" data-chapter={part.headingDepth} aria-hidden="true">
+  return <div className="paper-region" data-diagram={part.view} data-compact={compact || undefined}
+    data-path-start={part.view === 'trail' && !part.graph && !part.limits?.length && part.nodes.length === 2
+      && part.beat?.quote.includes('→') ? part.beat.start : undefined}>
+    {part.beat && !part.fork && <span className="paper-index" data-chapter={part.headingDepth} aria-hidden="true">
       {!part.headingDepth && String(index + 1).padStart(2, '0')}
       <svg viewBox="0 0 42 12" fill="none">
         <path d="M2 7Q14 4 25 7C39 11 31 -3 26 4Q23 10 40 6" />
       </svg>
     </span>}
     {part.graph ? <CastRoutes paper {...drawing()} graph={part.graph} caption={part.view === 'uncertain' ? part.say : ''}
-      ask={ask} passages={passages} onSource={onSource} /> : part.beat ? <PublicFigure part={part} /> : <CastDrawing {...drawing()} />}
+      ask={ask} passages={passages} onSource={onSource} /> : part.stepColumns ? <StepTable slide={part} steps={steps} /> : part.beat ? <PublicFigure part={part} /> : <CastDrawing {...drawing()} />}
     {part.limits?.map(limit => <div key={limit.start} className="paper-limit"><Markdown>{limit.quote}</Markdown></div>)}
     {part.beat && <details className="cast-quote nodrag nopan" open={expanded}
       onToggle={e => {
@@ -97,18 +104,22 @@ function ChapterLinks({ drawings }: { drawings: readonly Slide[] }) {
   };
   return <nav className="paper-chapters nodrag nopan" aria-label="图解目录" onPointerDown={e => e.stopPropagation()}
     onClick={e => e.stopPropagation()}>
-    {drawings.map((part, i) => <button key={part.key} type="button" title={part.title}
-      onClick={e => jump(e.currentTarget, i)}>
-      <b>{String(i + 1).padStart(2, '0')}</b>
-      <span>{part.title || part.nodes[0]?.label}</span>
-    </button>)}
+    {drawings.map((part, i) => {
+      // Several untitled lists may share the same generic caption.
+      const subject = !part.headingDepth && part.title === '要点' ? part.nodes[0]?.label : undefined;
+      const label = subject || part.title || part.nodes[0]?.label;
+      return <button key={part.key} type="button" title={label} onClick={e => jump(e.currentTarget, i)}>
+        {!chapterPrefix.test(label ?? '') && <b>{String(i + 1).padStart(2, '0')}</b>}
+        <span>{label}</span>
+      </button>;
+    })}
   </nav>;
 }
 
 export function BoardPaper({ story, live, drawings = story.sheet.drawings, ...actions }: BoardActions & {
   story: Story; live: boolean; drawings?: readonly Slide[];
 }) {
-  const { activity, note, question, passages } = story.sheet;
+  const { activity, note, question, passages, offsets, tables } = story.sheet;
   const latest = story.slides.at(-1)!;
   return <section className="board-cast board-paper" data-phase={latest.phase} data-view={latest.view}
     data-writing={live || undefined} aria-label="手绘图解">
@@ -117,14 +128,24 @@ export function BoardPaper({ story, live, drawings = story.sheet.drawings, ...ac
       <span>{question.title || question.say}</span>
     </div>}
     {!live && passages && drawings.length >= 4 && <ChapterLinks drawings={drawings} />}
-    {drawings.length > 0 && <div className="paper-illustrations">
-      {drawings.map((part, index) => <Fragment key={part.graph ? 'routes' : part.key}>
-        {passages?.[index] && <div className="paper-paragraph"><Markdown>{passages[index]}</Markdown></div>}
-        <Region index={index} part={part} {...actions} ask={live ? undefined : actions.ask} />
-      </Fragment>)}
-      {passages?.at(-1) && <div className="paper-paragraph"><Markdown streaming={live}>{passages.at(-1)!}</Markdown></div>}
+    {(drawings.length > 0 || passages) && <div className="paper-illustrations">
+      {Array.from({ length: drawings.length + 1 }, (_, index) => {
+        const part = drawings[index];
+        const text = passages?.[index];
+        const tail = !part && live;
+        const previous = drawings[index - 1];
+        const steps = part?.stepColumns && previous?.view === 'steps' && previous.beat && !previous.frames &&
+          part.beat && text !== undefined && previous.beat.end <= part.beat.start && connectsSteps(text) ? previous : undefined;
+        // A tail becomes a middle passage when a new illustration arrives.
+        // Its key belongs to its own source, never the following figure.
+        return [
+          text && <div key={'passage-' + offsets?.[index]} className="paper-paragraph">
+            <BoardAnswerDrawing text={text} offset={offsets?.[index]} tables={tables} streaming={tail} live={tail && !story.sheet.ready} />
+          </div>,
+          part && <Region key={part.graph ? 'routes' : part.key} index={index} part={part} steps={steps} {...actions} ask={live ? undefined : actions.ask} />,
+        ];
+      }).flat()}
     </div>}
-    {!!activity?.length && <ActivityStrip items={activity} />}
     {note && <aside className="board-narration" aria-label="进展旁白" aria-live="polite" aria-atomic="true">
       {!question && <BoardDoodle subject={activity?.some(n => n.icon === 'pencil') ? 'write' : 'read'} />}
       <div className="board-narration-text"><Markdown>{note}</Markdown></div>

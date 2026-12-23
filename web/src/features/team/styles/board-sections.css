@@ -10,8 +10,14 @@
     color: var(--text-2);
     overflow-wrap: anywhere;
     & p { margin: 0; font: inherit; }
-    & code { white-space: pre-wrap; overflow-wrap: anywhere; }
+    & :not(pre) > code { white-space: pre-wrap; overflow-wrap: anywhere; }
   }
+}
+.cast-continuation {
+  text-align: start;
+  text-wrap: wrap;
+  & .markdown-code { margin-block: 6px; }
+  & pre { max-width: 100%; overflow-x: auto; white-space: pre; }
 }
 .cast-walk, .cast-topics, .cast-inventory ul {
   margin: 0;
@@ -19,8 +25,11 @@
   list-style: none;
 }
 .cast-walk {
-  display: flex;
-  & > li { flex: 1; min-width: 0; }
+  /* Keep completed landmarks in place when a third or fifth step arrives. */
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  row-gap: 12px;
+  & > li { min-width: 0; }
   & .cast-entry-text { text-align: center; padding: 2px 10px; text-wrap: balance; }
   & .cast-landmark {
     height: clamp(94px, 17cqi, 135px);
@@ -122,7 +131,11 @@
     text-align: start;
     min-width: 0;
   }
-  & > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  /* Each new item owns one cell. Appending a neighbour must not resize
+     an existing caption or recenter it against a taller row. */
+  align-items: start;
+  & > li:has(.cast-step-notes, .cast-continuation) { align-items: flex-start; }
+  & .cast-entry-text:has(.cast-continuation) { flex: 1; }
   & .cast-picture {
     width: clamp(46px, 9cqi, 68px);
     color: var(--shuttle-thread);
@@ -144,9 +157,33 @@
     gap: 10px;
     & > div { width: 68px; }
   }
-  .cast-walk { flex-direction: column; }
+  .cast-walk { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
 }
-.cast-walk[data-stacked] { flex-direction: column; }
+.cast-walk[data-stacked] { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+.cast-step-notes {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  & > li {
+    position: relative;
+    padding-inline-start: 20px;
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0 auto 0 4px;
+      border-inline-start: 1px dashed var(--shuttle-thread);
+    }
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0 auto auto 4px;
+      height: .85em;
+      width: 10px;
+      border-bottom: 1px solid var(--shuttle-thread);
+    }
+    &:last-child::before { height: .85em; }
+  }
+}
 /* One vertical thread on small paper or a long sequence. */
 @container (width < 510px) {
   .cast-walk { --cast-stack: yes; }
@@ -170,13 +207,19 @@
     & .cast-landmark { flex: none; width: 96px; height: 58px; }
     & .cast-milestone { top: 50%; left: 0; }
     & .cast-land { display: none; }
+    &:has(.cast-step-notes, .cast-continuation) {
+      align-items: flex-start;
+      &:last-child::before { bottom: auto; height: 37px; }
+      &:first-child::before { top: 37px; }
+      &:only-child::before { display: none; }
+    }
     & .cast-picture { bottom: auto; right: 0; width: 58px; }
-    & .cast-entry-text { text-align: start; padding: 0; }
+    & .cast-entry-text { text-align: start; padding: 0; flex: 1; }
   }
 }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-reduced-motion=true]) .board-paper[data-writing] {
-    & :is(.cast-inventory, .cast-walk, .cast-topics) li { animation: cast-enter 240ms ease-out both; }
+    & :is(.cast-inventory, .cast-walk, .cast-topics) li > .cast-picture { animation: cast-enter 240ms ease-out both; }
     & .cast-land-thread { animation: paper-draw 440ms ease-out both; }
   }
 }
@@ -200,24 +243,32 @@
   }
 }
 
-@container (width >= 510px) {
-  .cast-topics[data-spread] {
-    align-items: start;
-    gap: 40px;
-    padding: 6px 2% 14px;
-    & > li { flex-direction: column; align-items: stretch; gap: 6px; }
-    & .cast-picture {
-      width: 84px;
-      margin: 0 auto;
-      & > svg { height: auto; }
-    }
-    & .cast-entry-text > strong {
-      display: block;
-      text-align: center;
-      color: var(--shuttle-ink);
-    }
-    & li + li .cast-entry-text > strong { color: var(--shuttle-thread); }
-    & .markdown { margin-top: 10px; }
+.cast-response {
+  display: block;
+  text-align: start;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+  & strong { color: var(--wb-navy); font-weight: var(--weight-semibold); }
+  & code {
+    font-family: var(--font-mono);
+    background: var(--board-wash);
+    color: var(--shuttle-ink);
+    padding-inline: 3px;
+    white-space: pre-wrap;
+  }
+}
+.cast-pairs[data-mapping] > li {
+  grid-template-columns: min(9cqi, 50px) minmax(0, 1fr) min(9cqi, 60px) minmax(0, 2.25fr);
+  text-align: start;
+  gap: min(2cqi, 14px);
+  padding: 9px 6px;
+  & + li { border-top: 1px dashed var(--board-table-rule); }
+  & .board-doodle { width: 100%; height: auto; }
+  &:hover { background: linear-gradient(95deg, transparent, var(--board-wash) 28% 88%, transparent); }
+  @container (width < 490px) {
+    grid-template-columns: 42px minmax(0, 1fr);
+    gap: 4px 10px;
+    & > svg { width: 30px; transform: rotate(48deg); justify-self: end; align-self: start; }
   }
 }
 
@@ -288,7 +339,7 @@
     bottom: 34px;
   }
 }
-.cast-entry-text dl {
+.cast-entry-text dl, .cast-pairs dl {
   margin-block: 8px;
   text-align: start;
   font: var(--font-body);
@@ -308,5 +359,193 @@
     }
     & .cast-entry-text { text-align: start; padding-inline: 6px; }
     & .cast-land-thread { display: none; }
+  }
+}
+
+/* Leave room for a return path before later rows stream in. */
+.cast-walk[data-stacked] {
+  padding-inline-start: 26px;
+  & .cast-loop {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+    pointer-events: none;
+    stroke: var(--wb-orange);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+  }
+  &[data-from-table] .cast-response { white-space: pre-line; }
+  &[data-from-table] .cast-entry-text > strong .cast-response { color: var(--wb-navy); }
+  &[data-from-table] .cast-entry-text > strong { display: block; font: var(--font-body); }
+}
+.cast-walk {
+  & .cast-entry-text > strong:focus {
+    outline: none;
+    background: var(--wb-marker);
+  }
+  & .cast-directions {
+    color: var(--text-2);
+    margin-top: 3px;
+    text-wrap: pretty;
+  }
+  & .cast-next {
+    color: var(--shuttle-ink);
+    font-weight: var(--weight-bold);
+    margin-inline: .1em;
+  }
+}
+:is(.cast-walk[data-stacked], .cast-cases) {
+  & .cast-return {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    background: none;
+    color: var(--shuttle-ink);
+    border: none;
+    padding: 0;
+    font: inherit;
+    font-weight: var(--weight-bold);
+    cursor: pointer;
+    vertical-align: baseline;
+    &:hover, &:focus-visible { text-decoration: underline; }
+    &:focus-visible { outline: 2px solid currentColor; }
+    & svg {
+      width: 1.25em;
+      stroke: var(--wb-orange);
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+    }
+  }
+}
+
+.cast-cases {
+  container-type: inline-size;
+  & table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    text-align: start;
+    font: var(--font-body);
+    overflow-wrap: anywhere;
+  }
+  & th, & td {
+    vertical-align: middle;
+    position: relative;
+    text-align: start;
+    padding: 12px 4px 12px 39px;
+    white-space: pre-line;
+  }
+  & thead th, & .case-name { color: var(--shuttle-ink); font: var(--font-label); }
+  & thead th { padding-block: 6px; }
+  & thead th:first-child { width: 28%; }
+  & tbody th { font: var(--font-subtitle); }
+  & tbody th .cast-response, & .cast-return strong { color: inherit; }
+  & .cast-return {
+    display: inline;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+    margin-inline: .15em;
+  }
+  & tbody tr { border-top: 1px dashed var(--board-table-rule); }
+  & .case-name { display: none; }
+  & .cast-return:has(.case-target) {
+    display: inline-flex;
+    max-width: 100%;
+    gap: 5px;
+    padding-block: 4px;
+    align-items: baseline;
+    text-align: start;
+    text-decoration: none;
+    & .case-target {
+      overflow-wrap: anywhere;
+      font: var(--font-label);
+      text-decoration: underline dotted;
+      text-underline-offset: 3px;
+    }
+    &:hover .case-target, &:focus-visible .case-target { text-decoration-style: solid; }
+  }
+  & td[data-note] > div { border-inline-start: 1px dashed var(--board-table-rule); padding-inline-start: 10px; }
+  & .case-sign, & .case-arrow {
+    width: 32px;
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  & .case-sign svg { display: block; width: 100%; height: auto; }
+  & .case-arrow {
+    width: 30px;
+    stroke: var(--shuttle-thread);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+  }
+  @container (width < 580px) {
+    & table, & tbody, & tr, & th, & td { display: block; }
+    & thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+    & tbody tr { padding-block: 8px; }
+    & th, & td { padding-block: 6px; }
+    & .case-name { display: block; }
+    & .case-arrow { top: 16px; transform: rotate(88deg); width: 24px; left: 4px; }
+  }
+}
+
+/* Reasons share a stem, with no arrow from one cause to the next. Each
+   branch owns its bend, so rows below can grow without moving earlier ink. */
+.cast-topics.cast-reasons {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding: 0 4px;
+  & > li {
+    display: grid;
+    grid-template-columns: 32px clamp(42px, 8cqi, 60px) minmax(0, 1fr);
+    align-items: start;
+    gap: 10px;
+    padding-block: 12px;
+    &::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 3px;
+      border-inline-start: 2px solid var(--shuttle-ink);
+    }
+    &:last-child::before { bottom: auto; height: 15px; }
+  }
+  & .reason-branch {
+    display: block;
+    width: 40px;
+    fill: none;
+    stroke: var(--shuttle-ink);
+    stroke-width: 2;
+    stroke-linecap: round;
+    & circle { fill: var(--wb-marker); }
+  }
+  & .cast-picture { width: 100%; }
+  & .cast-entry-text > strong > span:not(.cast-response) { color: var(--shuttle-thread); }
+  & .cast-response { white-space: pre-line; }
+  & .cast-entry-text dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+    gap: 8px 22px;
+    margin: 6px 0 0;
+    & > div { padding: 0; border: 0; }
+    & dt { color: var(--shuttle-thread); }
+  }
+  & .cast-entry-text .markdown { margin-block-start: 5px; }
+}
+@container (width < 510px) {
+  .cast-topics.cast-reasons > li {
+    grid-template-columns: 26px 36px minmax(0, 1fr);
+    gap: 7px;
+    & .reason-branch { width: 32px; }
   }
 }

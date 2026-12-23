@@ -1,0 +1,393 @@
+.answer-comparison {
+  padding-bottom: 12px;
+  & .comparison-lead {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    text-align: start;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+    font: var(--font-subtitle);
+    line-height: 1.65;
+    margin: 0 auto 12px;
+    max-width: 710px;
+    & .board-doodle { width: 72px; flex: none; }
+  }
+  & .comparison-context {
+    color: var(--text-2);
+    font: var(--font-item);
+    margin-bottom: 10px;
+    overflow-wrap: anywhere;
+  }
+  & .comparison-axes {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    row-gap: 10px;
+    margin: 6px 0;
+    & button {
+      font: var(--font-item);
+      color: var(--text-2);
+      position: relative;
+      padding: 4px 6px;
+      &[data-measured]::before {
+        content: '';
+        display: inline-block;
+        width: 10px;
+        height: 8px;
+        vertical-align: middle;
+        margin-right: 5px;
+        border-inline: 1.5px solid var(--shuttle-ink);
+        background: linear-gradient(transparent 35%, var(--shuttle-ink) 35% 65%, transparent 65%);
+      }
+      &[aria-pressed=true] { font-weight: var(--weight-semibold); color: var(--shuttle-ink); }
+      & svg { position: absolute; width: 100%; height: 10px; bottom: -4px; left: 0; }
+    }
+  }
+  & :is(.comparison-axes,.comparison-thread,.comparison-subject > svg:first-child) path {
+    fill: none;
+    stroke: var(--shuttle-thread);
+    stroke-width: 1.8;
+    vector-effect: non-scaling-stroke;
+    stroke-linecap: round;
+  }
+  & .comparison-spread {
+    display: flex;
+    padding-bottom: 10px;
+    & button {
+      flex: 1;
+      min-width: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-content: start;
+      justify-items: center;
+      padding: 0;
+      &:nth-child(even) {
+        & .comparison-subject > svg:first-child path:first-child { fill: var(--wb-peach); }
+        & .comparison-thread path { stroke: var(--shuttle-thread); }
+      }
+      &:enabled:hover { background: none; }
+      &:is(:focus-visible,[aria-expanded=true]) .map-label {
+        background: linear-gradient(transparent 63%, var(--wb-marker) 63% 94%, transparent 94%);
+      }
+    }
+    & .map-label {
+      font: var(--weight-semibold) var(--text-heading)/1.5 var(--wb-hand);
+      margin-inline: 8px;
+      overflow-wrap: anywhere;
+    }
+    & .comparison-value {
+      font: var(--weight-regular) var(--text-item)/1.6 var(--font);
+      color: var(--wb-navy);
+      text-wrap: pretty;
+      padding: 5px 10px;
+      overflow-wrap: anywhere;
+      max-width: 26em;
+      & small { display: block; font: var(--font-label); color: var(--text-2); }
+    }
+  }
+  & .comparison-thread {
+    width: 100%;
+    height: 32px;
+    overflow: visible;
+    pointer-events: none;
+    & path { stroke: var(--shuttle-ink); }
+  }
+  & .comparison-subject {
+    display: grid;
+    width: min(100%, 116px);
+    place-items: center;
+    & > * { grid-area: 1 / 1; }
+    & b { font: var(--font-subtitle); color: var(--shuttle-ink); }
+    & > svg:first-child {
+      width: 100%;
+      & path:first-child { fill: var(--board-table-blue); stroke: none; }
+    }
+    & :is(.sketch-symbol,.board-doodle) { width: 64%; height: auto; }
+  }
+  & .comparison-source {
+    position: relative;
+    overflow: auto;
+    max-height: 260px;
+    font: var(--weight-regular) var(--text-item)/1.6 var(--font);
+    text-align: start;
+    pointer-events: auto;
+    overscroll-behavior: contain;
+    & table { width: 100%; border-spacing: 0; }
+    & :is(td,th) {
+      min-width: min(28cqi, 132px);
+      max-width: 240px;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--board-table-rule);
+      overflow-wrap: anywhere;
+    }
+    & th { position: sticky; background: var(--shuttle-paper); font-weight: var(--weight-semibold); }
+    & thead th { top: 0; z-index: 1; }
+    & th:first-child { left: 0; }
+    & thead th:first-child { z-index: 2; }
+    & [data-selected] { color: var(--shuttle-ink); }
+    & [data-exact] { background: var(--board-table-blue); box-shadow: inset 0 -2px var(--shuttle-ink); }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .answer-comparison .comparison-value { animation: ink-value-in 180ms ease-out; }
+  @keyframes ink-value-in { from { opacity: .4; transform: translateY(3px); } }
+}
+@container (width < 580px) {
+  .answer-comparison {
+    & .comparison-lead .board-doodle { width: 48px; }
+    & .comparison-axes { justify-content: start; }
+    & .comparison-spread {
+      flex-direction: column;
+      gap: 10px;
+      & button {
+        grid-template-columns: 66px minmax(0, 1fr);
+        justify-items: start;
+        text-align: start;
+        text-wrap: pretty;
+      }
+      & .comparison-thread { display: none; }
+      & .comparison-subject { grid-row: 1 / span 2; align-self: center; }
+      & .comparison-value { padding-block: 2px; }
+    }
+  }
+}
+@container board-answer (width >= 580px) {
+  .turn-content-scroll[data-follow] > .board-reading[data-live] > .board-guide > .answer-comparison {
+    & :is(.comparison-lead,.comparison-context,.comparison-axes button:not([aria-pressed=true])) { display: none; }
+    &:is(.answer-pages + *) .comparison-context { display: block; font: var(--font-label); margin: 0; }
+    & .comparison-axes { margin: 0; }
+    & .comparison-thread { height: 14px; }
+    & .comparison-subject { width: 58px; }
+    & .comparison-spread {
+      padding: 0;
+      & .map-label { font: var(--font-item); }
+      & .comparison-value { padding-block: 0; font: var(--font-label); }
+    }
+  }
+}
+
+/* Two columns or a large set of alternatives. Plain threads preserve
+   the pair without turning association into a directed or causal step. */
+.answer-comparison[data-stacked] {
+  & .comparison-head, & .comparison-spread button {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) 10% 68px minmax(0,1fr);
+    gap: 8px;
+    align-items: center;
+    justify-items: start;
+    text-align: start;
+  }
+  & .comparison-head {
+    font: var(--font-subtitle);
+    color: var(--shuttle-ink);
+    padding-block: 8px;
+    border-bottom: 1px dashed var(--board-table-rule);
+    & span { overflow-wrap: anywhere; }
+    & span:last-child { grid-column: 3 / -1; }
+  }
+  & .comparison-spread {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    gap: 6px;
+    padding-top: 8px;
+    & button { width: 100%; min-height: 58px; }
+    & .comparison-subject { width: 68px; grid-row: auto; }
+    & .comparison-thread { display: block; fill: var(--shuttle-ink); }
+    & .map-label, & .comparison-value {
+      text-wrap: pretty;
+      padding: 0;
+      margin: 0;
+      font: var(--weight-regular) var(--text-item)/1.6 var(--font);
+    }
+    & button[aria-expanded=true] .comparison-value { color: var(--shuttle-ink); }
+  }
+}
+@container (width < 580px) {
+  .answer-comparison[data-stacked] {
+    & .comparison-head, & .comparison-spread button {
+      grid-template-columns: minmax(0,1fr) 8% minmax(0,1fr);
+      gap: 6px;
+    }
+    & .comparison-spread {
+      & .comparison-subject { display: none; }
+      & .comparison-value { grid-column: 3; }
+    }
+  }
+}
+@container board-answer (width >= 580px) {
+  .turn-content-scroll[data-follow] > .board-reading[data-live] > .board-guide > .answer-comparison[data-stacked] {
+    & .comparison-spread {
+      padding-block: 0;
+      & button:not(:last-child) { display: none; }
+      & .map-label, & .comparison-value { font: var(--font-label); }
+    }
+    & .comparison-head { padding-block: 2px; }
+  }
+}
+
+.answer-comparison .comparison-spread .comparison-sign {
+  position: relative;
+  isolation: isolate;
+  padding: 12px 16px;
+  min-width: min(90px, 80%);
+  min-height: 58px;
+  display: grid;
+  place-items: center;
+  & svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: -1;
+    stroke: var(--shuttle-ink);
+    fill: var(--board-table-blue);
+    & path { vector-effect: non-scaling-stroke; stroke-width: 1.4; }
+    & path + path { stroke: var(--shuttle-thread); stroke-width: 2.5; }
+  }
+}
+
+@container (width < 580px) {
+  .answer-comparison .comparison-spread .comparison-sign {
+    grid-column: 1 / -1;
+    margin-inline: 0;
+    padding: 8px 12px;
+    min-height: 36px;
+    & + .comparison-value { grid-column: 1 / -1; }
+  }
+}
+
+/* A dot denotes a single reading, and the two ends of a stroke
+   sit at the literal endpoints. Axis and rows share the same grid. */
+.answer-comparison[data-max] {
+  & .comparison-spread { display: grid; grid-template-columns: minmax(0,1fr); gap: 0; }
+  & .comparison-scale, & .comparison-spread button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 46% minmax(0, 1fr);
+    column-gap: 14px;
+    align-items: center;
+    justify-items: stretch;
+    text-align: start;
+    font-variant-numeric: tabular-nums;
+    & > :first-child { text-align: end; }
+    & svg {
+      display: block;
+      width: 100%;
+      overflow: visible;
+      stroke: var(--board-rule);
+      fill: none;
+      & path { vector-effect: non-scaling-stroke; }
+    }
+  }
+  & .comparison-scale {
+    margin-top: 10px;
+    color: var(--text-2);
+    font: var(--font-label);
+    overflow-wrap: anywhere;
+    & svg { height: 18px; stroke: var(--shuttle-ink); }
+  }
+  & .comparison-spread button {
+    min-height: 40px;
+    padding-block: 4px;
+    & .map-label, & .comparison-value {
+      font: var(--font-item);
+      padding: 0;
+      margin: 0;
+    }
+    & .map-label { font-weight: var(--weight-semibold); }
+    &:is(:hover, :focus-visible, [aria-expanded=true]) .comparison-measure { color: var(--shuttle-thread); }
+  }
+  & .comparison-measure {
+    position: relative;
+    color: var(--shuttle-ink);
+    & svg { height: 24px; }
+    & g {
+      stroke: currentColor;
+      stroke-width: 2;
+      & path:first-child { stroke-width: 7; }
+    }
+    & i {
+      position: absolute;
+      top: 50%;
+      transform: translate(-50%, -50%) rotate(-12deg);
+      width: 10px;
+      height: 10px;
+      border-radius: var(--radius-round);
+      border: 2px solid currentColor;
+      background: var(--wb-peach);
+    }
+  }
+}
+@container (width < 580px) {
+  .answer-comparison[data-max] :is(.comparison-scale,.comparison-spread button) {
+    grid-template-columns: minmax(0, 1fr) 35% minmax(0, 1fr);
+    column-gap: 10px;
+  }
+}
+@container board-answer (width >= 580px) {
+  .turn-content-scroll[data-follow] > .board-reading[data-live] > .board-guide > .answer-comparison {
+    /* Leave room for wrapping values as a third or fourth alternative
+       arrives. Keep every line, including qualifications, in the button. */
+    &[data-compact]:not([data-tall]) {
+      padding-block: 0;
+      & .comparison-axes button { padding-block: 0; }
+      & .comparison-thread { height: 10px; }
+      & .comparison-spread {
+        & .comparison-sign { padding: 3px 10px; min-height: 26px; }
+        & .comparison-subject {
+          width: 34px;
+          grid-area: 2 / 1;
+          justify-self: start;
+          margin-inline-start: 4px;
+          & + .map-label {
+            grid-area: 2 / 1;
+            margin-inline: 40px 4px;
+            align-self: center;
+          }
+        }
+        & .comparison-value { padding-inline: 6px; text-wrap: wrap; line-height: 1.35; }
+      }
+    }
+    &[data-max] {
+      & .comparison-scale { margin-top: 4px; }
+      & .comparison-spread button { min-height: 0; padding: 0; }
+    }
+  }
+}
+.answer-comparison :is(.map-label,.comparison-value,.comparison-axes button,th,td) {
+  white-space: pre-line;
+}
+
+.answer-comparison .comparison-footprint {
+  width: min(100%, 134px);
+  height: auto;
+  color: var(--shuttle-ink);
+}
+.answer-comparison button:nth-child(even) .comparison-footprint {
+  color: var(--shuttle-thread);
+}
+@container (width < 580px) {
+  .answer-comparison .comparison-footprint { grid-row: 1 / span 2; align-self: center; }
+}
+@container board-answer (width >= 580px) {
+  .turn-content-scroll[data-follow] > .board-reading[data-live] > .board-guide > .answer-comparison .comparison-footprint { width: 56px; }
+}
+
+
+/* Signs, drawings and multi-line names share one baseline for the facts. */
+@container (width >= 580px) {
+  .answer-comparison:not([data-stacked],[data-max]) .comparison-spread {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto;
+    & button {
+      grid-row: 1 / -1;
+      grid-template-rows: subgrid;
+      align-items: start;
+    }
+    & .comparison-sign { grid-row: 2 / 4; align-self: center; }
+    & .comparison-value { grid-row: 4; }
+  }
+}

@@ -473,6 +473,18 @@
     &[data-compact] { flex-basis: max(310px, 45%); }
   }
   & .paper-region + .paper-region { border-top: 1px dashed var(--board-table-rule); padding-top: 14px; }
+  & .paper-region:has(> .answer-drawing) {
+    /* The paragraph is already separated by the paper gap. Keep its
+       baseline when the first bullet turns it into a branch heading. */
+    --heading-y: 0px;
+    padding-top: 0;
+    & > .answer-drawing > .answer-fan { padding-top: 0; }
+    & .answer-fan > strong { display: block; width: fit-content; max-width: calc(100% - 100px); }
+  }
+  & .paper-region + .paper-region:has(> .answer-drawing) {
+    --heading-y: 6px;
+    padding-top: var(--heading-y);
+  }
   & .cast-context, & .cast-title:has(.board-doodle) {
     font-size: var(--text-title);
     gap: clamp(8px, 2cqi, 18px);
@@ -489,9 +501,9 @@
     --heading-y: 8px;
     padding-block: var(--heading-y) 10px;
     & + .paper-region { --heading-y: 12px; }
-    /* A source heading may already be numbered. The figure count is
-       independent of the chapter order, so keep only the ink flourish. */
-    &:has(> .paper-index[data-chapter]) > .cast-art > .cast-title { padding-inline-start: 60px; }
+    /* Preserve the original heading margin when its diagram arrives. */
+    &:has(> .paper-index[data-chapter]) > .cast-art > .cast-title { padding-inline-start: 0; }
+    & > .paper-index[data-chapter] { display: none; }
     & > .cast-art {
       padding-top: 0;
       & > .cast-title {
@@ -591,7 +603,6 @@
   .board-paper {
     & .cast-context, & .cast-title:has(.board-doodle) { font-size: var(--text-heading); }
     & .paper-index svg { display: none; }
-    & .paper-region:has(> .paper-index[data-chapter]) > .cast-art > .cast-title { padding-inline-start: 0; }
     & .paper-region:has(> .paper-index) > .cast-art > .cast-title { padding-inline: 38px 80px; }
     & .cast-quote summary svg:first-child { display: none; }
   }

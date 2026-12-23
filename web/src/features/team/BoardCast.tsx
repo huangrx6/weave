@@ -104,12 +104,14 @@ export function useBoardCast(story: Story | undefined, live: boolean, options: B
     origin.current = target;
     setStart(index);
   };
-  const { activity, note } = story.sheet;
+  const { note } = story.sheet;
   const drawings = inlinePoints
     ? story.sheet.drawings.filter(part => !part.direction || !['cluster', 'spotlight'].includes(part.view)
       || !part.nodes.every(node => inlinePoints.includes(node.id)))
     : story.sheet.drawings;
-  const paper = drawings.length || activity?.length || note;
+  // The progress drawer owns the live tool log, including failures.
+  // A batch of tool calls alone must not insert a row into the answer.
+  const paper = drawings.length || note || story.sheet.passages?.length;
   const content = paper || presenting ? <>
     {paper ? <div hidden={presenting}><BoardPaper story={story} drawings={drawings} live={live} {...options} explain={live ? undefined : explain} /></div> : null}
     {presenting && <CastPlayer story={story} {...options} start={start} collapse={() => setStart(undefined)} />}

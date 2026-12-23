@@ -46,7 +46,7 @@ for (const live of [true, false]) {
     assert.equal(project('登录通过，上传失败。更正：会议顺延。', live).drawings.length, 1);
     assert.equal(project('三款水果：苹果、香蕉和橙子。', live).drawings[0].nodes.length, 3);
     const ten = Array.from({ length: 10 }, (_, i) => '首页 ' + (12 + i) + ' ms，文章 48 ms。').join('\n\n');
-    assert.equal(project(ten, live).drawings.length, live ? 8 : 10);
+    assert.deepEqual(project(ten, live).drawings.map(d => d.beat.quote), ten.split('\n\n'));
   });
 }
 

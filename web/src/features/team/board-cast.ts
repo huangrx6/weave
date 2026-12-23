@@ -1,9 +1,11 @@
 import { explanation, adjacentBeat } from './board-explanation.ts';
-import { iconFor } from './board-icons.ts';
+import { branchIcons, iconFor } from './board-icons.ts';
 import { compile, publicBeats, sentences, widthEm, type Action, type PublicBeat } from 'weave-cast';
 import { boardProse, classifyBashActivity, READING_ACTIONS } from './board-reading.ts';
-import { composition, measurements, milestones, outcomesFor, transfer, uncertain, magnitude, listItems } from './board-sentence.ts';
+import { hasSplitQuote, composition, measurements, milestones, outcomesFor, transfer, uncertain, magnitude, listItems } from './board-sentence.ts';
 import { isTimeAxis, trendTable } from './board-trend-table.ts';
+import type { Comparison } from './board-answer-comparison.ts';
+import { answerParts } from './board-answer-drawing.ts';
 import { liveSectionReader, paperPassages, readSections } from './board-sections.ts';
 import { frameMarkdown } from './board-local.ts';
 import type { RoomTraceStep } from './room-trace-text.ts';
@@ -14,6 +16,11 @@ import type { FlowEdgeInput } from './board-flow.ts';
 import { pointStatusLabel, resolvePointStatus, type LiveSketch } from './board-sketch-model.ts';
 
 type Direction = NonNullable<LiveSketch['cues']>[number];
+export type CastField = {
+  name: string;
+  text: string;
+  runs?: { text: string; bold?: boolean; italic?: boolean; code?: boolean }[];
+};
 export type CastNode = {
   id: string;
   label: string;
@@ -27,9 +34,12 @@ export type CastNode = {
   gap?: string;
   time?: string;
   ordinal?: number;
+  action?: CastField;
   checked?: boolean;
   detail?: string;
-  attributes?: { name: string; text: string }[];
+  notes?: string[];
+  continuation?: { start: number; markdown: string };
+  attributes?: CastField[];
   doodle?: string;
   source?: number;
 };
@@ -44,7 +54,13 @@ export type Slide = {
   beat?: PublicBeat;
   limits?: PublicBeat[];
   composition?: boolean;
+  frames?: import('./board-answer-drawing').StoryFrame[];
+  fork?: import('./board-answer-drawing').Branch;
   paired?: boolean;
+  namedSteps?: boolean;
+  reasons?: boolean;
+  mapping?: boolean;
+  stepColumns?: string[];
   headingDepth?: number;
   change?: { delta: string; direction: 'up' | 'down' | 'same' };
   withdrawn?: boolean;
@@ -71,11 +87,17 @@ function relation(text: string): Pick<Slide, 'view' | 'nodes' | 'title'> | undef
     const parts = line.split(/[：:]\s*/u);
     const tail = parts.pop() || '';
     const chain = /→|->|⟶/u.test(tail);
-    if (!chain && (!tail.includes('、') || !parts.length)) continue;
+    // A parenthetical clarification can enumerate roles inside one rule.
+    // Splitting there leaves two broken labels and invents a second rule.
+    if (!chain && (!tail.includes('、') || !parts.length || /[（(][^（）()]*、/u.test(tail))) continue;
     const labels = chain ? tail.split(/→|->|⟶/u).map(s => s.trim()) : listItems(tail);
+    // A quoted pair is drawn inline. Splitting inside a quotation can
+    // otherwise create a second, fictitious route above the real one.
+    if (chain && labels.some(hasSplitQuote)) continue;
     if (labels.length < 2 || labels.length > 4 || labels.some(s => !s || widthEm(s) > 13 || /[|,，]/u.test(s))) continue;
     const title = parts.at(-1)?.trim();
-    return { view: chain ? 'trail' : 'cluster', nodes: labels.map(item),
+    const icons = branchIcons(labels);
+    return { view: chain ? 'trail' : 'cluster', nodes: labels.map((label, i) => ({ ...item(label, i), icon: icons[i] })),
       ...(title && widthEm(title) <= 20 && { title }) };
   }
 }
@@ -242,6 +264,9 @@ function compareSubjects(columns: string[], rows: string[][]): Slide | undefined
     say: nodes.map(n => columns[0] + '，' + n.label + '。' + n.attributes.map(a => a.name + '，' + a.text + '。').join('')).join('') };
 }
 
+const answerLimit = 64;
+const progressLimit = 8;
+
 // A current public snapshot is authoritative. Never add speculative edges
 // from unfinished words. Keep the source slice, not just the display label.
 function publicSlides(text: string, settled: boolean, previous: Slide[] = [], finalAnswer = false, read = readSections) {
@@ -281,6 +306,12 @@ function publicSlides(text: string, settled: boolean, previous: Slide[] = [], fi
     const gap = text.slice(previousEnd, beat.start);
     if (/\n[ \t]*\n|^ *#/mu.test(gap)) example = false;
     const quote = plain(beat.quote);
+    // A recap may enumerate multiple ER edges in parentheses. The
+    // arrows connect pairs, never the end of one pair to the next.
+    if (quote.includes('→') && /[一多]对[一多]|[1NM]\s*[:：]\s*[1NM]/iu.test(quote)) {
+      previousEnd = beat.end;
+      continue;
+    }
     if (!example && illustrationOnly.test(quote)) {
       const last = slides.at(-1);
       const end = last?.limits?.at(-1)?.end ?? last?.beat?.end;
@@ -355,7 +386,9 @@ function publicSlides(text: string, settled: boolean, previous: Slide[] = [], fi
         nodes: labels.map(item), say: labels.join('，') + '。' });
     }
   }
-  return slides.slice(finalAnswer ? -64 : -8);
+  // Only a completed trace message is progress history. The active answer
+  // and its final version must retain the same source spans on the page.
+  return slides.slice(settled && !finalAnswer ? -progressLimit : -answerLimit);
 }
 
 export function openingSlide(prompt: string): Slide | undefined {
@@ -363,8 +396,10 @@ export function openingSlide(prompt: string): Slide | undefined {
   const map = frameMarkdown(prompt)?.map;
   const question = { key: 'question', phase: 'question' } as const;
   if (map) {
-    const say = map.kind === 'focus' ? map.points.join('。')
+    const say = map.kind === 'focus' ? [map.subjects?.join('、'), map.question, ...map.points].filter(Boolean).join('。')
+      : map.kind === 'options' ? [map.subjects.join('、'), map.criteria.join('、')].filter(Boolean).join('。')
       : map.kind === 'routes' ? map.receiver + ' 能收到' + map.received + '，' + map.missing + map.unknown + '？'
+      : map.kind === 'puzzle' ? map.left + '，' + map.right + '？'
       : map.kind === 'compare' ? map.left + ' 和 ' + map.right + '，' + map.axis + '？'
       : map.kind === 'verify' ? map.context + '，' + map.subject + map.test + '？'
       : map.kind === 'cause' ? '为什么' + map.symptom + '？'
@@ -422,7 +457,9 @@ function processSlides(steps: readonly RoomTraceStep[], live: boolean, remark: s
     }
     const drawn = facts.at(-1);
     const diagram = drawn && { view: drawn.view, nodes: drawn.nodes, title: drawn.title, beat: drawn.beat, limits: drawn.limits,
-      series: drawn.series, change: drawn.change, composition: drawn.composition, paired: drawn.paired, headingDepth: drawn.headingDepth };
+      series: drawn.series, change: drawn.change, composition: drawn.composition, paired: drawn.paired, headingDepth: drawn.headingDepth,
+      fork: drawn.fork, frames: drawn.frames, namedSteps: drawn.namedSteps, reasons: drawn.reasons,
+      stepColumns: drawn.stepColumns, mapping: drawn.mapping };
     const section: Slide = { key: 'work-' + sequence++, phase: 'progress',
       say: drawn?.say || say, caption: facts.length > 1 ? drawn?.beat?.quote : caption,
       view: group.length > 1 ? 'trail' : 'spotlight', nodes: group, activity: group, ...diagram };
@@ -577,10 +614,13 @@ function drawingSubject(part: Slide) {
 }
 
 function sheetFor(slides: Slide[], live: boolean) {
-  const drawings: Slide[] = [];
+  let drawings: Slide[] = [];
   const latest = slides.at(-1);
   const question = slides.find(s => s.phase === 'question');
   for (const part of slides) {
+    // Section names already have jump targets on the page. Keep their
+    // narration in the player without drawing a second copy below them.
+    if (part.key === 'sections') continue;
     if (live ? !part.beat || part.withdrawn : part.phase !== 'answer' || !part.nodes.length) continue;
     if (part.graph) {
       // A fork has several narrated paths but exactly one drawing. Show all
@@ -611,7 +651,11 @@ function sheetFor(slides: Slide[], live: boolean) {
     }
     drawings.push(part);
   }
-  if (live && drawings.length > 8) drawings.splice(0, drawings.length - 8);
+  if (live && drawings.length > progressLimit) {
+    const history = (d: Slide) => d.key.startsWith('work-');
+    let excess = drawings.filter(history).length - progressLimit;
+    if (excess > 0) drawings = drawings.filter(d => !history(d) || excess-- <= 0);
+  }
   // A source can move from a streaming tail to a completed step, or an
   // earlier drawing can be deleted. Neither should move an open quote to
   // its neighbour. Exclude numeric values so a correction keeps its region.
@@ -648,9 +692,15 @@ export function storyForTurn(input: {
   remark: string;
   scene?: LiveSketch;
   prose: string;
+  tables?: Comparison[];
+  ready?: boolean;
+  writingAnswer?: boolean;
 }, readLive = liveSectionReader()) {
   const { opener, live, steps, scene, remark } = input;
-  const prose = boardProse(input.prose, live);
+  // BoardReading already filtered this public text before splitting off
+  // the line being written. Filtering a closed prefix a second time can
+  // strip its last code fence and move the earlier graph off the paper.
+  const prose = input.ready && input.writingAnswer ? input.prose : boardProse(input.prose, live);
   const work = processSlides(steps, live, remark, opener);
   const tasks = progressSteps(input.todos, [], live).taskSteps;
   const focus = tasks.findIndex(t => t.state === 'running');
@@ -664,7 +714,12 @@ export function storyForTurn(input: {
     say: visibleTasks.map(t => t.label).join('，'),
   });
   if (live && prose) {
-    const pending = publicSlides(prose, false, work, false, readLive);
+    // The writing lane has already removed the open line. Restore the
+    // delimiter stripped by boardProse for the section reader only, so
+    // completed rows are eligible in this frame without changing offsets.
+    const pending = publicSlides(prose, false, work, false, input.ready
+      ? (text, settled, figure) => readLive(text + '\n', settled, figure)
+      : readLive);
     const previous = work.at(-1);
     if (pending.length && previous?.activity?.length) pending.at(-1)!.activity = previous.activity;
     work.push(...pending);
@@ -674,12 +729,79 @@ export function storyForTurn(input: {
   const final = live || scene?.finishing ? [] : answerSlides(scene?.revisionPending || scene?.finalIssue ? undefined : scene, prose);
   const slides = [...(opener ? [opener] : []), ...work, ...final];
   const sheet = sheetFor(slides, live);
-  const passages = !scene || scene.opening ? paperPassages(prose, sheet.drawings) : undefined;
+  if (live && input.writingAnswer) {
+    sheet.drawings = sheet.drawings.filter(part => part.phase !== 'question');
+    sheet.question = undefined;
+  }
+  // Keep the narrated slide in the player. On paper its exact table is
+  // already interactive above the text. Never suppress another occurrence.
+  const tables = input.prose === prose ? input.tables : undefined;
+  if (tables?.length) sheet.drawings = sheet.drawings.filter(({ beat }) =>
+    !beat || !tables.some(t => t.start === beat.start && t.end === beat.end && prose.slice(t.start, t.end) === beat.quote));
+  const local = !scene || scene.opening;
+  const committed = !live || input.ready;
+  // A short arrow may be just the first sentence in a longer paragraph.
+  // Hoisting it breaks the paragraph boundary for every subsequent figure.
+  // Keep the slide for narration and let the inline drawing own that span.
+  if (local && (prose.includes('→') || committed && prose.includes('、'))) {
+    const inlineCandidate = ({ beat, graph, view, nodes, limits, composition }: Slide) =>
+      !graph && !limits?.length && beat && prose.slice(beat.start, beat.end) === beat.quote &&
+      (view === 'trail' && nodes.length === 2 && beat.quote.includes('→') ||
+        view === 'cluster' && !composition && /[：:].*、/u.test(beat.quote) && nodes.every(n => !n.status && !n.detail));
+    if (sheet.drawings.some(inlineCandidate)) {
+      const parts = answerParts(prose, tables);
+      if (parts) sheet.drawings = sheet.drawings.filter(part => {
+        const { beat } = part;
+        if (!beat || !inlineCandidate(part)) return true;
+        // When a group is only part of a sentence the inline illustration
+        // already includes its introduction and qualifications. Never show
+        // another copy above it while waiting for a second diagram.
+        return !parts.some(p => {
+          const start = p.end - p.markdown.length;
+          if (start > beat.start || beat.end > p.end) return false;
+          if (p.decision) return true;
+          if (!committed || !p.branches || p.columns) return false;
+          if (part.view === 'cluster') return p.branches.length === 1 && p.branches[0].mode === 'explain' &&
+            (start < beat.start || beat.end < p.end);
+          return p.branches.length === 1 && p.branches[0].mode === 'path' && p.branches[0].ordinal === undefined;
+        });
+      });
+    }
+  }
+  let passages = local ? paperPassages(prose, sheet.drawings, committed) : undefined;
+  if (local && !passages && sheet.drawings.length > 1) {
+    // A sentence embedded in a paragraph cannot replace that paragraph.
+    // Leave it with its surrounding text rather than moving every complete
+    // list above the answer. The player still has the sentence's slide.
+    const blocks = sheet.drawings.filter(({ beat, limits, key }) => {
+      if (!beat || key.startsWith('work-')) return true;
+      const end = limits?.at(-1)?.end ?? beat.end;
+      return !prose.slice(prose.lastIndexOf('\n', beat.start - 1) + 1, beat.start).trim()
+        && /^[ \t]*(?:\r?\n|$)/u.test(prose.slice(end));
+    });
+    if (blocks.length && blocks.length < sheet.drawings.length) {
+      passages = paperPassages(prose, blocks, committed);
+      if (passages) sheet.drawings = blocks;
+    }
+  }
+  // An inline diagram may arrive before the first narrated illustration.
+  // Put it on the same paper from the outset, so a later list can split
+  // the tail without replacing the reader's SVG, scroll position or focus.
+  if (local && opener && input.writingAnswer && !sheet.drawings.length && prose === input.prose &&
+    /[|→↔]|->|[一多]对[一多]|[一多1NM]\s*[:：—–-]+\s*[一多1NM]|[（(]\s*[1NM]\s*[）)]|^```/imu.test(prose) &&
+    answerParts(prose, tables, 0, live)?.some(p => p.graph || p.decision?.examples)) {
+    passages = [prose];
+  }
+  const offsets = passages?.map((gap, i) => {
+    const previous = sheet.drawings[i - 1];
+    const after = previous?.limits?.at(-1)?.end ?? previous?.beat?.end ?? 0;
+    return prose.indexOf(gap, after);
+  });
   // Reading a board needs neither a playhead nor word timings. Build those
   // lazily only if someone explicitly chooses the guided explanation.
   let clock: ReturnType<typeof compile> | undefined;
   return {
-    slides, sheet: { ...sheet, passages },
+    slides, sheet: { ...sheet, passages, tables, offsets, ready: input.ready },
     get clock() {
       return clock ??= compile(slides.map(slide => ({ say: slide.say, do: actions(slide),
         board: slide.graph ? 'routes' : slide.backdrop || slide.key })));

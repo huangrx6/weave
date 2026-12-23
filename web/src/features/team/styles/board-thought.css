@@ -1,0 +1,139 @@
+.board-thought {
+  width: min(100%, 640px);
+  align-self: center;
+  color: var(--shuttle-ink);
+  font: var(--weight-semibold) var(--text-subtitle)/1.4 var(--wb-hand);
+  text-align: center;
+  & .thought-source {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: center;
+    & svg { width: min(40%, 145px); overflow: visible; }
+  }
+  & ul {
+    display: flex;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  & li {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    align-content: start;
+    color: var(--wb-navy);
+    & span { padding: 0 4px; max-width: 100%; overflow-wrap: anywhere; }
+  }
+  & .thought-branch {
+    width: 100%;
+    height: 24px;
+    overflow: visible;
+    fill: none;
+    stroke: var(--board-border-strong);
+    stroke-dasharray: 4 4;
+    stroke-width: 1.5;
+    & path { vector-effect: non-scaling-stroke; }
+  }
+  & .sketch-symbol { width: min(10cqi, 40px); height: auto; margin: 3px 0; }
+  & .board-scene, & .thought-relation { width: min(16cqi, 66px); height: 46px; }
+  & li[data-current] .thought-branch {
+    stroke: var(--shuttle-thread);
+    stroke-width: 2;
+    stroke-dasharray: none;
+  }
+}
+.board-thought li[data-current] > span,
+.board-question-map [data-current] > :is(span,code) {
+  background: linear-gradient(transparent 55%, var(--wb-marker) 55%, var(--wb-marker) 92%, transparent 92%);
+  color: var(--shuttle-ink);
+}
+@container (width < 450px) {
+  .board-thought { font: var(--font-label); }
+}
+
+/* Leave headroom for the live branches in a zoomed-out turn. */
+.board-reading[data-preview=true][data-live] .board-opening-map {
+  padding-top: 0;
+  & .board-question-map { padding-block: 0; }
+  & .board-question-map[data-kind=compare] .sketch-symbol { width: min(60px, 16cqi); }
+  & .sketch-question-full { margin-top: 0; }
+}
+:root[data-reduced-motion=true] .board-thought .thought-source svg { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .board-thought .thought-source svg { display: none; }
+}
+.board-reading[data-preview=true][data-live] .board-question-map[data-kind=focus] {
+  & li { min-height: 52px; }
+  /* The connector follows its label's height. Its 90:80 SVG viewBox
+     would otherwise size every row to 76px and push the first branch
+     out of the card as soon as the writing lane opens. */
+  & .question-sprig { height: 0; min-height: 100%; }
+  & li .sketch-symbol { width: 44px; max-height: 44px; }
+  &:has(.question-subjects, li:nth-child(5)) {
+    & li { min-height: 39px; font-size: var(--text-body); }
+    & li .sketch-symbol { width: 34px; max-height: 34px; }
+    & .question-subjects { margin-top: 2px; row-gap: 2px; }
+    & .question-subjects svg { height: 14px; }
+    @container (width >= 475px) {
+      grid-template-columns: min(18cqi, 110px) minmax(0, 1fr);
+      & li { grid-template-columns: min(10cqi, 70px) min(8cqi, 46px) minmax(0, 1fr); }
+    }
+  }
+}
+
+/* Leave the question title in view when a second row of labels and
+   live cues share the opening. The writing lane has its own compact mode. */
+.board-reading[data-preview=true][data-live]:has(.question-subjects, .board-question-map[data-kind=focus] li:nth-child(5)):has(> .board-thought) {
+  gap: 6px;
+  & > .board-thought {
+    font-size: var(--text-body);
+    & .thought-source svg { width: 100px; }
+    & .thought-branch { height: 14px; }
+    & .sketch-symbol { width: min(9cqi, 30px); margin: 1px 0; }
+    & .board-scene, & .thought-relation { height: 32px; }
+  }
+}
+
+.board-question-map [data-current] > .sketch-symbol {
+  filter: drop-shadow(0 3px 0 var(--wb-marker));
+}
+.board-question-map[data-kind=puzzle] [data-current] > span {
+  box-shadow: inset 0 -2px var(--shuttle-thread);
+  border-radius: var(--radius-sm);
+}
+
+/* A tool can resume analysis while its public explanation is still on
+   screen. Use the pen's two lines so the passage above doesn't move. */
+.board-writing.board-writing-thought {
+  display: flex;
+  justify-content: center;
+  font: var(--font-body);
+  line-height: 1.55;
+  & > .board-thought {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    height: 2lh;
+    font: inherit;
+    & .thought-source { flex: none; gap: 4px; }
+    & .thought-source svg { width: 64px; }
+    & ul { min-width: 0; align-items: center; gap: 12px; }
+    & li { display: flex; align-items: center; flex: 0 1 auto; }
+    & .thought-branch { display: none; }
+    & :is(.sketch-symbol,.board-scene,.thought-relation) { flex: none; width: 30px; height: 28px; margin: 0; }
+    & li > span {
+      font: var(--font-label);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+}
+@container (width < 580px) {
+  .board-writing-thought .board-thought:has(li[data-current]) li:not([data-current]),
+  .board-writing-thought .board-thought:not(:has(li[data-current])) li:not(:last-child) { display: none; }
+}

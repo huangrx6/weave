@@ -1,14 +1,43 @@
-import type { Nodes, RootContent } from 'mdast';
+import type { ListItem, Nodes, Paragraph, RootContent } from 'mdast';
 import { questionMap } from './board-question.ts';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
+import { quotedStrong } from '../../shared/markdown/markdown-quoted-strong.ts';
+import { protectMarkdownMath } from '../../shared/markdown/markdown-math.ts';
 import { isAbsoluteFileToken, pathToken } from '../../shared/files/file-path-links.ts';
 
 const markdown = unified().use(remarkParse).use(remarkGfm).freeze();
 
 export function markdownBlocks(source: string) {
-  return markdown.parse(source).children;
+  const tree = markdown.parse(source);
+  quotedStrong(tree, source);
+  return tree.children;
+}
+
+// A named step or topic can grow one level of supporting bullets.
+// Keep those bullets with their parent and in their original order.
+export function stepNotes(row: ListItem) {
+  const [title, list] = row.children;
+  if (row.children.length !== 2 || title?.type !== 'paragraph' || title.children[0]?.type !== 'strong'
+    || list?.type !== 'list' || list.ordered || list.children.length > 8) return;
+  const notes: Paragraph[] = [];
+  for (const item of list.children) {
+    const p = item.children[0];
+    if (item.checked != null || item.children.length !== 1 || p?.type !== 'paragraph'
+      || !p.children.every(n => n.type === 'text' || n.type === 'inlineCode' ||
+        (n.type === 'strong' || n.type === 'emphasis') && n.children.every(c => c.type === 'text'))
+      || /[<>\n]|撤回|作废|更正|勘误|修正|假设|举例|示例/u.test(visibleText(p))) return;
+    notes.push(p);
+  }
+  return notes.length ? notes : undefined;
+}
+
+// Use the same delimiter and code-span rules as MarkdownRenderer. Reading
+// the parsed text would already have lost the backslashes in some formulas.
+export function containsMath(node: RootContent, source: string) {
+  const raw = source.slice(node.position!.start.offset!, node.position!.end.offset!);
+  return protectMarkdownMath(raw) !== raw;
 }
 
 export function visibleText(node: Nodes): string {

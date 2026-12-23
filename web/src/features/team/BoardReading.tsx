@@ -1,13 +1,16 @@
+import { boardTurnTitle } from './board-local';
+import { BoardDoodle } from './BoardDoodle';
+import { BoardWriting } from './BoardWriting';
 import { interactiveBoard } from './board-reading';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowRight, ChevronRight, FileCode2, RotateCcw, ShieldAlert, StickyNote } from 'lucide-react';
 import { CodeReviewPreview } from './BoardCodeReview';
 import { isReportSketch } from './BoardReport';
 import { BoardSketch, SketchStatus, type LiveSketch } from './BoardSketch';
 import { BoardInkPen } from './BoardInk';
-import { OpenCitations } from './BoardPaper';
+import { BoardPaper, OpenCitations } from './BoardPaper';
 import { BoardCast } from './BoardCast';
-import { liveSectionReader } from './board-sections';
+import { liveSectionReader, writingBoundary } from './board-sections';
 import { openingSlide, storyForTurn } from './board-cast';
 import { useCanvasStyle } from '../../shared/sketch/useCanvasStyle';
 import { partitionRoomTraceSteps, type RoomTraceStep } from './room-trace-text';
@@ -15,7 +18,11 @@ import { readableComposerReferences } from '../conversation/composer/references'
 import { BoardProgressDiagram } from './BoardProgressDiagram';
 import type { ProgressTodo } from './board-progress';
 import { resolveRoundProgressTodos } from './thread-todo';
-import { BoardOutline } from './BoardOutline';
+import { ActiveQuestionTerm, QuestionRibbon } from './BoardQuestionMap';
+import { BoardThought, useThoughtCues } from './BoardThought';
+import { BoardAnswerDrawing, OpenAnswerSources } from './BoardAnswerDrawing';
+import type { GraphSelection } from './board-graph-reading';
+import { BoardAnswerMap, useAnswerGuide } from './BoardAnswerMap';
 import { MarkdownAnswer } from './BoardAnswerPanels';
 import { BoardAnswerFiles, type BoardChanges } from './BoardAnswerFiles';
 import { Markdown } from '../../shared/markdown/Markdown';
@@ -31,6 +38,7 @@ import {
   hasBoardQuestion,
   isReadingDiagramPending,
   latestBoardRemark,
+  previousPublicPassage,
   latestReadingDiagram,
   readingEdits,
   readingToolLabel,
@@ -61,7 +69,7 @@ function attemptState(e: TeamThreadEvent) {
 
 // Show the first public update immediately. Bursts replace the pending note
 // without postponing it, and a silent model never starts a polling loop.
-function useRemark(latest: string, attempt: string, tail: string) {
+function useRemark(latest: string, attempt: string) {
   const [note, setNote] = useState(() => ({ attempt, text: latest, at: Date.now() }));
   useEffect(() => {
     if (note.attempt === attempt && note.text === latest) return;
@@ -69,8 +77,7 @@ function useRemark(latest: string, attempt: string, tail: string) {
     if (note.attempt !== attempt || !note.text || !latest) return publish();
     return scheduleBoardRemark(note.at, publish);
   }, [latest, note, attempt]);
-  const current = note.attempt !== attempt || !note.text || !latest ? latest : note.text;
-  return tail.replace(/\s+/gu, ' ').includes(current.replace(/\s+/gu, ' ')) ? '' : current;
+  return note.attempt !== attempt || !note.text || !latest ? latest : note.text;
 }
 
 // Restart only on a public change. No simulated progress when a model is idle.
@@ -113,6 +120,22 @@ function CompleteAnswer({ prose, preview }: { prose: string; preview?: boolean }
     {requested && <Markdown codeChrome={!preview}>{prose}</Markdown>}
   </details>;
 }
+
+// When a new answer follows a long explanation, append below the old
+// passage instead of clamping the viewport back to the top. Only one
+// prior passage is kept, with its own sources and no active chapter links.
+const PriorPassage = memo(function PriorPassage({ text }: { text: string }) {
+  const story = useMemo(() => storyForTurn({
+    live: true, steps: [], prose: text, ready: true, writingAnswer: true, remark: '',
+  }), [text]);
+  return <details open className="board-prior">
+    <summary>过程说明</summary>
+    <OpenAnswerSources.Provider value={undefined}>
+      {story.sheet.drawings.length > 0 && <BoardPaper story={story} live />}
+      {!story.sheet.passages && <div className="reading-paragraph"><BoardAnswerDrawing text={text} codeChrome={false} /></div>}
+    </OpenAnswerSources.Provider>
+  </details>;
+});
 
 function Result({ delivery, showFiles }: { delivery: Delivery; showFiles?: boolean }) {
   const files = delivery.files;
@@ -318,6 +341,7 @@ export function BoardReading({
   live,
   liveTodos,
   preview = false,
+  guideEpoch,
   renderViewport,
   changes,
   images,
@@ -340,6 +364,7 @@ export function BoardReading({
   live: boolean;
   liveTodos?: ProgressTodo[];
   preview?: boolean;
+  guideEpoch?: number;
   renderViewport?: (page: ReactNode, activity: ReactNode) => ReactNode;
   changes?: BoardChanges;
   images?: Record<string, string>;
@@ -415,27 +440,57 @@ export function BoardReading({
     : showIntent ? drawing || localQuestion : undefined;
   const useReport = !!sketch && isReportSketch(sketch, round.prompt);
   const completed = !live && round.status === 'answered';
-  const remark = useRemark(live && stream ? latestBoardRemark(stream.processSteps) : '', answer?.id || round.id, prose);
+  const latestRemark = useRemark(live && stream ? latestBoardRemark(stream.processSteps) : '', answer?.id || round.id);
   // Asking for clarification is compatible with an already completed
   // answer. Its decision remains first, with the same paper underneath.
   const keepAnswer = completed && review?.gate.kind === 'escalation' && !!prose;
   const canCast = handDrawn && !plan && (!review || keepAnswer) && !delivered && !latestDiagram?.scene && !observing
     && !sketch?.finishing && (live ? showIntent : completed) && hasBoardQuestion(round.prompt);
+  const tail = live && canCast && !prose ? stream?.processSteps.at(-1) : undefined;
   const opener = useMemo(() => canCast ? openingSlide(readableComposerReferences(round.prompt)) : undefined, [canCast, round.prompt]);
+  const cues = useThoughtCues(round.prompt, tail, answer?.id, opener?.map);
   const readLive = useMemo(() => liveSectionReader(), [round.id, answer?.id, live]);
+  const localPaper = canCast && (!sketch || sketch.opening);
+  const line = live && localPaper ? writingBoundary(prose, stream?.trailingLineClosed ?? /\n[ \t]*$/u.test(displayText || '')) : undefined;
+  // A tool changes the ownership of a passage in the trace, not the
+  // reader's place. Keep a committed page until the next one has ink.
+  // One-line asides stay with the opening sketch as before.
+  const previous = live && localPaper && stream ? previousPublicPassage(stream.processSteps) : undefined;
+  const committed = previous && writingBoundary(previous.text, previous.closed)?.paper ? previous : undefined;
+  // A fence opens before its first public line is complete. Keep the
+  // question on screen and let the pen write that line. The pen still
+  // needs the literal header to distinguish code from ordinary prose.
+  const waitingForInk = line && /^(?:`{3,}|~{3,})[^\n]*$/u.test(line.paper);
+  const currentPaper = waitingForInk ? '' : line?.paper ?? prose;
+  const held = !currentPaper ? committed : undefined;
+  const prior = preview && !held && committed && !prose.startsWith(committed.text) ? committed : undefined;
+  const workEnd = (held ?? prior)?.start;
+  const paper = held?.text ?? currentPaper;
+  const remark = prose || held ? '' : latestRemark;
+  const ready = !!line || !!held;
+  // Keep the opening drawing beside the first unfinished line. Only
+  // committed content needs the answer layout. Retire the previous
+  // progress caption even if the new paragraph has no drawing yet.
+  const writingAnswer = localPaper && !!paper;
+  const showSketch = sketch && !writingAnswer;
+  const overview = useAnswerGuide(localPaper ? paper : '', live, ready);
   const story = useMemo(() => canCast ? storyForTurn({
-    opener, live, remark, steps: stream?.processSteps || [],
+    opener, live, remark, steps: workEnd !== undefined && stream ? stream.processSteps.slice(0, workEnd) : stream?.processSteps || [],
     todos: resolveRoundProgressTodos({ live, status: round.status, attempts: answer ? [answer] : [], liveTodos }),
-    scene: sketch, prose,
-  }, readLive) : undefined, [canCast, opener, live, remark, stream, answer, sketch, prose, liveTodos, round.status, readLive]);
-  const cast = story && story.slides.length && (live || story.slides.length > 1 || story.slides[0].nodes.length)
+    scene: sketch, prose: paper, ready, writingAnswer, tables: overview.tables,
+  }, readLive) : undefined, [canCast, opener, live, remark, stream, workEnd, answer, sketch, paper, ready, writingAnswer, liveTodos, round.status, readLive, overview.tables]);
+  const cast = story && story.slides.length && (live || story.sheet.passages || story.slides.length > 1 || story.slides[0].nodes.length)
     ? story : undefined;
+  const compactThought = localPaper && (held || cast?.sheet.note) && cues;
   const openCitations = useMemo(() => new Set<string>(), [answer?.id, round.id]);
-  const answerBlock = prose ? (
+  const openSources = useMemo(() => ({
+    sources: new Map<number, string>(), graphs: new Map<number, GraphSelection>(),
+  }), [answer?.id, round.id]);
+  const answerBlock = paper ? (
     <WhiteboardBlock id={'answer-' + (answer?.id || round.id)} className="reading-answer">
       <div className="reading-answer-body">
-        {canCast && (!sketch || sketch.opening)
-          ? <div className="reading-paragraph"><Markdown codeChrome={!preview} streaming={live}>{prose}</Markdown></div>
+        {localPaper
+          ? <div className="reading-paragraph"><BoardAnswerDrawing text={paper} tables={overview.tables} streaming={live} live={live && !ready} codeChrome={!preview} /></div>
           : <MarkdownAnswer report={useReport} text={prose} preview={preview} live={live} executed={Boolean(latestTools.length || todos?.length)} />}
       </div>
     </WhiteboardBlock>
@@ -536,9 +591,18 @@ export function BoardReading({
     {preview && review?.decision ? review.decision : review && onReview && <ReviewPreview review={review} onReview={onReview} />}
     {delivered && <Result delivery={delivered.payload.delivery as Delivery} showFiles={Boolean(onSource)} />}
     {plan}
-    {canCast && (!sketch || sketch.opening) && /^ {0,3}#{1,3}\s/mu.test(prose) && <BoardOutline />}
+    {(overview.text || writingAnswer) && <div className="board-guide" data-hold={held ? true : undefined}>
+      {live && <div className="guide-intent" aria-hidden="true">
+        {opener?.map?.kind === 'focus' ? <QuestionRibbon points={opener.map.points} /> : <>
+          <BoardDoodle subject="write" />
+          <span>{opener?.say || boardTurnTitle(readableComposerReferences(round.prompt))}</span>
+        </>}
+      </div>}
+      <BoardAnswerMap key={guideEpoch} {...overview} />
+    </div>}
+    {prior && <PriorPassage key={answer?.id + '/' + prior.start} text={prior.text} />}
     <OpenCitations.Provider value={openCitations}>
-      {sketch && (
+      {showSketch && sketch && (
         <BoardSketch key={'sketch-' + (answer?.id || round.id)} scene={sketch} live={live} report={useReport}
           directed={directed} story={cast}
           versionNumber={earlier.length + 1}
@@ -550,12 +614,16 @@ export function BoardReading({
           {!sketch.opening && result}
         </BoardSketch>
       )}
-      {!sketch && cast && <BoardCast key={'cast-' + answer?.id} story={cast} live={live}
+      {!showSketch && cast && <BoardCast key={'cast-' + answer?.id} story={cast} live={live}
         ask={onCardAction && (prompt => onCardAction({ action: 'branch', label: prompt, prompt }))} />}
     </OpenCitations.Provider>
+    {cues && !compactThought && <BoardThought {...cues} />}
     {(!sketch || sketch.opening) && (cast?.sheet.passages
       ? !live && <CompleteAnswer key={answer?.id || round.id} preview={preview} prose={prose} />
       : result)}
+    {compactThought
+      ? <div className="board-writing board-writing-thought"><BoardThought {...compactThought} /></div>
+      : ready && <BoardWriting text={line?.writing ?? ''} literal={line?.literal} paper={line?.paper ?? ''} />}
     {preview && live && interactiveBoard(latestDiagram?.scene) && prose &&
       <div className="ink-caption"><Markdown streaming>{prose.split(/\n\s*\n/).at(-1) || ''}</Markdown></div>}
     {round.supplements?.map(note => <aside key={note.id} className="ink-supplement">
@@ -564,7 +632,7 @@ export function BoardReading({
     </aside>)}
     {preview && !review && (sketch?.finishing || observing || (live && (latestDiagram?.scene || (sketch && !sketch.opening)))) && <BoardInkPen />}
     {report && onCodeReview && <CodeReviewPreview report={report} onOpen={onCodeReview} />}
-    {!plan && !delivered && <BoardAnswerFiles targets={changes?.targets ?? boardToolFiles(turnEvent, cwd || '')} onOpenFile={onOpenFile} changes={changes} tools={tools} preview={preview} />}
+    {!plan && !delivered && !(live && preview && localPaper) && <BoardAnswerFiles targets={changes?.targets ?? boardToolFiles(turnEvent, cwd || '')} onOpenFile={onOpenFile} changes={changes} tools={tools} preview={preview} />}
 
     {!preview && threadId && answer?.id && !live && (
       <EvolutionBar threadId={threadId} answerId={answer.id} refreshKey={revision} />
@@ -578,7 +646,11 @@ export function BoardReading({
         e.payload.nodes.map((n, i) => <details key={i}><summary>{n.title}</summary><p>{n.description}</p></details>)}
     </section>)}
   </article>;
-  return renderViewport ? renderViewport(page, docked && <>{progress}{sketchStatus}</>) : page;
+  return <ActiveQuestionTerm.Provider value={cues?.anchor}>
+    <OpenAnswerSources.Provider value={openSources}>
+      {renderViewport ? renderViewport(page, docked && <>{progress}{sketchStatus}</>) : page}
+    </OpenAnswerSources.Provider>
+  </ActiveQuestionTerm.Provider>;
 }
 
 export function ReadingOriginals({ events }: { events?: TeamThreadEvent[] }) {

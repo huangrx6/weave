@@ -384,10 +384,9 @@ export function BoardView({
     {hasAnnotations && gate.kind !== 'plan' && <button className="spatial-secondary-btn" disabled={busy || !!editingStickyId}
       onClick={() => void onSendFeedback({ content: '请根据我的画板批注调整执行：\n' + buildAnnotationFeedback() })}>发送批注</button>}
   </>;
-  // Only remove the letter when the entire option set already carries
-  // the exact same A/B/... labels as the board. Keep the reply verbatim.
-  const prefixed = pending && pending.options.length > 1 && pending.options.every((option, index) =>
-    option[0] === String.fromCharCode(65 + index) && /^[A-Z](?:[.)．、）])\s+\S/u.test(option));
+  // Some options are unnumbered. Keep all original labels if numbering conflicts.
+  const letters = pending?.options.map(option => option.match(/^([A-Z])[.)．、）](?:\s+\S|\p{Script=Han})/u)?.[1]);
+  const aligned = letters && letters.length > 1 && letters.every((letter, i) => !letter || letter === String.fromCharCode(65 + i));
   const decision = pending && <section className="board-decision decision-gate-card ink-decision" data-kind="escalation"
     aria-label="需要你决定">
     <header><span><SectionTitle>需要你决定</SectionTitle></span><strong>{pending.question}</strong></header>
@@ -397,7 +396,7 @@ export function BoardView({
         <InkOutline seed={index + 35} />
         {notebook ? <NotebookChoice index={index} selected={option === reply} />
           : <span aria-hidden="true">{option === reply ? <Check size={16} /> : String.fromCharCode(65 + index)}</span>}
-        {prefixed ? option.slice(2).trimStart() : option}
+        {aligned && letters[index] ? option.slice(2).trimStart() : option}
       </button>)}
     </div>}
     <footer>

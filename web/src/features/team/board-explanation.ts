@@ -18,10 +18,18 @@ export function explanation(line: string): Explanation | undefined {
   }
   const relation = readRelation(line);
   if (!relation) return;
+  // The assistant's access limitations stay in the transcript, not
+  // in the explanatory diagram for the user's topic.
+  const accessNote = /我(?:目前|现在|暂时)?(?:无法|不能|没法|没能)(?:直接)?(?:查看|访问|读取|打开|检查|调用|运行|搜索)/u;
+  if (accessNote.test(line)) return;
   const nodes = relation.nodes.map(({ label, detail }, i) => ({
     id: 'n' + i, label, detail, icon: relation.view === 'choice'
       ? iconFor(detail || '', iconFor(label, '')) : iconFor(label, iconFor(detail || '', '')),
   }));
+  // Verifying a condition is an action, not evidence of success.
+  if (relation.view === 'choice') for (const node of nodes) {
+    if (node.icon === 'verify') node.icon = 'search';
+  }
   if (relation.view === 'contrast' && nodes[0].icon === nodes[1].icon && nodes[0].icon) {
     const icons = nodes.map(n => iconFor(n.detail || '', ''));
     if (icons.every(Boolean) && icons[0] !== icons[1]) nodes.forEach((n, i) => { n.icon = icons[i]; });

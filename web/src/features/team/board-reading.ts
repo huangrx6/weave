@@ -1,6 +1,6 @@
 import type { TeamThreadDiffFile, TeamThreadEvent } from '../../types/team';
 import type { BoardHtmlCard } from './board-v2';
-import { stripFinalBoardText, stripLiveBoardProtocolText } from './room-trace-text.ts';
+import { stripFinalBoardText, stripLiveBoardProtocolText, type RoomTraceStep } from './room-trace-text.ts';
 
 
 export type OpenUIBoard = { version: 1; kind: 'openui'; alt: string; response: string; revisions?: Record<string, number>; highlighted?: string[]; hasTodos?: boolean; implicitTitle?: boolean };
@@ -125,6 +125,20 @@ export function boardProse(text: string, streaming: boolean): string {
     .replace(/(?:^|\n)[ \t]*(`{3,}|~{3,})[ \t]*(?:pi-(?:decision|dag|result)|openui(?:-lang)?|weave-board)\b[^\n]*\n?[\s\S]*?(?:\n[ \t]*\1[ \t]*(?=\n|$)|$)/gi, '');
   if (!streaming) return visible.trim();
   return visible.replace(/(?:^|\n)[ \t]*(?:[`~]{1,}[ \t]*[\w-]*|root\s*=\s*\w*)[ \t]*$/i, '').trim();
+}
+
+// The last contiguous public passage moves into processSteps when work
+// starts. Reuse the filtered text at its original offsets, even after a
+// remount. Never fill a gap with a tool result or a reasoning step.
+export function previousPublicPassage(steps: readonly RoomTraceStep[]) {
+  let end = steps.length;
+  while (end && steps[end - 1].kind !== 'text') end--;
+  if (!end) return;
+  let start = end - 1;
+  while (start && steps[start - 1].kind === 'text') start--;
+  const text = steps.slice(start, end).map(s => s.kind === 'text' ? s.text.trim() : '').join('\n\n');
+  const last = steps[end - 1];
+  return { start, text: boardProse(text, false), closed: last.kind === 'text' && /\n[ \t]*$/u.test(last.text) };
 }
 
 // Only completed public remarks can become asides. The unfinished tail stays
