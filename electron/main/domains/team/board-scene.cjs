@@ -545,8 +545,9 @@ function parseBoardSceneWithDiagnostic(input, {
     const scene = typeof input === 'string' && !allowMissingImages ? parseJsonTolerant(raw) : JSON.parse(raw);
     if (!scene || typeof scene !== 'object' || Array.isArray(scene)) return reject('json_parse');
     if (fresh && allowSkip && scene.kind === 'skip' && Object.keys(scene).length === 1) return { skipped: true };
-    if (!['canvas', 'series', 'diagram', 'widget', 'html'].includes(scene.kind)) return reject('unknown_kind');
-    parsedKind = scene.kind;
+    const layout = !Object.hasOwn(scene, 'kind') && scene.version === 1 && Array.isArray(scene.nodes) && Array.isArray(scene.edges);
+    if (!layout && !['canvas', 'series', 'diagram', 'widget', 'html'].includes(scene.kind)) return reject('unknown_kind');
+    parsedKind = layout ? 'layout' : scene.kind;
     // Check the decoded form too, before removing optional or unrecognized fields.
     if (typeof input === 'string' && raw.includes('\\u')) {
       const decoded = JSON.stringify(scene);
@@ -568,6 +569,11 @@ function parseBoardSceneWithDiagnostic(input, {
     }
     if (bytes > MAX_SCENE_BYTES) return reject('scene_size_limit');
     if (!safeTree(scene, fresh)) return reject(parsedKind + '_safe_text');
+    if (layout) {
+      if (requireSlot) return reject('layout_missing_slot');
+      const canvas = require('./board-layout-scene.cjs').composeLayoutScene(scene);
+      return canvas ? parseBoardSceneWithDiagnostic(canvas, { assets }) : reject('layout_invalid');
+    }
     if (scene.kind === 'diagram' || scene.kind === 'series') {
       if (allowMissingImages) return reject('cached_shorthand');
       if (fresh && scene.kind === 'diagram' && scene.imageSlot) repairItems(null, scene.imageSlot);

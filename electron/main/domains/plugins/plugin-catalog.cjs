@@ -23,6 +23,7 @@ const {
 } = require('../../core/studio-paths.cjs');
 const { normalizeSecureHttpUrl } = require('../../core/external-url.cjs');
 const { systemFetch } = require('../../core/http-fetch.cjs');
+const { pinnedKey, verifyRegistry } = require('./registry-trust.cjs');
 const { pluginError } = require('./plugin-package.cjs');
 const { readPluginArtwork, readPluginIcon } = require('./plugin-icon.cjs');
 
@@ -462,7 +463,7 @@ function pickLatestVersion(versions) {
   return latest;
 }
 
-function parseRegistry(data, registryLocation, source) {
+function parseRegistry(data, registryLocation, source, verified = false) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     throw catalogError('INVALID_REGISTRY', '插件 registry 根节点必须是对象');
   }
@@ -512,6 +513,10 @@ function parseRegistry(data, registryLocation, source) {
           throw new Error(`versions[${vIndex}].packagePath 非法`);
         }
         const sha256 = typeof version.sha256 === 'string' ? version.sha256.trim().toLowerCase() : '';
+        if (verified && (packagePath || !/^dist\/[a-zA-Z0-9_.+-]+\.zip$/.test(download)
+          || !SHA256.test(sha256) || !Number.isSafeInteger(version.size) || version.size <= 0)) {
+          throw new Error('签名目录中的 ZIP 路径、大小或摘要无效');
+        }
         if (download && sha256 && !SHA256.test(sha256)) {
           throw new Error(`versions[${vIndex}].sha256 无效`);
         }
@@ -592,6 +597,7 @@ function parseRegistry(data, registryLocation, source) {
         sourceId: source.id,
         sourceName: source.name,
         sourceType: source.type,
+        registryVerified: verified,
       });
     } catch (error) {
       diagnostics.push({
@@ -615,32 +621,21 @@ function readLocalRegistryFile(filePath) {
   if (stat.size > MAX_REGISTRY_BYTES) {
     throw catalogError('PAYLOAD_TOO_LARGE', `插件 registry 超过 ${MAX_REGISTRY_BYTES} 字节`);
   }
+  return { bytes: fs.readFileSync(resolved), location: resolved };
+}
+
+function decodeRegistry(source, location, bytes, signature, pin) {
+  if (pin) verifyRegistry(bytes, signature, pin);
   let data;
   try {
-    data = JSON.parse(fs.readFileSync(resolved, 'utf8'));
+    data = JSON.parse(bytes.toString('utf8'));
   } catch {
     throw catalogError('INVALID_REGISTRY', '插件 registry 不是有效 JSON');
   }
-  return { data, location: resolved };
+  return { ...parseRegistry(data, location, source, Boolean(pin)), location };
 }
 
-async function loadRegistryForSource(source, saveRemote) {
-  if (source.type === 'official') {
-    const file = officialRegistryLocation();
-    if (!isRemote(file)) {
-      if (!fs.existsSync(file)) {
-        return {
-          name: source.name,
-          updatedAt: '',
-          plugins: [],
-          diagnostics: [{ path: file, message: '官方插件目录不可用' }],
-          location: file,
-        };
-      }
-      const { data, location } = readLocalRegistryFile(file);
-      return { ...parseRegistry(data, location, source), location };
-    }
-  }
+async function loadRegistryForSource(source, saveRemote, pin) {
   if (source.type === 'directory') {
     const root = expandHome(source.location);
     if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
@@ -707,17 +702,18 @@ async function loadRegistryForSource(source, saveRemote) {
     };
   }
 
-  // registry type (including built-in official source)
   let location = source.location;
-  let data;
+  let bytes;
+  let signature;
   if (isRemote(location)) {
     const { response, url } = await fetchHttps(location, '插件 registry ');
     location = url;
-    const bytes = await readLimitedResponse(response, '插件 registry ');
-    try {
-      data = JSON.parse(bytes.toString('utf8'));
-    } catch {
-      throw catalogError('INVALID_REGISTRY', '插件 registry 不是有效 JSON');
+    bytes = await readLimitedResponse(response, '插件 registry ');
+    if (pin) {
+      const signatureUrl = new URL(location);
+      signatureUrl.pathname += '.sig';
+      const signed = await fetchHttps(signatureUrl.href, '官方插件目录签名');
+      signature = await readLimitedResponse(signed.response, '官方插件目录签名', 64);
     }
   } else {
     const resolvedPath = expandHome(location);
@@ -730,10 +726,20 @@ async function loadRegistryForSource(source, saveRemote) {
         location: resolvedPath,
       };
     }
-    ({ data, location } = readLocalRegistryFile(resolvedPath));
+    ({ bytes, location } = readLocalRegistryFile(resolvedPath));
+    if (pin) {
+      const file = location + '.sig';
+      if (!fs.existsSync(file) || fs.lstatSync(file).size !== 64) {
+        throw catalogError('INVALID_SIGNATURE', '官方插件目录缺少有效签名');
+      }
+      signature = fs.readFileSync(file);
+    }
   }
-  const loaded = { ...parseRegistry(data, location, source), location };
-  if (isRemote(source.location)) saveRemote({ version: 1, source: source.location, location, fetchedAt: Date.now(), data });
+  const loaded = decodeRegistry(source, location, bytes, signature, pin);
+  if (isRemote(source.location)) saveRemote({
+    version: 2, source: source.location, location, fetchedAt: Date.now(),
+    bytes: bytes.toString('base64'), signature: signature?.toString('base64'),
+  });
   return loaded;
 }
 
@@ -742,16 +748,17 @@ function remoteSnapshotFile(source, create = false) {
   return dir && path.join(dir, source.id + '.json');
 }
 
-function readRemoteSnapshot(source) {
+function readRemoteSnapshot(source, pin) {
   try {
     const file = remoteSnapshotFile(source);
     const stat = file && fs.lstatSync(file);
-    if (!stat?.isFile() || stat.size > MAX_REGISTRY_BYTES + 64 * 1024) return;
+    if (!stat?.isFile() || stat.size > Math.ceil(MAX_REGISTRY_BYTES * 4 / 3) + 64 * 1024) return;
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (saved.version !== 1 || saved.source !== source.location || !Number.isFinite(saved.fetchedAt)) return;
+    if (saved.version !== 2 || saved.source !== source.location || !Number.isFinite(saved.fetchedAt)) return;
     const location = normalizeSecureHttpUrl(saved.location, { label: '插件 registry 地址' });
     return {
-      loaded: { ...parseRegistry(saved.data, location, source), location },
+      loaded: decodeRegistry(source, location, Buffer.from(saved.bytes, 'base64'),
+        Buffer.from(saved.signature || '', 'base64'), pin),
       expires: Math.min(Date.now(), saved.fetchedAt) + CATALOG_TTL_MS,
     };
   } catch { /* A missing or unreadable cache can be rebuilt from the source. */ }
@@ -775,17 +782,18 @@ function writeRemoteSnapshot(source, snapshot) {
 async function cachedRegistry(source, refresh, cachedOnly) {
   const location = source.location;
   const profile = studioDataDirectory();
+  const pin = pinnedKey(source);
   let entry = catalogCache.get(source.id);
-  if (!entry || entry.profile !== profile || entry.location !== location || entry.name !== source.name || entry.type !== source.type) {
-    entry = { profile, location, name: source.name, type: source.type, expires: 0, error: '',
-      ...(isRemote(location) ? readRemoteSnapshot(source) : undefined) };
+  if (!entry || entry.pin !== pin || entry.profile !== profile || entry.location !== location || entry.name !== source.name || entry.type !== source.type) {
+    entry = { pin, profile, location, name: source.name, type: source.type, expires: 0, error: '',
+      ...(isRemote(location) ? readRemoteSnapshot(source, pin) : undefined) };
     catalogCache.set(source.id, entry);
   }
   if (cachedOnly && isRemote(location)) return entry;
   if (!entry.pending && (refresh || Date.now() >= entry.expires)) {
     entry.pending = loadRegistryForSource(source, snapshot => {
       if (catalogCache.get(source.id) === entry) writeRemoteSnapshot(source, snapshot);
-    }).then(loaded => {
+    }, pin).then(loaded => {
       entry.loaded = loaded;
       entry.error = '';
       entry.expires = Date.now() + CATALOG_TTL_MS;
@@ -953,6 +961,10 @@ async function resolveMarketInstallSource(pluginId, options = {}) {
     : pickLatestVersion(plugin.versions);
   if (!version) throw catalogError('VERSION_NOT_FOUND', `没有版本：${pluginId}@${requestedVersion || 'latest'}`);
 
+  const verifiedRelease = plugin.registryVerified ? {
+    id: plugin.id, version: version.version, publisher: plugin.publisher, size: version.size, sha256: version.sha256,
+  } : undefined;
+
   if (version.resolvedPackagePath) {
     if (!fs.existsSync(version.resolvedPackagePath)) {
       throw catalogError('PACKAGE_MISSING', `本地插件包不存在：${version.resolvedPackagePath}`);
@@ -970,6 +982,7 @@ async function resolveMarketInstallSource(pluginId, options = {}) {
     return {
       source: version.download,
       kind: 'local-archive',
+      verifiedRelease,
       pluginId: plugin.id,
       version: version.version,
       expectedSha256: version.sha256 || '',
@@ -992,6 +1005,7 @@ async function resolveMarketInstallSource(pluginId, options = {}) {
     return {
       source: archivePath,
       kind: 'downloaded-archive',
+      verifiedRelease,
       pluginId: plugin.id,
       version: version.version,
       expectedSha256: version.sha256 || '',

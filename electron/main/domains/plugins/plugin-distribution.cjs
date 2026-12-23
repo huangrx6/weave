@@ -414,6 +414,23 @@ function prunePrepared() {
   }
 }
 
+function packageAccess(directory, extension) {
+  const host = extension?.manifest.permissions || [];
+  const file = path.join(directory, 'access.json');
+  if (fs.existsSync(file) && fs.statSync(file).size <= 16384) {
+    try {
+      const info = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const fields = ['files', 'network', 'system'];
+      if (fields.every(key => typeof info[key] === 'string' && info[key].trim() && info[key].length <= 600)) {
+        const clean = key => info[key].replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim();
+        return { host, files: clean('files'), network: clean('network'), system: clean('system'),
+          administrator: info.administrator === true };
+      }
+    } catch { /* Missing or invalid declarations are shown as undisclosed. */ }
+  }
+  return { host };
+}
+
 async function preparePluginInstall(source, options = {}) {
   prunePrepared();
   if (typeof source !== 'string' || !source.trim()) {
@@ -428,7 +445,11 @@ async function preparePluginInstall(source, options = {}) {
   try {
     const local = path.resolve(source.replace(/^~(?=$|[/\\])/, os.homedir()));
     if (!fs.existsSync(local)) throw pluginError('SOURCE_NOT_FOUND', `插件来源不存在：${local}`);
+    const release = options.verifiedRelease;
     const stat = fs.lstatSync(local);
+    if (release && (!stat.isFile() || stat.size !== release.size)) {
+      throw pluginError('INTEGRITY_MISMATCH', '安装包与签名目录的大小不符');
+    }
     if (stat.isSymbolicLink()) throw pluginError('SYMLINK_NOT_ALLOWED', '插件来源不能是符号链接');
     if (stat.isDirectory()) {
       assertDirectoryWithinLimits(local);
@@ -444,6 +465,9 @@ async function preparePluginInstall(source, options = {}) {
         );
       }
       const archive = fs.readFileSync(local);
+      if (release && crypto.createHash('sha256').update(archive).digest('hex') !== release.sha256) {
+        throw pluginError('INTEGRITY_MISMATCH', '安装包与签名目录的摘要不符');
+      }
       const extracted = extractZipArchive(archive, packageDirectory, {
         limits: PLUGIN_PACKAGE_LIMITS,
       });
@@ -453,6 +477,9 @@ async function preparePluginInstall(source, options = {}) {
     }
 
     const validated = validatePluginDirectory(packageDirectory);
+    if (release && ['id', 'version', 'publisher'].some(field => validated.manifest[field] !== release[field])) {
+      throw pluginError('INTEGRITY_MISMATCH', '插件标识、版本或发布者与签名目录不符');
+    }
     const expectedSha256 = typeof options.expectedSha256 === 'string'
       ? options.expectedSha256.trim().toLowerCase()
       : '';
@@ -477,6 +504,8 @@ async function preparePluginInstall(source, options = {}) {
     const execution = pluginExecutionReview(db, validated.manifest.id, extension);
     const preview = {
       token,
+      registryVerified: Boolean(release),
+      access: packageAccess(packageDirectory, extension),
       sourceKind,
       source: local,
       id: validated.manifest.id,

@@ -421,6 +421,8 @@ export type PluginMarketSnapshot = {
 };
 
 export type PluginInstallPreview = {
+  registryVerified?: boolean;
+  access?: { files?: string; network?: string; system?: string; administrator?: boolean; host: string[] };
   token: string;
   sourceKind: string;
   source: string;

@@ -513,6 +513,7 @@ export function PluginInstallReview({ preview, execution, busy, error, onClose, 
           {preview.publisher && <div><dt>发布者</dt><dd>{preview.publisher}</dd></div>}
           {preview.existingVersion && <div><dt>已装版本</dt><dd>v{preview.existingVersion}</dd></div>}
           <div><dt>安装版本</dt><dd>v{preview.version}</dd></div>
+          <div><dt>来源验证</dt><dd>{preview.registryVerified ? '官方目录签名和安装包已验证' : '未验证发布者签名'}</dd></div>
         </dl>
       </section>
       {execution && <section className="plugin-flat-section plugin-review-trust" aria-label="扩展信任">
@@ -527,6 +528,16 @@ export function PluginInstallReview({ preview, execution, busy, error, onClose, 
             <div><dt>内容摘要</dt><dd><code>{execution.contentHash}</code></dd></div>
           </dl>
         </details>
+      </section>}
+      {preview.access && <section className="plugin-flat-section plugin-review-trust" aria-label="访问声明">
+        <h3>访问声明{preview.access.administrator && ' · 部分操作需要管理员授权'}</h3>
+        <p>{preview.access.files ? '以下由发布者说明，实际访问范围取决于运行环境和系统授权。' : '发布者未提供文件、网络和系统访问说明。'}</p>
+        <dl className="detail-list plugin-review-facts">
+          {preview.access.files && <div><dt>文件</dt><dd>{preview.access.files}</dd></div>}
+          {preview.access.network && <div><dt>网络</dt><dd>{preview.access.network}</dd></div>}
+          {preview.access.system && <div><dt>系统</dt><dd>{preview.access.system}</dd></div>}
+          {!!preview.access.host.length && <div><dt>扩展权限</dt><dd>{preview.access.host.join(' · ')}</dd></div>}
+        </dl>
       </section>}
       {pluginResourceLabels(preview.provides).length > 0 && <section className="plugin-flat-section">
         <h3>附带资源</h3>

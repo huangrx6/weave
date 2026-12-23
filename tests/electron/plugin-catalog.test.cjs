@@ -512,3 +512,69 @@ test('default official source uses remote GitHub registry, installs downloaded Z
   assert.equal(winner.latestVersion, '0.2.0');
   assert.equal(winner.name, 'Toolkit Starter Custom');
 });
+
+test('pinned official registry verifies original bytes, cached responses and ZIP identity before preview', async t => {
+  const { createZipArchive } = require('../../electron/main/domains/extensions/extension-archive.cjs');
+  const { closeStudioDatabase } = require('../../electron/main/core/studio-db.cjs');
+  const market = require('../../electron/main/domains/plugins/plugin-catalog.cjs');
+  const { preparePluginInstall } = require('../../electron/main/domains/plugins/plugin-distribution.cjs');
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'signed-registry-'));
+  const prior = process.env.PI_STUDIO_OFFICIAL_PLUGINS_PUBLIC_KEY;
+  closeStudioDatabase();
+  process.env.PI_STUDIO_USER_DATA = temp;
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  process.env.PI_STUDIO_OFFICIAL_PLUGINS_PUBLIC_KEY = publicKey.export({ format: 'pem', type: 'spki' });
+  t.after(() => {
+    closeStudioDatabase();
+    delete process.env.PI_STUDIO_USER_DATA;
+    if (prior === undefined) delete process.env.PI_STUDIO_OFFICIAL_PLUGINS_PUBLIC_KEY;
+    else process.env.PI_STUDIO_OFFICIAL_PLUGINS_PUBLIC_KEY = prior;
+    fs.rmSync(temp, { recursive: true, force: true });
+  });
+  const dir = path.join(repoRoot, 'examples/plugins/toolkit-starter');
+  const files = fs.readdirSync(dir, { recursive: true }).filter(f => fs.statSync(path.join(dir, f)).isFile())
+    .map(f => ({ path: f.split(path.sep).join('/'), content: fs.readFileSync(path.join(dir, f)) }));
+  const info = { files: '本机文件', network: '离线', system: '无', administrator: true, host: ['fake'] };
+  const zip = createZipArchive([...files, { path: 'access.json', content: Buffer.from(JSON.stringify(info)) }]);
+  const version = { version: '0.1.0', size: zip.length, download: 'dist/demo.zip',
+    sha256: crypto.createHash('sha256').update(zip).digest('hex') };
+  const plugin = { id: 'example.toolkit-starter', name: '示例', publisher: 'pi-studio-examples', versions: [version] };
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, plugins: [plugin] }, null, 2) + '\n');
+  let response = bytes;
+  const signature = crypto.sign(null, bytes, privateKey);
+  const url = market.DEFAULT_OFFICIAL_REGISTRY_URL;
+  let missing = false;
+  t.mock.method(globalThis, 'fetch', async address => {
+    const href = String(address);
+    if (href === url) return new Response(response);
+    if (href === url + '.sig' && !missing) return new Response(signature);
+    if (href === new URL('dist/demo.zip', url).href) return new Response(zip);
+    return new Response('missing', { status: 404 });
+  });
+  const read = () => market.pluginMarketSnapshot({ sourceId: 'official', refresh: true });
+  const resolve = () => market.resolveMarketInstallSource(plugin.id, { sourceId: 'official' });
+  assert.equal((await read()).plugins[0].registryVerified, true);
+  const resolved = await resolve();
+  const preview = await preparePluginInstall(resolved.source, resolved);
+  assert.equal(preview.registryVerified, true);
+  assert.deepEqual(preview.access, { ...info, host: [] });
+  await assert.rejects(preparePluginInstall(resolved.source, { verifiedRelease: { ...resolved.verifiedRelease, version: 'other' } }), /签名目录不符/);
+  await assert.rejects(preparePluginInstall(resolved.source, { verifiedRelease: { ...resolved.verifiedRelease, sha256: '0'.repeat(64) } }), /摘要不符/);
+  const reload = () => {
+    const id = require.resolve('../../electron/main/domains/plugins/plugin-catalog.cjs');
+    delete require.cache[id];
+    return require(id).pluginMarketSnapshot({ sourceId: 'official', cachedOnly: true });
+  };
+  assert.equal((await reload()).plugins[0].registryVerified, true);
+  const pin = process.env.PI_STUDIO_OFFICIAL_PLUGINS_PUBLIC_KEY;
+  process.env.PI_STUDIO_OFFICIAL_PLUGINS_PUBLIC_KEY = 'invalid';
+  assert.equal((await reload()).plugins.length, 0);
+  process.env.PI_STUDIO_OFFICIAL_PLUGINS_PUBLIC_KEY = pin;
+  response = Buffer.concat([bytes, Buffer.from(' ')]);
+  assert.match((await read()).errors[0].message, /签名验证失败/);
+  await assert.rejects(resolve(), /无法确认/);
+  response = bytes;
+  missing = true;
+  assert.match((await read()).errors[0].message, /签名/);
+  await assert.rejects(resolve(), /无法确认/);
+});

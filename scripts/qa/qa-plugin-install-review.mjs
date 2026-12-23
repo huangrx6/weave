@@ -62,11 +62,11 @@ try {
   };
   const inspectInstalled = async () => {
     await main.getByRole('button', { name: '查看插件 ' + name, exact: true }).click();
-    await main.locator('.plugin-detail-drawer').getByRole('heading', { name, exact: true }).waitFor();
+    const details = main.getByRole('region', { name: '插件 ' + name, exact: true });
+    await details.locator('header').getByText(name, { exact: true }).waitFor();
     await main.screenshot({ path: path.join(output, 'after-plugin-detail.png'), animations: 'disabled', scale: 'css' });
-    const close = main.getByRole('button', { name: '关闭插件详情', exact: true });
-    await close.click();
-    await close.waitFor({ state: 'detached' });
+    await main.keyboard.press('Escape');
+    await details.waitFor({ state: 'detached' });
   };
 
   const light = await startReview('light', '安装预览');

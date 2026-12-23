@@ -40,7 +40,7 @@ function registerPluginsIpc() {
   ipcMain.handle('pi:plugin-prepare', async (_event, payload = {}) => {
     const source = typeof payload.source === 'string' ? payload.source.trim() : '';
     if (!source) throw new Error('请选择插件目录或插件包');
-    return preparePluginInstall(source, payload);
+    return preparePluginInstall(source, { expectedSha256: payload.expectedSha256 });
   });
 
   ipcMain.handle('pi:plugin-install', async (event, payload = {}) => {
@@ -130,6 +130,7 @@ function registerPluginsIpc() {
     try {
       return await preparePluginInstall(resolved.source, {
         expectedSha256: resolved.expectedSha256 || undefined,
+        verifiedRelease: resolved.verifiedRelease,
       });
     } finally {
       if (resolved.cleanup) {
