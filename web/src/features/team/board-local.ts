@@ -1,4 +1,4 @@
-import type { ListItem, Nodes, Paragraph, RootContent } from 'mdast';
+import type { Code, ListItem, Nodes, Paragraph, RootContent } from 'mdast';
 import { questionMap } from './board-question.ts';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
@@ -8,6 +8,17 @@ import { protectMarkdownMath } from '../../shared/markdown/markdown-math.ts';
 import { isAbsoluteFileToken, pathToken } from '../../shared/files/file-path-links.ts';
 
 const markdown = unified().use(remarkParse).use(remarkGfm).freeze();
+
+// Some providers omit the fence language. Only infer a drawing when
+// the very first row already contains an explicit identity and an ink
+// arrow. Never promote an existing paragraph because of a later row.
+export function inkBlock(block: Code) {
+  if (block.meta) return false;
+  if (block.lang) return block.lang.toLowerCase() === 'weave';
+  const line = block.value.trimStart().split('\n', 1)[0];
+  return line.length <= 360 && /\s[→↔]\s/u.test(line) &&
+    /(?:^|[→↔+＋]\s*)(?:[\p{L}\p{N}][\p{L}\p{N}\p{M}_-]{0,15}[ \t]+)?[\p{L}\p{N}][\p{L}\p{N}\p{M}_-]{0,15}\[[^\[\]]{1,48}\](?=\s*(?:[→↔+＋:：]|$))/u.test(line);
+}
 
 export function markdownBlocks(source: string) {
   const tree = markdown.parse(source);

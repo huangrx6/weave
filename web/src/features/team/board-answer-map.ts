@@ -1,7 +1,7 @@
 import { wavePaths, type WavePath } from './board-wave.ts';
 import type { Nodes, Paragraph, RootContent } from 'mdast';
 import { widthEm } from 'weave-cast';
-import { containsMath, markdownBlocks, stepNotes, visibleText } from './board-local.ts';
+import { containsMath, inkBlock, markdownBlocks, stepNotes, visibleText } from './board-local.ts';
 import { sectionIndex, topicsOf, type TopicSet } from './board-answer-topics.ts';
 import { tradeoffsOf, type Tradeoffs } from './board-answer-tradeoffs.ts';
 import { comparisonOf, type Comparison } from './board-answer-comparison.ts';
@@ -677,6 +677,11 @@ function guideOf(nodes: RootContent[], source: string, live: boolean): Guide {
   if (tradeoffs) return { tradeoffs, ...scope(tradeoffs.sides[0].name.start, tradeoffs.sides.at(-1)!.name.end, false) };
   const comparison = comparisonOf(nodes);
   if (comparison) return { comparison, ...scope(comparison.start, comparison.end) };
+  // A trailing list can briefly qualify as an overview before its last
+  // bullet arrives. Do not put a second automatic index above an inline
+  // drawing. Keep chapter navigation and explicit comparisons available.
+  if (!nodes.some(n => n.type === 'heading') && nodes.some(n =>
+    n.type === 'code' && inkBlock(n))) return {};
   const topics = topicsOf(nodes, live);
   if (topics) {
     // Above numbered chapters, keep the author's own opening answer

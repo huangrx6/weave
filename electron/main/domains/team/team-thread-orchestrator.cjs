@@ -393,7 +393,7 @@ function compactToolArgumentsForTrace(name, args, hasPatch) {
   return Object.keys(truncated).length ? truncated : undefined;
 }
 
-function extractTurnStateFromTranscript(transcript) {
+function extractTurnStateFromTranscript(transcript, streaming = false) {
   if (!Array.isArray(transcript)) return { text: '', lastMessageStart: 0, thinking: '', toolCalls: [], steps: [] };
   const textParts = [];
   let lastMessageStart = 0;
@@ -403,6 +403,16 @@ function extractTurnStateFromTranscript(transcript) {
   const seenToolIdx = new Map();
   const toolResultPatches = new Map();
   let todos;
+
+  function appendText(raw) {
+    const value = raw.trim();
+    if (!value) return;
+    textParts.push(value);
+    // The public stream can finish a line in a separate delta. Preserve
+    // that boundary for the renderer without changing persisted answers.
+    const text = streaming && /\n[ \t]*$/u.test(raw) ? value + '\n' : value;
+    steps.push({ kind: 'text', id: 'text:' + steps.length, text });
+  }
 
   for (const item of transcript) {
     if (item?.role === 'toolResult') {
@@ -429,20 +439,14 @@ function extractTurnStateFromTranscript(transcript) {
     if (!item || item.role !== 'assistant') continue;
     lastMessageStart = steps.length;
     if (typeof item.content === 'string') {
-      const t = item.content.trim();
-      if (t) {
-        textParts.push(t);
-        steps.push({ kind: 'text', id: 'text:' + steps.length, text: t });
-      }
+      appendText(item.content);
       continue;
     }
     if (!Array.isArray(item.content)) continue;
     for (const block of item.content) {
       if (!block || typeof block !== 'object') continue;
-      if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
-        const t = block.text.trim();
-        textParts.push(t);
-        steps.push({ kind: 'text', id: 'text:' + steps.length, text: t });
+      if (block.type === 'text' && typeof block.text === 'string') {
+        appendText(block.text);
       } else if (block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim()) {
         const th = block.thinking.trim();
         thinkingParts.push(th);
@@ -1210,8 +1214,9 @@ function launchThreadExecution(thread, { extraNote = '', trigger = 'dispatch', u
         },
         onTranscriptUpdate: (transcript) => {
           if (runSettled) return;
-          const live = extractTurnStateFromTranscript(transcript);
-          const liveKey = JSON.stringify([live.thinking.length, live.todos, live.toolCalls.map(t => [t.id, t.status, Boolean(t.patch)])]);
+          const live = extractTurnStateFromTranscript(transcript, true);
+          const last = live.steps.at(-1);
+          const liveKey = JSON.stringify([live.thinking.length, last?.kind === 'text' && last.text.endsWith('\n'), live.todos, live.toolCalls.map(t => [t.id, t.status, Boolean(t.patch)])]);
           if ((live.text || live.thinking || live.toolCalls.length || live.todos?.length) && (liveKey !== lastLiveKey || live.text !== lastLiveText)) {
             lastLiveText = live.text;
             lastLiveKey = liveKey;

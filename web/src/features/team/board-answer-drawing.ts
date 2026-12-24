@@ -1,11 +1,12 @@
 import type { ListItem, Nodes, Paragraph, RootContent } from 'mdast';
-import { characterDrawing, type CharacterDrawing } from './board-character-drawing.ts';
+import { characterDrawing, characterPaper, type CharacterDrawing } from './board-character-drawing.ts';
 import { relationRows } from './board-relation-rows.ts';
 import { answerGraph, type AnswerGraph } from './board-answer-graph.ts';
 import { decisionFor, quotedExamples, type Decision } from './board-answer-decision.ts';
 import type { Comparison } from './board-answer-comparison.ts';
-import { widthEm } from 'weave-cast';
-import { containsMath, markdownBlocks, visibleText } from './board-local.ts';
+import { readDrawing, type Drawing } from './board-ink-source.ts';
+import { widthEm, inkReader } from 'weave-cast';
+import { containsMath, inkBlock, markdownBlocks, visibleText } from './board-local.ts';
 import { publicSentences } from './board-sentence.ts';
 import { sceneOf, type Scene } from './board-scene.ts';
 
@@ -17,7 +18,7 @@ export type Branch = {
   list?: boolean;
 };
 export type StoryFrame = Branch['leaves'][number] & { scene?: Scene; ordinal?: number };
-type Part = { decision?: Decision; graph?: AnswerGraph | CharacterDrawing; table?: Comparison; heading?: string; markdown: string; end: number; branches?: Branch[]; columns?: string[]; remainingRows?: string; frames?: StoryFrame[] };
+type Part = { ink?: Drawing; decision?: Decision; graph?: AnswerGraph | CharacterDrawing; table?: Comparison; heading?: string; markdown: string; end: number; branches?: Branch[]; columns?: string[]; remainingRows?: string; frames?: StoryFrame[] };
 
 // Preserve sentence and list boundaries. The picture illustrates words
 // in its own caption, never an association inferred from another row.
@@ -78,15 +79,16 @@ function leaf(p: Paragraph, text: string): Branch['leaves'][number] {
 function paragraph(node: Paragraph): Branch | undefined {
   if (!node.children.every(literal)) return;
   const line = visibleText(node).trim();
-  if (!line || line.length > 900 || /[<>]|https?:\/\/|\n\s*[-*#]/u.test(line)) return;
-  // Keep literal directions as written, even for one-character alternatives.
-  // Do not interpret an arrow in a code identifier or infer transitivity.
-  if (!hasCode(node)) {
+  if (!line || line.length > 900 || /https?:\/\/|\n\s*[-*#]/u.test(line)) return;
+  // Only a literal arrow outside code establishes direction. Inline
+  // expressions on either side can contain comparisons of their own.
+  if (node.children.some(c => c.type === 'text' && c.value.includes('→')) || !hasCode(node)) {
     const pair = line.match(/^([^→。！？；\n]{1,24})→([^→\n]{1,96})$/u);
     if (pair && pair[1].trim() && pair[2].trim()) {
-      return { mode: 'path', subject: pair[1].trim(), leaves: [{ text: pair[2].trim() }] };
+      return { mode: 'path', subject: pair[1].trim(), leaves: [leaf(node, pair[2].trim())] };
     }
   }
+  if (/[<>]/u.test(line)) return;
   const first = node.children[0];
   // A numbered, bold caption is one label. A sentence segmenter may
   // otherwise treat its ordinal as the subject of a separate drawing.
@@ -244,7 +246,7 @@ function interpret(node: RootContent): Pick<Part, 'branches' | 'columns'> | unde
 
 // This is the reading layer only. It never inserts a new spoken assertion.
 // Adjacent untouched blocks share the original Markdown renderer.
-export function answerParts(source: string, tables?: Comparison[], offset = 0, streaming = false): Part[] | undefined {
+export function answerParts(source: string, tables?: Comparison[], offset = 0, streaming = false, readInk = inkReader()): Part[] | undefined {
   if (!source || source.length > 64000) return;
   const parts: Part[] = [];
   try {
@@ -271,6 +273,16 @@ export function answerParts(source: string, tables?: Comparison[], offset = 0, s
         continue;
       }
       if (node.position!.start.offset! < cursor || math[i] || withdrawn[i] || withdrawn[i + 1] || guarded.test(visibleText(node))) continue;
+      if (node.type === 'code' && inkBlock(node) && !characterPaper(node)) {
+        const ink = readDrawing(node.value, readInk);
+        if (ink) {
+          const start = node.position!.start.offset!;
+          flush(start);
+          cursor = node.position!.end.offset!;
+          parts.push({ ink, markdown: source.slice(start, cursor), end: cursor });
+        }
+        continue;
+      }
       const active = streaming && i === nodes.length - 1;
       const examples = node.type === 'paragraph' && quotedExamples(node);
       if (examples) {

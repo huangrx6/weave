@@ -123,7 +123,9 @@ export function boardProse(text: string, streaming: boolean): string {
   const clean = stripLiveBoardProtocolText(text, { settled: !streaming });
   const visible = splitOpenUIAnswer(clean, { streaming }).prose
     .replace(/(?:^|\n)[ \t]*(`{3,}|~{3,})[ \t]*(?:pi-(?:decision|dag|result)|openui(?:-lang)?|weave-board)\b[^\n]*\n?[\s\S]*?(?:\n[ \t]*\1[ \t]*(?=\n|$)|$)/gi, '');
-  if (!streaming) return visible.trim();
+  // A closing fence commits the final edge even before more prose arrives.
+  if (!streaming || (/\n {0,3}(?:`+|~+)[ \t]*$/u.test(visible) &&
+    /^ {0,3}(?:`{3,}|~{3,})weave[ \t]*$/imu.test(visible))) return visible.trim();
   return visible.replace(/(?:^|\n)[ \t]*(?:[`~]{1,}[ \t]*[\w-]*|root\s*=\s*\w*)[ \t]*$/i, '').trim();
 }
 

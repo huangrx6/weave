@@ -130,6 +130,10 @@ export function TeamOrchestrationSettings({
     ];
   }, [bots]);
 
+  const nativeDrawing = settings?.boardNativeDrawing !== false;
+  const drawingSwitch = <button type="button" role="switch" aria-checked={nativeDrawing} aria-label="随回答绘图"
+    className={`switch ${nativeDrawing ? 'is-on' : ''}`} onClick={() => void patchSettings({ boardNativeDrawing: !nativeDrawing })}><span /></button>;
+  const drawingHint = '内置引擎在回答中直接标注关系，画板逐行绘制，不额外请求模型。关闭后仅在本地解读普通回答。下一轮生效。';
   const boardModelCurrent = settings ? boardModelValue(settings) : undefined;
   const boardModelOptions = useBoardModelOptions(boardModelCurrent);
 
@@ -237,6 +241,11 @@ export function TeamOrchestrationSettings({
 
         <span className="agents-deck-label">画板与代码交付</span>
         <section className="settings-preference-card agents-deck" aria-label="画板与代码交付">
+          <div className="agents-deck-row">
+            <span className="agents-row-badge" aria-hidden="true"><GitBranch className="agents-row-icon" /></span>
+            <div className="agents-row-copy"><div className="agents-row-head"><h3 title={drawingHint}>随回答绘图</h3></div></div>
+            <div className="agents-row-controls">{drawingSwitch}</div>
+          </div>
           <div className="agents-deck-row">
             <span className="agents-row-badge" aria-hidden="true">
               <Sparkles className="agents-row-icon" />
@@ -446,6 +455,7 @@ export function TeamOrchestrationSettings({
           </PreferenceGroup>
 
           <PreferenceGroup title="画板图解" description="适用于所有画板。历史回答只读展示，不会自动请求模型。">
+            <PreferenceRow title="随回答绘图" description={drawingHint} control={drawingSwitch} />
             <BoardModelFields settings={settings} patch={delta => void patchSettings(delta)} />
           </PreferenceGroup>
           <PreferenceGroup

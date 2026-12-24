@@ -645,6 +645,7 @@ async function admitConversation(row, conversation, runtime, originalText, input
         rolePrompt: {
           ...(baseRole?.rolePrompt || {}),
           boardOpenUI: options.boardOpenUI,
+          ...(options.boardNativeDrawing === true && { boardNativeDrawing: true }),
         },
       }
     : baseRole;

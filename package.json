@@ -139,7 +139,7 @@
     "remark-parse": "^11.0.0",
     "simple-icons": "16.36.0",
     "unified": "^11.0.5",
-    "weave-cast": "file:vendor/board/weave-cast-0.3.4.tgz",
+    "weave-cast": "file:vendor/board/weave-cast-0.5.1.tgz",
     "weave-ink": "file:vendor/board/weave-ink-0.3.1.tgz",
     "vite": "^6.0.0",
     "wait-on": "^8.0.1",

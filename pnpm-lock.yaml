@@ -187,8 +187,8 @@ importers:
         specifier: ^8.0.1
         version: 8.0.5(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       weave-cast:
-        specifier: file:vendor/board/weave-cast-0.3.4.tgz
-        version: file:vendor/board/weave-cast-0.3.4.tgz
+        specifier: file:vendor/board/weave-cast-0.5.1.tgz
+        version: file:vendor/board/weave-cast-0.5.1.tgz
       weave-ink:
         specifier: file:vendor/board/weave-ink-0.3.1.tgz
         version: file:vendor/board/weave-ink-0.3.1.tgz
@@ -3663,9 +3663,9 @@ packages:
     peerDependencies:
       react: '>=18'
 
-  weave-cast@file:vendor/board/weave-cast-0.3.4.tgz:
-    resolution: {integrity: sha512-ZHbDPpVM9x+gy2tHqdtEar0jAGQdYjXTLUoACYgDwFOAz/4cQy9FRgTkdFgWTXu5TDEa32TnKFNK0lnbEN1kPg==, tarball: file:vendor/board/weave-cast-0.3.4.tgz}
-    version: 0.3.4
+  weave-cast@file:vendor/board/weave-cast-0.5.1.tgz:
+    resolution: {integrity: sha512-NKALW+IgjdyJ4/inT0EgfZuO/k7TSqIZhDk9BTI8CRJ/WqffhaUTKN3AnJtPVamkor9utUF45qHFLEaz/y3vvA==, tarball: file:vendor/board/weave-cast-0.5.1.tgz}
+    version: 0.5.1
 
   weave-ink@file:vendor/board/weave-ink-0.3.1.tgz:
     resolution: {integrity: sha512-YK581g1jEaRjXw9SdwQD1NCMEmDZls8inGI34MkjIbWk6r8C4K4UFdTEaJqzmhvy1gu4AYG4iu59n1QbEtO/MA==, tarball: file:vendor/board/weave-ink-0.3.1.tgz}
@@ -7970,7 +7970,7 @@ snapshots:
     dependencies:
       react: 18.3.1
 
-  weave-cast@file:vendor/board/weave-cast-0.3.4.tgz: {}
+  weave-cast@file:vendor/board/weave-cast-0.5.1.tgz: {}
 
   weave-ink@file:vendor/board/weave-ink-0.3.1.tgz: {}
 

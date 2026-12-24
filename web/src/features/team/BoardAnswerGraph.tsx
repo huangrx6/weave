@@ -1,6 +1,7 @@
 import dagre, { type Point } from '@dagrejs/dagre';
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { widthEm } from 'weave-cast';
+import { curvedRoute } from './board-ink-layout';
 import { inkConnector } from './BoardInk';
 import { BoardRelationRows } from './BoardRelationRows';
 import { GraphReader } from './BoardGraphReader';
@@ -171,9 +172,29 @@ export const BoardAnswerGraph = memo(function BoardAnswerGraph({ data, at, sourc
     host.scrollTop += (rect.top - top - Math.max(0, (bottom - top - rect.height) / 2)) * scale;
   }, [fit]);
   const er = data.kind === 'er';
-  const model = useMemo(() => {
-    try { return data.kind === 'character' ? data : layout(data); } catch { return undefined; }
+  const [available, setAvailable] = useState(720);
+  useLayoutEffect(() => {
+    const el = figure.current;
+    if (!er || !el) return;
+    const measure = () => { if (el.clientWidth) setAvailable(el.clientWidth); };
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    return () => observer.disconnect();
+  }, [er]);
+  // ER statements give endpoint counts, not a reading direction. Preserve
+  // author-specified directions in flowcharts and the original entity order.
+  const layouts = useMemo(() => {
+    try {
+      if (data.kind === 'character') return [data];
+      const first = layout(data);
+      return data.kind === 'er' ? [first, layout({ ...data, direction: data.direction === 'LR' ? 'TB' : 'LR' })] : [first];
+    } catch { return []; }
   }, [data]);
+  const model = useMemo(() => {
+    const cost = (m: typeof layouts[number]) => m.height + 3 * Math.max(0, m.width - available);
+    return layouts.reduce<typeof layouts[number] | undefined>((best, m) => !best || cost(m) < cost(best) ? m : best, undefined);
+  }, [available, layouts]);
   const regions = useMemo(() => !fit || !model ? [] :
     graphRegions(data, model.kind === 'character' ? [] : model.nodes), [fit, data, model]);
   const index = Math.max(0, regions.findIndex(item => item.key === reading?.key));
@@ -235,14 +256,14 @@ export const BoardAnswerGraph = memo(function BoardAnswerGraph({ data, at, sourc
             {model.kind === 'character' ? <CharacterPlan data={model} /> : <>
               <defs>
                 <marker id={arrow} markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse">
-                  <path d="M1 1L8 4L1 8" stroke="var(--wb-navy)" strokeWidth="1.8"/>
+                  <path d="M1 1L8 4L1 8" stroke="var(--shuttle-ink)" strokeWidth="1.8"/>
                 </marker>
               </defs>
-              {model.links.map(({ points, dashed, key }, i) => <path key={i} data-edge="" stroke="var(--wb-navy)"
+              {model.links.map(({ points, dashed, key }, i) => <path key={i} data-edge="" stroke="var(--shuttle-ink)"
                 data-from={key.v} data-to={key.w} strokeWidth="1.65"
                 data-connected={current && (model.nodes[index].id === key.v || model.nodes[index].id === key.w) || undefined}
                 strokeDasharray={dashed ? '5 5' : undefined} markerEnd={er && !refs ? undefined : 'url(#' + arrow + ')'}
-                d={inkConnector(points.map(({x, y}, j) => (j ? 'L' : 'M') + x + ' ' + y).join(' '), i + 7)} />)}
+                d={inkConnector(curvedRoute(points), i + 7)} />)}
               {model.links.map(({ x, y, points: p, lines, counts }, i) => <g key={i}>
                 {lines.map((line, j) => <text className="graph-link" key={j} x={x} y={y + (j - (lines.length - 1) / 2) * 19}>{line}</text>)}
                 {counts && <>
@@ -254,11 +275,15 @@ export const BoardAnswerGraph = memo(function BoardAnswerGraph({ data, at, sourc
                 const d = shape === 'decision' ? 'M0 ' + h/2 + 'L' + w/2 + ' 0L' + w + ' ' + h/2 + 'L' + w/2 + ' ' + h + 'Z'
                   : 'M0 0H' + w + 'V' + h + 'H0Z';
                 return <g key={id} data-shape={shape} transform={'translate(' + (x-w/2) + ' ' + (y-h/2) + ')'}>
-                  <g stroke="var(--wb-navy)" strokeWidth="1.8">
-                    {shape === 'end' ? <rect width={w} height={h} rx={h/2} fill="var(--wb-peach)" /> :
+                  <g stroke="var(--notebook-edge)" strokeWidth="1.6">
+                    {er ? <>
+                      <rect width={w} height={h} y="3" rx="11" stroke="none" fill="var(--shuttle-dot)" />
+                      <rect width={w} height={h} rx="11" fill="var(--wb-paper)" />
+                      <rect x="1" y="1" width={w-2} height={header-2} rx="10" fill={fields.length ? 'var(--board-table-blue)' : 'var(--wb-peach)'} stroke="none" />
+                      {!!fields.length && <path d={inkConnector('M10 ' + header + 'H' + (w-10), i+1)} stroke="var(--shuttle-ink)" />}
+                    </> : shape === 'end' ? <rect width={w} height={h} rx={h/2} fill="var(--wb-peach)" /> :
                       <path d={inkConnector(d, i + 23)} fill={shape === 'decision' ? 'var(--wb-marker)' : 'var(--surface-raised)'} />}
                     {shape === 'store' && <path d={'M0 5Q' + w/2 + ' 17 ' + w + ' 5'}/>}
-                    {er && <path d={'M1 1H' + (w-1) + 'V' + (header-1) + 'H1Z'} stroke="none" fill="var(--wb-peach)"/>}
                   </g>
                   {title.map((line, j) => <text key={j} data-excerpt="" x={w/2} y={header/2 + (j - (title.length - 1)/2) * 22}>{line}</text>)}
                   {fields.map((field, j) => <text className="graph-field" key={j} x="12" textAnchor="start" y={header + 17 + j * 20}>{field}</text>)}

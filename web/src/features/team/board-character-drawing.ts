@@ -24,8 +24,12 @@ export function characterStroke(value: string) {
 const label = /[\p{L}\p{N}]/u;
 
 export function characterPaper(block: Code) {
-  return !block.meta && /^(?:text|plaintext|plain|ascii|markdown|md)?$/iu.test(block.lang ?? '') &&
-    block.value.length <= 12000 && (upper.test(block.value) || upright.test(block.value) || asciiPaper(block.value)) && !/[\t\p{Cf}\p{Script=Hebrew}\p{Script=Arabic}]/u.test(block.value);
+  if (block.meta || block.value.length > 12000 || /[\t\p{Cf}\p{Script=Hebrew}\p{Script=Arabic}]/u.test(block.value)) return false;
+  // A model may draw the junction itself. Decide from the first row so
+  // later text cannot turn an existing edge list into a different layout.
+  if (block.lang?.toLowerCase() === 'weave') return /[┌┐└┘╭╮╰╯┏┓┗┛┬┴┼├┤│]/u.test(block.value.trimStart().split('\n', 1)[0]);
+  return /^(?:text|plaintext|plain|ascii|markdown|md)?$/iu.test(block.lang ?? '') &&
+    (upper.test(block.value) || upright.test(block.value) || asciiPaper(block.value));
 }
 
 function columns(symbol: string) {

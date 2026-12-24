@@ -26,6 +26,7 @@ assert.ok(prompt && prompt.length <= 8000, 'One non-empty question is required')
 await mkdir('.qa', { recursive: true });
 const out = await mkdtemp(path.resolve('.qa/board-real-'));
 const record = process.argv.includes('--record');
+const boardNativeDrawing = !process.argv.includes('--plain');
 const readBack = process.argv.includes('--read-back');
 const readSource = process.argv.includes('--read-source');
 const inspectMap = process.argv.includes('--inspect-map');
@@ -65,7 +66,7 @@ try {
     db.exec('DETACH DATABASE dev');
     studio.upsertWorkspace({ cwd, name: 'WeaveQA' });
     studio.setSetting('studio.models.defaultModelRef', model);
-    studio.setSetting('studio.teamSettings.v1', { boardAutoDraw: true, boardModelRef: 'local', boardAutoImage: false });
+    studio.setSetting('studio.teamSettings.v1', { boardNativeDrawing, boardAutoDraw: true, boardModelRef: 'local', boardAutoImage: false });
   } finally {
     closeStudioDatabase();
   }
@@ -95,6 +96,7 @@ try {
   const call = (key, ...args) => page.evaluate(([key, args]) => window.piApi[key](...args), [key, args]);
   await page.locator('.spatial-shell').waitFor();
   assert.equal((await call('teamSettings')).boardModelRef, 'local');
+  assert.equal((await call('teamSettings')).boardNativeDrawing, boardNativeDrawing);
   await call('modeSet', { scope: 'workspace', cwd, mode: 'full' });
   const thread = await call('teamThreadCreate', cwd, { title, prompt, engineId: 'pi-studio', model,
     permissionMode: 'full_auto', isolation: 'workspace', autoStart: false });
@@ -159,7 +161,16 @@ try {
         if (stats.phases.at(-1)?.kind !== kind) stats.phases.push({ kind, ms: elapsed() });
       }
       if (payload.steps?.some(s => s.kind === 'text')) stats.textMs ??= elapsed();
-      if (content?.trim()) stats.contentMs ??= elapsed();
+      if (content?.trim()) {
+        stats.contentMs ??= elapsed();
+        const last = payload.steps?.at(-1);
+        if (last?.kind === 'text' && /^ {0,3}(?:`{3,}|~{3,})weave[ \t]*\r?\n[^\n]*?(?:→|↔|->)[^\n]+\n/imu.test(last.text)) {
+          stats.nativeLineMs ??= elapsed();
+        }
+        const chunks = stats.textChunks ??= [];
+        const size = content.length;
+        if (chunks.at(-1)?.size !== size && chunks.length < 250) chunks.push({ size, ms: elapsed() });
+      }
     });
     // DOM insertion and a visible result can be several frames apart,
     // especially while the canvas follows the tail of a long answer.
@@ -381,6 +392,7 @@ try {
       if (movement?.sampling && watched.dataset.live && host) movement.followTop = host.scrollTop;
     });
     input.signal.addEventListener('abort', () => reached.disconnect());
+    const nativeRows = new Map();
     function tick() {
       tickId++;
       const article = document.querySelector('.turn-surface .board-reading');
@@ -391,6 +403,28 @@ try {
           reached.observe(article, { attributes: true, attributeFilter: ['style'] });
         }
         const live = !!article.dataset.live;
+        const diagrams = article.querySelectorAll('.answer-ink');
+        if (diagrams.length || stats.native) {
+          const metric = stats.native ??= { steps: [], frames: 0, changed: 0, shifted: 0, gaps: 0 };
+          const count = article.querySelectorAll('.answer-ink .ink-wire').length;
+          if (metric.steps.at(-1)?.count !== count) metric.steps.push({ count, ms: elapsed(), live });
+          if (!count) metric.gaps++;
+          if (!metric.visibleMs && visible(article.querySelector('.answer-ink .ink-wire'))) metric.visibleMs = elapsed();
+          metric.frames++;
+          diagrams.forEach(fig => {
+            const at = fig.closest('.native-diagram').nextElementSibling.dataset.answerAt;
+            fig.querySelectorAll('.ink-stop').forEach((row, i) => {
+              const key = at + '/' + i;
+              const old = nativeRows.get(key);
+              const y = row.getBoundingClientRect().top - fig.getBoundingClientRect().top;
+              if (old) {
+                if (old.row !== row) metric.changed++;
+                metric.shifted = Math.max(metric.shifted, Math.abs(old.y - y));
+              }
+              nativeRows.set(key, { row, y });
+            });
+          });
+        }
         const regions = [...article.querySelectorAll('.paper-region')];
         const views = regions.map(el => el.dataset.diagram);
         if (live) for (const row of article.querySelectorAll(':is(.decision-preview,.answer-decision) li:last-child:not(:has(.decision-then))')) {
@@ -1192,8 +1226,8 @@ try {
   await writeFrame();
   const { stats, trailSamples } = await page.evaluate(() => window.endLiveCheck());
   const { items } = await call('usageTurnRequests', { boardEventId: turn.id });
-  const receipts = items.map(({ providerId, modelId, sourceKind, startedAt, durationMs, status, inputTokens, outputTokens, ttftMs }) =>
-    ({ providerId, modelId, sourceKind, offsetMs: startedAt - began, durationMs, status, inputTokens, outputTokens, ttftMs }));
+  const receipts = items.map(({ providerId, modelId, sourceKind, startedAt, durationMs, status, inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, ttftMs }) =>
+    ({ providerId, modelId, sourceKind, offsetMs: startedAt - began, durationMs, status, inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, ttftMs }));
   const answer = extractAnswerText(turn);
   if (stats.mapRead) {
     console.log({ mapRead: stats.mapRead });
@@ -1209,7 +1243,7 @@ try {
   const view = await card.evaluate(el => {
     const diagrams = [...el.querySelectorAll('.paper-region')].map(d => d.dataset.diagram);
     const map = el.querySelector('.answer-map')?.dataset.kind;
-    const branches = [...el.querySelectorAll('.answer-tree,.answer-fan,.answer-list-map,.answer-decision,.answer-scenes,.answer-graph')].map(n => n.dataset.graph ?? n.dataset.relation);
+    const branches = [...el.querySelectorAll('.answer-tree,.answer-fan,.answer-list-map,.answer-decision,.answer-scenes,.answer-graph,.answer-ink')].map(n => n.dataset.graph ?? n.dataset.relation ?? (n.matches('.answer-ink') ? 'native' : undefined));
     const waves = [...el.querySelectorAll('.board-wave figure')].map(f => f.dataset.path);
     const chapters = el.querySelectorAll('.board-outline button').length;
     // A fork's curves extend into adjacent leaves by design. Check the
@@ -1233,7 +1267,15 @@ try {
     return { map, diagrams, branches, waves, chapters, overflow, decision, choices: choices.length, labeled, choiceErrors, scrollTop, drawnHeadings: drawnHeadings.length, doubleNumbers };
   });
   const calls = turn.payload.steps?.filter(s => s.kind === 'tool');
-  console.log(JSON.stringify({ stats, receipts, calls, view, answerChars: answer.length,
+  // Include tool continuations. Cached input contributes to context size
+  // but the token count does not imply a particular billed price.
+  const usage = {
+    requests: receipts.length,
+    drawingRequests: receipts.filter(r => r.sourceKind === 'diagram').length,
+    inputIncludingCache: receipts.reduce((n, r) => n + r.inputTokens + (r.cacheReadTokens ?? 0) + (r.cacheWriteTokens ?? 0), 0),
+    output: receipts.reduce((n, r) => n + r.outputTokens, 0),
+  };
+  console.log(JSON.stringify({ stats, receipts, usage, boardNativeDrawing, toolCount: calls?.length ?? 0, view, answerChars: answer.length,
     thinkingSteps: turn.payload.steps?.filter(s => s.kind === 'thinking').length, errors }));
   assert.ok(!turn.payload.error && answer, 'Model did not return a public answer');
   assert.ok(!stats.inlineActivity, 'Tool activity was duplicated in the drawing');
@@ -1335,7 +1377,7 @@ try {
     console.warn('Review required: no illustration of the final answer was observed.');
     process.exitCode = 2;
   }
-  if (stats.figureMs && !view.diagrams.length) {
+  if (stats.figureMs && !view.diagrams.length && !view.branches.includes('native')) {
     // The model may have withdrawn a draft or superseded an interim update.
     console.warn('Review required: compare the illustrated stage against the final public text.');
     process.exitCode = 2;
@@ -2320,6 +2362,12 @@ try {
     console.log({ decision: { at, count, joined, continuations: evidence.continuations, live: stats.decisions?.[at] } });
   }
   const graphs = card.locator('.answer-graph');
+  const erOffsets = document.children.filter(n => n.type === 'code' && n.lang === 'mermaid' &&
+    /^erDiagram\b/u.test(n.value.trim())).map(n => n.position.start.offset);
+  for (const offset of erOffsets) {
+    assert.equal(await card.locator('.answer-graph[data-graph=er] + [data-answer-at="' + offset + '"]').count(),
+      1, 'An ER diagram was left as source code');
+  }
   for (const [i, graph] of (await graphs.all()).entries()) {
     const shape = await graph.evaluate(el => ({
       type: el.dataset.graph,
@@ -2341,6 +2389,18 @@ try {
     const indirectEdges = [];
     assert.ok(source && shape.nodes && words.every(t => normalize(plain(source)).includes(normalize(t))),
       'Graph labels do not match their source block');
+    if (shape.type === 'er' && erOffsets.includes(shape.at)) {
+      const relations = source.value.split('\n').filter(s => /[}|o](?:--|\.\.)[|o]/u.test(s));
+      assert.equal(shape.edges, relations.length);
+      assert.equal(shape.counts, relations.length * 2);
+      const cardinals = await graph.locator('.graph-count').allTextContents();
+      const marks = ['||', '|o', 'o|', '}o', 'o{', '}|', '|{'];
+      const values = ['1', '0..1', '0..1', '0..*', '0..*', '1..*', '1..*'];
+      assert.deepEqual(cardinals, relations.flatMap(line => {
+        const [a,b] = line.trim().split(/--|\.\./u);
+        return [a.slice(-2), b.slice(0,2)].map(m => values[marks.indexOf(m)]);
+      }), 'ER multiplicity changed');
+    }
     if (shape.associations) {
       const rows = await graph.locator('.relation-row').evaluateAll(els => els.map(row => ({
         fields: [...row.querySelectorAll('dl > div')].map(field => [field.querySelector('dt').textContent, field.querySelector('dd').textContent]),
@@ -2608,6 +2668,171 @@ try {
     }, point), 'Enlarging the drawing lost the selected area');
     console.log({ graphRegions: total, narrow: true, zoomTarget: true });
   }
+  const declarations = document.children.filter(b => b.type === 'code' && b.lang?.toLowerCase() === 'weave' &&
+    !b.meta && /→|↔|->/u.test(b.value));
+  const rendered = await card.locator('.answer-ink').evaluateAll(els => els.map(el =>
+    Number(el.closest('.native-diagram').nextElementSibling.dataset.answerAt)));
+  assert.ok(declarations.every(b => rendered.includes(b.position.start.offset)), 'A declared graph fell back to text');
+  assert.equal(rendered.length, new Set(rendered).size, 'A diagram appeared twice');
+  for (const [i, ink] of (await card.locator('.answer-ink').all()).entries()) {
+    const at = await ink.evaluate(el => Number(el.closest('.native-diagram').nextElementSibling.dataset.answerAt));
+    const block = document.children.find(node => node.position.start.offset === at);
+    assert.ok(block?.type === 'code' && !block.meta && (block.lang?.toLowerCase() === 'weave' ||
+      (!block.lang && /[→↔]/u.test(block.value.trimStart().split('\n')[0]) &&
+        /[\p{L}\p{N}]\[[^\]]+\]/u.test(block.value.trimStart().split('\n')[0]))));
+    const edges = await ink.evaluate(el => {
+      const point = button => ({ id: button.dataset.point, name: button.querySelector('span').textContent,
+        code: button.dataset.code });
+      const stops = [...el.querySelectorAll('.ink-stop')];
+      const wires = [...el.querySelectorAll('.ink-wire')];
+      const byRow = new Map(stops.map(row => [row.dataset.row, row.querySelector('.ink-name')]));
+      return stops.filter(row => !row.hasAttribute('data-root')).map(row => ({
+        origins: wires.filter(w => w.dataset.stop === row.dataset.row).map(w => point(byRow.get(w.dataset.from))),
+        op: row.hasAttribute('data-both') ? '↔' : '→',
+        target: point(row.querySelector('.ink-name')), returns: row.hasAttribute('data-repeat'),
+        condition: row.querySelector('.ink-bridge [data-condition]')?.textContent ?? '',
+        note: row.querySelector('.ink-bridge [data-note]')?.textContent ?? '',
+        row: row.dataset.row,
+      }));
+    });
+    const checkPorts = async () => {
+      const detached = await ink.evaluate(async el => {
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const rows = new Map([...el.querySelectorAll('.ink-stop')].map(r => [r.dataset.row, r]));
+        return [...el.querySelectorAll('.ink-wire')].filter(path => {
+          const origin = rows.get(path.dataset.from), end = rows.get(path.dataset.stop);
+          if (!origin || !end || end.dataset.point !== path.dataset.to) return true;
+          const length = path.getTotalLength();
+          const dist = (row, at) => {
+            const pin = row.querySelector('.ink-pin').getBoundingClientRect();
+            const p = path.getPointAtLength(at).matrixTransform(path.getScreenCTM());
+            return Math.hypot((p.x - pin.x)/pin.width - .5, (p.y - pin.y)/pin.height - .5);
+          };
+          const from = dist(origin, 0), to = dist(end, length);
+          return !Number.isFinite(from + to) || from < .29 || from > .56 || to < .38 || to > .64 ||
+            !path.hasAttribute('marker-end') || path.hasAttribute('marker-start') !== end.hasAttribute('data-both');
+        }).length;
+      });
+      assert.equal(detached, 0, 'A live wire missed its node');
+    };
+    await checkPorts();
+    const normalize = s => s.replace(/<->/gu, '↔').replace(/--?>/gu, '→').replace(/＋/gu,'+').replace(/：/gu, ':').replace(/\s/gu, '');
+    // Check each expanded edge against the actual source, preserving
+    // the distinction between shared prerequisites and parallel results.
+    const rawLines = block.value.split('\n').map(line => line
+      .replace(/(→|--?>)([^→|:：]+?)\s+(?:→|--?>)\s*\|([^|]+)\|\s*$/u, '$1$2：$3')
+      .replace(/([\p{L}\p{N}][\p{L}\p{N}\p{M}_-]{0,15})[\[【{][^\]】}]+[\]】}]/gu, '$1'));
+    const expanded = rawLines.flatMap(line => {
+      const m = /^(.*(?:→|--?>)(?:\s*\|[^|]+\|)?)([^:：]+)(.*)$/u.exec(line);
+      return m ? m[2].split(/\s+[+＋]\s+/u).map(to => m[1] + to + m[3]) : [line];
+    });
+    const normalized = expanded.map(normalize).join('\n');
+    const wires = edges.reduce((n, edge) => n + edge.origins.length, 0);
+    assert.equal(await ink.locator('.ink-wire').count(), wires);
+    assert.ok(await ink.locator('.ink-name').evaluateAll(nodes => nodes.every(b => {
+      const name = b.querySelector('span').textContent;
+      const code = b.dataset.code;
+      return b.querySelector('b')?.textContent === (code === name ? undefined : code);
+    })), 'Displayed identifier differs from the referenced endpoint');
+    const identities = new Map(), endpoints = new Map();
+    const literal = p => p.code ?? p.name;
+    for (const { origins, op, target, note, condition } of edges) {
+      for (const p of [...origins, target]) {
+        if (p.code) {
+          const identity = JSON.stringify([p.code, p.name]);
+          if (identities.has(identity)) assert.equal(identities.get(identity), p.id, 'A reference was split');
+          assert.ok(normalize(block.value).replace(/[【{]/gu,'[').replace(/[】}]/gu,']').includes(normalize(p.code + '[' + p.name + ']')));
+          identities.set(identity, p.id);
+        }
+        if (endpoints.has(p.id)) assert.deepEqual(endpoints.get(p.id), p, 'Different endpoints were merged');
+        endpoints.set(p.id, p);
+      }
+      const connector = op + (condition ? '|' + condition + '|' : '');
+      const suffix = note ? ':' + note : '';
+      assert.ok(normalized.includes(normalize(origins.map(literal).join('+') + connector + literal(target) + suffix)) ||
+        normalize(block.value).includes(normalize(origins.map(p => p.name).join('+') + connector + target.name + suffix)),
+        'Link endpoints or label differ from the actual model answer');
+    }
+    assert.equal(await ink.locator('.ink-unparsed').count(), 0, 'Native output contains unresolved lines');
+    const declared = rawLines.flatMap(line => line.replace(/[\[【{][^\]】}]+[\]】}]|\|[^|]*\|/gu, '').split(/[:：]/u)[0].match(/→|↔|->/gu) ?? []);
+    assert.equal(edges.length, declared.length + expanded.length - rawLines.length, 'Lost a declared link');
+    await ink.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    if (capture) await captureCard({ path: path.join(out, 'native-' + i + '.png'), afterLayout: true });
+    const width = await ink.evaluate(el => el.closest('.answer-drawing').style.maxWidth);
+    try {
+      await ink.evaluate(el => { el.closest('.answer-drawing').style.maxWidth = '350px'; });
+      await checkPorts();
+      assert.ok(await ink.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      if (capture) await captureCard({ path: path.join(out, 'native-narrow-' + i + '.png'), afterLayout: true });
+    } finally {
+      await ink.evaluate((el, value) => { el.closest('.answer-drawing').style.maxWidth = value; }, width);
+    }
+    const diagram = card.locator('.native-diagram').nth(i);
+    const codes = [...endpoints.values()].map(p => p.code).filter(Boolean);
+    const mixed = edges.some(edge => edge.origins.length > 1 && edges.some(
+      other => other.target.id === edge.target.id && other.origins.length === 1 && !other.returns));
+    assert.equal(await diagram.locator('.ink-notice').count(), Number(new Set(codes).size < codes.length) + Number(mixed));
+    for (const { origins, row } of edges) {
+      const caption = ink.locator('.ink-stop[data-row="' + row + '"] .ink-bridge small');
+      if (!await caption.count()) continue;
+      const names = origins.map(p => p.code ? p.code + ' · ' + p.name : p.name);
+      assert.equal((await caption.textContent()).replace(/ [↩→]$/u, ''), names.join(' + '), 'Alias or join mislabels its inputs');
+    }
+    const firstStop = ink.locator('.ink-name').first();
+    await firstStop.press('Enter');
+    assert.ok(await ink.locator('.ink-wire[data-related]').count() > 0);
+    await firstStop.press('Enter');
+    const toggle = diagram.locator('.native-controls button');
+    if (await toggle.count()) {
+      await toggle.click();
+      const graph = diagram.locator('.ink-map');
+      await graph.locator('.ink-panel').first().waitFor();
+      const regions = graph.locator('[data-shape]');
+      const titles = await regions.evaluateAll(nodes =>
+        nodes.map(n => ({ id: n.dataset.point, label: [...n.querySelectorAll(':scope > text')].map(t => t.textContent).join('') })));
+      assert.equal(titles.length, endpoints.size);
+      for (const { id, label } of titles) assert.equal(endpoints.get(id).name, label);
+      const routes = await graph.locator('[data-edge]').evaluateAll(paths => paths.map(p =>
+        [p.dataset.from, p.dataset.to, p.hasAttribute('marker-start')]));
+      const expected = [];
+      for (const { row, origins, op, target } of edges) {
+        const joint = origins.length > 1 ? 'j' + row : '';
+        if (joint) expected.push([joint, target.id, false]);
+        for (const p of origins) expected.push([p.id, joint || target.id, op === '↔']);
+      }
+      assert.deepEqual(routes.sort(), expected.sort(), 'Map changed the endpoints or the direction');
+      console.log({ nativeMap: await graph.locator('.ink-panel > svg').evaluateAll(maps =>
+        maps.map(svg => [svg.clientWidth, svg.clientHeight, svg.querySelectorAll('[data-edge][data-return]').length])) });
+      const fit = graph.locator('.ink-zoom');
+      if (await fit.count()) await fit.click();
+      await graph.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      if (capture) await captureCard({ path: path.join(out, 'native-overview-' + i + '.png'), afterLayout: true });
+      const collisions = await graph.evaluate(el => [...el.querySelectorAll('.ink-panel svg')].flatMap(svg => {
+        const boxes = [...svg.querySelectorAll('[data-shape],[data-junction],.ink-tag')].map(g => g.getBoundingClientRect());
+        return boxes.flatMap((b,i) => boxes.slice(i+1).filter(c =>
+          Math.min(b.right,c.right) - Math.max(b.left,c.left) > 1 && Math.min(b.bottom,c.bottom) - Math.max(b.top,c.top) > 1));
+      }).length);
+      assert.equal(collisions, 0, 'Labels or nodes overlap');
+      await regions.first().focus();
+      await regions.first().press('Enter');
+      assert.equal(await graph.locator('[aria-pressed=true][data-shape]').count(), 1);
+      assert.ok(await graph.locator('[data-edge][data-linked]').count());
+      const key = await regions.first().getAttribute('data-point');
+      await toggle.click();
+      await ink.waitFor();
+      const selected = ink.locator('.ink-name[aria-pressed=true]').first();
+      assert.equal(await selected.getAttribute('data-point'), key);
+      assert.ok(await selected.evaluate(el => document.activeElement === el));
+      await toggle.click();
+      assert.equal(await graph.locator('[data-shape]:focus').getAttribute('data-point'), key);
+      await graph.locator('[data-shape]:focus').press('Enter');
+      await toggle.click();
+      await ink.waitFor();
+    }
+    console.log({ nativeEdges: wires, narrow: true, overview: !!await toggle.count() });
+  }
+  if (stats.native) assert.ok(!stats.native.changed && !stats.native.gaps && stats.native.shifted < 2,
+    'An existing point was replaced, hidden or moved during the stream');
   const excerpts = await card.locator('.answer-drawing [data-excerpt]').allTextContents();
   assert.ok(excerpts.every(text => normalize(text) && body.includes(normalize(text))), 'A branch contains unsupported text');
   console.log({ checkedExcerpts: excerpts.length });
@@ -2774,8 +2999,15 @@ try {
     const original = first.locator('.answer-reference');
     await original.locator('summary').click();
     await original.locator('.markdown').first().waitFor({ state: 'visible' });
-    const source = normalize(await original.locator('.markdown').first().innerText());
-    assert.ok(source && body.includes(source), 'Branch disclosure does not match public text');
+    if (await first.locator('.answer-ink').count()) {
+      const at = Number(await original.getAttribute('data-answer-at'));
+      const block = document.children.find(node => node.position.start.offset === at);
+      assert.equal(normalize(await original.locator('pre').first().textContent()), normalize(block.value),
+        'Native drawing disclosure differs from its actual source');
+    } else {
+      const source = normalize(await original.locator('.markdown').first().innerText());
+      assert.ok(source && body.includes(source), 'Branch disclosure does not match public text');
+    }
     await original.locator('summary').click();
   }
   const missing = labels.filter(name => !body.includes(normalize(name)));

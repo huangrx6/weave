@@ -789,7 +789,7 @@ export function storyForTurn(input: {
   // the tail without replacing the reader's SVG, scroll position or focus.
   if (local && opener && input.writingAnswer && !sheet.drawings.length && prose === input.prose &&
     /[|→↔]|->|[一多]对[一多]|[一多1NM]\s*[:：—–-]+\s*[一多1NM]|[（(]\s*[1NM]\s*[）)]|^```/imu.test(prose) &&
-    answerParts(prose, tables, 0, live)?.some(p => p.graph || p.decision?.examples)) {
+    answerParts(prose, tables, 0, live)?.some(p => p.ink || p.graph || p.decision?.examples)) {
     passages = [prose];
   }
   const offsets = passages?.map((gap, i) => {

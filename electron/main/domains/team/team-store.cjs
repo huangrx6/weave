@@ -43,6 +43,7 @@ const DEFAULT_TEAM_SETTINGS = Object.freeze({
   defaultIsolation: 'worktree',
   defaultEngineId: '',
   visualTheme: 'anime',
+  boardNativeDrawing: true,
   boardAutoDraw: true,
   boardDefaultMode: 'auto',
   boardModelRef: '',
@@ -248,6 +249,7 @@ function getTeamSettings() {
       ? raw.defaultEngineId
       : DEFAULT_TEAM_SETTINGS.defaultEngineId,
     visualTheme: raw?.visualTheme === 'sculpture' ? 'sculpture' : 'anime',
+    boardNativeDrawing: raw?.boardNativeDrawing === undefined ? DEFAULT_TEAM_SETTINGS.boardNativeDrawing : raw.boardNativeDrawing === true,
     boardAutoDraw: raw?.boardAutoDraw === undefined ? DEFAULT_TEAM_SETTINGS.boardAutoDraw : raw.boardAutoDraw === true,
     boardDefaultMode: ['auto', 'html', 'sketch', 'interactive', 'image'].includes(raw?.boardDefaultMode)
       ? raw.boardDefaultMode
@@ -321,6 +323,7 @@ function saveTeamSettings(patch = {}) {
       visualTheme: patch.visualTheme === 'anime' || patch.visualTheme === 'sculpture'
         ? patch.visualTheme
         : current.visualTheme,
+      boardNativeDrawing: patch.boardNativeDrawing === undefined ? current.boardNativeDrawing : patch.boardNativeDrawing === true,
       boardAutoDraw: patch.boardAutoDraw === undefined ? current.boardAutoDraw : patch.boardAutoDraw === true,
       boardDefaultMode: patch.boardDefaultMode === undefined
         ? current.boardDefaultMode

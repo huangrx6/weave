@@ -1,7 +1,8 @@
+import { readDrawing } from './board-ink-source';
 import { characterPaper, characterStroke } from './board-character-drawing';
 import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import { Markdown } from '../../shared/markdown/Markdown';
-import { markdownBlocks, visibleText } from './board-local';
+import { inkBlock, markdownBlocks, visibleText } from './board-local';
 
 // Only a closed GFM header gives the current pen stroke a column.
 // Keep unfinished cells out of both the diagram and its source offsets.
@@ -30,15 +31,32 @@ function currentCell(headers: string[] | undefined, text: string) {
 // Keep the in-progress pen on the latest public words. Structural tokens
 // live in the exact source disclosure, not in the reader's caption.
 function graphHeader(paper: string) {
-  if (!paper || !/^ {0,3}(?:\x60{3,}|~{3,})(?:mermaid|text|plain|plaintext|ascii|md|markdown)?[ \t]*$/imu.test(paper)) return;
+  if (!paper || !/^ {0,3}(?:\x60{3,}|~{3,})(?:weave|mermaid|text|plain|plaintext|ascii|md|markdown)?[ \t]*$/imu.test(paper)) return;
   const block = markdownBlocks(paper).at(-1);
   if (block?.type !== 'code') return;
   if (characterPaper(block)) return 'character';
+  if (inkBlock(block)) return { sheet: readDrawing(block.value) };
   if (block.lang?.toLowerCase() !== 'mermaid') return;
   return block.value.trimStart().split(/\s+/u, 1)[0];
 }
 
-function graphStroke(header: string | undefined, text: string) {
+function graphStroke(header: ReturnType<typeof graphHeader>, text: string) {
+  if (typeof header === 'object') {
+    if (/^ {0,3}(?:`+|~+)$/.test(text)) return '';
+    // Never register a partial name. Expand only references from committed rows.
+    const words = text.split(/(\[[^\]]*\]?|【[^】]*】?|\{[^}]*\}?|<->|--?>|→|↔|[:：]|\s+[+＋]\s+)/u);
+    let result = '';
+    for (const [i, word] of words.entries()) {
+      if (word === ':' || word === '：') return result + words.slice(i).join('');
+      if (/^[\[【{]/u.test(word)) result += word.replace(/^[\[【{]|[\]】}]$/gu, '');
+      else if (!/^[\[【{]/u.test(words[i+1] ?? '')) {
+        const id = word.trim();
+        const ref = !header.sheet?.conflicts.includes(id) && header.sheet?.points.find(p => p.code === id);
+        result += ref ? ref.name : word;
+      }
+    }
+    return result || '正在描线';
+  }
   if (header === 'character') {
     return characterStroke(text) || '正在描线';
   }

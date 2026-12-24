@@ -461,7 +461,9 @@ export function BoardReading({
   // question on screen and let the pen write that line. The pen still
   // needs the literal header to distinguish code from ordinary prose.
   const waitingForInk = line && /^(?:`{3,}|~{3,})[^\n]*$/u.test(line.paper);
-  const currentPaper = waitingForInk ? '' : line?.paper ?? prose;
+  // The pen needs the header, but showing an empty code block between
+  // earlier prose and the first relation flashes a placeholder.
+  const currentPaper = waitingForInk ? '' : line?.paper.replace(/\n {0,3}(?:`{3,}|~{3,})weave[ \t]*$/iu, '').trimEnd() ?? prose;
   const held = !currentPaper ? committed : undefined;
   const prior = preview && !held && committed && !prose.startsWith(committed.text) ? committed : undefined;
   const workEnd = (held ?? prior)?.start;

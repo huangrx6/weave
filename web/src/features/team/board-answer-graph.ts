@@ -80,16 +80,25 @@ function mermaid(body: string, streaming: boolean): AnswerGraph | undefined {
     if (line.length > 600 || nodes.size > 36 || links.length > 64) return;
     if (flow) {
       if (!flowLine(line, nodes, links)) return;
-    } else if (fields) {
-      if (line === '}') fields = undefined;
-      else if (line.length <= 110 && fields.length < 32 && /^[\w\p{L}()[\],.*-]+\s+[\w\p{L}*-]+(?:\s+(?:(?:PK|FK|UK)(?:,\s*)?)+)?(?:\s+"[^"]*")?$/iu.test(line)) fields.push(line);
-      else return;
     } else {
-      const start = line.match(/^([\p{L}\w-]+)(?:\s*\[([^\]]+)\])?\s*\{$/u);
+      // A brace can share a line with the first or last field. Consume
+      // only the boundary braces, never the cardinality on an ER edge.
+      const start = !fields && line.match(/^([\p{L}\w-]+)(?:\s*\[([^\]]+)\])?\s*\{(.*)$/u);
       if (start) {
         const item = entity(start[1]);
         if (start[2]) item.label = plain(start[2]);
         fields = item.fields;
+      }
+      if (fields) {
+        const rest = start ? start[3].trim() : line;
+        const end = rest.endsWith('}');
+        const field = end ? rest.slice(0,-1).trim() : rest;
+        if (field) {
+          if (field.length > 110 || fields.length >= 32 ||
+            !/^[\w\p{L}()[\],.*-]+\s+[\w\p{L}*-]+(?:\s+(?:(?:PK|FK|UK)(?:,\s*)?)+)?(?:\s+"[^"]*")?$/iu.test(field)) return;
+          fields.push(field);
+        }
+        if (end) fields = undefined;
         continue;
       }
       const edge = line.match(/^([\p{L}\w-]+)\s*(\|\||\|o|\}o|\}\|)(--|\.\.)(\|\||o\||o\{|\|\{)\s*([\p{L}\w-]+)\s*[:：]\s*(.+)$/u);

@@ -54,7 +54,7 @@
     stroke-width: 6px;
     stroke: var(--surface-raised);
   }
-  & .graph-count { font-family: var(--mono); }
+  & .graph-count { font-family: var(--mono); fill: var(--shuttle-ink); stroke: var(--shuttle-paper); }
 }
 
 .graph-spread { min-width: 0; }

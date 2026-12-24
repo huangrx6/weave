@@ -147,6 +147,7 @@ export type TeamEngineHealthResult = {
 };
 
 export type TeamSettings = {
+  boardNativeDrawing?: boolean;
   boardAutoDraw?: boolean;
   boardDefaultMode?: import('../features/team/board-v2').BoardMode;
   boardModelRef?: string;

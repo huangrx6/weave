@@ -1,5 +1,6 @@
 import { createContext, memo, useContext, useMemo, useState } from 'react';
-import { widthEm } from 'weave-cast';
+import { NativeDiagram } from './NativeDiagram';
+import { widthEm, inkReader } from 'weave-cast';
 import { Markdown } from '../../shared/markdown/Markdown';
 import { BlockLayout } from './WhiteboardBlock';
 import type { Comparison } from './board-answer-comparison';
@@ -214,15 +215,20 @@ export const BoardAnswerDrawing = memo(function BoardAnswerDrawing({ text, codeC
   const partial = last && /^\r?\n[ \t]*\|[^\n]*$/u.test(text.slice(last.end - offset)) ? last : undefined;
   const boundary = partial ? partial.end - offset : stable;
   const prefix = boundary > 0 ? text.slice(0, boundary) : '';
-  const parts = useMemo(() => answerParts(prefix, tables, offset, streaming), [prefix, tables, offset, streaming]);
+  const readInk = useMemo(inkReader, [offset]);
+  const parts = useMemo(() => answerParts(prefix, tables, offset, streaming, readInk), [prefix, tables, offset, streaming, readInk]);
   if (!parts) return <Markdown streaming={live} codeChrome={codeChrome}>{text}</Markdown>;
 
   const tail = partial && parts.at(-1)?.table === partial ? '' : text.slice(parts.at(-1)!.end).replace(/^(?:[ \t]*\r?\n)+/u, '');
   return <div className="answer-drawing">
-    {parts.map(({ branches, columns, remainingRows, markdown, frames, graph, decision, table, heading, end }, i) => {
+    {parts.map(({ ink, branches, columns, remainingRows, markdown, frames, graph, decision, table, heading, end }, i) => {
       if (table) return <TableReference key={'table-' + table.start} table={table} heading={heading} codeChrome={codeChrome}
         text={table === partial ? text.slice(table.start - offset) : markdown} />;
       const at = offset + end - markdown.length;
+      if (ink) return <section className="answer-grove" key={'ink-' + at}>
+        <NativeDiagram sheet={ink} source={markdown} />
+        <Source at={at} text={markdown} codeChrome={codeChrome} />
+      </section>;
       if (decision) return <section className="answer-grove" key={'decision-' + at}>
         <BoardDecision decision={decision} />
         <Source at={at} text={markdown} codeChrome={codeChrome} />

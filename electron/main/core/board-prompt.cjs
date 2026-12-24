@@ -28,4 +28,6 @@ const GUIDE = [
 ].join('\n');
 const BOARD_PROMPT = ['先给出可独立阅读的答复。需要图解时，在末尾添加一个 ```weave-board 代码块并完整闭合。', GUIDE].join('\n');
 const BOARD_REDRAW_PROMPT = ['将本轮已经公开的回答转为手绘图解。只返回 JSONL，不加围栏或前后缀。', GUIDE].join('\n');
-module.exports = { BOARD_PROMPT, BOARD_REDRAW_PROMPT };
+// A declarative part of the public answer. No second request or tool.
+const NATIVE_INK = '用户格式优先。流程只答 ```weave 图块，不复述。每行 事件 → 事件，可串联，条件写作 起点 →|条件| 终点。分支分行，独立路径不造公共起终点。仅并行且缺一不可用 A + B → C。相同事件复用原名，同名异物用 A[原名]、B[原名]。保留未定项，不增设分支。实体关系用 mermaid erDiagram。';
+module.exports = { NATIVE_INK, BOARD_PROMPT, BOARD_REDRAW_PROMPT };
