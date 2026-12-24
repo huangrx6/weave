@@ -1,0 +1,107 @@
+.round-context-trigger, .round-context-trigger button,
+.round-context-dialog :is(header,footer), .round-context-find, .round-context-modes {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.round-context-trigger {
+  gap: 0;
+  min-width: 0;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+}
+.round-context-trigger button, .round-context-dialog button:not(.primary-button) {
+  background: transparent;
+  border-radius: var(--radius-control);
+  border: 0;
+  color: inherit;
+  font: var(--font-label);
+  min-height: var(--icon-button);
+  padding: var(--space-1) var(--space-2);
+}
+.round-context-trigger button { gap: var(--space-1); min-width: 0; white-space: nowrap; }
+.round-context-trigger svg { flex: none; }
+.round-context-trigger[data-selected="true"] { background: var(--accent-soft); color: var(--accent); }
+.round-context-trigger button:hover, .round-context-dialog button:enabled:not(.primary-button):hover { background: var(--surface-hover); }
+.round-context-trigger button:focus-visible, .round-context-dialog button:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: -2px;
+}
+.round-context-trigger button span { overflow: hidden; text-overflow: ellipsis; }
+.t2-chat-shell { container: thread-pane / inline-size; }
+@container thread-pane (width < 540px) {
+  .round-context-trigger button { padding-inline: var(--space-1); }
+  .round-context-trigger[data-selected="false"] button span,
+  .round-context-trigger svg:nth-child(3) { display: none; }
+}
+.round-context-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: min(560px, var(--dialog-room-width));
+  max-height: min(650px, var(--dialog-room-height));
+  background: var(--dialog-surface);
+  border-radius: var(--radius-dialog);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-shell);
+  color: var(--text);
+  overflow: hidden;
+}
+.round-context-dialog[open] { display: flex; flex-direction: column; }
+.round-context-dialog::backdrop { background: var(--scrim); }
+.round-context-dialog :is(header,footer) { padding: var(--space-4) var(--space-5); }
+.round-context-dialog h2 { margin: 0 auto 0 0; font: var(--font-heading); }
+.round-context-dialog header > svg { color: var(--accent); }
+.round-context-modes { margin: 0 var(--space-5); padding: 3px; border-radius: var(--radius-card); background: var(--surface-raised); }
+.round-context-modes button { flex: 1; }
+.round-context-dialog .round-context-modes button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--dialog-surface);
+  box-shadow: var(--board-shadow);
+}
+.round-context-find { margin: var(--space-3) var(--space-5) 0; padding: 4px 0; color: var(--muted); border-bottom: 1px solid var(--divider); }
+.round-context-find:focus-within { border-color: var(--accent); }
+.round-context-find input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text); font-size: var(--text-item); }
+.round-context-dialog .round-context-find button { color: var(--accent); }
+.round-context-list { padding: var(--space-2) var(--space-3); overflow: auto; min-height: 0; overscroll-behavior: contain; }
+.round-context-list p { color: var(--muted); text-align: center; padding: var(--space-4); }
+.round-context-dialog .round-context-list button {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 18px 34px 1fr auto;
+  width: 100%;
+  padding: var(--space-3) var(--space-2);
+  text-align: left;
+  color: var(--muted);
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+.round-context-list button > span:nth-child(3) { min-width: 0; display: grid; gap: 3px; }
+.round-context-list :is(strong,small) { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.round-context-list strong { font: var(--font-item); color: var(--text); }
+.round-context-list small { font: var(--font-label); }
+.round-context-check { width: 16px; height: 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-tag); display: grid; place-items: center; }
+.round-context-list [aria-checked="true"] .round-context-check { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.round-context-dialog footer { border-top: 1px solid var(--divider); }
+.round-context-dialog footer span { margin-right: auto; color: var(--muted); font: var(--font-label); }
+.round-context-dialog footer button { flex: none; }
+
+.round-history { max-width: 100%; min-width: 0; color: var(--muted); font: var(--font-label); }
+.round-history summary { display: flex; align-items: center; gap: var(--space-1); cursor: pointer; }
+.round-history:not([open]) summary svg { transform: rotate(-90deg); }
+.round-history > div { display: grid; gap: var(--space-1); max-height: 156px; overflow: auto; margin-top: var(--space-1); }
+.round-history button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface-raised);
+  border: none;
+  border-radius: var(--radius-control);
+  text-align: left;
+  font: inherit;
+}
+.round-history button span, .round-history summary:hover, .round-history button:hover { color: var(--accent); }

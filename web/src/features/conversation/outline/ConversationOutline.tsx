@@ -2,11 +2,13 @@ import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { readableComposerReferences } from '../composer/references';
 import type { OutlineItem } from './outline-model';
 import {
+  OUTLINE_MAX_SLOTS,
   buildOutlineSlots,
   formatClusterMeta,
   formatOutlineTime,
   type OutlineSlot,
 } from './outline-clusters';
+import '../styles/conversation-outline.css';
 
 type ConversationOutlineProps = {
   items: OutlineItem[];
@@ -19,17 +21,12 @@ type ConversationOutlineProps = {
 type HoverState = {
   key: string;
   anchorTop: number;
+  enterList: boolean;
 };
 
 const POPOVER_EDGE_INSET = 12;
 
-/**
- * 固定槽位上限的对话大纲导航。
- *
- * - 提问数 <= 20 时逐轮展示为圆点；
- * - 超过 20 轮时保持总槽位恒定为 20，将当前视角上方与下方超出部分聚合成胶囊段；
- * - 悬停圆点展示单条预览，悬停胶囊段展开该段内全部提问列表并支持一键跳转。
- */
+/** Shrink the rail in split views, keeping the active turn and the clustered history in reach. */
 function ConversationOutlineComponent({
   items,
   activeIndex,
@@ -40,9 +37,22 @@ function ConversationOutlineComponent({
   const [hover, setHover] = useState<HoverState | null>(null);
   const [popoverTop, setPopoverTop] = useState<number | null>(null);
 
+  const [capacity, setCapacity] = useState(OUTLINE_MAX_SLOTS);
+  useLayoutEffect(() => {
+    if (!nav.current) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const height = entry.contentRect.height;
+      if (!height) return;
+      setCapacity(Math.min(OUTLINE_MAX_SLOTS, Math.max(6, Math.floor((height - 16) / 20))));
+      setHover(null);
+    });
+    observer.observe(nav.current);
+    return () => observer.disconnect();
+  }, []);
+
   const slots = useMemo(
-    () => buildOutlineSlots(items.length, activeIndex),
-    [items.length, activeIndex],
+    () => buildOutlineSlots(items.length, activeIndex, capacity),
+    [items.length, activeIndex, capacity],
   );
 
   const hoveredSlot: OutlineSlot | null = useMemo(() => {
@@ -63,11 +73,15 @@ function ConversationOutlineComponent({
     setPopoverTop(Math.max(POPOVER_EDGE_INSET, Math.min(ideal, maxTop)));
   }, [hover, hoveredSlot]);
 
-  function showSlot(slot: OutlineSlot, node: HTMLElement) {
+  useLayoutEffect(() => {
+    if (hover?.enterList) previewRef.current?.querySelector<HTMLButtonElement>('.outline-cluster-row')?.focus();
+  }, [hover]);
+
+  function showSlot(slot: OutlineSlot, node: HTMLElement, enterList = false) {
     const tick = node.getBoundingClientRect();
     const host = nav.current?.getBoundingClientRect();
     const anchorTop = tick.top - (host?.top ?? 0) + tick.height / 2;
-    setHover({ key: slot.key, anchorTop });
+    setHover({ key: slot.key, anchorTop, enterList });
   }
 
   function hidePreview() {
@@ -87,7 +101,30 @@ function ConversationOutlineComponent({
       ref={nav}
       className="conversation-outline"
       aria-label="对话大纲"
-      onMouseLeave={hidePreview}
+      onMouseLeave={() => {
+        if (!previewRef.current?.contains(document.activeElement)) hidePreview();
+      }}
+      onKeyDown={event => {
+        const host = event.currentTarget;
+        const fromList = previewRef.current?.contains(event.target as Node);
+        const focus = (el?: HTMLElement | null) => {
+          if (!el) return;
+          event.preventDefault();
+          event.stopPropagation();
+          el.focus();
+        };
+        if (event.key === 'Escape' && hoveredSlot) {
+          event.stopPropagation();
+          if (fromList) focus(host.querySelector<HTMLButtonElement>('.outline-tick.is-hovered'));
+          hidePreview();
+        } else if (event.key === 'ArrowLeft' && fromList) {
+          focus(host.querySelector<HTMLButtonElement>('.outline-tick.is-hovered'));
+        } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+          const nodes = Array.from(host.querySelectorAll<HTMLElement>(fromList ? '.outline-cluster-row' : '.outline-tick'));
+          const current = nodes.indexOf(event.target as HTMLElement);
+          if (current !== -1) focus(nodes[Math.max(0, Math.min(nodes.length - 1, current + (event.key === 'ArrowUp' ? -1 : 1)))]);
+        }
+      }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) hidePreview();
       }}
@@ -128,6 +165,14 @@ function ConversationOutlineComponent({
                 className={`outline-tick is-cluster${isHovered ? ' is-hovered' : ''}`}
                 aria-label={`第 ${slot.startIndex + 1} 至 ${slot.endIndex + 1} 条提问（共 ${slot.count} 轮）`}
                 onFocus={(event) => showSlot(slot, event.currentTarget)}
+                aria-expanded={isHovered}
+                aria-keyshortcuts="ArrowRight"
+                onKeyDown={event => {
+                  if (event.key !== 'ArrowRight') return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  showSlot(slot, event.currentTarget, true);
+                }}
                 onClick={() => jumpTo(slot.startIndex)}
               >
                 <span className="outline-line" />
@@ -139,7 +184,7 @@ function ConversationOutlineComponent({
 
       {hoveredSlot?.kind === 'dot' && items[hoveredSlot.index] && (() => {
         const hovered = items[hoveredSlot.index];
-        const previewText = readableComposerReferences(hovered.text);
+        const previewText = readableComposerReferences(hovered.text).trim() || '附件消息';
         return (
           <button
             ref={previewRef as React.RefObject<HTMLButtonElement>}
@@ -179,7 +224,7 @@ function ConversationOutlineComponent({
               {items.slice(hoveredSlot.startIndex, hoveredSlot.endIndex + 1).map((item, offset) => {
                 const index = hoveredSlot.startIndex + offset;
                 const time = formatOutlineTime(item.timestamp);
-                const text = readableComposerReferences(item.text);
+                const text = readableComposerReferences(item.text).trim() || '附件消息';
                 return (
                   <button
                     key={item.sourceIndex}

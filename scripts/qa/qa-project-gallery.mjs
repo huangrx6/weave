@@ -64,7 +64,7 @@ try {
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   assert.ok(single.width <= 500 && Math.abs(single.x - bar.x) < 1);
   assert.equal(await cards.first().locator('.gallery-caption strong').innerText(), '空间切换动效');
-  await button('新建画板').click();
+  await button('新建对话').click();
   await shot('single-expanded');
   await page.keyboard.press('Escape');
   await home.focus();
@@ -121,7 +121,7 @@ try {
   await shot('laptop');
   await checkLayout();
   await resize(1585, 992);
-  await button('新建画板').click();
+  await button('新建对话').click();
   await page.locator('.spatial-quick-launch[data-expanded=true]').waitFor();
   await shot('expanded');
   await checkModeMenu(true);
@@ -134,7 +134,7 @@ try {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Backspace');
   await page.keyboard.press('Escape');
-  await button('新建画板').click();
+  await button('新建对话').click();
   await page.keyboard.insertText('测试草稿内容');
   await page.locator('.gallery-scroll').click({ position: { x: 1, y: 2 } });
   assert.match(await launch.locator('.composer-editor').innerText(), /测试草稿内容/);
@@ -142,7 +142,7 @@ try {
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Backspace');
   await page.keyboard.press('Escape');
-  const search = page.getByRole('searchbox', { name: '搜索画板' });
+  const search = page.getByRole('searchbox', { name: '搜索对话' });
   await search.fill('曲线');
   assert.equal(await cards.count(), 1);
   await search.fill('missing');
@@ -152,16 +152,16 @@ try {
   await shot('search-empty-light');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   await button('显示全部').click();
-  await button('筛选画板状态').click();
+  await button('筛选对话状态').click();
   await page.getByRole('option', { name: /待处理/ }).click();
   assert.equal(await cards.count(), 1);
-  await button('筛选画板状态').click();
+  await button('筛选对话状态').click();
   await page.getByRole('option', { name: '全部状态' }).click();
-  await button('画板排序').click();
+  await button('对话排序').click();
   await page.getByRole('option', { name: '最早更新' }).click();
   assert.match(await cards.first().innerText(), /使用量统计/);
   await cards.first().hover();
-  await button('删除画板 使用量统计').click({ timeout: 2200 });
+  await button('删除对话 使用量统计').click({ timeout: 2200 });
   await button('取消').click();
   assert.equal(await cards.count(), 4);
   await cards.first().dragTo(cards.last());
@@ -190,7 +190,7 @@ try {
   await cards.last().scrollIntoViewIfNeeded();
   assert.ok(await page.locator('.gallery-scroll').evaluate(el => el.scrollTop > 0));
   assert.deepEqual(await launch.boundingBox(), before);
-  await button('新建画板').click();
+  await button('新建对话').click();
   await shot('small-compose');
   assert.ok(await page.locator('.gallery-scroll').evaluate(el => el.clientHeight > 100 && el.scrollWidth <= el.clientWidth));
   assert.ok(await launch.evaluate(el => el.scrollWidth <= el.clientWidth));

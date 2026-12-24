@@ -16,7 +16,6 @@
   box-shadow: 0 3px 8px var(--shadow-color), 0 12px 32px var(--popover-shadow-main);
   color: var(--text);
 }
-.spatial-workspace:has(.board-panel:not([hidden]) .board-toolbar) > .activity-stage { --stage-top: 68px; }
 .activity-stage[data-expanded] { width: min(760px, calc(100% - 32px)); }
 .activity-stage[data-compact] { width: fit-content; max-width: calc(100% - 32px); }
 .activity-stage :is(header, footer), .activity-stage-controls, .activity-stage-state, .activity-stage footer button {

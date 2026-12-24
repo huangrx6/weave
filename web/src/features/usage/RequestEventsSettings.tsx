@@ -59,7 +59,7 @@ const SOURCE_OPTIONS: Array<{ value: RequestEventSourceKind | 'all'; label: stri
   { value: 'plan', label: '计划任务' },
   { value: 'compaction', label: '自动压缩' },
   { value: 'title', label: '自动命名' },
-  { value: 'diagram', label: '画板图解' },
+  { value: 'diagram', label: '画板图解（历史）' },
   { value: 'other', label: '其他' },
 ];
 

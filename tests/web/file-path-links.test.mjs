@@ -72,6 +72,15 @@ test('Windows file links retain their drive and resolve relative to the conversa
   assert.equal(localHrefPath('file://other-host/D:/notes.md'), null);
 });
 
+test('an explicit link keeps its target when its code label also matches a local file', () => {
+  const code = { type: 'element', tagName: 'code', properties: {}, children: [{ type: 'text', value: 'README.md' }] };
+  const href = 'https://github.com/huangrx6/weave/blob/main/README.md';
+  const link = { type: 'element', tagName: 'a', properties: { href }, children: [code] };
+  rehypeLocalPaths()({ type: 'root', children: [link] });
+  assert.equal(link.properties.href, href);
+  assert.equal(link.children[0], code);
+});
+
 test('the rehype plugin links inline code and prose, never code blocks', () => {
   const text = (value) => ({ type: 'text', value });
   const code = (value) => ({ type: 'element', tagName: 'code', properties: {}, children: [text(value)] });

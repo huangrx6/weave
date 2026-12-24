@@ -84,7 +84,7 @@ function questionFor(answer) {
 
 function readAnchor(anchor) {
   if (!anchor || typeof anchor.roundId !== 'string' || typeof anchor.answerEventId !== 'string'
-      || !anchor.roundId.trim() || !anchor.answerEventId.trim()) throw new Error('无效的画板来源');
+      || !anchor.roundId.trim() || !anchor.answerEventId.trim()) throw new Error('无效的引用来源');
   return { roundId: anchor.roundId, answerEventId: anchor.answerEventId };
 }
 
@@ -96,7 +96,7 @@ function checkedSource(thread, anchor) {
   const question = questionFor(answer);
   if ((question && (question.kind !== 'user_message' || question.threadId !== thread.id))
       || anchor.roundId !== (question?.id || answer.id)) {
-    throw new Error('画板轮次与回答不匹配');
+    throw new Error('引用轮次与回答不匹配');
   }
   return { question, answer };
 }
@@ -124,8 +124,9 @@ function readContextAnswerIds(thread, rawIds) {
 }
 
 /**
- * Walk `parentAnswerEventId` links from `targetAnswerId` back to the root,
- * returning referenceable answer IDs in chronological (root -> target) order.
+ * Follow structural parents only up to the most recent explicit history.
+ * That history is already ordered and complete. Expanding any of its members
+ * would reintroduce omitted ancestors or lose a selected sibling.
  */
 function ancestorAnswerChain(threadId, targetAnswerId) {
   if (!targetAnswerId) return [];
@@ -139,6 +140,16 @@ function ancestorAnswerChain(threadId, targetAnswerId) {
     const ev = getThreadEvent(cursorId);
     if (!ev || ev.threadId !== threadId || ev.kind !== 'agent_turn') break;
     if (isReferenceableAnswer(ev)) chain.push(ev.id);
+    if (Array.isArray(ev.payload.contextAnswerIds)) {
+      for (const id of ev.payload.contextAnswerIds.toReversed()) {
+        if (visited.has(id)) continue;
+        const selected = getThreadEvent(id);
+        if (selected?.threadId !== threadId || !isReferenceableAnswer(selected)) continue;
+        visited.add(id);
+        chain.push(id);
+      }
+      break;
+    }
     const parentId = ev.payload?.parentAnswerEventId;
     cursorId = typeof parentId === 'string' && parentId ? parentId : null;
   }
@@ -192,18 +203,18 @@ function prepareThreadMessage(thread, input, active) {
   const contextAnswerIds = readContextAnswerIds(thread, input.contextAnswerIds);
   const referencedFiles = normalizeReferencedFiles(input.referencedFiles);
   if (from && quoted) throw new Error('请在从此继续和引用原文中选择一种');
-  const hasBoardDirective = Boolean(from || quoted || contextAnswerIds !== undefined);
+  const hasContextDirective = Boolean(from || quoted || contextAnswerIds !== undefined);
   const requestId = input.requestId;
-  if ((hasBoardDirective || requestId !== undefined)
+  if ((hasContextDirective || requestId !== undefined)
       && (typeof requestId !== 'string' || !/^[a-zA-Z0-9_][a-zA-Z0-9_.:-]{0,127}$/.test(requestId))) {
-    throw new Error('缺少有效的画板请求 ID');
+    throw new Error('缺少有效的消息请求 ID');
   }
-  if (input.focus !== undefined && (typeof input.focus !== 'string' || input.focus.length > 240 || !hasBoardDirective)) {
-    throw new Error('无效的画板选中内容');
+  if (input.focus !== undefined && (typeof input.focus !== 'string' || input.focus.length > 240 || !hasContextDirective)) {
+    throw new Error('无效的选中内容');
   }
   const focus = input.focus?.trim() || undefined;
   const target = input.steerAnswerEventId;
-  if (target !== undefined && (hasBoardDirective || typeof target !== 'string' || !target || !requestId)) {
+  if (target !== undefined && (hasContextDirective || typeof target !== 'string' || !target || !requestId)) {
     throw new Error('请指定正在生成的分支和插话请求 ID');
   }
   const previous = requestId && messageByRequest(thread.id, requestId);
@@ -222,9 +233,9 @@ function prepareThreadMessage(thread, input, active) {
     throw new Error('这一轮已暂停或结束，请确认后重新发送');
   }
   if (from || quoted) checkedSource(thread, from || quoted);
-  if (hasBoardDirective) {
+  if (hasContextDirective) {
     if (thread.kind === 'race_group' || thread.displayState === 'pending') {
-      throw new Error('请等待当前队列执行开始后再从画板提问');
+      throw new Error('请等待当前队列开始执行后再引用历史回答');
     }
     const gate = getStudioDatabase().db.prepare(`
       SELECT 1 FROM weave_team_thread_events WHERE thread_id = ? AND resolved = 0
@@ -234,7 +245,7 @@ function prepareThreadMessage(thread, input, active) {
   } else if (thread.displayState === 'pending') {
     const queued = latestTurnEvent(thread.id, 'user_message')?.payload;
     if (queued?.from || queued?.quoted || queued?.contextAnswerIds !== undefined) {
-      throw new Error('请等待画板提问开始执行');
+      throw new Error('请等待上一条提问开始执行');
     }
   }
   const last = latestTurnEvent(thread.id, 'agent_turn');
@@ -261,34 +272,6 @@ function prepareThreadMessage(thread, input, active) {
   return { event: appendThreadEvent(thread.id, draft), duplicate: false };
 }
 
-// A retry may target a branch other than the latest turn in the thread.
-// Carry accepted user corrections across consecutive interruptions of that
-// question. The previous attempt's drawing remains in its own history.
-function interruptedBoard(threadId, questionId) {
-  const { db } = getStudioDatabase();
-  const attempts = db.prepare(`
-    SELECT id, resolved,
-      (COALESCE(json_extract(payload_json, '$.error'), 0) NOT IN (0, '') OR json_extract(payload_json, '$.stopped')
-       OR json_extract(payload_json, '$.interrupted') OR json_extract(payload_json, '$.cancelled')) AS failed
-    FROM weave_team_thread_events
-    WHERE thread_id = ? AND kind = 'agent_turn' AND json_extract(payload_json, '$.userEventId') = ?
-    ORDER BY rowid DESC
-  `).all(threadId, questionId);
-  const ids = [];
-  for (const attempt of attempts) {
-    if (!attempt.resolved || !attempt.failed) break;
-    ids.push(attempt.id);
-  }
-  if (!ids.length) return;
-  const steering = db.prepare(`
-    SELECT content FROM weave_team_thread_events
-    WHERE thread_id = ? AND kind = 'user_message'
-      AND json_extract(payload_json, '$.steeredIntoAnswerEventId') IN (SELECT value FROM json_each(?))
-    ORDER BY rowid
-  `).all(threadId, JSON.stringify(ids)).map(row => row.content).join('\n');
-  if (steering) return { steering };
-}
-
 // Derive associations from persisted inputs before creating the streaming
 // placeholder. This also works after waiting for capacity or retrying a run.
 function executionTurn(thread, { userEventId, concurrent = false } = {}) {
@@ -313,6 +296,7 @@ function executionTurn(thread, { userEventId, concurrent = false } = {}) {
   const parentAnswerEventId = data.parentAnswerEventId ?? null;
   const latestSettled = latestFinishedAnswer(thread.id);
   const isPiStudio = thread.engineId === 'pi-studio';
+  const parentSession = isPiStudio && parentAnswerEventId && nativeAnswerSession(thread.id, parentAnswerEventId);
 
   let nativeBranch = false;
   let resetSession = false;
@@ -334,9 +318,10 @@ function executionTurn(thread, { userEventId, concurrent = false } = {}) {
       const anchorChain = ancestorAnswerChain(thread.id, anchorId);
       const matchesNativeChain = isPiStudio
         && arraysEqual(selectedIds, anchorChain)
-        && Boolean(nativeAnswerSession(thread.id, anchorId));
+        && Boolean(parentSession);
       if (matchesNativeChain) {
-        if (!concurrent && anchorId === latestSettled?.id && !failed && !previous?.payload.resetSession) {
+        if (!concurrent && anchorId === latestSettled?.id && !failed && !previous?.payload.resetSession
+            && parentSession === thread.durableConversationId) {
           // Exact match with the active tail session — keep prompt cache warm.
           nativeBranch = Boolean(previous?.payload.branch);
         } else {
@@ -356,7 +341,7 @@ function executionTurn(thread, { userEventId, concurrent = false } = {}) {
   } else if ((newQuestion || retry) && data.from) {
     const anchorId = data.from.answerEventId;
     const anchorChain = ancestorAnswerChain(thread.id, anchorId);
-    if (isPiStudio && nativeAnswerSession(thread.id, anchorId)) {
+    if (parentSession) {
       nativeBranch = true;
       fork = true;
       sourceAnswerId = anchorId;
@@ -374,16 +359,15 @@ function executionTurn(thread, { userEventId, concurrent = false } = {}) {
     resetSession = true;
     replayAnswerIds = ancestorAnswerChain(thread.id, parentAnswerEventId);
     contextMode = replayAnswerIds.length ? 'branch' : 'none';
-  } else if (previous?.payload.branch && isPiStudio && !previous?.payload.resetSession) {
-    nativeBranch = true;
-    fork = Boolean(failed && (newQuestion || retry));
-    contextMode = 'path';
-  } else if ((newQuestion || retry) && !thread.durableConversationId && !thread.engineSessionId) {
-    // Active session was detached (e.g. after cascade-deleting a round/subtree).
-    // Fork cleanly from the surviving ancestor's Durable snapshot (or start a fresh
-    // isolated session) so deleted turns can NEVER reappear as ghost memory.
+  } else if ((newQuestion || retry) && (
+    (!thread.durableConversationId && !thread.engineSessionId)
+    || (parentSession && parentSession !== thread.durableConversationId)
+    || (failed && !parentSession && parentAnswerEventId === previous.id && (previous.payload.resetSession || previous.payload.branch))
+  )) {
+    // A detached head, an older parallel run that settled last, or a failed
+    // independent attempt can leave the thread pointing at another session.
     if (parentAnswerEventId) {
-      if (isPiStudio && nativeAnswerSession(thread.id, parentAnswerEventId)) {
+      if (parentSession) {
         nativeBranch = true;
         fork = true;
         sourceAnswerId = parentAnswerEventId;
@@ -398,6 +382,10 @@ function executionTurn(thread, { userEventId, concurrent = false } = {}) {
       replayAnswerIds = [];
       contextMode = 'none';
     }
+  } else if (previous?.payload.branch && isPiStudio && !previous?.payload.resetSession) {
+    nativeBranch = true;
+    fork = Boolean(failed && (newQuestion || retry));
+    contextMode = 'path';
   }
 
   const isolateContext = Boolean(nativeBranch || resetSession);
@@ -428,8 +416,6 @@ function executionTurn(thread, { userEventId, concurrent = false } = {}) {
     replayAnswerIds,
     sourceAnswerId,
     includeInput: Boolean(newQuestion || retry),
-    resumeBoard: isPiStudio && question && (retry || (userEventId && previous && question.turnNo <= previous.turnNo))
-      ? interruptedBoard(thread.id, question.id) : undefined,
     payload: {
       userEventId: question?.id,
       userEventIds: inputs?.length > 1 ? inputs : undefined,
@@ -623,7 +609,7 @@ function turnNote(thread, turn, extraNote, skills) {
       answer: answerBody,
     }));
   }
-  if (focus) parts.push('[选中的图元]', focus);
+  if (focus) parts.push('[选中的原文]', focus);
   if (filesBlock) parts.push(filesBlock);
   // An exact fork or quote targets its single user question; queued steering preserves extraNote.
   const body = expandInlineSkill(from || quoted ? question.content : (extraNote || question.content), thread?.workspace, skills);

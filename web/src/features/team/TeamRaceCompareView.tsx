@@ -1,8 +1,6 @@
 import { ArrowRight, FileCode2, RefreshCw, Swords, Trophy } from 'lucide-react';
 import { Select } from '../../shared/ui/Select';
-import { BoardDock } from './BoardDock';
-import { BoardGraph, type GraphItem } from './BoardGraph';
-import { raceBranch } from './board';
+import { TeamRichComposer } from './TeamRichComposer';
 import { useCallback, useEffect, useState } from 'react';
 import type {
   TeamDeliveryMode,
@@ -132,56 +130,56 @@ export function TeamRaceCompareView({
   const winnerId = comparison?.winnerThreadId || thread.winnerThreadId;
 
   const title = thread.description || thread.title;
-  const items: GraphItem[] = [{
-    id: 'race', parents: [], title, kind: 'goal', width: 320,
-    body: <>
-      <div className="board-kicker"><Swords />{winnerId ? '已选定方案' : variants.length + ' 个候选方案'}</div>
-      <strong className="board-copy" data-scroll>{title}</strong>
-      {!winnerId && variants.some(v => v.metrics.changedFiles > 0) && <Select
-        label="胜出交付方式" value={deliveryMode} onChange={value => setDeliveryMode(value as TeamDeliveryMode)}
-        options={[{ value: 'merge', label: '合并到分支' }, { value: 'apply', label: '应用到工作区' }, { value: 'pr', label: '推送 PR' }]} />}
-    </>,
-  }];
-  variants.forEach(({ thread: child, metrics, bot }, i) => {
-    const winner = winnerId === child.id;
-    const name = child.title;
-    const summary = metrics.summary;
-    const engineName = ENGINE_META[child.engineId || 'pi-studio']?.shortName || child.engineId;
-    const open = (tab: 'chat' | 'diff') => onNavigate({ view: 'thread', cwd: child.workspace, threadId: child.id, tab });
-    const state = child.displayState === 'ready' && !metrics.changedFiles ? '已回复' : DISPLAY_STATE_LABEL[child.displayState];
-    items.push({
-      id: 'variant-' + i, parents: ['race'], title: name, width: 304, kind: 'variant',
-      variant: raceBranch(child.id, winnerId),
-      body: <>
-        <div className="board-kicker">
-          {bot?.avatarId ? <TeamBotAvatar id={bot.avatarId} className="t2-avatar-sm" />
-            : <TeamEngineIcon engineId={child.engineId || 'pi-studio'} size={16} />}
-          {bot?.name || engineName} · {winner ? <><Trophy />已采用</> : winnerId ? '备选方案' : state}
-        </div>
-        <button className="board-headline" onClick={() => open('chat')}>{name}</button>
-        {summary && <p className="board-copy" data-scroll>{summary}</p>}
-        <small>{formatDurationMs(metrics.durationMs)} · {formatCostUsd(metrics.costUsd)}</small>
-        {metrics.changedFiles > 0 && <div className="board-files">
-          <button title={child.branchName} onClick={() => open('diff')}><FileCode2 />
-            {metrics.changedFiles} 文件 · +{metrics.totalAdded} −{metrics.totalRemoved}
-            {metrics.verifyStatus === 'passed' ? ' · 已验证' : metrics.verifyStatus === 'failed' ? ' · 验证失败' : ''}
-          </button>
-        </div>}
-        <div className="board-tools">
-          {!winnerId && <button className="board-action" disabled={sending || !!selectingId || child.displayState !== 'ready'}
-            onClick={() => void handleSelectWinner(variants[i])}>{selectingId === child.id ? '正在采纳…' : '采纳此方案'}</button>}
-          <button onClick={() => open('chat')}>查看原文 <ArrowRight /></button>
-        </div>
-      </>,
-    });
-  });
-
   return (
     <div className="t2-race-view">
-      <BoardGraph items={items} label="方案竞速" comparison live={variants.some(v => v.thread.displayState === 'running')}
-        navigation={<button aria-label="刷新方案" onClick={() => void loadComparison(false)}><RefreshCw /></button>} />
-      {!winnerId && targets.length > 0 && <BoardDock scope={`race:${thread.id}`} cwd={thread.workspace} draft={draft} onDraft={setDraft} busy={sending || !!selectingId}
-        ready={targets.some(t => t.value === target)} onSend={async payload => {
+      <div className="t2-race-grid" aria-label="方案竞速">
+        <section className="t2-race-goal">
+          <button type="button" className="t2-race-refresh" aria-label="刷新方案" onClick={() => void loadComparison(false)}><RefreshCw size={15} /></button>
+          <div className="t2-race-kicker"><Swords />{winnerId ? '已选定方案' : variants.length + ' 个候选方案'}</div>
+          <strong className="t2-race-copy" data-scroll>{title}</strong>
+          {!winnerId && variants.some(v => v.metrics.changedFiles > 0) && <Select
+            label="胜出交付方式" value={deliveryMode} onChange={value => setDeliveryMode(value as TeamDeliveryMode)}
+            options={[{ value: 'merge', label: '合并到分支' }, { value: 'apply', label: '应用到工作区' }, { value: 'pr', label: '推送 PR' }]} />}
+        </section>
+        {variants.map(({ thread: child, metrics, bot }, i) => {
+          const winner = winnerId === child.id;
+          const name = child.title;
+          const summary = metrics.summary;
+          const engineName = ENGINE_META[child.engineId || 'pi-studio']?.shortName || child.engineId;
+          const open = (tab: 'chat' | 'diff') => onNavigate({ view: 'thread', cwd: child.workspace, threadId: child.id, tab });
+          const state = child.displayState === 'ready' && !metrics.changedFiles ? '已回复' : DISPLAY_STATE_LABEL[child.displayState];
+          return (
+            <article key={child.id} className={winner ? 't2-race-option is-winner' : 't2-race-option'}>
+              <div className="t2-race-kicker">
+                {bot?.avatarId ? <TeamBotAvatar id={bot.avatarId} className="t2-avatar-sm" />
+                  : <TeamEngineIcon engineId={child.engineId || 'pi-studio'} size={16} />}
+                {bot?.name || engineName} · {winner ? <><Trophy />已采用</> : winnerId ? '备选方案' : state}
+              </div>
+              <button className="t2-race-headline" onClick={() => open('chat')}>{name}</button>
+              {summary && <p className="t2-race-copy" data-scroll>{summary}</p>}
+              <small>{formatDurationMs(metrics.durationMs)} · {formatCostUsd(metrics.costUsd)}</small>
+              {metrics.changedFiles > 0 && <div className="t2-race-files">
+                <button title={child.branchName} onClick={() => open('diff')}><FileCode2 />
+                  {metrics.changedFiles} 文件 · +{metrics.totalAdded} −{metrics.totalRemoved}
+                  {metrics.verifyStatus === 'passed' ? ' · 已验证' : metrics.verifyStatus === 'failed' ? ' · 验证失败' : ''}
+                </button>
+              </div>}
+              <div className="t2-race-tools">
+                {!winnerId && <button className="t2-race-action" disabled={sending || !!selectingId || child.displayState !== 'ready'}
+                  onClick={() => void handleSelectWinner(variants[i])}>{selectingId === child.id ? '正在采纳…' : '采纳此方案'}</button>}
+                <button onClick={() => open('chat')}>查看原文 <ArrowRight /></button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      {!winnerId && targets.length > 0 && <TeamRichComposer
+        scope={`race:${thread.id}`} cwd={thread.workspace} value={draft} onChange={setDraft}
+        disabled={sending || !!selectingId} submitting={sending} variant="chat"
+        placeholder="追问所选方案…" ariaLabel="追问所选方案"
+        tools={<Select className="t2-race-variant-picker" label="选择追问方案" placeholder="选择方案" value={target}
+          onChange={setTarget} disabled={sending || !!selectingId} options={targets} />}
+        canSubmit={targets.some(t => t.value === target)} onSubmit={async payload => {
           setSending(true);
           try {
             await window.piApi.teamThreadSend(target, {
@@ -197,10 +195,7 @@ export function TeamRaceCompareView({
           } finally {
             setSending(false);
           }
-        }}>
-        <Select className="board-variant-picker" label="选择追问方案" placeholder="选择方案" value={target}
-          onChange={setTarget} disabled={sending || !!selectingId} options={targets} />
-      </BoardDock>}
+        }} />}
       {conflictModal && (
         <TeamMergeConflictModal
           taskSeqNo={conflictModal.variant.thread.seqNo}

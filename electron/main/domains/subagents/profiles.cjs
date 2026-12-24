@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
-const { getHarnessProfile, getHarnessStore, getPermissionProfilesSnapshot, getSubagentConfig } = require('../../core/app-settings.cjs');
+const { DEFAULT_HARNESS_PROFILE, getHarnessProfile, getHarnessStore, getPermissionProfilesSnapshot, getSubagentConfig } = require('../../core/app-settings.cjs');
 const { getToolProfilesSnapshot } = require('../tools/index.cjs');
 const { normalizeRoleOverrides, resolveRoleDefaults, SUBAGENT_TOOL_NAMES } = require('./subagent-config.cjs');
 const { discoverSkills, skillReferenceId } = require('../skills/index.cjs');
@@ -21,7 +21,12 @@ const starters = [
 
 function listSubagentProfiles() {
   return getStudioDatabase().getSetting(LIBRARY_KEY, structuredClone(starters))
-    .map(row => ({ toolProfileId: '', permissionProfileId: '', runtimeOverrides: {}, ...row, avatarId: portraitId(row.avatarId) }));
+    .map(row => ({
+      toolProfileId: '', permissionProfileId: '', runtimeOverrides: {}, ...row,
+      avatarId: portraitId(row.avatarId),
+      // The retired built-in used the coding baseline plus drawing instructions.
+      harnessId: row.harnessId === 'studio-openui' ? DEFAULT_HARNESS_PROFILE.id : row.harnessId,
+    }));
 }
 
 function textField(value, label, limit, required = false) {

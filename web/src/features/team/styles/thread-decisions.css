@@ -1,0 +1,218 @@
+/* Both the board and the conversation place these controls inside the owning turn. */
+.t2-event-card.thread-decision {
+  background: var(--surface-canvas);
+  border-color: var(--accent-soft-border);
+  line-height: var(--leading-normal);
+}
+
+.thread-decision .t2-event-card-head {
+  font-size: var(--chat-font-size);
+}
+
+.thread-decision .t2-event-card-head :is(.t2-muted, [role=status]) {
+  font-size: var(--chat-text-caption);
+  color: var(--muted);
+}
+
+.thread-decision .t2-event-card-head [role=status] { margin-inline-start: auto; }
+.thread-decision .markdown { min-width: 0; font-size: var(--chat-font-size); }
+
+.thread-decision-icon,
+.thread-decision-index {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: var(--radius-control);
+}
+
+.thread-decision[data-decision=permission_request]:not(.is-resolved) {
+  border-color: var(--warning-border);
+}
+
+.thread-decision[data-decision=permission_request] .thread-decision-icon {
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.thread-decision.is-resolved {
+  padding: 0;
+  border-color: var(--divider);
+  background: var(--surface-subtle);
+}
+
+.thread-decision-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  color: var(--muted);
+  font-size: var(--chat-text-detail);
+  border-radius: var(--radius-card);
+  cursor: pointer;
+}
+
+.thread-decision-summary::-webkit-details-marker { display: none; }
+.thread-decision-summary:hover { background: var(--surface-hover); }
+.thread-decision-summary svg { flex: none; }
+.thread-decision-summary strong {
+  flex: none;
+  color: var(--text-2);
+  font-weight: var(--weight-medium);
+}
+
+.thread-decision-summary span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.thread-decision details[open] .thread-decision-summary svg:last-child { transform: rotate(90deg); }
+.thread-decision-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+
+.thread-decision .t2-plan-node {
+  position: relative;
+  border: 0;
+  padding: var(--space-1) 0 var(--space-4) 36px;
+}
+
+.thread-decision .t2-plan-node:last-child { padding-bottom: 0; }
+.thread-decision .t2-plan-node:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  inset: 31px auto 0 12px;
+  border-inline-start: 1px solid var(--accent-soft-border);
+}
+
+.thread-decision-index {
+  position: absolute;
+  inset: var(--space-1) auto auto 0;
+  border-radius: var(--radius-round);
+  font-size: var(--text-description);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.thread-decision .t2-plan-node-top { min-height: 24px; }
+.thread-decision .t2-plan-node-top strong { font-weight: var(--weight-semibold); }
+.thread-decision .t2-plan-node-top code {
+  font: var(--font-code);
+  padding-inline: var(--space-1);
+  background: var(--surface-raised);
+  border-radius: var(--radius-tag);
+}
+
+.thread-decision .t2-plan-node-desc { white-space: pre-wrap; color: var(--text-2); }
+.thread-decision .t2-plan-node-meta { font-family: inherit; }
+.thread-decision .t2-event-card-actions { justify-content: flex-end; }
+
+.thread-decision-command {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+}
+
+.thread-decision-command > div {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: baseline;
+}
+
+.thread-decision-command > div + div { margin-block-start: var(--space-2); }
+.thread-decision-command dd { margin: 0; white-space: pre-wrap; user-select: text; }
+.thread-decision-command code { font: var(--font-code); }
+.thread-decision-command dt,
+.thread-decision-scope {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--chat-text-caption);
+}
+
+.thread-clear-choice {
+  margin-inline-start: auto;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  padding: 0 var(--space-2);
+  min-height: 24px;
+  color: var(--muted);
+  font: var(--font-label);
+}
+.thread-clear-choice:hover { background: var(--surface-hover); color: var(--text); }
+
+.thread-decision .t2-quick-chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+.thread-decision [role=radio] {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  color: var(--text);
+  background: var(--surface-canvas);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  text-align: start;
+  font-size: var(--chat-text-detail);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.thread-decision [role=radio]:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.thread-decision [role=radio][aria-checked=false]:enabled:hover { background: var(--surface-hover); }
+.thread-decision [role=radio][aria-checked=true] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.thread-decision [role=radio] > span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  align-self: flex-start;
+  margin-block-start: calc((1lh - 15px) / 2);
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--muted);
+  border-radius: var(--radius-round);
+}
+
+.thread-decision [role=radio][aria-checked=true] > span {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+@container thread-event (width < 430px) {
+  .thread-decision .t2-quick-chips { grid-template-columns: minmax(0, 1fr); }
+  .thread-decision .t2-event-card-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .thread-decision .t2-event-card-actions .t2-btn {
+    min-height: var(--control-sm);
+    height: auto;
+    padding: var(--space-1);
+    white-space: normal;
+    margin-inline: 0;
+  }
+  .thread-decision .t2-event-card-actions button:only-child { grid-column: 1 / -1; }
+}
+
+@container thread-event (width < 236px) {
+  .thread-decision .t2-event-card-actions { grid-template-columns: minmax(0, 1fr); }
+}

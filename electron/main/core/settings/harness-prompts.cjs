@@ -1,7 +1,5 @@
 'use strict';
 
-const { BOARD_PROMPT } = require('../board-prompt.cjs');
-
 const PREAMBLE = [
   'You are Weave, an expert coding agent operating inside the user\'s workspace.',
   'Work from evidence: inspect the repository and current state before changing code, and use tools rather than guessing.',
@@ -49,7 +47,6 @@ const DEFAULT_SECTION_CONTENT = Object.freeze({
   preamble: PREAMBLE,
   tools: DEFAULT_TOOL_GUIDANCE_PREVIEW,
   rules: CODING_RULES,
-  openui: BOARD_PROMPT,
 });
 
 module.exports = {

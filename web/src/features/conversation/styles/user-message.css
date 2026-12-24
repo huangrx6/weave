@@ -16,9 +16,25 @@
   white-space: normal;
 }
 
-/* Keep Chromium from copying the block separators before the message controls. */
-.message.user > .message-actions {
-  user-select: none;
+/* Leave editing forms the full width. Align read-only replies with project chat. */
+.message.user:not(.is-editing) {
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: var(--space-2);
+}
+.message.user:not(.is-editing) > .user-message {
+  width: fit-content;
+  max-width: min(82%, 680px);
+}
+.message.user:not(.is-editing) .user-bubble {
+  max-width: 100%;
+  padding-block: 10px;
+  border: none;
+  background: var(--accent-soft);
+  overflow-wrap: anywhere;
+}
+@container (width < 640px) {
+  .message.user:not(.is-editing) > .user-message { max-width: calc(100% - var(--icon-button) - var(--space-2)); }
 }
 
 .user-attachments {
@@ -75,13 +91,4 @@
   outline-offset: 0;
 }
 
-.user-text-disclosure { min-width: 0; white-space: normal; }
-.user-text-disclosure.is-collapsed { cursor: pointer; }
-.user-text-disclosure.is-collapsible:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 3px; border-radius: var(--radius-control); }
 .message-edit .composer-editor { min-height: 84px; max-height: 320px; width: 100%; overflow-y: auto; outline: 0; }
-.user-text-viewport { overflow: hidden; }
-.user-text-disclosure.is-collapsed .user-text-viewport {
-  max-height: 136px;
-  mask-image: linear-gradient(to bottom, var(--mask-opaque) 0%, var(--mask-opaque) 58%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, var(--mask-opaque) 0%, var(--mask-opaque) 58%, transparent 100%);
-}

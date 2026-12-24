@@ -1,16 +1,5 @@
 'use strict';
 
-const { readWhiteboard, saveWhiteboard } = require('./board-whiteboard.cjs');
-const {
-  setBoardEditing,
-  ensureLocalBoardSnapshot,
-  getTurnBoardState,
-  applyPendingBoardProposal,
-  undoTurnBoardCommit,
-  restoreTurnBoardBlock,
-  adoptTurnBoardCorrection,
-  pinTurnBoardBlock,
-} = require('./board-evolution-service.cjs');
 const { BrowserWindow, ipcMain } = require('electron');
 const {
   deleteTeamBot,
@@ -28,12 +17,10 @@ const {
 const {
   deleteBlackboardEntry,
   getThread,
-  getThreadEvent,
   getThreadAttentionSnapshot,
   listBlackboardEntries,
   listChildThreads,
   listThreadEvents,
-  latestTurnEvent,
   listThreads,
   readThreadArtifact,
   resolveRootThreadId,
@@ -92,12 +79,7 @@ const {
   saveVisualAnnotation,
 } = require('./review-annotations.cjs');
 const { buildDecisionMicroDiagrams } = require('./team-decision-diagram.cjs');
-const {
-  readBoardDrawings, teamBoardHistory, teamBoardUpdateCardState, teamBoardImage, teamBoardAttachImage, teamBoardRemoveImage,
-  teamBoardAttachFiles, teamBoardRemoveFile,
-} = require('./board-drawing.cjs');
-const { teamBoardImageModels, teamBoardGenerateImage } = require('./board-image-generation.cjs');
-const { generateReadingDiagramNow, cancelReading } = require('./board-observer.cjs');
+const { teamThreadImage } = require('./team-thread-images.cjs');
 const {
   clearEngineDiscoveryCache,
   discoverLocalEngines,
@@ -110,7 +92,6 @@ const {
 let unsubscribeState = null;
 let unsubscribeTerminal = null;
 let prewarmScheduled = false;
-const watchedBoardEditors = new WeakSet();
 const watchedTerminalOwners = new Set();
 
 function broadcastTeamStateChanged(payload) {
@@ -197,15 +178,8 @@ function registerTeamIpc() {
     return {
       thread,
       runtimeLocation,
-      events: readBoardDrawings(listThreadEvents(thread.id)),
-      children: listChildThreads(thread.id).map(child => {
-        if (child.displayState !== 'running') return child;
-        const turn = latestTurnEvent(child.id, 'agent_turn');
-        return turn?.payload.streaming ? { ...child, readingActivity: {
-          id: turn.id, seq: turn.payload.boardSeq, tools: turn.payload.toolCalls?.length || 0,
-          name: turn.payload.toolCalls?.at(-1)?.name, chars: turn.content.length,
-        } } : child;
-      }),
+      events: listThreadEvents(thread.id),
+      children: listChildThreads(thread.id),
       blackboard: rootId ? listBlackboardEntries(rootId) : [],
       defaultDelivery: getTeamSettings().defaultDeliveryByWorkspace?.[thread.workspace] || 'merge',
     };
@@ -219,91 +193,7 @@ function registerTeamIpc() {
     return updated;
   });
   ipcMain.handle('pi:team-thread-send', (_event, threadId, input) => sendThreadMessage(threadId, input || {}));
-  ipcMain.handle('pi:team-board-image', (_event, id, input) => teamBoardImage(id, input));
-  ipcMain.handle('pi:team-board-image-models', () => teamBoardImageModels());
-  ipcMain.handle('pi:team-board-generate-image', (_event, id, input) => teamBoardGenerateImage(id, input));
-  ipcMain.handle('pi:team-board-whiteboard', (_event, id, eventId) => readWhiteboard(id, eventId));
-  ipcMain.handle('pi:team-board-save-whiteboard', (_event, id, eventId, revision, doc) => {
-    // Capture live content only on deliberate edits, never on each text delta.
-    if (Object.keys(doc?.pins || {}).length || Object.keys(doc?.offsets || {}).length ||
-        (Array.isArray(doc?.marks) && doc.marks.some(m => m?.anchor))) {
-      ensureLocalBoardSnapshot(id, eventId, { captureLive: true });
-    }
-    return saveWhiteboard(id, eventId, revision, doc);
-  });
-  ipcMain.handle('pi:team-board-editing', ({ sender }, id, eventId, busy) => {
-    if (!watchedBoardEditors.has(sender)) {
-      watchedBoardEditors.add(sender);
-      const clear = () => setBoardEditing(sender, null, null, false);
-      sender.once('destroyed', clear);
-      sender.on('did-start-loading', clear);
-    }
-    setBoardEditing(sender, id, eventId, busy === true);
-  });
-  ipcMain.handle('pi:team-board-snapshot', (_event, id, eventId) => {
-    const state = getTurnBoardState(id, eventId);
-    if (state.snapshot) {
-      const { revision, blocks } = state.snapshot;
-      state.snapshot = { revision, blocks };
-    }
-    return state;
-  });
-  ipcMain.handle('pi:team-board-apply-proposal', (_event, id, eventId, decision) => {
-    const res = applyPendingBoardProposal(id, eventId, decision);
-    emitTeamChange({ kind: 'thread', id, meta: true });
-    return { ok: res.ok, status: res.status, reason: res.reason };
-  });
-  ipcMain.handle('pi:team-board-undo', (_event, id, eventId) => {
-    const res = undoTurnBoardCommit(id, eventId);
-    if (res?.ok) emitTeamChange({ kind: 'thread', id, meta: true });
-    return { ok: res.ok, status: res.status, reason: res.reason };
-  });
-  ipcMain.handle('pi:team-board-restore-block', (_event, id, eventId, blockId) => {
-    const res = restoreTurnBoardBlock(id, eventId, blockId);
-    if (res?.ok) emitTeamChange({ kind: 'thread', id, meta: true });
-    return { ok: res.ok, status: res.status, reason: res.reason };
-  });
-  ipcMain.handle('pi:team-board-adopt-correction', (_event, id, eventId, blockId) => {
-    const res = adoptTurnBoardCorrection(id, eventId, blockId);
-    if (res?.ok) emitTeamChange({ kind: 'thread', id, meta: true });
-    return { ok: res.ok, status: res.status, reason: res.reason };
-  });
-  ipcMain.handle('pi:team-board-pin-block', (_event, id, eventId, blockId, blockRevision) => {
-    const res = pinTurnBoardBlock(id, eventId, blockId, blockRevision);
-    emitTeamChange({ kind: 'thread', id, meta: true });
-    return res;
-  });
-  ipcMain.handle('pi:team-board-history', (_event, id, answerEventId) => teamBoardHistory(id, answerEventId));
-  ipcMain.handle('pi:team-board-draw', async (_event, id, input) => {
-    const answerEventId = input && typeof input.answerEventId === 'string' ? input.answerEventId : '';
-    const target = answerEventId ? getThreadEvent(answerEventId) : null;
-    if (target?.threadId !== id || target?.kind !== 'agent_turn') throw new Error('找不到该轮回答');
-    const notify = () => emitTeamChange({ kind: 'thread', id, meta: true });
-    const result = await generateReadingDiagramNow(id, answerEventId, notify);
-    return result || { ok: false, reason: 'skipped' };
-  });
-  ipcMain.handle('pi:team-board-cancel-draw', (_event, id, input) => {
-    const cancelled = Boolean(input?.answerEventId && cancelReading(id, input.answerEventId));
-    emitTeamChange({ kind: 'thread', id, meta: true });
-    return { ok: true, cancelled };
-  });
-  ipcMain.handle('pi:team-board-card-state', (_event, id, input) => {
-    const result = teamBoardUpdateCardState(id, input);
-    if (result?.ok) emitTeamChange({ kind: 'thread', id, meta: true });
-    return result;
-  });
-  for (const [channel, change] of [
-    ['pi:team-board-attach-image', teamBoardAttachImage],
-    ['pi:team-board-remove-image', teamBoardRemoveImage],
-    ['pi:team-board-attach-files', teamBoardAttachFiles],
-    ['pi:team-board-remove-file', teamBoardRemoveFile],
-  ]) {
-    ipcMain.handle(channel, async (_event, id, input) => {
-      const result = await change(id, input);
-      if (result?.reason !== 'superseded') emitTeamChange({ kind: 'thread', id, meta: true });
-      return result;
-    });
-  }
+  ipcMain.handle('pi:team-thread-image', (_event, id, input) => teamThreadImage(id, input));
   ipcMain.handle('pi:team-thread-dispatch', (_event, threadId, options) => dispatchThread(threadId, options || {}));
   ipcMain.handle('pi:team-thread-stop', (_event, threadId, options) => stopThread(threadId, options));
   ipcMain.handle('pi:team-thread-archive', (_event, threadId) => archiveThread(threadId));

@@ -1,12 +1,6 @@
 /* Split from the legacy app.css entry. Import order is part of the cascade. */
 
 
-/* Rich Pi transcript: Markdown, thinking, tool calls and tool results. */
-/* Pi 对话内容的排版层：Markdown 正文、标题、列表、引用、代码块、表格、图片
-以及语法高亮类。代码块自带横向滚动，表格用 display:block 包裹以实现横向
-滚动，行内代码和长串都允许换行。高亮颜色只映射到 palette.css 的 syntax-*
-语义令牌。 */
-
 .message.assistant { align-items: stretch; }
 
 /* The transcript keeps a short in-memory window (about a dozen turns).
@@ -21,192 +15,23 @@
 }
 
 .assistant-content { max-width: 100%; min-width: 0; font-size: var(--chat-font-size); line-height: var(--chat-line-height); overflow-wrap: anywhere; }
-.assistant-content > .markdown + .markdown { margin-top: 10px; }
-/* Keep prose line boxes on whole pixels. Fractional line heights make the
-   live footer and current-run rail alternate by a pixel as text grows. */
-.markdown {
-  /* 行内与整块代码跟随所属正文。文件预览、工作步骤和对话各自继承所在区域的字号。 */
-  --markdown-code-size: max(var(--text-code), calc(1em + var(--text-code) - var(--text-body)));
-  color: var(--text);
-  font-size: var(--text-body);
-  line-height: var(--chat-line-height);
-  line-height: round(up, calc(1em * var(--chat-line-height)), 1px);
-  overflow-wrap: anywhere;
-}
-.markdown-plain { white-space: pre-wrap; }
-.markdown > :first-child { margin-top: 0; }
-.markdown > :last-child { margin-bottom: 0; }
-.markdown p { margin: 0 0 13px; }
-.markdown h1, .markdown h2, .markdown h3, .markdown h4 { margin: 26px 0 11px; line-height: var(--leading-normal); letter-spacing: -.2px; color: var(--text-1); }
-.markdown h1 { font-size: calc(1em + var(--text-title) - var(--text-body)); }
-.markdown h2 { font-size: calc(1em + var(--text-heading) - var(--text-body)); }
-.markdown h3 { font-size: calc(1em + var(--text-subtitle) - var(--text-body)); }
-.markdown :is(h4, h5, h6) { font-size: inherit; font-weight: var(--weight-semibold); }
-.markdown ul, .markdown ol { margin: 0 0 15px; padding-left: 22px; }
-.markdown li { margin: 6px 0; }
-.markdown li > p { margin-bottom: 6px; }
-.markdown blockquote { margin: 15px 0; padding: 6px 0 6px 14px; border-left: 2px solid var(--accent); border-radius: 0 var(--radius-tag) var(--radius-tag) 0; background: var(--surface-soft); color: var(--muted); }
-.markdown blockquote > :first-child { margin-top: 0; }
-.markdown blockquote > :last-child { margin-bottom: 0; }
-.markdown hr { margin: 22px 0; border: 0; border-top: 1px solid var(--border); }
-.markdown details {
-  margin: 14px 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface-soft);
-  overflow: hidden;
-}
-.markdown details > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  color: var(--text);
-  font-weight: var(--weight-medium);
-  cursor: pointer;
-  user-select: none;
-  transition: background-color var(--transition-fast);
-}
-.markdown details > summary:hover {
-  background: var(--surface-hover);
-}
-.markdown details > summary::after {
-  content: '';
-  flex: none;
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  background-color: var(--muted);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 3.5 4.5 4.5L6 12.5'/%3E%3C/svg%3E") center / contain no-repeat;
-  transition: transform var(--motion-switch), background-color var(--transition-fast);
-}
-.markdown details > summary:hover::after {
-  background-color: var(--text);
-}
-.markdown details[open] > summary {
-  border-bottom: 1px solid var(--divider);
-}
-.markdown details[open] > summary::after {
-  transform: rotate(90deg);
-}
-.markdown details > :not(summary) {
-  padding-inline: var(--space-3);
-}
-.markdown details > :nth-child(2) {
-  margin-top: var(--space-3);
-}
-.markdown details > :last-child:not(summary) {
-  margin-bottom: var(--space-3);
-}
-.markdown a { color: var(--accent-foreground); text-decoration: underline; text-underline-offset: 2px; }
-.markdown strong { font-weight: var(--weight-bold); }
-.markdown a.md-path-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  padding: 0.05em 6px 0.05em 4px;
-  margin-inline: 1px;
-  vertical-align: middle;
-  transform: translateY(-0.06em);
-  border: 1px solid var(--md-path-border);
-  border-radius: var(--radius-tag);
-  background: var(--md-path-bg);
-  color: var(--text-1);
-  font-weight: var(--weight-medium);
-  line-height: 1.35;
-  text-decoration: none;
-  cursor: pointer;
-  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
-}
-.markdown a.md-path-link:hover {
-  background: var(--md-path-hover-bg);
-  border-color: var(--md-path-hover-border);
-  color: var(--link);
-}
-.markdown a.md-path-link .md-path-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-}
-.markdown a.md-path-link .studio-file-icon {
-  width: max(var(--icon-sm), 0.9em);
-  height: max(var(--icon-sm), 0.9em);
-}
-.markdown a.md-path-link .md-path-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* Strip nested inline-code chrome so file pills never draw a box inside a box. */
-.markdown a.md-path-link > .md-path-label > code,
-.markdown a.md-path-link > code {
-  padding: 0;
-  margin: 0;
-  border: 0;
-  background: var(--transparent);
-  color: inherit;
-  font-size: var(--markdown-code-size);
+:is(.t2-msg-markdown, .t2-msg-user-text-inner) > .markdown { font-size: var(--chat-font-size); }
+/* A long live reply may have separate frozen and streaming Markdown roots. */
+:is(.assistant-content, .assistant-response, .t2-msg-markdown) > .markdown + .markdown { margin-top: var(--space-3); }
+:is(.assistant-content, .assistant-response, .t2-msg-markdown) > .markdown + .markdown:has(> :is(h1, h2):first-child) {
+  margin-top: var(--space-6);
 }
 
-.markdown code {
-  padding: 1px 5px;
-  margin-inline: 1px;
-  border: 0;
-  border-radius: var(--radius-tag);
-  background: var(--transcript-code-bg);
-  color: var(--transcript-code-fg);
-  font: var(--markdown-code-size)/var(--leading-tight) var(--mono);
-}
-.markdown pre { margin: 14px 0; padding: 14px 16px; overflow: auto; border: 1px solid var(--divider); border-radius: var(--radius-card); background: var(--code-bg); font: var(--markdown-code-size)/var(--leading-relaxed) var(--mono); }
-.markdown pre code { padding: 0; margin: 0; border: 0; background: var(--transparent); color: inherit; font: inherit; }
-/* 表格与代码块用同一个圆角：外框画在滚动容器上，单元格只画内部线，
- * 否则 collapse 的单元格边框会把圆角顶成直角。 */
-.markdown-table-scroll {
-  width: fit-content;
-  max-width: 100%;
-  margin: 16px 0;
-  overflow-x: auto;
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-card);
-  background: var(--surface-raised);
-}
-.markdown-table-scroll:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; }
-.markdown table {
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: inherit;
-  line-height: var(--leading-relaxed);
-  overflow-wrap: normal;
-}
-.markdown th, .markdown td { padding: 8px 12px; border: 0; border-bottom: 1px solid var(--divider); text-align: left; vertical-align: top; }
-.markdown th { white-space: nowrap; }
-.markdown td { min-width: 5ch; overflow-wrap: break-word; }
-.markdown table:has(th:nth-child(6)) td { min-width: 7ch; }
-.markdown th + th, .markdown td + td { border-left: 1px solid var(--divider); }
-.markdown tbody tr:last-child td { border-bottom: 0; }
-/* 表头在任意底色上都只叠一层 tint，浅色主题下 --surface-soft 与卡片同色会看不出分区。 */
-.markdown th { font-weight: var(--weight-semibold); }
-.markdown img { max-width: 100%; border-radius: var(--radius-control); }
-.markdown input[type="checkbox"] { margin-right: 5px; }
-.markdown .hljs-keyword, .markdown .hljs-selector-tag, .markdown .hljs-built_in { color: var(--syntax-keyword); }
-.markdown .hljs-string, .markdown .hljs-attr, .markdown .hljs-template-variable { color: var(--syntax-string); }
-.markdown .hljs-number, .markdown .hljs-literal { color: var(--syntax-number); }
-.markdown .hljs-comment, .markdown .hljs-quote { color: var(--syntax-comment); font-style: italic; }
-.markdown .hljs-title, .markdown .hljs-name, .markdown .hljs-function { color: var(--syntax-string); }
-.markdown .hljs-variable, .markdown .hljs-params { color: var(--syntax-keyword); }
 /* 会话图片：固定盒子、完整等比显示，图片多时横向滚动而不撑高正文。 */
-.conversation-image-gallery { width: 100%; max-width: 100%; margin: 10px 0; }
-.assistant-content .conversation-image-gallery { margin: 10px 0; }
+.conversation-image-gallery { min-width: 0; width: 100%; max-width: 100%; margin: var(--space-2) 0; }
+.t2-msg-user-images .conversation-image-gallery { margin: 0; }
 .conversation-image-strip {
   display: flex;
   align-items: stretch;
   gap: 8px;
   width: 100%;
   max-width: 100%;
-  padding: 1px 1px 7px;
+  padding: 1px;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-inline: contain;
@@ -217,24 +42,26 @@
   position: relative;
   display: grid;
   place-items: center;
-  flex: 0 0 152px;
+  flex: 0 0 min(152px, 100%);
+  min-width: 0;
+  min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   width: 152px;
   height: 104px;
-  padding: 6px;
+  padding: var(--space-1);
   overflow: hidden;
   scroll-snap-align: start;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   color: var(--text);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-control);
   cursor: zoom-in;
-  touch-action: pan-x;
+  touch-action: auto;
   transition: border-color var(--transition), background var(--transition), box-shadow var(--transition);
 }
 .conversation-image-tile:hover,
-.conversation-image-tile:focus-visible { border-color: var(--accent-border); background: var(--surface-hover); box-shadow: var(--shadow-card); }
-.conversation-image-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.conversation-image-tile:focus-visible { border-color: var(--accent-border); background: var(--surface-hover); box-shadow: var(--shadow-control); }
+.conversation-image-tile:focus-visible { outline: 2px solid var(--focus-color); outline-offset: -2px; }
 .conversation-image-tile img { display: block; width: 100%; height: 100%; border-radius: calc(var(--radius-card) - 5px); object-fit: contain; }
 /* Reserve the tile box before decode so lazy images do not reflow the strip. */
 .conversation-image-tile.is-pending {
@@ -276,6 +103,53 @@
 .conversation-image-expand svg { width: var(--icon-xs); height: var(--icon-xs); }
 .conversation-image-tile:hover .conversation-image-expand,
 .conversation-image-tile:focus-visible .conversation-image-expand { opacity: 1; transform: translateY(0); }
+/* Non-tool assistant gallery single images remain generously sized without dominating the viewport. */
+.assistant-turn-main .conversation-image-tile:only-child {
+  width: min(100%, 360px);
+  height: auto;
+  min-height: 140px;
+  max-width: 100%;
+  flex: 0 1 auto;
+  aspect-ratio: 4 / 3;
+}
+.assistant-turn-main .conversation-image-tile:only-child.is-ready {
+  aspect-ratio: auto;
+  min-height: 0;
+}
+.assistant-turn-main .conversation-image-tile:only-child img {
+  width: auto;
+  height: auto;
+  max-width: min(100%, 360px);
+  max-height: 230px;
+}
+.conversation-markdown-image {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 100%;
+  min-width: min(100%, 240px);
+  min-height: 120px;
+  padding: 0;
+  background: var(--surface-soft);
+  cursor: zoom-in;
+  vertical-align: middle;
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+.conversation-markdown-image.is-ready { background: transparent; min-height: 0; min-width: 0; }
+.conversation-markdown-image img { display: block; min-width: 0; max-width: 100%; max-height: min(60dvh, 420px); object-fit: contain; }
+.conversation-markdown-image:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; }
+.conversation-image-placeholder {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+  padding: var(--space-3);
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  background: var(--surface-soft);
+  font-size: var(--text-label);
+}
+
 .image-preview-loading {
   position: fixed;
   z-index: 80;
@@ -496,7 +370,7 @@
 }
 .studio-lightbox-hint i { width: 3px; height: 3px; border-radius: var(--radius-round); background: var(--border-strong); }
 @media (max-width: 720px) {
-  .conversation-image-tile { flex-basis: 132px; width: 132px; height: 94px; }
+  .conversation-image-tile { flex-basis: min(132px, 100%); width: 132px; height: 94px; }
   .studio-lightbox.yarl__root {
     --studio-lightbox-top-inset: 10px;
     --studio-lightbox-edge-inset: 10px;

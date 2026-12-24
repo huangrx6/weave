@@ -1,4 +1,5 @@
 .t2-todo-shell {
+  container: thread-todo / inline-size;
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
@@ -81,6 +82,7 @@
 
 .t2-todo-current-card {
   display: flex;
+  flex: none;
   flex-direction: column;
   border: 1px solid var(--divider);
   border-radius: var(--radius-card);
@@ -160,7 +162,7 @@
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-2);
+  padding: 5px var(--space-2);
   border-radius: var(--radius-inner);
   color: var(--text-2);
   font: var(--font-description);
@@ -168,7 +170,7 @@
 }
 
 .t2-todo-row > .task-status-icon {
-  margin-top: 2px;
+  margin-top: calc((1lh - var(--icon-md)) / 2);
   flex: none;
 }
 
@@ -221,7 +223,8 @@
 }
 
 .t2-todo-status-chip {
-  flex: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 1px var(--space-2);
   border-radius: var(--radius-tag);
   background: var(--surface-soft);
@@ -276,6 +279,7 @@
 }
 
 .t2-todo-history {
+  min-width: 0;
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
@@ -310,6 +314,15 @@
   color: var(--text);
   font: var(--font-description);
   outline: none;
+}
+
+.t2-todo-search:focus-within {
+  border-color: var(--focus-color);
+}
+
+.t2-todo-shell :is(button, summary, [role="tabpanel"]):focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: -2px;
 }
 
 .t2-todo-filters-row {
@@ -472,6 +485,7 @@
 
 .t2-todo-plan-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   color: var(--muted);
@@ -506,4 +520,18 @@
 .pi-side-drawer .t2-todo-bar,
 .pi-side-drawer .t2-todo-scroll {
   padding-inline: var(--panel-inset);
+}
+
+@container thread-todo (max-width: 310px) {
+  .t2-todo-tabs { gap: var(--space-2); }
+  .t2-todo-tab-count { display: none; }
+  .t2-todo-current-head { flex-wrap: wrap; }
+  .t2-todo-plan-meta { gap: var(--space-1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t2-todo-rail-fill,
+  .t2-todo-plan-chevron {
+    transition: none;
+  }
 }

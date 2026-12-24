@@ -15,32 +15,6 @@
 .chat-header .chat-heading h1 { font-size: var(--text-label); font-weight: var(--weight-semibold); letter-spacing: 0; }
 
 
-/* ---- 行内代码与代码块 ------------------------------------------------
- * 行内代码是正文里的一小片染色，不描边；代码块用 raised + 边框，
- * 顶部一条 chrome 条给语言与复制。
- */
-
-.markdown code {
-  padding: 1px 5px;
-  border: 0;
-  border-radius: var(--radius-tag);
-  background: var(--transcript-code-bg);
-  color: var(--transcript-code-fg);
-}
-
-.assistant-response.is-narration .markdown code,
-.narrative-journal-note .markdown code {
-  background: var(--narration-code-bg);
-  color: var(--narration-code-fg);
-}
-
-.markdown pre code,
-.markdown a.md-path-link :is(code) {
-  padding: 0;
-  border: 0;
-  background: var(--transparent);
-}
-
 .spatial-header-right .window-nav-btn.update-entry { position: relative; color: var(--accent); }
 .spatial-header-right .window-nav-btn.update-entry.is-downloaded { color: var(--success); }
 .update-entry .update-ring {
@@ -58,101 +32,6 @@
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-reduced-motion=true]) .update-ring circle:last-child { transition: stroke-dasharray 200ms ease; }
   :root:not([data-reduced-motion=true]) .update-ring.is-waiting { transform: none; animation: loading-spin var(--loading-spin-duration) linear infinite; }
-}
-
-.markdown-code {
-  margin: 12px 0;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface-raised);
-}
-
-.markdown-code-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  height: 32px;
-  padding: 0 6px 0 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-chrome);
-}
-
-.markdown-code-language {
-  overflow: hidden;
-  color: var(--text-2);
-  font: var(--text-caption)/1 var(--mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.markdown-code-copy {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-tag);
-  background: transparent;
-  color: var(--text-3);
-  line-height: 0;
-}
-
-.markdown-code-copy svg {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-}
-
-.markdown-code-copy:hover {
-  background: var(--surface-hover);
-  color: var(--text-1);
-}
-
-.markdown-code-copy.is-copied,
-.markdown-code-copy.is-copied:hover {
-  background: transparent;
-  color: var(--success);
-}
-
-.markdown .markdown-code > pre {
-  margin: 0;
-  padding: 12px 14px;
-  border: 0;
-  border-radius: 0;
-  background: var(--transparent);
-}
-
-.markdown .md-math {
-  color: inherit;
-  font-style: normal;
-}
-.markdown .md-math-inline {
-  display: inline-block;
-  vertical-align: baseline;
-  padding: 0 2px;
-}
-.markdown .md-math-display {
-  display: block;
-  margin: 10px 0;
-  padding: 6px 8px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  text-align: center;
-  line-height: 1.5;
-}
-.markdown .md-math math {
-  font-size: 1.04em;
-}
-.markdown .md-math-display math {
-  font-size: 1.14em;
-}
-.markdown .md-math.is-fallback {
-  font-family: var(--mono);
-  font-size: var(--text-label);
-  color: var(--text-2);
 }
 
 /* ---- 底部状态行 ------------------------------------------------------

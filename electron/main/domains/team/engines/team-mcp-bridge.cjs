@@ -277,7 +277,7 @@ function executeTeamBridgeTool(toolName, args = {}, grant) {
     const ev = proposeThreadPlan(thread.id, {
       summary: args.summary,
       nodes: args.nodes,
-    });
+    }, grant.answerEventId);
     notify({ workspace: thread.workspace, kind: 'thread', id: thread.id });
     return `已提交含 ${Array.isArray(args.nodes) ? args.nodes.length : 0} 条子线程的拆解计划审批卡（ID: ${ev.id}）。`;
   }

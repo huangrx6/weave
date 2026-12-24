@@ -29,7 +29,7 @@ export function sameSpatialLocation(a?: SpatialLocation | null, b?: SpatialLocat
   if (!a || !b || a.level !== b.level) return false;
   if (a.level === 'project' && b.level === 'project') return a.cwd === b.cwd;
   if (a.level === 'board' && b.level === 'board') {
-    return a.cwd === b.cwd && a.threadId === b.threadId && (a.tab || 'board') === (b.tab || 'board');
+    return a.cwd === b.cwd && a.threadId === b.threadId && (a.tab || 'chat') === (b.tab || 'chat');
   }
   if (a.level === 'capabilities' && b.level === 'capabilities') return a.tab === b.tab;
   return true;
@@ -72,9 +72,9 @@ export function readLastBoardRoute(): BoardRoute | null {
       && typeof parsed.cwd === 'string' && parsed.cwd
       && typeof parsed.threadId === 'string' && parsed.threadId
     ) {
-      const tab = parsed.tab === 'chat' || parsed.tab === 'diff' || parsed.tab === 'terminal'
+      const tab = parsed.tab === 'board' || parsed.tab === 'diff' || parsed.tab === 'terminal'
         ? parsed.tab
-        : 'board';
+        : 'chat';
       return { level: 'board', cwd: parsed.cwd, threadId: parsed.threadId, tab };
     }
   } catch {
@@ -106,9 +106,9 @@ export function readSpatialRoute(): SpatialRoute {
       && typeof parsed.cwd === 'string' && parsed.cwd
       && typeof parsed.threadId === 'string' && parsed.threadId
     ) {
-      const tab = parsed.tab === 'chat' || parsed.tab === 'diff' || parsed.tab === 'terminal'
+      const tab = parsed.tab === 'board' || parsed.tab === 'diff' || parsed.tab === 'terminal'
         ? parsed.tab
-        : 'board';
+        : 'chat';
       return { level: 'board', cwd: parsed.cwd, threadId: parsed.threadId, tab };
     }
     if (parsed.level === 'scratchpad') return { level: 'scratchpad' };

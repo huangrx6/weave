@@ -211,15 +211,6 @@ composer-dock 仍留在普通文档流中而不是绝对定位，因此消息不
 .message { display: flex; flex-direction: column; }
 .message.user { align-items: flex-end; }
 
-/* 消息悬浮操作：复制与时间，只在悬浮或键盘聚焦时出现。 */
-.message-actions { display: flex; align-items: center; gap: 2px; min-height: 24px; margin-top: 2px; opacity: 0; transition: opacity var(--transition); }
-.message-actions.is-end { justify-content: flex-end; }
-.assistant-turn:hover .message-actions, .assistant-turn:focus-within .message-actions,
-.message.user:hover .message-actions, .message.user:focus-within .message-actions { opacity: 1; }
-.message-action { display: grid; place-items: center; width: var(--icon-button-compact); height: var(--icon-button-compact); padding: 0; border-radius: var(--radius-tag); color: var(--faint); }
-.message-action.is-copied { color: var(--success); }
-.message-action svg { width: var(--icon-xs); height: var(--icon-xs); }
-.message-action-time { padding: 0 4px; color: var(--faint); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
 .user-bubble { max-width: 85%; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-panel) var(--radius-panel) var(--radius-tag) var(--radius-panel); background: var(--surface-soft); font-size: var(--chat-font-size); line-height: var(--chat-line-height); white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-edit { width: min(85%, 760px); overflow: hidden; border: var(--field-border-width) solid var(--border-strong); border-radius: var(--radius-panel); background: var(--surface); }
 .message-edit:focus-within { border-color: var(--focus-color); box-shadow: none; }

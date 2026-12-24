@@ -9,7 +9,6 @@ export type HarnessSectionId =
   | 'projectContext'
   | 'skills'
   | 'cwd'
-  | 'openui'
   | 'addendum';
 
 export type HarnessSectionDefinition = {

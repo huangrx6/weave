@@ -11,6 +11,33 @@ export const taskStatusNames = {
 export type TaskStatus = keyof typeof taskStatusNames;
 export type TaskFilter = TaskStatus | 'all' | 'incomplete';
 
+/** Tool entries still appear if no checklist snapshot was emitted, or the call failed. */
+export function taskToolLabel(
+  args: Record<string, unknown>,
+  running: boolean,
+  completed: boolean,
+  progress?: string,
+) {
+  const count = Array.isArray(args.items) && args.items.length ? `${args.items.length} 项` : undefined;
+  const target = typeof args.id === 'number' ? `#${args.id}` : undefined;
+  const prefix = running ? '正在' : completed ? '已' : '';
+  switch (args.action) {
+    case 'sync':
+      return { prefix: prefix + '更新任务清单', detail: progress || count };
+    case 'createMany':
+      return { prefix: prefix + '规划任务步骤', detail: count || progress };
+    case 'start':
+      return { prefix: prefix + '开始任务', detail: target || progress };
+    case 'complete':
+    case 'finish':
+      return { prefix: prefix + '完成任务', detail: [target, progress].filter(Boolean).join(' · ') || undefined };
+    default: {
+      const subject = typeof args.subject === 'string' ? args.subject.trim().replace(/\s+/g, ' ') : '';
+      return { prefix: prefix + '更新任务计划', detail: subject.length > 36 ? subject.slice(0, 35) + '…' : subject || progress };
+    }
+  }
+}
+
 export function taskIsBlocked(task: TodoTask, tasks: TodoTask[]) {
   return task.blockedBy?.some(id => tasks.some(other => other.id === id && other.status !== 'deleted'
     && !other.archivedAt && !other.closedAt && other.status !== 'completed')) ?? false;
@@ -32,7 +59,7 @@ export function matchesTaskQuery(plan: TodoHistoryPlan, task: TodoTask, query: s
 }
 
 export function matchesTaskFilter(plan: TodoHistoryPlan, filter: TaskFilter, query = '') {
-  return plan.tasks.some(task => task.status !== 'deleted'
+  return plan.tasks.some(task => task.status !== 'deleted' && !task.archivedAt
     && matchesTaskQuery(plan, task, query)
     && (filter === 'all' || matchesStatus(historyTaskStatus(plan, task), filter)));
 }

@@ -57,7 +57,6 @@ test('the default harness profile enables every baseline section', () => {
     projectContext: true,
     skills: true,
     cwd: true,
-    openui: true,
     addendum: true,
   });
   const profile = getHarnessProfile();
@@ -437,63 +436,40 @@ test('disabled sections return no prompt text on the next render', async () => {
   assert.equal(await preamble.render({ agent: { cwd: '', tools: [] } }, {}), undefined);
 });
 
-test('openui section activates only for board turns or studio-openui profile and respects section toggle/override', async () => {
-  selectHarnessProfile({ id: 'studio-coding' });
-  const durable = {
-    defineExtension: (value) => value,
-    section: (key, render) => ({ key, render }),
-  };
-  const extension = createStudioHarnessExtension(durable);
-  const openui = extension.sections.find((section) => section.key === 'openui');
-  assert.ok(openui);
-
-  // Regular non-board turn with default studio-coding profile does not emit board prompt.
-  assert.equal(await openui.render({ agent: { cwd: '', tools: [] } }, {}), undefined);
-  // Team board turn (boardOpenUI: true) emits board prompt even under studio-coding.
-  assert.match(
-    await openui.render({ agent: { cwd: '', tools: [] }, rolePrompt: { boardOpenUI: true } }, {}),
-    /```weave-board/,
-  );
-  // Explicitly selecting studio-openui emits board prompt.
-  selectHarnessProfile({ id: 'studio-openui' });
-  assert.match(await openui.render({ agent: { cwd: '', tools: [] } }, {}), /```weave-board/);
-
-  assert.equal(await openui.render({ agent: { cwd: '', tools: [] }, rolePrompt: { boardOpenUI: false } }, {}), undefined);
-
-  const preamble = extension.sections.find(s => s.key === 'preamble');
-  const solver = await preamble.render({ agent: { cwd: '', tools: [] }, rolePrompt: { boardOpenUI: false } }, {});
-  assert.doesNotMatch(solver, /separate artist|weave-board/);
-  assert.match(solver, /short progress note/);
-  assert.equal(solver, await preamble.render({ agent: { cwd: '', tools: [] } }, {}),
-    'the live board adds no instructions to the solver');
-  assert.doesNotMatch(solver, /CardHeader|ArchitectureFlow|```openui/);
-
-  // Disabling openui section suppresses it even on board turns.
-  saveHarnessProfile({
-    profile: {
-      id: 'no-openui',
-      name: 'No OpenUI',
-      sections: { openui: false },
+test('retired drawing profiles fall back to chat without changing other saved profiles', () => {
+  const retired = 'studio-openui';
+  const store = normalizeHarnessStore({
+    activeProfileId: retired,
+    temporaryProfileId: retired,
+    workspaceProfiles: { [temporary]: retired },
+    profiles: {
+      [retired]: { id: retired, builtin: true },
+      reviewer: {
+        sections: { openui: true, tools: false },
+        sectionOverrides: { openui: 'old drawing instructions', preamble: 'Review this change' },
+      },
     },
   });
-  selectHarnessProfile({ id: 'no-openui' });
-  assert.equal(
-    await openui.render({ agent: { cwd: '', tools: [] }, rolePrompt: { boardOpenUI: true } }, {}),
-    undefined,
-  );
-  selectHarnessProfile({ id: 'studio-coding' });
+  assert.equal(store.activeProfileId, 'studio-coding');
+  assert.equal(store.temporaryProfileId, 'studio-temporary');
+  assert.deepEqual(store.workspaceProfiles, {});
+  assert.equal(Object.hasOwn(store.profiles, retired), false);
+  assert.equal(store.profiles.reviewer.sections.tools, false);
+  assert.equal(Object.hasOwn(store.profiles.reviewer.sections, 'openui'), false);
+  assert.deepEqual(store.profiles.reviewer.sectionOverrides, { preamble: 'Review this change' });
+});
 
-  // Harness settings snapshot exposes built-in default prompt text for previewing.
+test('harness previews and child prompts use only conversation sections', async () => {
+  selectHarnessProfile({ id: 'studio-coding' });
   const snapshot = getHarnessSettings();
   const byId = Object.fromEntries(snapshot.sections.map((section) => [section.id, section]));
   assert.match(byId.preamble.defaultContent, /You are Weave/);
   assert.match(byId.rules.defaultContent, /Engineering rules/);
   assert.match(byId.tools.defaultContent, /Tool guidance/);
-  assert.match(byId.openui.defaultContent, /```weave-board/);
+  assert.equal(byId.openui, undefined);
 
-  // Subagent channel wrapper must forward ChildContext.rolePrompt to the `openui` section.
   const { createSubagentExtension } = require('../../electron/main/domains/subagents/extension.cjs');
-  const stubDurable = {
+  const durable = {
     defineExtension: (value) => value,
     defineTool: (value) => value,
     defineDoc: (name) => ({ name }),
@@ -502,14 +478,21 @@ test('openui section activates only for board turns or studio-openui profile and
     hook: () => ({}),
     GenerationTask: {},
   };
-  const { channel } = createSubagentExtension(stubDurable, {});
-  const openuiWrap = channel.wraps.find((entry) => entry.kind === 'section' && entry.section === 'openui');
-  assert.ok(openuiWrap, 'subagent channel must wrap the openui section to forward rolePrompt');
-  const wrappedOpenUI = openuiWrap.wrap(openui);
-  const renderedViaChannel = await wrappedOpenUI.render({
+  const { sections } = createStudioHarnessExtension(durable);
+  const { channel } = createSubagentExtension(durable, {});
+  const wrappers = channel.wraps.filter(entry => entry.kind === 'section');
+  for (const retired of ['openui', 'board-ink']) {
+    assert.equal(sections.some(entry => entry.key === retired), false);
+    assert.equal(wrappers.some(entry => entry.section === retired), false);
+  }
+  const preamble = sections.find(entry => entry.key === 'preamble');
+  assert.match(await preamble.render({ agent: { cwd: '', tools: [] } }), /short progress note/);
+  const wrapped = wrappers.find(entry => entry.section === 'preamble').wrap(preamble);
+  const harness = normalizeHarnessProfile({ sectionOverrides: { preamble: 'Child instructions' } });
+  const rendered = await wrapped.render({
     conversationId: 42,
     agent: { cwd: '', tools: [] },
-    read: { snapshot: async () => ({ rolePrompt: { boardOpenUI: true } }) },
+    read: { snapshot: async () => ({ rolePrompt: { harness } }) },
   }, {});
-  assert.match(renderedViaChannel, /```weave-board/);
+  assert.equal(rendered, 'Child instructions');
 });

@@ -147,7 +147,7 @@ export function RoleRuntimeFields({
       {isBuiltinEngine && <>
         {group('推理限制', choice('maxThinking', '思考强度上限', { '': '不限制', ...thinking }))}
         {group('子智能体委派 · 后台与调度', <>
-          <p>以下后台调度、工作树与预算仅在对话内通过 # 委派为子智能体时生效，不影响画板任务。</p>
+          <p>以下后台调度、工作树与预算仅在对话内通过 # 委派为子智能体时生效，不影响团队任务。</p>
           {choice('backgroundEnabled', '允许后台运行', yesNo)}
           {choice('defaultMode', '默认运行模式', { foreground: '前台', background: '后台' }, !background)}
           {choice('supervisorEnabled', '联系主智能体', yesNo, !background)}

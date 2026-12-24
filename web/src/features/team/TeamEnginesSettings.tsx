@@ -526,11 +526,11 @@ export function TeamEnginesSettings({
                     className="team-settings-inline-link"
                     onClick={onOpenOrchestration}
                   >
-                    多任务与画板
+                    多任务协作
                   </button>
                   {' '}
                 </>
-              ) : '「多任务与画板」'}
+              ) : '「多任务协作」'}
               中设置。
             </>
           }

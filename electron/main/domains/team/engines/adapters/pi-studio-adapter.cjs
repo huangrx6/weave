@@ -4,7 +4,6 @@ const { getStudioDatabase } = require('../../../../core/studio-db.cjs');
 const { bindThreadExecution } = require('../../../../core/conversation-owner.cjs');
 const { createStreamUpdates } = require('../../team-stream-updates.cjs');
 const { executionThinking } = require('../../../subagents/index.cjs');
-const { getTeamSettings } = require('../../team-store.cjs');
 const { updateThread } = require('../../team-thread-store.cjs');
 
 /** Map<botId, Set<{ sessionId: string, cwd: string }>> for live mid-turn permission updates. */
@@ -306,9 +305,6 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
     const previous = await storage.submissionByRequest(conversation.id, run.id, context);
     if (!previous || !['done', 'unanswered'].includes(previous.status)) signal.throwIfAborted();
 
-    // No legacy board program. Keep the same public answer format across steers.
-    const boardOpenUI = false;
-    const boardNativeDrawing = !isEphemeral && getTeamSettings().boardNativeDrawing;
     const submissionId = previous?.id ?? Number((await submitConversation({
       id: sessionPublicId,
       text: prompt,
@@ -316,7 +312,7 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
       ...(Array.isArray(userImages) && userImages.length ? { images: userImages } : {}),
       requestId: run.id,
       whenBusy: 'reject',
-    }, { signal, executionRoleId: bot.roleId || '', fileAccess: task.fileAccess, boardOpenUI, boardNativeDrawing })).submissionId);
+    }, { signal, executionRoleId: bot.roleId || '', fileAccess: task.fileAccess })).submissionId);
 
     let settled = previous;
     if (!settled || !['done', 'unanswered'].includes(settled.status)) {
@@ -328,7 +324,7 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
           id: sessionPublicId, text, requestId, images, mentions, whenBusy: 'steer',
         }, {
           signal, executionRoleId: bot.roleId || '', fileAccess: task.fileAccess,
-          boardOpenUI, boardNativeDrawing, requireRunning: true,
+          requireRunning: true,
         });
         admissions.push(admission.catch(() => {
           pendingSteers = Math.max(0, pendingSteers - 1);

@@ -19,14 +19,59 @@ const {
   listThreadEvents,
   updateThread,
 } = require('../../electron/main/domains/team/team-thread-store.cjs');
-const { attachEventImages } = require('../../electron/main/domains/team/board-images.cjs');
-const { executionTurn } = require('../../electron/main/domains/team/team-turn-context.cjs');
+const { prepareEventImages, attachEventImages, readEventImages, teamThreadImage } = require('../../electron/main/domains/team/team-thread-images.cjs');
+const { executionTurn, extractWorkspaceMentions, prepareThreadMessage, turnNote } = require('../../electron/main/domains/team/team-turn-context.cjs');
 
 const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
 
 test.after(() => {
   try { closeStudioDatabase(); } catch { /* ignore */ }
   fs.rmSync(tempRoot, { recursive: true, force: true });
+});
+
+test('user message references are restricted to valid workspace paths in turn notes', () => {
+  const thread = createThread(tempRoot, { title: '项目文件引用', engineId: 'pi-studio', isolation: 'workspace' });
+  const { event: userEv } = prepareThreadMessage(thread, {
+    content: '帮我看一下这两个文件',
+    requestId: 'req_files_1',
+    referencedFiles: [
+      { kind: 'workspace', path: 'electron/main/index.cjs', name: 'index.cjs' },
+      { kind: 'workspace', path: '../../etc/passwd', name: 'passwd' },
+    ],
+  });
+  assert.deepEqual(userEv.payload.referencedFiles, [
+    { kind: 'workspace', path: 'electron/main/index.cjs', name: 'index.cjs' },
+  ]);
+  const turn = executionTurn(thread, { userEventId: userEv.id });
+  const note = turnNote(thread, turn, userEv.content);
+  assert.match(note, /\[用户引用的文件/);
+  assert.match(note, /electron\/main\/index\.cjs/);
+  assert.doesNotMatch(note, /passwd/);
+});
+
+test('extractWorkspaceMentions parses @file references safely and attachEventImages stores user-turn images', () => {
+  const mentions = extractWorkspaceMentions(
+    '请看 @web/src/App.tsx、@docs/ 和 @"src/my file.ts"，忽略 @../secret 和 email@test.com',
+    [{ kind: 'workspace', path: 'package.json', name: 'package.json' }],
+  );
+  assert.deepEqual(mentions, ['package.json', 'web/src/App.tsx', 'docs', 'src/my file.ts']);
+
+  const { id } = createThread(tempRoot, { title: '带图提问', isolation: 'workspace' });
+  const userEv = appendThreadEvent(id, { kind: 'user_message', content: '看这张图', payload: {}, resolved: true });
+  const saved = attachEventImages(userEv.id, prepareEventImages([{ dataUrl: pixel, alt: '架构草图' }]));
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].alt, '架构草图');
+  assert.equal(saved[0].ownerEventId, userEv.id);
+  const loaded = readEventImages(userEv.id);
+  assert.equal(loaded.length, 1);
+  assert.equal(loaded[0].type, 'image');
+  assert.equal(loaded[0].mimeType, 'image/png');
+  const ref = { eventId: userEv.id, assetId: saved[0].assetId };
+  assert.equal(teamThreadImage(id, ref), pixel);
+  const sibling = createThread(tempRoot, { title: '其他对话', isolation: 'workspace' });
+  assert.equal(teamThreadImage(sibling.id, ref), null);
+  assert.equal(teamThreadImage(id, { ...ref, assetId: 'invalid' }), null);
+  assert.throws(() => prepareEventImages([{ dataUrl: 'data:image/png;base64,AAAA' }]), /图片格式/);
 });
 
 test('collectRoundSubtree traverses full downstream branch and includes steered & auxiliary events', () => {
@@ -76,7 +121,7 @@ test('deleteThreadRoundEvents cascades subtree + images, prunes cross-branch ref
 
   const uA = appendThreadEvent(thread.id, { kind: 'user_message', content: '分支 A', payload: { parentAnswerEventId: a0.id }, resolved: true });
   const aA = appendThreadEvent(thread.id, { kind: 'agent_turn', content: '回答 A', payload: { userEventId: uA.id, parentAnswerEventId: a0.id }, resolved: true });
-  attachEventImages(uA.id, [{ dataUrl: pixel, alt: '用户附图 A' }]);
+  attachEventImages(uA.id, prepareEventImages([{ dataUrl: pixel, alt: '用户附图 A' }]));
 
   const uA1 = appendThreadEvent(thread.id, { kind: 'user_message', content: '子孙 A1', payload: { parentAnswerEventId: aA.id }, resolved: true });
   const aA1 = appendThreadEvent(thread.id, { kind: 'agent_turn', content: '回答 A1', payload: { userEventId: uA1.id, parentAnswerEventId: aA.id }, resolved: true });

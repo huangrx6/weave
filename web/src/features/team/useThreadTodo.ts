@@ -5,9 +5,9 @@ import { errorText } from '../../shared/lib/error-text';
 import {
   dedupeSupersededHistoryPlans,
   extractStreamingTurnTodo,
+  hasVisibleTodoTasks,
   summarizeThreadTodoBadge,
   synthesizeHistoryFromEvents,
-  todoDetailsFromPayload,
   type ThreadTodoBadgeSummary,
 } from './thread-todo';
 
@@ -31,7 +31,7 @@ export type ThreadTodoState = {
 
 function todoDetailsKey(details: TodoDetails | null | undefined): string {
   if (!details || !details.tasks.length) return '';
-  return `${details.planId ?? ''}:${details.tasks.map((t) => `${t.id}|${t.status}|${t.subject}|${t.activeForm ?? ''}|${t.closedAt ?? ''}|${(t.blockedBy || []).join(',')}`).join(';')}`;
+  return JSON.stringify([details.planId, details.scope, details.title, details.tasks]);
 }
 
 export function useThreadTodo({
@@ -114,7 +114,7 @@ export function useThreadTodo({
         window.piApi.conversationTodoHistory({ id: effectiveId, limit: HISTORY_PAGE_SIZE }).catch(() => null),
       ]);
       if (seq !== reqSeqRef.current) return;
-      const nextTodo = todoResult && todoResult.tasks.length > 0 ? todoResult : null;
+      const nextTodo = todoResult && hasVisibleTodoTasks(todoResult.tasks) ? todoResult : null;
       setLiveCurrent((prev) => (todoDetailsKey(prev) === todoDetailsKey(nextTodo) ? prev : nextTodo));
       if (historyResult) {
         setDurableHistory(historyResult.items || []);

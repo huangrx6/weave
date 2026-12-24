@@ -187,10 +187,10 @@ export function CommandPalette({ items, onClose }: CommandPaletteProps) {
       <div className="command-palette-shell">
         <div className="command-palette-search">
           <Search size={17} aria-hidden="true" />
-          <input ref={inputRef} autoFocus role="combobox" aria-label="搜索项目或画板"
+          <input ref={inputRef} autoFocus role="combobox" aria-label="搜索项目或对话"
             aria-controls="command-palette-results" aria-expanded="true" aria-autocomplete="list"
             aria-activedescendant={active ? `command-palette-option-${activeIndex}` : undefined}
-            placeholder="搜索项目、画板或命令…" value={query}
+            placeholder="搜索项目、对话或命令…" value={query}
             onChange={e => { setQuery(e.target.value); resetSelection(); }}
             onKeyDown={e => {
               if (isComposingKey(e.nativeEvent)) return;

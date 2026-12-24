@@ -29,6 +29,19 @@ test('short answers stay entirely live', () => {
   assert.deepEqual(splitStreamingMarkdown('hello'), { frozen: '', live: 'hello' });
 });
 
+test('streaming never turns the second half of a table or fenced code into plain prose', () => {
+  const table = '| File | Status |\n| --- | --- |\n' + '| index.ts | OK |\n'.repeat(100);
+  assert.deepEqual(splitStreamingMarkdown(table, 400, 100), { frozen: '', live: table });
+  for (const marker of ['````', '~~~']) {
+    const lead = '已核对。'.repeat(150) + '\r\n\r\n';
+    const code = marker + 'md\r\n' + 'line\r\n\r\n```\r\n\r\n'.repeat(50);
+    assert.deepEqual(splitStreamingMarkdown(lead + code, 400, 100), { frozen: lead, live: code });
+    const complete = lead + code + marker + '\r\n\r\n';
+    const final = '结束。'.repeat(150);
+    assert.deepEqual(splitStreamingMarkdown(complete + final, 400, 100), { frozen: complete, live: final });
+  }
+});
+
 test('long answers freeze a settled prefix at a blank line', () => {
   const paragraphs = Array.from({ length: 80 }, (_, index) => (
     `Paragraph ${index + 1} with enough text to grow past the freeze threshold for streaming answers.`

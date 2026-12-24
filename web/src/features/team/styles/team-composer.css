@@ -1,25 +1,31 @@
-/* Unified Weave Composer — shared across Chat, Board, and Project QuickLaunch.
+/* Shared conversation and project launch composer.
  * Strictly consumes semantic tokens from palette.css / tokens.css / typography.css. */
 
 .weave-composer {
   position: relative;
+  container: composer / inline-size;
   display: flex;
   flex-direction: column;
-  padding: 12px 14px 10px;
-  border-radius: var(--radius-card);
-  border: 1px solid var(--border);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4) 10px;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--border-strong);
   background: var(--spatial-card, var(--surface-raised));
-  box-shadow: var(--shadow-control);
-  transition: border-color 180ms ease, box-shadow 200ms ease, background 180ms ease;
+  box-shadow: var(--shadow-float);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.weave-composer--chat:hover {
+  border-color: var(--border-hover);
 }
 
 .weave-composer:focus-within {
-  border-color: var(--accent-border);
-  box-shadow: 0 0 0 1px var(--accent-soft-border), var(--shadow-float);
+  border-color: var(--focus-color);
+  box-shadow: var(--composer-focus-shadow);
 }
 
 .weave-composer[data-dictating] {
-  padding: 10px 16px;
+  padding-block: var(--space-4);
 }
 
 .weave-composer[data-dictating="listening"] {
@@ -38,47 +44,25 @@
 
 /* Chat variant: anchored below transcript with exact horizontal alignment */
 .weave-composer--chat {
-  margin: 0 20px 14px;
+  width: min(var(--page-content-width), 100% - 2 * var(--page-padding));
+  margin: var(--space-2) auto var(--space-4);
   flex-shrink: 0;
 }
 
-.spatial-body .weave-composer--chat {
-  width: min(var(--page-content-width), 100% - 2 * var(--page-padding));
-  margin: 8px auto 18px;
-  padding: 12px 16px 10px;
-  background: var(--spatial-card);
-  box-shadow: none;
-}
-
-.spatial-body .weave-composer--chat:focus-within {
-  box-shadow: 0 0 0 1px var(--accent-soft-border);
-}
-
-/* Keep enough room for the first row of boards in short windows. */
-.weave-composer--launch {
-  padding: 12px 16px 10px;
-  box-shadow: none;
-}
-
+/* Keep enough room for the first row of conversations in short windows. */
 .weave-composer.weave-composer--launch[data-expanded="true"] .composer-editor.weave-composer-editor {
   min-height: clamp(38px, 5vh, 52px);
   max-height: min(18vh, 160px);
 }
 
-.weave-composer--launch .weave-composer-footer {
-  padding-top: 8px;
-}
-
 /* Keep the editable surface, focus ring, and popup anchors independent. */
-.board-canvas { container-type: inline-size; }
-.weave-composer--board,
 .project-gallery .weave-composer--launch {
   isolation: isolate;
   border-color: transparent;
   background: transparent;
   box-shadow: none;
 }
-.weave-composer:is(.weave-composer--board,.weave-composer--launch):focus-within {
+.weave-composer--launch:focus-within {
   border-color: transparent;
   box-shadow: none;
 }
@@ -93,53 +77,15 @@
   transform-origin: center top;
   transition: outline-color var(--transition-fast), box-shadow var(--motion-enter);
 }
-.weave-composer--board {
-  position: absolute;
-  left: 50%;
-  bottom: 16px;
-  transform: translateX(-50%);
-  z-index: 6;
-  width: min(720px, 100cqw - 32px);
-  max-width: calc(100% - 32px);
-}
-.weave-composer--board .weave-composer-shell {
-  transform-origin: center bottom;
-  box-shadow: var(--shadow-dialog);
-}
-.weave-composer--board:focus-within .weave-composer-shell {
-  outline-color: var(--accent-border);
-}
-.weave-composer--board[data-expanded="false"] {
-  width: min(380px, 100cqw - 40px);
-  padding: 7px 8px 7px 14px;
-  border-radius: var(--radius-round);
-  cursor: text;
-}
-.weave-composer--board[data-expanded="false"] .weave-composer-shell { box-shadow: var(--shadow-float); }
-.weave-composer--board[data-expanded="false"]:hover .weave-composer-shell {
-  outline-color: var(--border-strong);
-  box-shadow: var(--shadow-popover);
-}
-.weave-composer--board[data-expanded="false"][data-running="true"] { width: min(460px, 100cqw - 40px); }
-.weave-composer--board[data-expanded="false"][data-running="true"] .weave-composer-shell { outline-color: var(--accent-soft-border); }
-.weave-composer--board .weave-composer-tray[aria-hidden="true"] { display: none; }
-
-/* Header row (e.g. board branch origin & context picker) */
-.weave-composer-header {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  padding-bottom: 8px;
-}
-
-/* Pending in-composer attachment strip (images + files + folders) */
+/* Keep the transcript visible when several images are attached in a split view. */
 .weave-composer-attachments {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding-bottom: 10px;
-  margin-bottom: 2px;
+  gap: var(--space-3);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: var(--space-2);
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) var(--space-1);
 }
 
 .weave-composer-image-chip {
@@ -147,7 +93,7 @@
   width: 52px;
   height: 52px;
   flex: none;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-card);
   border: 1px solid var(--border);
   background: var(--surface-subtle);
   overflow: visible;
@@ -179,14 +125,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border-radius: var(--radius-round);
   border: 1px solid var(--border);
   background: var(--surface-raised);
   color: var(--muted);
-  box-shadow: var(--shadow-control);
+  box-shadow: var(--shadow-float);
   cursor: pointer;
   opacity: 0;
   transition: opacity 120ms ease, background 120ms ease, color 120ms ease, border-color 120ms ease;
@@ -198,15 +144,21 @@
 }
 
 .weave-composer-chip-remove:hover {
+  background: var(--error-soft);
   color: var(--error);
+}
+
+@media (hover: none) {
+  .weave-composer-chip-remove { opacity: 1; }
 }
 
 .weave-composer-file-chip {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 6px;
   height: 28px;
-  max-width: 240px;
+  max-width: min(240px, 100%);
   padding: 0 6px 0 9px;
   border-radius: var(--radius-control);
   border: 1px solid var(--border);
@@ -246,7 +198,7 @@
   color: var(--text);
 }
 
-/* Main editor row — ZERO horizontal padding so text left-aligns pixel-for-pixel with footer controls */
+/* Leave a full first line at any user-selected font size, then grow with the draft. */
 .weave-composer-main {
   display: flex;
   align-items: center;
@@ -254,55 +206,40 @@
   min-width: 0;
 }
 
-.weave-composer:not(.weave-composer--board)[data-expanded="true"] .weave-composer-main {
+.weave-composer[data-expanded="true"] .weave-composer-main {
   align-items: flex-start;
-}
-
-.weave-composer--board .weave-composer-main {
-  min-height: 30px;
-}
-
-.weave-composer-live {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
 }
 
 .weave-composer .composer-editor.weave-composer-editor {
   position: relative;
   flex: 1;
   min-width: 0;
-  min-height: 44px;
-  max-height: 180px;
+  min-height: calc(1lh + var(--space-1));
+  max-height: min(26dvh, 220px);
   padding: 0;
   overflow-y: auto;
-  font-size: var(--text-body);
-  line-height: 1.55;
+  overscroll-behavior: contain;
+  font-size: var(--chat-font-size);
+  line-height: var(--leading-body);
   color: var(--text);
 }
 
 .weave-composer .composer-editor.weave-composer-editor.is-collapsed {
-  min-height: 22px;
-  max-height: 22px;
+  min-height: 1lh;
+  max-height: 1lh;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  line-height: 22px;
 }
 
 .weave-composer .composer-editor.weave-composer-editor[data-empty="true"]::before {
   left: 0;
+  right: 0;
   top: 0;
   color: var(--muted);
-  opacity: .76;
-}
-
-.weave-composer--board .weave-composer-editor[data-empty="true"]::before {
-  max-width: 100%;
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Keep send/stop on the last line when the settings wrap. */
@@ -310,9 +247,13 @@
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 0 0;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
   min-width: 0;
+}
+
+.weave-composer[data-expanded="true"] .weave-composer-footer {
+  margin-inline: -7px -5px;
 }
 
 .weave-composer-tools,
@@ -325,10 +266,10 @@
 
 .weave-composer-tools {
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
-.weave-composer-actions,
+.weave-composer--chat .weave-composer-tools:has(.weave-composer-shortcuts:only-child),
 .weave-composer-shortcuts {
   flex-shrink: 0;
 }
@@ -349,10 +290,16 @@
 
 .weave-composer-tools > .pi-select {
   width: auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
-/* Keep the toolbar quiet at rest. Selects inside the drawing popover
-   retain their regular form styling. */
+.weave-composer-actions .spatial-actor {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Keep the toolbar quiet at rest. */
 .weave-composer .weave-composer-tool-btn,
 .weave-composer-tools .thread-model-trigger,
 .weave-composer-actions .thread-model-trigger,
@@ -363,8 +310,8 @@
   justify-content: center;
   gap: 5px;
   box-sizing: border-box;
-  height: 30px;
-  min-height: 30px;
+  height: var(--control-sm);
+  min-height: var(--control-sm);
   padding: 0 7px;
   border: 0;
   border-radius: var(--radius-control);
@@ -378,11 +325,29 @@
 }
 
 .weave-composer .weave-composer-tool-btn {
-  min-width: 30px;
+  min-width: var(--control-sm);
   gap: 4px;
   color: var(--muted);
 }
 
+.weave-composer-actions .thread-model-trigger > strong {
+  color: var(--muted);
+  font-weight: var(--weight-medium);
+}
+
+.weave-composer-actions .thread-model-trigger > .tm-engine-icon-glyph {
+  display: inline-flex;
+  flex: none;
+}
+
+.weave-composer-footer button:focus-visible,
+.weave-composer-attachments button:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 1px;
+}
+
+.weave-composer .weave-composer-tool-btn:hover:enabled,
+.weave-composer .weave-composer-voice-btn:hover:enabled,
 .weave-composer-tools .thread-model-trigger:hover:not(:disabled),
 .weave-composer-actions .thread-model-trigger:hover:not(:disabled),
 .weave-composer-tools > .pi-select > .pi-select-trigger:hover:not(:disabled),
@@ -391,6 +356,7 @@
   color: var(--text);
 }
 
+.weave-composer .weave-composer-tool-btn[aria-expanded="true"]:enabled,
 .weave-composer-tools .thread-model-trigger[aria-expanded="true"],
 .weave-composer-actions .thread-model-trigger[aria-expanded="true"],
 .weave-composer-tools > .pi-select > .pi-select-trigger.is-open,
@@ -399,34 +365,23 @@
   color: var(--accent);
 }
 
-.weave-composer-badge {
+/* Swapping voice, send and stop should not move the other controls. */
+.weave-composer :is(.weave-composer-voice-btn, .weave-composer-stop, .weave-composer-send) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
-  border-radius: var(--radius-round);
-  background: var(--button-bg);
-  color: var(--on-button);
-  font-size: var(--text-caption);
-  font-weight: var(--weight-semibold);
-}
-
-/* Fused circular voice button sharing the exact 30px footprint of the send button */
-.weave-composer .weave-composer-voice-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
-  min-height: 30px;
+  width: var(--control-sm);
+  height: var(--control-sm);
   padding: 0;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--radius-round);
   cursor: pointer;
   flex: none;
+}
+
+.weave-composer .weave-composer-voice-btn {
+  background: var(--surface-subtle);
+  color: var(--text);
 }
 
 .weave-composer .weave-composer-voice-btn.is-recording {
@@ -434,20 +389,9 @@
 }
 
 .weave-composer .weave-composer-stop {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
-  min-height: 30px;
-  padding: 0;
-  border-radius: var(--radius-round);
   border: 1px solid var(--divider);
   background: var(--surface-subtle);
   color: var(--error);
-  cursor: pointer;
-  flex: none;
   transition: background 140ms ease, border-color 140ms ease, opacity var(--motion-press);
 }
 
@@ -457,20 +401,8 @@
 }
 
 .weave-composer .weave-composer-send {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
-  min-height: 30px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-round);
   background: var(--button-bg);
   color: var(--on-button);
-  cursor: pointer;
-  flex: none;
   transition: opacity var(--motion-press), transform 140ms ease, background 140ms ease;
 }
 
@@ -479,41 +411,82 @@
   cursor: default;
 }
 
-.weave-composer .weave-composer-submit-labeled:not(:disabled):hover,
 .weave-composer .weave-composer-send:not(:disabled):hover {
   background: var(--button-hover);
-}
-.weave-composer .weave-composer-send:not(:disabled):hover {
   transform: translateY(-0.5px);
 }
 
-.weave-composer .weave-composer-submit-labeled {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 30px;
-  min-height: 30px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: var(--button-bg);
-  color: var(--on-button);
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-  cursor: pointer;
-  flex: none;
-  transition: opacity 150ms ease, transform 140ms ease;
-}
-
-.weave-composer .weave-composer-submit-labeled:disabled {
-  opacity: .42;
-  cursor: default;
-}
-
-/* Keep ComposerSuggestions above the composer. */
+/* Leave the reading column visible beside shorter reference lists. */
 .weave-composer > .composer-picker {
   z-index: 50;
+  right: auto;
+  width: min(100%, 560px);
+  border-radius: var(--radius-popover);
+}
+
+.weave-composer .composer-reference-categories button {
+  min-height: var(--icon-button);
+  border-radius: var(--radius-control);
+  padding-inline: var(--space-2);
+}
+
+.weave-composer .composer-option {
+  min-width: 0;
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-control);
+}
+
+.weave-composer .composer-option.is-active {
+  background: var(--accent-soft);
+}
+
+.weave-composer .composer-option-main strong {
+  font-family: var(--font);
+  font-size: var(--text-item);
+  font-weight: var(--weight-medium);
+}
+
+.weave-composer .composer-option-main > span,
+.weave-composer .composer-picker-foot,
+.weave-composer .composer-picker-empty {
+  color: var(--muted);
+  font-size: var(--text-description);
+}
+
+.weave-composer .composer-option > code {
+  max-width: 38%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.weave-composer .composer-picker-back {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.weave-composer .composer-picker-foot { flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.weave-composer .composer-picker-empty[role="alert"] {
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding-block: var(--space-2);
+}
+
+@container composer (max-width: 470px) {
+  .weave-composer-actions, .weave-composer-footer { gap: var(--space-1); }
+  .weave-composer-actions .thread-model-trigger { padding-inline: var(--space-1); }
+  .weave-composer .inline-dictation-bar { justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
+  .weave-composer .inline-dictation-stage { display: none; }
+}
+
+@container composer (max-width: 300px) {
+  .weave-composer-actions .thread-model-trigger > strong { display: none; }
+  .weave-composer .composer-reference-categories button { padding-inline: var(--space-1); }
+  .weave-composer .composer-option > code { display: none; }
+}
+
+@container composer (max-width: 220px) {
+  .weave-composer--chat .weave-composer-footer { flex-wrap: wrap; }
+  .weave-composer--chat .weave-composer-actions { margin-inline-start: auto; max-width: 100%; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -524,8 +497,4 @@
       :root:not([data-page-transition]) & { opacity: 0; }
     }
   }
-  .weave-composer--board[data-morphing] .weave-composer-editor[data-empty="true"]::before {
-    animation: composer-placeholder-in var(--transition-fast) 60ms backwards;
-  }
 }
-@keyframes composer-placeholder-in { from { opacity: 0; } }

@@ -49,7 +49,7 @@
   --spatial-paper: var(--wallpaper-paper);
   --studio-inspector: var(--wallpaper-inspector);
   --spatial-card: var(--wallpaper-card);
-  --sketch-canvas-bg: var(--transparent);
+  --board-canvas: var(--transparent);
   --settings-page-bg: var(--transparent);
 }
 /* A single translucent backing covers the navigation and its status area. */

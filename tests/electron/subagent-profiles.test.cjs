@@ -12,6 +12,18 @@ const { listSubagentProfiles, removeSubagentProfile, resolveProfileMentions, rol
   require('../../electron/main/domains/subagents/index.cjs');
 after(() => { closeStudioDatabase(); fs.rmSync(directory, { recursive: true, force: true }); });
 
+test('roles bound to the retired drawing profile retain their explicit tool and permission choices', () => {
+  const [starter] = listSubagentProfiles();
+  const saved = saveSubagentProfile({
+    ...starter, id: '', name: '已有角色', harnessId: 'studio-openui',
+    permissionProfileId: 'restricted', toolProfileId: 'read-only',
+  }).at(-1);
+  const role = listSubagentProfiles().find(entry => entry.id === saved.id);
+  assert.deepEqual(role, { ...saved, harnessId: 'studio-coding' });
+  assert.equal(roleHarness(role, directory).id, 'studio-coding');
+  removeSubagentProfile(role);
+});
+
 test('saved roles survive reopen, rename, concurrent editing and deletion without stale draft routing', () => {
   const starters = listSubagentProfiles();
   assert.equal(starters.length, 2);

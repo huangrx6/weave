@@ -1,5 +1,5 @@
 import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Activity, AlertCircle, CheckCircle2, Clock, RefreshCw } from 'lucide-react';
 import { SideDrawer } from '../../shared/ui/SideDrawer';
 import { LoadingState } from '../../shared/ui/LoadingState';
@@ -15,6 +15,7 @@ import {
   formatModelHeading,
   formatTurnRequestRole,
 } from '../usage/request-events-presentation';
+import './styles/turn-requests.css';
 
 export type TeamTurnRequestTarget = {
   eventId: string;
@@ -46,9 +47,10 @@ export function TeamTurnRequestsDrawer({
   target: TeamTurnRequestTarget | null;
   onClose: () => void;
 }) {
-  const [loading, setLoading] = useState(false);
+  const panelId = useId();
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [items, setItems] = useState<RequestEventItem[]>([]);
+  const [loaded, setLoaded] = useState<{ eventId: string; items: RequestEventItem[] }>();
   const [currency, setCurrency] = useState<UsageCurrency>('USD');
   const [rate, setRate] = useState(7.2);
   const [selectedId, setSelectedId] = useState('');
@@ -60,14 +62,19 @@ export function TeamTurnRequestsDrawer({
     return window.piApi.onRequestEventRecorded(notice => {
       // The notification only invalidates this view. The main process resolves
       // the exact submission, including when a fork started after we opened.
-      const relevant = notice.boardEventId === target.eventId
-        || notice.conversationPublicId === base || notice.conversationPublicId.startsWith(base + '-');
+      const relevant = notice.conversationPublicId === base || notice.conversationPublicId.startsWith(base + '-');
       if (relevant) setReloadNonce(n => n + 1);
     });
   }, [target]);
 
   useEffect(() => {
-    if (!target) return;
+    if (!target) {
+      setLoaded(undefined);
+      setSelectedId('');
+      setError('');
+      setLoading(true);
+      return;
+    }
     setError('');
     let active = true;
     setLoading(true);
@@ -76,7 +83,7 @@ export function TeamTurnRequestsDrawer({
       .then((res) => {
         if (!active) return;
         const list = Array.isArray(res?.items) ? res.items : [];
-        setItems(list);
+        setLoaded({ eventId: target.eventId, items: list });
         setCurrency(res?.displayCurrency || 'USD');
         setRate(res?.usdToCnyRate || 7.2);
       })
@@ -91,11 +98,12 @@ export function TeamTurnRequestsDrawer({
 
   if (!target) return null;
 
+  const items = loaded?.eventId === target.eventId ? loaded.items : [];
   const main = items.filter(item => item.sourceKind === 'conversation');
   const diagrams = items.filter(item => item.sourceKind === 'diagram');
   const selected = items.find(item => item.requestId === selectedId) || main[0] || items[0];
 
-  const hasList = items.length > 1;
+  const hasList = !error && items.length > 1;
   const summary = [
     `共 ${items.length} 次`,
     main.length ? `主对话 ${main.length}` : target.engineId === 'pi-studio' ? '主对话暂无记录' : '',
@@ -111,10 +119,12 @@ export function TeamTurnRequestsDrawer({
         className="t2-turn-req-refresh"
         title="刷新本轮请求记录"
         aria-label="刷新本轮请求记录"
+        aria-busy={loading}
+        disabled={loading}
         onClick={() => setReloadNonce((n) => n + 1)}
       >
         <RefreshCw size={13} />
-        <span>刷新</span>
+        <span>{loading ? '刷新中' : '刷新'}</span>
       </button>
     </div>
   );
@@ -140,11 +150,11 @@ export function TeamTurnRequestsDrawer({
         ) : items.length === 0 ? (
           <div className="t2-turn-req-empty">
             <Activity size={20} aria-hidden="true" />
-            <strong>暂无可展开的模型 HTTP 请求记录</strong>
+            <strong>本轮暂无请求记录</strong>
             <p>
               {target.engineId === 'pi-studio'
-                ? '该轮可能尚未产生持久化请求事件，或已在日志设置中关闭请求采集。'
-                : '外部 CLI 引擎由本地进程直接发起网络调用，主进程不拦截其原始 HTTP 报文。'}
+                ? '请求可能尚未完成。也可以在日志设置中检查是否已开启请求采集。'
+                : '外部 CLI 引擎自行发送请求，Weave 无法显示原始请求内容。'}
             </p>
             {(target.durationMs || target.tokens || target.costUsd) ? (
               <div className="t2-turn-req-fallback-meta">
@@ -170,15 +180,17 @@ export function TeamTurnRequestsDrawer({
                         key={item.requestId}
                         type="button"
                         role="tab"
+                        id={`${panelId}-tab-${idx}`}
+                        aria-controls={panelId}
                         aria-selected={active}
                         className={`t2-turn-req-item${active ? ' is-active' : ''}`}
                         onClick={() => setSelectedId(item.requestId)}
                       >
                         <span className={`t2-turn-req-status ${limited ? 'is-limited' : ok ? 'is-ok' : 'is-err'}`}>
-                          {ok ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
+                          {ok ? <CheckCircle2 size={13} aria-label="成功" /> : <AlertCircle size={13} aria-label={limited ? '输出达上限' : '失败'} />}
                         </span>
                         <span className="t2-turn-req-main">
-                          <strong>#{idx + 1} · {formatTurnRequestRole(item)} · {formatModelHeading(item)}</strong>
+                          <strong title={formatModelHeading(item)}>#{idx + 1} · {formatTurnRequestRole(item)} · {formatModelHeading(item)}</strong>
                           <small>
                             {item.boardAttempt && `第 ${item.boardAttempt} 次执行 · `}
                             {limited && '输出达上限 · '}
@@ -193,7 +205,12 @@ export function TeamTurnRequestsDrawer({
               </div>
             )}
             {selected && (
-              <div className="t2-turn-req-detail">
+              <div
+                className="t2-turn-req-detail"
+                id={panelId}
+                role={hasList ? 'tabpanel' : undefined}
+                aria-labelledby={hasList ? `${panelId}-tab-${items.indexOf(selected)}` : undefined}
+              >
                 <RequestEventDetailBody
                   key={selected.requestId}
                   event={selected}

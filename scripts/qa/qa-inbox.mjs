@@ -126,7 +126,7 @@ try {
   assert.equal(await box.locator('.ny-row svg').count(),0);
   assert.equal(await box.locator('.ny-chosen').count(),2);
   await box.getByText('docs/components.md', {exact:true}).waitFor();
-  await box.getByText('将此画板切换为全自动模式').waitFor();
+  await box.getByText('将此对话切换为全自动模式').waitFor();
   await button('确认决定').click();
   await page.getByRole('button',{name:'返回待处理'}).click();
   await button('确认决定').waitFor();

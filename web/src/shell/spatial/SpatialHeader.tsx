@@ -54,8 +54,8 @@ type SpatialHeaderProps = {
 };
 
 const views = [
-  ['board', '画板', LayoutDashboard],
   ['chat', '对话', MessageSquare],
+  ['board', '画板', LayoutDashboard],
   ['diff', '代码变更', FileCode2],
   ['terminal', '终端', Terminal],
 ] as const;
@@ -161,14 +161,14 @@ export function SpatialHeader({ route, sourceTitle, projectName, needsYouCount, 
                 <span className="spatial-header-slash" aria-hidden="true">/</span>
                 <button
                   type="button"
-                  title={board?.title ? '切换画板 · ' + board.title : '切换画板'}
+                  title={board?.title ? '切换对话 · ' + board.title : '切换对话'}
                   className="spatial-crumb spatial-boards-switch is-current"
                   aria-current="page"
                   aria-expanded={switcher === 'boards'}
                   aria-haspopup="dialog"
                   onClick={() => onSwitch('boards')}
                 >
-                  <span>{board ? board.title : '画板'}</span>
+                  <span>{board ? board.title : '对话'}</span>
                 </button>
                 {headerSlots && <div className="spatial-header-slot is-left" ref={headerSlots.setLeft} />}
               </>
@@ -187,8 +187,8 @@ export function BoardViews({ route, board, onNavigate }: {
   onNavigate: (route: SpatialRoute) => void;
 }) {
   const hasChanges = board && board.changedFiles > 0;
-  return <div className="t2-thread-tabs" role="tablist" aria-orientation="vertical" aria-label="画板视图"
-    data-view={route.tab || 'board'} onKeyDown={event => {
+  return <div className="t2-thread-tabs" role="tablist" aria-orientation="vertical" aria-label="对话视图"
+    data-view={route.tab || 'chat'} onKeyDown={event => {
       const tabs = Array.from(event.currentTarget.querySelectorAll('button'));
       const index = tabs.indexOf(event.target as HTMLButtonElement);
       const next = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? (index + 1) % tabs.length
@@ -200,7 +200,7 @@ export function BoardViews({ route, board, onNavigate }: {
       tabs[next].click();
     }}>
     {views.map(([tab, label, Icon]) => {
-      const selected = tab === (route.tab || 'board');
+      const selected = tab === (route.tab || 'chat');
       const changed = tab === 'diff' && hasChanges;
       return <button type="button" key={tab} role="tab" aria-selected={selected} aria-label={label}
         data-tip={changed ? label + '  +' + board.addedLines + ' −' + board.removedLines : label}

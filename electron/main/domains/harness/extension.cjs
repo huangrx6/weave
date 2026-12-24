@@ -12,7 +12,6 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { getHarnessProfile } = require('../../core/app-settings.cjs');
-const { BOARD_PROMPT, NATIVE_INK } = require('../../core/board-prompt.cjs');
 const { CODING_RULES, PREAMBLE, TOOL_GUIDANCE } = require('../../core/settings/harness-prompts.cjs');
 const { globalInstructionFile, projectDataDirectoryName } = require('../../core/studio-paths.cjs');
 
@@ -256,14 +255,6 @@ function createStudioHarnessExtension(durable) {
       durable.section('cwd', (input) => (
         renderSection(input, 'cwd', (_profile, value) => cwdText(value.agent?.cwd))
       )),
-      durable.section('board-ink', input => input?.rolePrompt?.boardNativeDrawing === true ? NATIVE_INK : undefined),
-      durable.section('openui', (input) => {
-        if (input?.rolePrompt?.boardOpenUI === false) return undefined;
-        const cwd = input?.env?.cwd || input?.agent?.cwd;
-        const profile = input?.rolePrompt?.harness || profileFor(cwd);
-        if (input?.rolePrompt?.boardOpenUI !== true && profile?.id !== 'studio-openui') return undefined;
-        return renderSection(input, 'openui', () => BOARD_PROMPT);
-      }),
       durable.section('addendum', (input) => (
         renderSection(input, 'addendum', (profile) => addendumText(profile))
       )),

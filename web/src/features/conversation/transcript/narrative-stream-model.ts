@@ -5,6 +5,7 @@ import {
   type ExecutionPhase,
   type PhaseCategory,
 } from '../tasks/execution-flow-model.ts';
+import { taskToolLabel } from '../tasks/todo-status.ts';
 import { normalizePathKey, toolResultDiff, writtenLineCount } from '../diff-and-trace/file-changes.ts';
 import { activityKind, type ActivityEntry, type BuiltTurnContent } from './turn-content.ts';
 
@@ -16,6 +17,7 @@ export type NarrativeBlock =
   | { kind: 'work'; key: string; entries: ActivityEntry[]; toolImages: Map<string, ConversationImage[]> };
 
 export type StepIconKind =
+  | 'task'
   | 'thinking'
   | 'read'
   | 'search'
@@ -383,63 +385,15 @@ function buildStepItem(
   }
 
   if (call.name === 'todo') {
-    const action = typeof args.action === 'string' ? args.action : '';
-    const itemsCount = Array.isArray(args.items) ? args.items.length : 0;
-    const targetId = typeof args.id === 'number' ? `#${args.id}` : '';
     const details = result && !result.isError ? result.details as { tasks?: Array<{ status?: string; archivedAt?: number; closedAt?: number }> } | undefined : undefined;
     const tracked = details?.tasks?.filter((task) => task.status !== 'deleted' && !task.archivedAt && !task.closedAt) ?? [];
     const done = tracked.filter((task) => task.status === 'completed').length;
     const progressTag = tracked.length > 0 ? `${done}/${tracked.length}` : undefined;
-    if (action === 'sync') {
-      return {
-        key: entry.key,
-        entry,
-        icon: 'thinking',
-        prefix: running ? '正在更新任务清单' : '已更新任务清单',
-        detail: progressTag || (itemsCount > 0 ? `${itemsCount} 项` : undefined),
-        images,
-        status,
-      };
-    }
-    if (action === 'createMany') {
-      return {
-        key: entry.key,
-        entry,
-        icon: 'thinking',
-        prefix: running ? '正在规划任务步骤' : '已规划任务步骤',
-        detail: itemsCount > 0 ? `${itemsCount} 项` : progressTag,
-        images,
-        status,
-      };
-    }
-    if (action === 'start') {
-      return {
-        key: entry.key,
-        entry,
-        icon: 'thinking',
-        prefix: running ? '正在开始任务' : '已开始任务',
-        detail: targetId || progressTag,
-        images,
-        status,
-      };
-    }
-    if (action === 'complete' || action === 'finish') {
-      return {
-        key: entry.key,
-        entry,
-        icon: 'thinking',
-        prefix: running ? '正在完成任务' : '已完成任务',
-        detail: [targetId, progressTag].filter(Boolean).join(' · ') || undefined,
-        images,
-        status,
-      };
-    }
     return {
       key: entry.key,
       entry,
-      icon: 'thinking',
-      prefix: running ? '正在更新任务计划' : '已更新任务计划',
-      detail: compactText(args.subject, 36) || progressTag,
+      icon: 'task',
+      ...taskToolLabel(args, running, status === 'done', progressTag),
       images,
       status,
     };
@@ -834,7 +788,7 @@ function summarizeStepBreakdown(
     parts.push(`子任务 ${agentCalls} 项`);
   }
   if (todoCalls > 0) {
-    distinctToolKinds.push('other');
+    distinctToolKinds.push('task');
     parts.push(`更新计划 ${todoCalls} 次`);
   }
   if (otherCalls > 0) {

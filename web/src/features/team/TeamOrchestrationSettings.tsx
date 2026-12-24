@@ -27,7 +27,6 @@ import type {
   TeamSettings,
 } from '../../types/team';
 import { ENGINE_META, TeamEngineIcon } from './TeamEngineBadge';
-import { BoardModelFields, boardModelPatch, boardModelValue, useBoardModelOptions } from './BoardModelFields';
 import './styles/team-settings.css';
 
 const TEAM_CONCURRENCY_OPTIONS = [1, 2, 3, 4, 5, 6, 8].map((n) => ({
@@ -130,13 +129,6 @@ export function TeamOrchestrationSettings({
     ];
   }, [bots]);
 
-  const nativeDrawing = settings?.boardNativeDrawing !== false;
-  const drawingSwitch = <button type="button" role="switch" aria-checked={nativeDrawing} aria-label="随回答绘图"
-    className={`switch ${nativeDrawing ? 'is-on' : ''}`} onClick={() => void patchSettings({ boardNativeDrawing: !nativeDrawing })}><span /></button>;
-  const drawingHint = '内置引擎在回答中直接标注关系，画板逐行绘制，不额外请求模型。关闭后仅在本地解读普通回答。下一轮生效。';
-  const boardModelCurrent = settings ? boardModelValue(settings) : undefined;
-  const boardModelOptions = useBoardModelOptions(boardModelCurrent);
-
   async function patchSettings(patch: Partial<TeamSettings>, notice?: string) {
     try {
       const next = await window.piApi.teamSaveSettings(patch);
@@ -190,7 +182,7 @@ export function TeamOrchestrationSettings({
               <Layers className="agents-row-icon" />
             </span>
             <div className="agents-row-copy">
-              <div className="agents-row-head"><h3 title="仅限制画板任务，不影响前台单聊。">同时运行任务数</h3></div>
+              <div className="agents-row-head"><h3 title="仅限制团队任务，不影响前台单聊。">同时运行任务数</h3></div>
             </div>
             <div className="agents-row-controls">
               <Select
@@ -239,31 +231,8 @@ export function TeamOrchestrationSettings({
           {subagentSlot}
         </section>
 
-        <span className="agents-deck-label">画板与代码交付</span>
-        <section className="settings-preference-card agents-deck" aria-label="画板与代码交付">
-          <div className="agents-deck-row">
-            <span className="agents-row-badge" aria-hidden="true"><GitBranch className="agents-row-icon" /></span>
-            <div className="agents-row-copy"><div className="agents-row-head"><h3 title={drawingHint}>随回答绘图</h3></div></div>
-            <div className="agents-row-controls">{drawingSwitch}</div>
-          </div>
-          <div className="agents-deck-row">
-            <span className="agents-row-badge" aria-hidden="true">
-              <Sparkles className="agents-row-icon" />
-            </span>
-            <div className="agents-row-copy">
-              <div className="agents-row-head"><h3 title="实时图解不增加模型调用。只有手动重绘会额外请求所选模型。">手动重绘模型</h3></div>
-            </div>
-            <div className="agents-row-controls">
-              <Select
-                label="手动重绘模型"
-                value={boardModelCurrent || ''}
-                options={boardModelOptions || []}
-                disabled={!boardModelOptions}
-                onChange={(next) => void patchSettings(boardModelPatch(next))}
-              />
-            </div>
-          </div>
-
+        <span className="agents-deck-label">代码交付</span>
+        <section className="settings-preference-card agents-deck" aria-label="代码交付">
           <div className="agents-deck-row">
             <span className="agents-row-badge" aria-hidden="true">
               <GitBranch className="agents-row-icon" />
@@ -454,10 +423,6 @@ export function TeamOrchestrationSettings({
             </div>
           </PreferenceGroup>
 
-          <PreferenceGroup title="画板图解" description="适用于所有画板。历史回答只读展示，不会自动请求模型。">
-            <PreferenceRow title="随回答绘图" description={drawingHint} control={drawingSwitch} />
-            <BoardModelFields settings={settings} patch={delta => void patchSettings(delta)} />
-          </PreferenceGroup>
           <PreferenceGroup
             title="并发配额与子任务调度"
             description="控制同时运行的 Agent 线程数、主控自动唤醒上限与子智能体委派默认值。"

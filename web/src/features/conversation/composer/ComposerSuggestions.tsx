@@ -53,28 +53,45 @@ export function ComposerSuggestions({
   onRetry,
 }: ComposerSuggestionsProps) {
   const pickerRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState({ below: false, maxHeight: 370 });
 
   useLayoutEffect(() => {
+    const anchor = pickerRef.current?.parentElement;
+    if (!anchor) return;
     const update = () => {
-      const anchor = pickerRef.current?.parentElement ?? null;
-      if (!anchor) return;
-      setPlacement(computeAnchoredPopoverPlacement(anchor, {
+      const next = computeAnchoredPopoverPlacement(anchor, {
         prefer: 'above',
         gap: 8,
         edgePadding: 12,
         maxHeight: 370,
         minPreferredHeight: 240,
-      }));
+      });
+      setPlacement(old => old.below === next.below && old.maxHeight === next.maxHeight ? old : next);
     };
     update();
+    const observer = new ResizeObserver(update);
+    observer.observe(anchor);
     window.addEventListener('resize', update);
     window.addEventListener('scroll', update, true);
     return () => {
+      observer.disconnect();
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
     };
   }, [menu.kind, menu.capabilityType, menu.mcpServer?.id]);
+
+  // Move only the suggestions list. Scrolling its ancestors also moves the transcript.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const selected = list?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]');
+    if (!list || !selected) return;
+    const option = selected.getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    if (activeIndex === 0) list.scrollTop = 0;
+    else if (option.top < bounds.top) list.scrollTop += option.top - bounds.top;
+    else if (option.bottom > bounds.bottom) list.scrollTop += option.bottom - bounds.bottom;
+  }, [activeIndex, placement.maxHeight, menu.kind, menu.capabilityType, menu.mcpServer?.id, commandOptions, mentionOptions]);
 
   const capabilityCategory = composerCapabilityCategories.find(category => category.type === menu.capabilityType);
   const choosingCategory = menu.kind === 'capability' && !capabilityCategory;
@@ -138,6 +155,7 @@ export function ComposerSuggestions({
         </>
       )}
       <div
+        ref={listRef}
         className="composer-picker-scroll"
         id="composer-suggestions"
         role="listbox"

@@ -370,7 +370,7 @@ export function TemporaryChat({ id, savedScroll, layoutReady, onScrollPosition, 
   </section>;
   return <section className={`temporary-chat${state.messages.length ? '' : ' is-empty'}`} aria-label="临时聊天" onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }} onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); void addImages([...event.dataTransfer.files]); } }}>
     <div className="transcript-viewport">
-      <div className="temporary-scroll" ref={scroll}
+      <div className="temporary-scroll" ref={scroll} role="region" aria-label="临时对话记录"
         onWheel={event => {
           if (event.deltaY < 0 && !nestedScrollableConsumesWheel(event.target, event.currentTarget, event.deltaY)) pauseFollow();
         }}
@@ -458,7 +458,7 @@ export function TemporaryChat({ id, savedScroll, layoutReady, onScrollPosition, 
               aria-controls={composerMenu ? 'composer-suggestions' : undefined}
               aria-activedescendant={composerMenu && composerOptionsCount > composerMenuIndex ? `composer-suggestion-${composerMenuIndex}` : undefined}
               spellCheck={false}
-              placeholder={state.messages.length ? '输入消息…' : '输入问题，或按 $ 选择技能和工具'}
+              placeholder={state.messages.length ? '继续对话…' : '输入问题，按 $ 选择技能和工具…'}
               onChange={(value, cursor) => {
                 updateTemporary(id, { draft: value });
                 updateComposerMenu(value, cursor);

@@ -147,12 +147,6 @@ export type TeamEngineHealthResult = {
 };
 
 export type TeamSettings = {
-  boardNativeDrawing?: boolean;
-  boardAutoDraw?: boolean;
-  boardDefaultMode?: import('../features/team/board-v2').BoardMode;
-  boardModelRef?: string;
-  boardImageModelRef?: string;
-  boardAutoImage?: boolean;
   maxConcurrentTasks: number;
   globalConcurrencyCap: number;
   defaultDeliveryByWorkspace: Record<string, TeamDeliveryMode>;
@@ -191,7 +185,6 @@ export type TeamBlackboardEntry = {
 };
 
 export type TeamThread = {
-  readingActivity?: { id: string; seq?: number; tools: number; name?: string; chars: number };
   id: string;
   seqNo: number;
   workspace: string;
@@ -216,8 +209,6 @@ export type TeamThread = {
   durableConversationId: string;
   inputKeys: string[];
   resultEnvelope: TeamBlackboardEntry | null;
-  boardNodes?: Array<Record<string, unknown>>;
-  boardThumbnailSvg?: string;
   verifyStatus: 'none' | 'running' | 'passed' | 'failed';
   verifySummary: Record<string, unknown>;
   reviewVerdict: '' | 'approved' | 'commented' | 'changes_requested';
@@ -260,75 +251,26 @@ export type TeamThreadEvent = {
   createdAt: number;
 };
 
-export type BoardAnswerAnchor = { roundId: string; answerEventId: string };
-export type BoardFileRef = {
+export type ThreadAnswerAnchor = { roundId: string; answerEventId: string };
+export type ThreadFileRef = {
   path: string;
   name: string;
   kind: 'workspace' | 'attachment';
   isDirectory?: boolean;
   marker?: string;
 };
-export type BoardImageInput = { dataUrl: string; alt?: string };
+export type ThreadImageAsset = { assetId: string; alt: string; ownerEventId?: string };
+export type ThreadImageInput = { dataUrl: string; alt?: string };
 export type TeamThreadMessage = {
   steerAnswerEventId?: string;
   content: string;
   requestId?: string;
   focus?: string;
-  from?: BoardAnswerAnchor;
-  quoted?: BoardAnswerAnchor;
+  from?: ThreadAnswerAnchor;
+  quoted?: ThreadAnswerAnchor;
   contextAnswerIds?: string[];
-  referencedFiles?: BoardFileRef[];
-  images?: BoardImageInput[];
-};
-export type BoardAsset = { assetId: string; alt: string; removable?: boolean; ownerEventId?: string };
-export type BoardDrawingProgress = {
-  preview?: import('../features/team/board-v2').BoardCanvasScene;
-  answerEventId?: string;
-  phase: 'connecting' | 'thinking' | 'drafting';
-  thinkingChars: number;
-  textChars: number;
-  thinkingTail?: string;
-  textTail?: string;
-  mode?: string;
-  model?: string;
-  startedAt: number;
-};
-export type BoardDrawingTrace = {
-  model: string;
-  mode: string;
-  durationMs: number;
-  thinkingChars: number;
-  textChars: number;
-  thinking?: string;
-  status: string;
-  completedAt: number;
-};
-export type BoardDrawingRecord = {
-  revisionId: string;
-  scene: NonNullable<BoardDrawing['scene']>;
-  trace?: BoardDrawingTrace;
-  output?: string;
-  widgetText?: string;
-};
-export type BoardDrawing = {
-  scene:
-    | import('../features/team/board-v2').BoardCanvasScene
-    | import('../features/team/board-v2').BoardWidget
-    | import('../features/team/board-v2').BoardHtmlCard
-    | null;
-  fallbackScene?: import('../features/team/board-v2').BoardCanvasScene;
-  cardState?: import('../features/team/board-v2').BoardCardState;
-  drawingStatus?: 'generating';
-  drawingProgress?: BoardDrawingProgress;
-  trace?: BoardDrawingTrace;
-  retryMode?: import('../features/team/board-v2').BoardMode;
-  issue?: 'incomplete' | 'limit' | 'references' | 'values' | 'canvas' | 'widget' | 'html' | 'policy' | 'mode' | 'format';
-  imageStatus?: 'generating' | 'failed';
-  revisionId: string;
-  live?: boolean;
-  availableModes?: Array<'html' | 'sketch' | 'interactive' | 'image'>;
-  assets?: BoardAsset[];
-  reason?: string;
+  referencedFiles?: ThreadFileRef[];
+  images?: ThreadImageInput[];
 };
 
 export type TeamThreadRuntimeLocation = {
@@ -376,8 +318,8 @@ export type TeamThreadCreateInput = {
   dependsOnIds?: string[];
   autoAdvance?: boolean;
   autoStart?: boolean;
-  referencedFiles?: BoardFileRef[];
-  images?: BoardImageInput[];
+  referencedFiles?: ThreadFileRef[];
+  images?: ThreadImageInput[];
   variants?: TeamRaceVariantInput[];
 };
 
@@ -543,7 +485,6 @@ export type TeamStateChangedEvent = {
     content: string;
     payload: Record<string, unknown>;
   };
-  drawingProgress?: BoardDrawingProgress;
   reviewProgress?: TeamReviewProgress;
 };
 

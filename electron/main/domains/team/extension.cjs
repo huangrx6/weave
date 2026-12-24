@@ -193,11 +193,11 @@ function createStudioTeamExtension(durable) {
     }),
     replay: 'safe',
     async execute(args, api) {
-      const { thread } = requireThreadContext(api);
+      const { thread, answerEventId } = requireThreadContext(api);
       const ev = proposeThreadPlan(thread.id, {
         summary: args.summary,
         nodes: args.nodes,
-      });
+      }, answerEventId);
       return textResult(`已提交含 ${args.nodes.length} 条子线程的拆解计划审批卡（ID: ${ev.id}），等待人类批准。`, { eventId: ev.id });
     },
   });

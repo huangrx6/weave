@@ -22,7 +22,7 @@
       desc: "多工作树、会话轨迹、多格式预览、内嵌浏览器与终端",
       items: [
         { id: "workspaces", title: "项目、工作区与工作树", keywords: "项目 空间 工作区 Git Worktree 工作树" },
-        { id: "conversations", title: "画板、原文与续跑", keywords: "图解 画板 原文 执行过程 续跑 临时对话 工具调用" },
+        { id: "conversations", title: "对话、画板与续跑", keywords: "对话 画板 轮次 原文 审批 执行过程 续跑 临时对话 工具调用" },
         { id: "team-workbench", title: "角色分工与方案比较", keywords: "团队 智能体 角色 执行者 方案 并行 分支 合并 冲突 CLI Codex OpenCode" },
         { id: "files-changes", title: "代码变更与验收", keywords: "Git 文件 预览 Diff 差异 提交 历史 合并 代码变更 验收" },
         { id: "browser-desktop", title: "内嵌浏览器、终端、语音听写与桌面通知", keywords: "内嵌浏览器 浏览器接管 CDP 终端 PTY zsh 主题导入 OSC52 浮动工作区 语音 听写 sherpa-onnx SenseVoice Whisper 通知 提示音 健康巡检 电脑操控 桌面控制" },

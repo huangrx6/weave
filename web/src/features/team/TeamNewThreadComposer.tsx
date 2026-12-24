@@ -9,7 +9,6 @@ import {
   Mic,
   MicOff,
   SlidersHorizontal,
-  Sparkles,
   Swords,
   Workflow,
   Zap,
@@ -282,18 +281,23 @@ export function TeamNewThreadComposer({
     wasInlineDictatingRef.current = isInlineDictating;
   }, [isInlineDictating]);
 
+  function dismissPopover(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    if ((event.target as Element).closest('dialog, .pi-select-menu')) return;
+    const host = actorPopoverOpen ? actorPopoverRef.current : modePopoverOpen ? modePopoverRef.current : null;
+    if (!host) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setActorPopoverOpen(false);
+    setModePopoverOpen(false);
+    host.querySelector<HTMLButtonElement>('.t2-ctrl-btn')?.focus({ preventScroll: true });
+  }
+
   return (
     <div className="t2-page t2-new-page">
       <div className="t2-new-shell">
         <div className="t2-new-header">
-          <span className="t2-new-eyebrow">
-            <Sparkles size={13} />
-            <span>多智能体研发工作台</span>
-          </span>
-          <h1>发派一条新的协作线程</h1>
-          <p>
-            选好引擎或角色、写下目标，即可在独立副本中安全开始。
-          </p>
+          <h1>新建协作对话</h1>
         </div>
 
         <div className="t2-new-project-bar">
@@ -314,7 +318,7 @@ export function TeamNewThreadComposer({
           )}
         </div>
 
-        <div ref={composerCardRef} className="t2-composer-card" data-dictating={dictationMode}>
+        <div ref={composerCardRef} className="t2-composer-card" data-dictating={dictationMode} onKeyDown={dismissPopover}>
           {isInlineDictating && <InlineDictationBar hasExistingText={Boolean(prompt.trim())} />}
           <textarea aria-label="新任务描述"
             ref={textareaRef}
@@ -326,8 +330,9 @@ export function TeamNewThreadComposer({
                 ? '描述复杂目标：先拆解为清晰的执行步骤，等你确认后再分工并行…'
                 : launchMode === 'race'
                   ? '描述需要多个引擎同时探索的方案，完成后并排对比改动与测试结果…'
-                  : '描述要完成的任务、Bug 修复或代码改造… (Enter 发送，Shift+Enter 换行)'
+                  : '描述任务、遇到的问题或想要的结果…'
             }
+            aria-description="Enter 发送，Shift + Enter 换行。"
             disabled={submitting || !cwd}
             onChange={(e) => setPrompt(e.target.value)}
             onCompositionStart={() => { composingRef.current = true; }}
@@ -342,6 +347,8 @@ export function TeamNewThreadComposer({
                 <button
                   type="button"
                   className={`t2-ctrl-btn${actorPopoverOpen ? ' is-open' : ''}`}
+                  aria-expanded={actorPopoverOpen}
+                  title={`选择执行者、模型与权限（当前为${PERMISSION_MODE_LABEL[permissionMode]}）`}
                   onClick={() => {
                     setActorPopoverOpen((v) => !v);
                     setModePopoverOpen(false);
@@ -365,7 +372,7 @@ export function TeamNewThreadComposer({
                   <div className="t2-popover t2-actor-popover">
                     {bots.length > 0 && (
                       <div className="t2-pop-group">
-                        <div className="t2-pop-title">Bot 预设</div>
+                        <div className="t2-pop-title">智能体预设</div>
                         <div className="t2-pop-list">
                           {bots.map((bot) => {
                             const active = actor.kind === 'bot' && actor.botId === bot.id;
@@ -436,7 +443,7 @@ export function TeamNewThreadComposer({
                         <span>模型与思考强度</span>
                         <ThreadModelPicker locked cwd={cwd} label="选择模型"
                           executors={[{ value: selectedEngineId, engineId: selectedEngineId,
-                            preset: selectedBot?.engineModel, presetReasoning: selectedBot?.engineReasoning,
+                            preset: selectedBot?.engineModel, presetReasoning: selectedBot?.engineReasoning, roleDefaults: selectedBot?.runtimeOverrides,
                             label: selectedEngineMeta.shortName, remote: !!selectedBot?.executionHostId && selectedBot.executionHostId !== 'local' }]}
                           value={{ actor: selectedEngineId, model, reasoning }}
                           onChange={next => { setModel(next.model); setReasoning(next.reasoning ?? 'default'); }} />
@@ -450,6 +457,7 @@ export function TeamNewThreadComposer({
                               key={mode}
                               type="button"
                               className={`t2-seg-pill${permissionMode === mode ? ' is-active' : ''}`}
+                              aria-pressed={permissionMode === mode}
                               onClick={() => setPermissionMode(mode)}
                             >
                               {PERMISSION_MODE_LABEL[mode]}
@@ -478,6 +486,7 @@ export function TeamNewThreadComposer({
                 <button
                   type="button"
                   className={`t2-ctrl-btn${modePopoverOpen ? ' is-open' : ''}`}
+                  aria-expanded={modePopoverOpen}
                   onClick={() => {
                     setModePopoverOpen((v) => !v);
                     setActorPopoverOpen(false);
@@ -494,6 +503,7 @@ export function TeamNewThreadComposer({
                         key={m.id}
                         type="button"
                         className={`t2-mode-option${launchMode === m.id ? ' is-active' : ''}`}
+                        aria-pressed={launchMode === m.id}
                         onClick={() => {
                           setLaunchMode(m.id);
                           setModePopoverOpen(false);
@@ -518,6 +528,7 @@ export function TeamNewThreadComposer({
                 <button
                   type="button"
                   className={`t2-icon-btn${dictationBusy ? ' is-recording' : ''}`}
+                  disabled={submitting || !cwd}
                   aria-label={dictationBusy ? '停止语音输入' : '语音输入'}
                   title={dictationBusy ? '停止语音输入' : '语音输入'}
                   onClick={() => {
@@ -532,6 +543,7 @@ export function TeamNewThreadComposer({
                 className="t2-send-btn"
                 disabled={submitting || !prompt.trim() || !cwd}
                 aria-label="发送并启动线程"
+                title="发送并启动线程（Enter 发送 · Shift + Enter 换行）"
                 onClick={() => void handleSubmit()}
               >
                 <ArrowUp size={15} />
@@ -575,8 +587,7 @@ export function TeamNewThreadComposer({
             <Bot size={13} />
             <span>管理角色预设与模板</span>
           </button>
-          <span>·</span>
-          <span>每个任务默认在独立分支副本中运行，合并前不影响主分支</span>
+          <span>{isolation === 'worktree' ? '在独立副本中工作，合并前不影响当前目录' : '将直接修改当前项目目录'}</span>
         </div>
       </div>
     </div>

@@ -1,11 +1,15 @@
+import { answerParts, contextNumbers, roundTitle } from './round-index';
+import { capturePassage, restorePassage, type Passage } from './round-reading';
+import { RoundDirectory, RoundDirectoryDialog } from './RoundDirectory';
+import { turnFileChanges } from './thread-turn-changes';
 import { ThreadIdentity } from './ThreadIdentity';
+import { ThreadPermissionDecision, ThreadPlanDecision, ThreadQuestionDecision, type QuestionDraft } from './ThreadDecisions';
 import { useThreadReferences } from './thread-references';
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
 import { PageLoading } from '../../shared/ui/PageLoading';
 import { isLocalBrowserUrl } from '../browser/browser-target';
 import { gitChangedEvent } from '../git/useGitTools';
-import { splitOpenUIAnswer } from './board-reading';
-import { summarizeBoardError } from './thread-error';
+import { summarizeThreadError } from './thread-error';
 import {
   Activity,
   AlertTriangle,
@@ -22,13 +26,10 @@ import {
   GitPullRequest,
   ListTree,
   MoreHorizontal,
-  PanelRight,
   Pencil,
   Play,
   Quote,
   RefreshCw,
-  Send,
-  ShieldAlert,
   Sparkles,
   Square,
   SquareCheck,
@@ -41,10 +42,9 @@ import {
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   useMemo,
   useRef,
@@ -56,13 +56,12 @@ import type { SettingsTab } from '../../shell/layout/app-shell-config';
 import { useSpatialHeaderSlots } from '../../shell/spatial/SpatialHeader';
 import { usePanelNavigation } from '../../shared/ui/PanelDock';
 import type {
-  BoardAsset,
-  BoardFileRef,
+  ThreadImageAsset,
+  ThreadFileRef,
   TeamBot,
   TeamDeliveryMode,
   TeamMergeConflictReport,
   TeamPermissionDecision,
-  TeamPlanNode,
   TeamReviewProgress,
   TeamRoute,
   TeamThread,
@@ -86,10 +85,17 @@ import type { OutlineItem } from '../conversation/outline/outline-model';
 import { ConversationImageGallery } from '../conversation/transcript/ConversationImageGallery';
 import { NarrativeLiveStatus } from '../conversation/transcript/NarrativeWorkstream';
 import { TurnTaskChecklist } from '../conversation/tasks/TurnTaskChecklist';
-import { BoardView } from './BoardView';
-import { branchLineageForEvent, summarizeThreadHeaderState } from './board';
-import { BoardDrawToggle } from './BoardDrawToggle';
+import { MarkdownActions, MarkdownImageRenderer } from '../../shared/markdown/markdown-actions';
+import { ConversationMarkdownImage } from '../conversation/transcript/ConversationMarkdownImage';
+import { ThreadAnswerActions } from './ThreadAnswerActions';
+import { BoardView, RoundToolbar } from './BoardView';
+import { useRoundCanvas } from './useRoundCanvas';
+import { ThreadTurnChanges } from './ThreadTurnChanges';
+import { scrollWithinRound } from './RoundContent';
+import { RoundContextPicker, RoundHistorySource } from './RoundContextPicker';
+import { contextMessage, MAX_PICKED_TURNS, pendingDecisionLabel, roundContext, branchLineageForEvent, descendantsOf, projectRounds, replyTarget, summarizeThreadHeaderState } from './thread-rounds';
 import { TeamRichComposer, type TeamComposerSubmitPayload, type TeamRichComposerHandle } from './TeamRichComposer';
+import { MessageDisclosure } from '../conversation/transcript/MessageDisclosure';
 import { MessageActions } from '../conversation/transcript/MessageActions';
 import { TeamTurnRequestsDrawer, turnRequestTarget, type TeamTurnRequestTarget } from './TeamTurnRequestsDialog';
 import { ThreadRequestEventsDrawer } from '../usage/ThreadRequestEventsDrawer';
@@ -102,11 +108,11 @@ import { TeamThreadInspector } from './TeamThreadInspector';
 import { TeamThreadTodoDrawer } from './TeamThreadTodoDrawer';
 import { TeamThreadTerminal } from './TeamThreadTerminal';
 import { ThreadModelPicker } from './ThreadModelPicker';
-import { progressTodosFromDetails, todoDetailsFromPayload } from './thread-todo';
+import { todoDetailsFromPayload } from './thread-todo';
 import { useThreadContextControl } from './useThreadContextControl';
 import { useThreadTodo } from './useThreadTodo';
 import { resolveRoomLiveLabel, TeamWorkstreamBlock } from './TeamTraceBlocks';
-import { partitionRoomTraceSteps, type RoomToolCallItem, type RoomTraceStep } from './room-trace-text';
+import { visibleRoomTraceSteps, type RoomToolCallItem } from './room-trace-text';
 import {
   copyTeamText,
   DELIVERY_LABEL,
@@ -124,9 +130,6 @@ type TraceToolItem = {
   status?: 'running' | 'done' | 'error';
   output?: string;
 };
-
-const USER_MESSAGE_COLLAPSE_MAX_HEIGHT = 136;
-const USER_MESSAGE_COLLAPSE_HYSTERESIS = 16;
 
 // Mount on first visit. While hidden, keep this thread's last committed subtree
 // (including scroll/expansion state) and skip projecting updates until shown.
@@ -149,15 +152,11 @@ function ChatUserMessageBody({
   eventId: string;
   cwd: string;
   text: string;
-  referencedFiles: BoardFileRef[];
-  imageAssets: BoardAsset[];
+  referencedFiles: ThreadFileRef[];
+  imageAssets: ThreadImageAsset[];
   onOpenFile?: (path: string) => void;
 }) {
   const [loadedImages, setLoadedImages] = useState<Array<{ src: string; alt: string }>>([]);
-  const [expanded, setExpanded] = useState(false);
-  const [overflow, setOverflow] = useState(false);
-  const bubbleRef = useRef<HTMLDivElement>(null);
-  const innerRef = useRef<HTMLDivElement>(null);
   const imageKey = imageAssets.map(a => `${a.ownerEventId || eventId}:${a.assetId}`).join(',');
 
   useEffect(() => {
@@ -167,9 +166,9 @@ function ChatUserMessageBody({
     }
     let alive = true;
     void Promise.all(imageAssets.map(async asset => {
-      const src = await window.piApi.teamBoardImage(threadId, {
+      const src = await window.piApi.teamThreadImage(threadId, {
         assetId: asset.assetId,
-        answerEventId: asset.ownerEventId || eventId,
+        eventId: asset.ownerEventId || eventId,
       }).catch(() => null);
       return src ? { src, alt: asset.alt } : null;
     })).then(list => {
@@ -180,35 +179,7 @@ function ChatUserMessageBody({
 
   const segments = useMemo(() => splitMessageText(text, { cwd }), [text, cwd]);
   const hasReferences = segments.some(seg => seg.kind === 'reference');
-  const maybeLong = text.length > 140 || text.includes('\n');
-
-  useLayoutEffect(() => {
-    setExpanded(false);
-    if (!maybeLong) {
-      setOverflow(false);
-      return;
-    }
-    const node = innerRef.current;
-    if (!node) return;
-    let raf = 0;
-    const measure = () => {
-      raf = 0;
-      const fullHeight = node.getBoundingClientRect().height;
-      if (!fullHeight) return; // An inactive panel has no layout box.
-      setOverflow(fullHeight > USER_MESSAGE_COLLAPSE_MAX_HEIGHT + USER_MESSAGE_COLLAPSE_HYSTERESIS);
-    };
-    measure();
-    const observer = new ResizeObserver(() => {
-      if (!raf) raf = requestAnimationFrame(measure);
-    });
-    observer.observe(node);
-    return () => {
-      observer.disconnect();
-      if (raf) cancelAnimationFrame(raf);
-    };
-  }, [text, maybeLong]);
-
-  const openFileRef = (file: BoardFileRef) => {
+  const openFileRef = (file: ThreadFileRef) => {
     if (file.isDirectory) {
       if (cwd && window.piApi?.revealFile) {
         void window.piApi.revealFile({ cwd, path: file.path, source: 'workspace' });
@@ -222,47 +193,11 @@ function ChatUserMessageBody({
     }
   };
 
-  const toggleExpand = () => {
-    if (!overflow) return;
-    if (expanded && bubbleRef.current && bubbleRef.current.getBoundingClientRect().top < 0) {
-      bubbleRef.current.scrollIntoView({ block: 'start' });
-    }
-    setExpanded(prev => !prev);
-  };
-
-  const handleBubbleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (!overflow) return;
-    const target = event.target as HTMLElement | null;
-    if (target?.closest('a, button, input, textarea, select, img, .t2-msg-user-files, .t2-msg-user-images')) return;
-    const selection = window.getSelection();
-    if (selection && !selection.isCollapsed && selection.toString().trim()) return;
-    toggleExpand();
-  };
-
-  const handleBubbleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!overflow || event.target !== event.currentTarget) return;
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      toggleExpand();
-    }
-  };
-
-  const collapsed = overflow && !expanded;
-
   return (
-    <div
-      ref={bubbleRef}
-      className={`t2-msg-user-bubble${overflow ? ' is-collapsible' : ''}${collapsed ? ' is-collapsed' : ''}`}
-      role={overflow ? 'button' : undefined}
-      tabIndex={overflow ? 0 : undefined}
-      aria-expanded={overflow ? expanded : undefined}
-      title={collapsed ? '点击展开完整内容' : undefined}
-      onClick={overflow ? handleBubbleClick : undefined}
-      onKeyDown={overflow ? handleBubbleKeyDown : undefined}
-    >
+    <div className="t2-msg-user-bubble">
       <div className="t2-msg-user-content">
-        <div className={`t2-msg-user-text-viewport${collapsed ? ' is-collapsed' : ''}`}>
-          <div ref={innerRef} className="t2-msg-user-text-inner">
+        {text.trim() && (
+          <MessageDisclosure text={text} contentClass="t2-msg-user-text-inner">
             {hasReferences ? (
               <div className="t2-msg-user-rich">
                 {segments.map((seg, idx) => (
@@ -274,10 +209,10 @@ function ChatUserMessageBody({
             ) : (
               <Markdown>{text}</Markdown>
             )}
-          </div>
-        </div>
+          </MessageDisclosure>
+        )}
         {referencedFiles.length > 0 && (
-          <div className="t2-msg-user-files" role="list" aria-label="附加文件">
+          <div className="t2-msg-user-files" role="group" aria-label="附加文件">
             {referencedFiles.map(file => (
               <button
                 key={`${file.kind}:${file.path}`}
@@ -309,7 +244,7 @@ const childReturnTabByThread = new Map<string, TeamThreadTab>();
 export function TeamThreadCanvas({
   cwd,
   threadId,
-  activeTab = 'board',
+  activeTab = 'chat',
   fileTrigger,
   onOpenFile,
   onOpenSettings,
@@ -337,13 +272,19 @@ export function TeamThreadCanvas({
   const [selectedDiffFile, setSelectedDiffFile] = useState('');
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [todoOpen, setTodoOpen] = useState(false);
+  const [todoHistoryRequest, setTodoHistoryRequest] = useState(0);
   const { open: workbenchOpen, activeLabel: activePanelLabel, activate: activatePanelTab } = usePanelNavigation();
+  const openTodoHistory = useCallback(() => {
+    setTodoHistoryRequest(n => n + 1);
+    if (todoOpen) activatePanelTab('任务清单');
+    else setTodoOpen(true);
+  }, [todoOpen, activatePanelTab]);
   const todoTabActive = workbenchOpen && todoOpen && activePanelLabel === '任务清单';
   const inspectorTabActive = workbenchOpen && inspectorOpen && activePanelLabel === '线程检查器';
   const toggleTodoTab = useCallback(() => {
     if (!todoOpen) setTodoOpen(true);
     else if (!todoTabActive) activatePanelTab('任务清单');
-    else setTodoOpen(false);
+    else { setTodoHistoryRequest(0); setTodoOpen(false); }
   }, [activatePanelTab, todoOpen, todoTabActive]);
   const toggleInspectorTab = useCallback(() => {
     if (!inspectorOpen) setInspectorOpen(true);
@@ -362,11 +303,11 @@ export function TeamThreadCanvas({
   const [busyAction, setBusyAction] = useState('');
   const [reviewProgress, setReviewProgress] = useState<TeamReviewProgress | null>(null);
   const [reviewResult, setReviewResult] = useState<{ reviewId: string; verdict: string; summary: string; notesCount: number } | null>(null);
-  const [escalationDrafts, setEscalationDrafts] = useState<Record<string, string>>({});
+  const [escalationDrafts, setEscalationDrafts] = useState<Record<string, QuestionDraft>>({});
   const [conflictReport, setConflictReport] = useState<TeamMergeConflictReport | null>(null);
   const [traceOpenMap, setTraceOpenMap] = useState<Record<string, boolean>>({});
   const [requestTarget, setRequestTarget] = useState<TeamTurnRequestTarget | null>(null);
-  const [boardFocusRequest, setBoardFocusRequest] = useState<{ id: string; seq: number } | null>(null);
+  const transcriptVisible = activeTab === 'chat' || activeTab === 'board';
   const [pinnedToBottom, setPinnedToBottom] = useState(true);
   const [chatOutlineActive, setChatOutlineActive] = useState(0);
 
@@ -376,11 +317,16 @@ export function TeamThreadCanvas({
   const lastScrollTopRef = useRef(0);
   const programmaticScrollRef = useRef(false);
   const pendingChatTurn = useRef('');
-  const enteredChatViaCardRef = useRef(false);
+  const lastLocatedDecision = useRef('');
+  const readingAnchor = useRef<{ id: string; offset: number } | null>(null);
+  const lastReadingTab = useRef(activeTab);
+  const [browseAll, setBrowseAll] = useState(false);
+  const [directoryOpen, setDirectoryOpen] = useState(false);
+  const pendingMatch = useRef<{ needle?: string; section?: string; passage?: Passage } | undefined>(undefined);
   const [chatBranchTargetId, setChatBranchTargetId] = useState('');
   const composerRef = useRef<TeamRichComposerHandle | null>(null);
   const renameComposingRef = useRef(false);
-  const escComposingRef = useRef<Record<string, boolean>>({});
+  const [pickedTurns, setPickedTurns] = useState<string[] | null>(null);
   const deliveryRef = useRef<HTMLDivElement | null>(null);
   const overflowRef = useRef<HTMLDivElement | null>(null);
   const diffTimerRef = useRef<number | null>(null);
@@ -406,7 +352,7 @@ export function TeamThreadCanvas({
         const existing = new Map(prev.events.map(e => [e.id, e]));
         return { ...next, events: next.events.map(e => {
           const local = existing.get(e.id);
-          return local && e.payload.streaming && (local.resolved || Number(local.payload.boardSeq) > Number(e.payload.boardSeq))
+          return local && e.payload.streaming && (local.resolved || Number(local.payload.streamSeq) > Number(e.payload.streamSeq))
             ? { ...local, payload: { ...e.payload, ...local.payload, readingLog: e.payload.readingLog } } : e;
         }) };
       });
@@ -467,7 +413,14 @@ export function TeamThreadCanvas({
     setDetail(null);
     setDiff(null);
     setSelectedDiffFile('');
+    setPickedTurns(null);
+    setTodoHistoryRequest(0);
     setChatBranchTargetId('');
+    setBrowseAll(false);
+    setDirectoryOpen(false);
+    pendingMatch.current = undefined;
+    readingAnchor.current = null;
+    pendingChatTurn.current = '';
     setWorkersOpen(false);
     setTodoOpen(false);
     setRequestEventsOpen(false);
@@ -477,16 +430,6 @@ export function TeamThreadCanvas({
     void loadDiff(false);
     void loadMetaResources();
   }, [threadId, loadDetail, loadDiff, loadMetaResources]);
-
-  useEffect(() => {
-    if (activeTab === 'chat') {
-      if (enteredChatViaCardRef.current) {
-        enteredChatViaCardRef.current = false;
-      } else {
-        setChatBranchTargetId('');
-      }
-    }
-  }, [activeTab]);
 
   useEffect(() => {
     setReviewProgress(null);
@@ -502,27 +445,7 @@ export function TeamThreadCanvas({
         || event.kind === 'blackboard'
         || event.workspace === cwd;
       if (!relevant) return;
-      if (event?.streaming && event.id !== threadId) {
-        const delta = event.streamEvent;
-        if (!delta) return;
-        setDetail(prev => {
-          const idx = prev?.children.findIndex(c => c.id === event.id && c.displayState === 'running') ?? -1;
-          if (!prev || idx < 0) return prev;
-          const child = prev.children[idx];
-          const last = child.readingActivity;
-          const seq = Number(delta.payload.boardSeq || 0);
-          if (last && (last.id !== delta.id || (last.seq || 0) >= seq)) return prev;
-          const tools = Array.isArray(delta.payload.toolCalls) ? delta.payload.toolCalls : [];
-          const chars = delta.content.length;
-          if (last && last.tools === tools.length && last.chars === chars) return prev;
-          const children = prev.children.slice();
-          children[idx] = { ...child, readingActivity: {
-            id: delta.id, seq, tools: tools.length, name: tools.at(-1)?.name, chars,
-          } };
-          return { ...prev, children };
-        });
-        return;
-      }
+      if (event?.streaming && event.id !== threadId) return;
       if (event?.id === threadId && event?.streaming && event.streamEvent) {
         const patch = event.streamEvent;
         if (!knownEvents.current.has(patch.id)) { void loadDetail(true); return; }
@@ -532,7 +455,7 @@ export function TeamThreadCanvas({
           if (idx === -1) return prev;
           const target = prev.events[idx];
           // Never overwrite an already-settled event with a late streaming delta.
-          if (target.resolved || Number(patch.payload?.boardSeq) <= Number(target.payload?.boardSeq)) return prev;
+          if (target.resolved || Number(patch.payload?.streamSeq) <= Number(target.payload?.streamSeq)) return prev;
           const nextEvents = prev.events.slice();
           nextEvents[idx] = {
             ...target,
@@ -546,32 +469,6 @@ export function TeamThreadCanvas({
       if (event?.id === threadId && event?.reviewProgress) {
         const progress = event.reviewProgress;
         setReviewProgress(prev => prev?.reviewId === progress.reviewId ? { ...prev, ...progress } : progress);
-        return;
-      }
-      if (event?.id === threadId && event?.drawingProgress?.answerEventId) {
-        const progress = event.drawingProgress;
-        setDetail((prev) => {
-          if (!prev) return prev;
-          const idx = prev.events.findIndex((item) => item.id === progress.answerEventId);
-          if (idx === -1) return prev;
-          const target = prev.events[idx];
-          const existingDrawing = (target.payload?.boardDrawing && typeof target.payload.boardDrawing === 'object')
-            ? (target.payload.boardDrawing as Record<string, unknown>)
-            : { scene: null, revisionId: '' };
-          const nextEvents = prev.events.slice();
-          nextEvents[idx] = {
-            ...target,
-            payload: {
-              ...target.payload,
-              boardDrawing: {
-                ...existingDrawing,
-                drawingStatus: 'generating',
-                drawingProgress: progress,
-              },
-            },
-          };
-          return { ...prev, events: nextEvents };
-        });
         return;
       }
       void loadDetail(true);
@@ -631,12 +528,15 @@ export function TeamThreadCanvas({
   }, [deliveryMenuOpen, overflowOpen, workersOpen]);
 
   const thread = detail?.thread || null;
+  const markdownActions = useContext(MarkdownActions);
+  const threadMarkdown = useMemo(() => ({ ...markdownActions, cwd }), [markdownActions, cwd]);
   function inspectTurnRequests(event: TeamThreadEvent) {
     if (!thread) return;
     if (requestTarget?.eventId === event.id) activatePanelTab('本轮网络与模型调用');
     setRequestTarget(turnRequestTarget(event, thread));
   }
   const events = detail?.events || [];
+  const transcript = useMemo(() => projectRounds(events), [events]);
   const eventsById = useMemo(() => new Map(events.map(event => [event.id, event])), [events]);
   const children = detail?.children || [];
   const blackboard = detail?.blackboard || [];
@@ -661,14 +561,26 @@ export function TeamThreadCanvas({
     jumpHighlight.current = { node, timer: window.setTimeout(clearJumpHighlight, 1600) };
   }
 
-  function revealChatTurn(id: string, focusText?: string) {
+  useLayoutEffect(() => setDirectoryOpen(false), [activeTab]);
+
+  // Looking up a source must never retarget the next message.
+  function visitRound(id: string, needle?: string, section?: string) {
+    if (transcriptVisible && revealChatTurn(id, needle, section)) return;
+    pendingChatTurn.current = id;
+    pendingMatch.current = { needle, section };
+    setBrowseAll(true);
+    if (!transcriptVisible) switchTab('chat');
+  }
+
+  function revealChatTurn(id: string, focusText?: string, section?: string, passage?: Passage) {
     const feed = feedRef.current;
     const container = document.getElementById('turn-error-' + id) || document.getElementById('turn-' + id);
     if (!feed || !container || !feed.contains(container)) return false;
-    let target = container.querySelector<HTMLElement>(':scope > .t2-msg-user-bubble') ?? container;
+    let target = container.querySelector<HTMLElement>('.t2-msg-user-bubble') ?? container;
+    if (section) target = container.querySelector<HTMLElement>(section) ?? target;
     const needle = focusText?.trim().toLowerCase();
     if (needle) {
-      const candidates = Array.from(container.querySelectorAll<HTMLElement>('p, li, h1, h2, h3, h4, td, th, blockquote, pre'));
+      const candidates = Array.from((container.querySelector('.t2-msg-markdown') ?? container).querySelectorAll<HTMLElement>('p, li, h1, h2, h3, h4, td, th, blockquote, pre'));
       const parts = needle.split(/\s*[·•|/]\s*/).map(s => s.trim()).filter(s => s.length >= 2);
       const exact = candidates.find(el => (el.textContent || '').toLowerCase().includes(needle));
       const partial = !exact && parts.length > 0
@@ -679,16 +591,37 @@ export function TeamThreadCanvas({
         : undefined;
       if (exact || partial) target = (exact || partial)!;
     }
+    const body = target.closest<HTMLElement>('.conversation-round .round-content');
+    const roundId = body?.closest<HTMLElement>('[data-round-id]')?.dataset.roundId;
+    if (body && roundId) {
+      canvas.focus(roundId, () => {
+        if (passage && restorePassage(body, container, passage)) return;
+        scrollWithinRound(body, target);
+        flashJumpTarget(target);
+      });
+      return true;
+    }
+    if (passage && restorePassage(feed, container, passage)) {
+      lastScrollTopRef.current = feed.scrollTop;
+      setPinned(feed.scrollHeight - feed.clientHeight - feed.scrollTop <= 2);
+      return true;
+    }
     const reduced = document.documentElement.dataset.reducedMotion === 'true'
       || matchMedia('(prefers-reduced-motion: reduce)').matches;
     // Skip intermediate turns on a long jump. Derive pinning from the destination,
     // since scrollTop still points at the previous turn when a smooth scroll starts.
     const box = target.getBoundingClientRect();
-    const delta = box.top - feed.getBoundingClientRect().top + (box.height - feed.clientHeight) / 2;
+    const alignStart = box.height >= feed.clientHeight;
+    const inset = alignStart ? parseFloat(getComputedStyle(target).scrollMarginTop) || 0 : (feed.clientHeight - box.height) / 2;
+    const delta = box.top - feed.getBoundingClientRect().top - inset;
     const nextPinned = feed.scrollHeight - feed.clientHeight - Math.max(0, feed.scrollTop + delta) < 64;
-    programmaticScrollRef.current = true;
-    target.scrollIntoView({ block: 'center', behavior: reduced || Math.abs(delta) > feed.clientHeight ? 'instant' : 'smooth' });
+    if (activeTab !== 'board') programmaticScrollRef.current = true;
+    target.scrollIntoView({
+      block: alignStart ? 'start' : 'center',
+      behavior: reduced || Math.abs(delta) > feed.clientHeight ? 'instant' : 'smooth',
+    });
     flashJumpTarget(target);
+    if (activeTab === 'board') return true;
     pinnedToBottomRef.current = nextPinned;
     setPinnedToBottom(nextPinned);
     window.requestAnimationFrame(() => {
@@ -728,8 +661,7 @@ export function TeamThreadCanvas({
     });
   }, []);
 
-  // Wait for the chat tab to mount before resolving a board source. Explicit
-  // navigation wins over automatic scrolling while the response streams.
+  // Explicit navigation takes priority over following streamed output.
   const lastEventSig = useMemo(() => {
     const last = events[events.length - 1];
     if (!last) return '0';
@@ -751,14 +683,39 @@ export function TeamThreadCanvas({
   }, [events]);
 
   useLayoutEffect(() => {
-    if (activeTab !== 'chat') return;
+    if (!transcriptVisible) return;
     const el = feedRef.current;
     if (!el) return;
+    const changed = lastReadingTab.current !== activeTab;
+    lastReadingTab.current = activeTab;
     const target = pendingChatTurn.current;
     pendingChatTurn.current = '';
-    if (target && revealChatTurn(target)) return;
+    const match = pendingMatch.current;
+    pendingMatch.current = undefined;
+    if (activeTab === 'board') {
+      const round = transcript.byId.get(target);
+      if (round) {
+        if (!revealChatTurn(target, match?.needle, match?.section, match?.passage)) canvas.focus(round.id);
+        return;
+      }
+      if (changed && !pinnedToBottomRef.current && readingAnchor.current) {
+        const previous = transcript.byId.get(readingAnchor.current.id.replace(/^turn-/, ''));
+        if (previous) canvas.focus(previous.id);
+      }
+      return;
+    }
+    el.scrollLeft = 0;
+    if (target && revealChatTurn(target, match?.needle, match?.section, match?.passage)) return;
+    if (changed && !pinnedToBottomRef.current && readingAnchor.current) {
+      const { id, offset } = readingAnchor.current;
+      const node = document.getElementById(id);
+      if (node && el.contains(node)) {
+        el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top - offset;
+        lastScrollTopRef.current = el.scrollTop;
+      }
+    }
     if (pinnedToBottomRef.current) scrollFeedToBottom(false);
-  }, [activeTab, pinnedToBottom, lastEventSig, thread?.lastError, scrollFeedToBottom]);
+  }, [activeTab, chatBranchTargetId, browseAll, pinnedToBottom, lastEventSig, thread?.lastError, scrollFeedToBottom]);
 
   // Keep the feed pinned to the bottom whenever streaming content grows or
   // thinking/trace sections collapse while the user hasn't scrolled away.
@@ -772,6 +729,7 @@ export function TeamThreadCanvas({
       }
     });
     observer.observe(inner);
+    if (feedRef.current) observer.observe(feedRef.current);
     return () => observer.disconnect();
   }, [activeTab, loaded, scrollFeedToBottom]);
 
@@ -805,13 +763,26 @@ export function TeamThreadCanvas({
   }, []);
 
   function handleFeedScroll() {
-    if (activeTab !== 'chat') return;
+    if (!transcriptVisible) return;
     const el = feedRef.current;
     if (!el) return;
     const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
     const prevTop = lastScrollTopRef.current;
     lastScrollTopRef.current = el.scrollTop;
     syncChatOutlineFromScroll(el, dist <= 32);
+    if (dist > 32) {
+      const top = el.getBoundingClientRect().top;
+      const messages = el.querySelectorAll<HTMLElement>('.t2-msg[id]');
+      let low = 0;
+      let high = messages.length;
+      while (low < high) {
+        const mid = (low + high) >>> 1;
+        if (messages[mid].getBoundingClientRect().bottom <= top) low = mid + 1;
+        else high = mid;
+      }
+      const anchor = messages[low];
+      if (anchor) readingAnchor.current = { id: anchor.id, offset: anchor.getBoundingClientRect().top - top };
+    }
     if (programmaticScrollRef.current) return;
     if (dist <= 32) {
       if (el.scrollTop >= prevTop) setPinned(true);
@@ -880,17 +851,24 @@ export function TeamThreadCanvas({
     if (!text || !thread || sending) return false;
     setSending(true);
     try {
-      const branchTarget = activeChatBranch?.targetRound;
-      const anchor = branchTarget?.turnId && branchTarget.continuation !== 'blocked'
-        ? { roundId: branchTarget.id, answerEventId: branchTarget.turnId }
-        : undefined;
+      if (!context.manual && reply.needsSelection) {
+        if (chatBranchTargetId && !activeChatBranch) setChatBranchTargetId('');
+        toast.info(chatBranchTargetId
+          ? '所选支路暂时无法继续，请先处理待确认项或重新选择上下文'
+          : '有多轮同时运行，请先在画板选择要补充的回答');
+        return false;
+      }
       const result = await window.piApi.teamThreadSend(thread.id, {
         content: text,
-        ...(anchor ? { from: anchor } : {}),
+        requestId: crypto.randomUUID(),
+        ...contextMessage(context, reply),
         ...(payload.referencedFiles.length > 0 ? { referencedFiles: payload.referencedFiles } : {}),
         ...(payload.images.length > 0 ? { images: payload.images } : {}),
       });
-      if (activeChatBranch && result?.event?.id) {
+      setPickedTurns(null);
+      setBrowseAll(false);
+      if (canvas.reader && result?.event?.id) canvas.openReader(result.event.id);
+      if ((activeChatBranch || context.manual) && result?.event?.id) {
         setChatBranchTargetId(result.event.id);
       }
       setInputText('');
@@ -908,12 +886,11 @@ export function TeamThreadCanvas({
   async function handleDeleteRound(input: {
     roundId?: string;
     answerEventId?: string;
-    descendantCount?: number;
-    descendantTitles?: string[];
   }): Promise<string[] | null> {
     if (!thread) return null;
-    const descendants = Math.max(0, Number(input.descendantCount || 0));
-    const previewTitles = (input.descendantTitles || [])
+    const affected = descendantsOf(transcript, input.roundId || input.answerEventId || '');
+    const descendants = affected.length;
+    const previewTitles = affected.map(round => round.prompt)
       .map(t => t.replace(/\s+/g, ' ').trim())
       .filter(Boolean)
       .slice(0, 3)
@@ -924,8 +901,8 @@ export function TeamThreadCanvas({
     const confirmed = await confirmation.confirm({
       title: descendants > 0 ? `删除本轮及下游 ${descendants} 轮分支？` : '删除本轮问答？',
       description: descendants > 0
-        ? `该节点下方还有 ${descendants} 轮关联问答${previewSuffix}，前置节点移除后下游上下文将失效，因此共将永久删除 ${descendants + 1} 轮问答及其所有图解与附图；已记录的 Token 与费用统计不受影响。`
-        : '将永久删除该轮提问、回答、图解与附图，无法恢复；已记录的 Token 与费用统计不受影响。',
+        ? `本轮下方还有 ${descendants} 轮关联问答${previewSuffix}，本轮移除后下游上下文将失效，因此共将永久删除 ${descendants + 1} 轮问答及其附件；已记录的 Token 与费用统计不受影响。`
+        : '将永久删除该轮提问、回答和附件，无法恢复；已记录的 Token 与费用统计不受影响。',
       confirmLabel: descendants > 0 ? `确认删除 ${descendants + 1} 轮` : '确认删除',
       tone: 'danger',
       kind: 'delete',
@@ -984,8 +961,9 @@ export function TeamThreadCanvas({
   }
 
   function locateReview(reviewId: string) {
-    setBoardFocusRequest({ id: 'review:' + reviewId, seq: Date.now() });
-    switchTab('board');
+    const review = events.find(event => event.payload?.reviewId === reviewId);
+    const id = review?.id || 'review-' + reviewId;
+    visitRound(id);
   }
 
   async function handleAutoReview() {
@@ -1169,11 +1147,11 @@ export function TeamThreadCanvas({
     }
   }
 
-  async function handleApprovePlan(eventId: string, nodesOverride: TeamPlanNode[]) {
-    if (!thread || busyAction || !nodesOverride.length) return;
+  async function handleApprovePlan(eventId: string) {
+    if (!thread || busyAction) return;
     setBusyAction(eventId);
     try {
-      await window.piApi.teamThreadApprovePlan(thread.id, eventId, { nodesOverride });
+      await window.piApi.teamThreadApprovePlan(thread.id, eventId);
       toast.success('已批准方案并派发子线程');
       await loadDetail(true);
     } catch (cause) {
@@ -1211,25 +1189,17 @@ export function TeamThreadCanvas({
   const headerState = useMemo(() => {
     if (!detail?.thread) return null;
     return summarizeThreadHeaderState(detail, {
+      transcript,
       hasDiffChanges,
       fallbackLabel: fallbackThreadLabel || undefined,
     });
-  }, [detail, hasDiffChanges, fallbackThreadLabel]);
+  }, [detail, hasDiffChanges, fallbackThreadLabel, transcript]);
   const threadLabel = headerState?.label || fallbackThreadLabel || '待处理';
 
   function focusHeaderTarget() {
     if (!headerState?.clickable) return;
-    if (activeTab === 'board' && headerState.focusRoundId) {
-      setBoardFocusRequest({ id: headerState.focusRoundId, seq: Date.now() });
-      return;
-    }
     if (headerState.focusEventId) {
-      if (activeTab === 'chat') {
-        revealChatTurn(headerState.focusEventId);
-      } else {
-        pendingChatTurn.current = headerState.focusEventId;
-        switchTab('chat');
-      }
+      visitRound(headerState.focusEventId);
     }
   }
 
@@ -1246,7 +1216,14 @@ export function TeamThreadCanvas({
     || latestTurnIncomplete
   );
   const lastTurn = showFailure ? latestTurn : undefined;
-  const inlineFailureTurnId = showFailure && latestTurnIncomplete && latestTurn
+  // Older engines also published the diagnostic as a plain reply. Collapse only
+  // an exact duplicate so a useful partial answer is never replaced by an error.
+  const repeatedFailure = thread?.internalSubstate === 'failed' && Boolean(thread.lastError?.trim())
+    && latestTurn?.kind === 'agent_turn' && !latestTurn.payload?.streaming
+    && latestTurn.content.trim() === thread.lastError?.trim()
+    && !(typeof latestTurn.payload?.finalContent === 'string' && latestTurn.payload.finalContent.trim()
+      && latestTurn.payload.finalContent.trim() !== thread.lastError?.trim());
+  const inlineFailureTurnId = showFailure && (latestTurnIncomplete || repeatedFailure) && latestTurn
     ? latestTurn.id
     : null;
   const latestTurnPayload = latestTurn?.kind === 'agent_turn' ? latestTurn.payload : undefined;
@@ -1259,22 +1236,47 @@ export function TeamThreadCanvas({
   );
   const retryActionLabel = canResumePartialProgress ? '继续执行' : '重试';
   const retryBusyLabel = canResumePartialProgress ? '正在继续…' : '正在重试…';
-  const chatBranch = useMemo(
-    () => (chatBranchTargetId ? branchLineageForEvent(events, chatBranchTargetId) : null),
-    [events, chatBranchTargetId],
+  const activeChatBranch = useMemo(
+    () => (chatBranchTargetId ? branchLineageForEvent(transcript, chatBranchTargetId) : null),
+    [transcript, chatBranchTargetId],
   );
-  const activeChatBranch = chatBranch && chatBranch.lineageRounds.length < chatBranch.totalRounds
-    ? chatBranch
-    : null;
+  const reply = replyTarget(transcript, chatBranchTargetId, isRunning);
+  const context = useMemo(() => roundContext(transcript, chatBranchTargetId || reply.steer || '', pickedTurns),
+    [transcript, chatBranchTargetId, reply.steer, pickedTurns]);
+  const board = activeTab === 'board';
+  const canvas = useRoundCanvas(threadId, board, feedRef, transcript, context.end?.id);
+  const composerRunning = !context.manual && (activeChatBranch ? Boolean(reply.steer) : isRunning);
+  const pendingDecisions = events.filter(pendingDecisionLabel);
+  function pickBranch(id: string) {
+    setChatBranchTargetId(id);
+    setBrowseAll(false);
+    setPickedTurns(null);
+    if (board && canvas.reader) {
+      const round = transcript.byId.get(id) || transcript.rounds.at(-1);
+      if (round) canvas.openReader(round.id);
+    }
+    setPinned(true);
+    composerRef.current?.focus();
+  }
+  function toggleContext(id: string) {
+    const next = new Set(context.ids);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    if (next.size > MAX_PICKED_TURNS) {
+      toast.info('自选最多 ' + MAX_PICKED_TURNS + ' 轮，请在输入框的「上下文」中调整');
+      return;
+    }
+    setPickedTurns([...next]);
+  }
   const visibleEvents = useMemo(() => events.filter((ev) => {
     if (ev.kind === 'permission_request' && ev.resolved && ev.payload?.hiddenAfterAllow) {
       return false;
     }
-    if (activeChatBranch && !activeChatBranch.eventIds.has(ev.id)) {
+    if (!board && !browseAll && !context.manual && activeChatBranch && !activeChatBranch.eventIds.has(ev.id)) {
       return false;
     }
     return true;
-  }), [events, activeChatBranch]);
+  }), [events, activeChatBranch, board, browseAll, context.manual]);
 
   const prevVisibleAnswerByUserEvent = useMemo(() => {
     const map = new Map<string, string>();
@@ -1362,13 +1364,26 @@ export function TeamThreadCanvas({
     drawerOpen: todoOpen,
   });
 
-  const liveBoardTodos = useMemo(
-    () => progressTodosFromDetails(threadTodo.current),
-    [threadTodo.current],
-  );
+  const runningTurns = transcript.rounds.filter(round => round.status === 'running');
+  const dockTurn = activeTab === 'chat' && runningTurns.length === 1 && composerRunning
+    ? runningTurns[0].turnId : undefined;
+  const dockTodo = dockTurn ? todoDetailsFromPayload(eventsById.get(dockTurn)?.payload?.todos) || threadTodo.current : null;
+  function changeReadingView(id: string) {
+    const message = document.getElementById('turn-' + id);
+    const viewport = board ? message?.closest<HTMLElement>('.round-content') : feedRef.current;
+    pendingMatch.current = message && viewport ? { passage: capturePassage(viewport, message) } : undefined;
+    if (board && activeChatBranch && !activeChatBranch.eventIds.has(id)) setBrowseAll(true);
+    pendingChatTurn.current = id;
+    switchTab(activeTab === 'board' ? 'chat' : 'board');
+  }
+
 
   function renderEvent(ev: TeamThreadEvent) {
     const payload = ev.payload || {};
+    const owner = !board && !browseAll && !context.manual && !ev.resolved && activeChatBranch ? transcript.byId.get(ev.id) : undefined;
+    const otherBranch = owner && !activeChatBranch?.lineageRounds.includes(owner)
+      ? <span className="t2-count-pill">其他支路 · 第 {transcript.rounds.indexOf(owner) + 1} 轮</span>
+      : null;
 
     if (ev.kind === 'user_message') {
       const anchor = (payload.from || payload.quoted) as { roundId?: string; answerEventId?: string } | undefined;
@@ -1381,18 +1396,16 @@ export function TeamThreadCanvas({
       const focusText = typeof payload.focus === 'string' ? payload.focus.trim() : '';
       const prevVisibleAnswerId = prevVisibleAnswerByUserEvent.get(ev.id) || '';
       const isBranchJump = Boolean(answer?.kind === 'agent_turn' && answer.id !== prevVisibleAnswerId);
-      const showSource = Boolean(answer?.kind === 'agent_turn' && (payload.quoted || focusText || isBranchJump));
+      const customHistory = Array.isArray(payload.contextAnswerIds) ? payload.contextAnswerIds : null;
+      const showSource = Boolean(answer?.kind === 'agent_turn' && (payload.quoted || focusText || (!customHistory && !board && isBranchJump)));
       const source = readableComposerReferences(question?.kind === 'user_message' ? question.content : (thread?.title || ''));
       const badgeLabel = payload.quoted ? '引用原文' : focusText ? '引用内容' : '分支起点';
-      const userReferencedFiles = Array.isArray(payload.referencedFiles) ? (payload.referencedFiles as BoardFileRef[]) : [];
-      const userImageAssets = Array.isArray(payload.imageAssets) ? (payload.imageAssets as BoardAsset[]) : [];
+      const userReferencedFiles = Array.isArray(payload.referencedFiles) ? (payload.referencedFiles as ThreadFileRef[]) : [];
+      const userImageAssets = Array.isArray(payload.imageAssets) ? (payload.imageAssets as ThreadImageAsset[]) : [];
       const jumpToSource = () => {
         if (!answer) return;
         const targetId = focusText ? answer.id : (question?.id || answer.id);
-        if (!revealChatTurn(targetId, focusText || undefined) && activeChatBranch) {
-          pendingChatTurn.current = targetId;
-          setChatBranchTargetId('');
-        }
+        visitRound(targetId, focusText || undefined);
       };
       const outlineIdx = chatOutlineIndexById.get(ev.id);
       return (
@@ -1402,6 +1415,10 @@ export function TeamThreadCanvas({
           data-chat-outline-idx={outlineIdx !== undefined ? outlineIdx : undefined}
           className="t2-msg t2-msg-user"
         >
+          {customHistory && <RoundHistorySource ids={customHistory} transcript={transcript} onLocate={id => {
+            if (board) canvas.focus(id);
+            else visitRound(id);
+          }} />}
           {showSource && (
             <button type="button" className="t2-msg-source"
               title={focusText ? `定位引用位置 · ${focusText}` : `定位${badgeLabel} · ${source || '本轮提问'}`}
@@ -1412,16 +1429,18 @@ export function TeamThreadCanvas({
               {focusText && <span>· {focusText}</span>}
             </button>
           )}
-          <ChatUserMessageBody
-            threadId={threadId}
-            eventId={ev.id}
-            cwd={cwd}
-            text={ev.content}
-            referencedFiles={userReferencedFiles}
-            imageAssets={userImageAssets}
-            onOpenFile={onOpenFile}
-          />
-          <MessageActions text={readableComposerReferences(ev.content)} time={ev.createdAt} label="复制消息" align="end" />
+          <div className="t2-msg-request">
+            <ChatUserMessageBody
+              threadId={threadId}
+              eventId={ev.id}
+              cwd={cwd}
+              text={ev.content}
+              referencedFiles={userReferencedFiles}
+              imageAssets={userImageAssets}
+              onOpenFile={onOpenFile}
+            />
+            <MessageActions text={readableComposerReferences(ev.content)} time={ev.createdAt} label="复制消息" align="end" />
+          </div>
         </div>
       );
     }
@@ -1429,13 +1448,9 @@ export function TeamThreadCanvas({
     if (ev.kind === 'agent_turn') {
       const streaming = Boolean(payload.streaming);
       const thinking = typeof payload.thinking === 'string' ? payload.thinking : '';
-      const rawSteps = Array.isArray(payload.steps) ? (payload.steps as RoomTraceStep[]) : undefined;
-      const { processSteps: steps, trailingText } = partitionRoomTraceSteps(rawSteps, ev.content, { settled: !streaming, finalContent: payload.finalContent });
-      // Preserve full legacy messages if their stored text steps were clipped.
+      const { processSteps: steps, trailingText: answer } = answerParts(ev);
       const isErrorTurn = Boolean(payload.error || payload.stopped || payload.interrupted);
       const isSoftStop = Boolean(payload.stopped || payload.interrupted) && !payload.error;
-      const answer = typeof payload.finalContent !== 'string' && (isErrorTurn || (rawSteps?.some(s => s.kind === 'text' && !s.id) && !streaming))
-        ? ev.content : trailingText;
       const rawToolCalls = Array.isArray(payload.toolCalls) ? (payload.toolCalls as TraceToolItem[]) : [];
       const toolCalls: RoomToolCallItem[] = rawToolCalls.map((item) => {
         const rawStatus = String(item.status || '');
@@ -1453,24 +1468,33 @@ export function TeamThreadCanvas({
               : 'running',
         };
       });
-      const hasTrace = Boolean(thinking || toolCalls.length > 0 || (steps && steps.length > 0));
       const isInlineFailure = ev.id === inlineFailureTurnId;
       const rawErrorText = isInlineFailure ? (thread?.lastError || answer).trim() : answer.trim();
-      const summaryErrorText = summarizeBoardError(rawErrorText);
+      const summaryErrorText = summarizeThreadError(rawErrorText);
       const showErrorDetails = Boolean(rawErrorText && rawErrorText !== summaryErrorText);
       const engineName = ENGINE_META[thread?.engineId || 'pi-studio']?.shortName || thread?.engineId || 'Agent';
       const turnStartedAt = typeof payload.startedAt === 'number' && payload.startedAt > 0
         ? payload.startedAt
         : ev.createdAt;
-      const turnTodo = streaming
-        ? (threadTodo.current || todoDetailsFromPayload(payload.todos))
-        : todoDetailsFromPayload(payload.todos);
-      const liveActivityLabel = streaming
+      const turnTodo = todoDetailsFromPayload(payload.todos)
+        || (streaming && runningTurns.length === 1 && runningTurns[0].turnId === ev.id ? threadTodo.current : null);
+      const waiting = streaming && pendingDecisions.some(request =>
+        (request.payload?.answerEventId ?? transcript.byId.get(request.id)?.turnId) === ev.id);
+      const activity = visibleRoomTraceSteps(steps, thinking, toolCalls, streaming, Boolean(answer.trim()), Boolean(turnTodo));
+      const hasTrace = activity.length > 0;
+      // A single successful edit already has a dedicated patch below the answer.
+      // Its complete execution record is still reachable from the answer menu.
+      const singleEdit = !streaming && !isErrorTurn && !isInlineFailure && ev.resolved !== false && Boolean(answer.trim())
+        && activity.length === 1 && activity[0].kind === 'tool' && activity[0].status === 'completed'
+        && turnFileChanges(ev, fileRoot).length > 0;
+      const onlyThought = activity.length === 1 && activity[0].kind === 'thinking';
+      const compactTrace = singleEdit || (onlyThought && !isErrorTurn && !isInlineFailure && Boolean(answer.trim()));
+      const liveActivityLabel = streaming && !waiting
         ? resolveRoomLiveLabel({
             steps,
             thinking,
             toolCalls,
-            todo: turnTodo,
+            hasTaskSummary: Boolean(turnTodo),
             hasText: Boolean(answer.trim()),
             cwd,
             idleLabel: '正在思考',
@@ -1487,18 +1511,19 @@ export function TeamThreadCanvas({
             )}
             <strong>{currentBot?.name || engineName}</strong>
             {!streaming && (
-              <span className="t2-msg-time">{formatRelativeTime(ev.createdAt)}</span>
+              <time className="t2-msg-time" title={new Date(ev.createdAt).toLocaleString()}>{formatRelativeTime(ev.createdAt)}</time>
             )}
           </div>
 
           <div className="t2-msg-agent-body">
-            {hasTrace && (
+            {hasTrace && (!compactTrace || traceOpenMap[ev.id]) && (
               <div id={'turn-trace-' + ev.id}>
                 <TeamWorkstreamBlock
                   steps={steps}
                   thinking={thinking}
                   toolCalls={toolCalls}
-                  isStreaming={streaming}
+                  isStreaming={streaming && !waiting}
+                  hasTaskSummary={Boolean(turnTodo)}
                   hasText={Boolean(answer.trim())}
                   cwd={cwd}
                   controlledOpen={ev.id in traceOpenMap ? traceOpenMap[ev.id] : null}
@@ -1506,8 +1531,8 @@ export function TeamThreadCanvas({
                 />
               </div>
             )}
-            {turnTodo && (
-              <TurnTaskChecklist details={turnTodo} live={streaming} />
+            {turnTodo && streaming && !(dockTodo && dockTurn === ev.id) && (
+              <TurnTaskChecklist details={turnTodo} live onOpenHistory={openTodoHistory} />
             )}
             {isErrorTurn || isInlineFailure ? (
               <div
@@ -1541,106 +1566,49 @@ export function TeamThreadCanvas({
                   </details>
                 )}
               </div>
-            ) : answer.trim() ? (() => {
-              const openuiSplit = payload.boardDirected || Number(payload.readingVersion) >= 2
-                ? undefined : splitOpenUIAnswer(answer, { streaming });
-              const roundFocusId = (typeof payload.userEventId === 'string' && payload.userEventId) || ev.id;
-              return (
-              <>
-                {(!openuiSplit?.hasOpenUI || openuiSplit.prose) && (
-                  <div className="t2-msg-markdown">
-                    <Markdown streaming={streaming}>{openuiSplit?.hasOpenUI ? openuiSplit.prose : answer}</Markdown>
-                  </div>
-                )}
-                {openuiSplit?.hasOpenUI && (
-                  <div className="t2-openui-card" data-streaming={streaming && !openuiSplit.closed ? 'true' : undefined}>
-                    <div className="t2-openui-card-row">
-                      <span className="t2-openui-card-icon" aria-hidden="true">
-                        {streaming && !openuiSplit.closed ? <LoadingIndicator size={14} /> : <PanelRight size={14} />}
-                      </span>
-                      <span className="t2-openui-card-copy">
-                        <strong>{openuiSplit.title}</strong>
-                        <small>{streaming && !openuiSplit.closed ? '正在右侧画板流式生成交互视图…' : '交互画板已就绪，点击在画板中展开与追问'}</small>
-                      </span>
-                      <button
-                        type="button"
-                        className="secondary-button t2-btn t2-btn-sm t2-openui-card-btn"
-                        onClick={() => {
-                          setBoardFocusRequest({ id: roundFocusId, seq: Date.now() });
-                          switchTab('board');
-                        }}
-                      >
-                        在画板查看
-                      </button>
-                    </div>
-                    {openuiSplit.openuiCode && (
-                      <details className="t2-openui-source">
-                        <summary>查看图解数据</summary>
-                        <pre>{openuiSplit.openuiCode}</pre>
-                      </details>
-                    )}
-                  </div>
-                )}
-                {!streaming && ev.resolved !== false && thread && (() => {
-                  const traceOpen = ev.id in traceOpenMap ? traceOpenMap[ev.id] : false;
-                  return (
-                    <MessageActions text={answer} time={ev.createdAt} label="复制回答">
-                      {hasTrace && (
-                        <button
-                          type="button"
-                          className={`message-action${traceOpen ? ' is-active' : ''}`}
-                          aria-label={traceOpen ? '收起执行轨迹' : '查看执行轨迹'}
-                          title={traceOpen ? '收起本轮思考与工具轨迹' : '展开本轮思考与工具轨迹'}
-                          aria-pressed={traceOpen}
-                          onClick={() => {
-                            const nextOpen = !traceOpen;
-                            setTraceOpenMap((prev) => ({ ...prev, [ev.id]: nextOpen }));
-                            if (nextOpen) {
-                              requestAnimationFrame(() => {
-                                document.getElementById('turn-trace-' + ev.id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                              });
-                            }
-                          }}
-                        >
-                          <ListTree aria-hidden="true" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="message-action"
-                        aria-label="查看本轮网络与模型调用"
-                        title="查看本轮网络请求、模型耗时与报文轨迹"
-                        onClick={() => inspectTurnRequests(ev)}
-                      >
-                        <Activity aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        className="message-action t2-msg-draw-action"
-                        aria-label="在画板中查看图解" title="在画板中查看图解" onClick={() => switchTab('board')}>
-                        <Sparkles aria-hidden="true" />
-                      </button>
-                      {!isRunning && (
-                        <button
-                          type="button"
-                          className="message-action is-danger"
-                          aria-label="删除本轮问答"
-                          title="删除本轮问答（不影响用量统计）"
-                          onClick={() => void handleDeleteRound({
-                            roundId: typeof payload.userEventId === 'string' ? payload.userEventId : undefined,
-                            answerEventId: ev.id,
-                          })}
-                        >
-                          <Trash2 aria-hidden="true" />
-                        </button>
-                      )}
-                    </MessageActions>
-                  );
-                })()}
-              </>
-              );
-            })() : null}
-            {streaming && !isErrorTurn && !isInlineFailure && (
+            ) : answer.trim() ? (
+              <div className="t2-msg-markdown">
+                <MarkdownActions.Provider value={threadMarkdown}>
+                  <MarkdownImageRenderer.Provider value={ConversationMarkdownImage}>
+                    <Markdown streaming={streaming}>{answer}</Markdown>
+                  </MarkdownImageRenderer.Provider>
+                </MarkdownActions.Provider>
+              </div>
+            ) : null}
+            {turnTodo && !streaming && (
+              <TurnTaskChecklist details={turnTodo} live={false} onOpenHistory={openTodoHistory} />
+            )}
+            <ThreadTurnChanges event={ev} cwd={fileRoot} diffFiles={diff?.files}
+              onOpenFile={thread && (!thread.executionHostId || thread.executionHostId === 'local')
+                && (thread.isolation === 'workspace' || detail?.runtimeLocation?.kind === 'worktree' || detail?.runtimeLocation?.kind === 'shared')
+                ? onOpenFile : undefined}
+              onOpenDiff={path => { setSelectedDiffFile(path); switchTab('diff'); }} />
+            {answer.trim() && !isErrorTurn && !isInlineFailure && !streaming && ev.resolved !== false && thread && (
+              <ThreadAnswerActions
+                answer={answer}
+                board={activeTab === 'board'}
+                traceOpen={Boolean(traceOpenMap[ev.id])}
+                onTrace={hasTrace ? () => {
+                  const nextOpen = !traceOpenMap[ev.id];
+                  setTraceOpenMap(prev => ({ ...prev, [ev.id]: nextOpen }));
+                  if (nextOpen) requestAnimationFrame(() => {
+                    const trace = document.getElementById('turn-trace-' + ev.id);
+                    const body = trace?.closest<HTMLElement>('.conversation-round .round-content');
+                    if (body && trace) scrollWithinRound(body, trace);
+                    else trace?.scrollIntoView({ block: 'nearest' });
+                  });
+                } : undefined}
+                onRequests={() => inspectTurnRequests(ev)}
+                onBranch={!board && transcript.byId.get(ev.id)?.canContinue && transcript.byId.get(ev.id)?.turnId === ev.id
+                  ? () => pickBranch(ev.id) : undefined}
+                onSwitch={() => changeReadingView(ev.id)}
+                onDelete={isRunning ? undefined : () => void handleDeleteRound({
+                  roundId: typeof payload.userEventId === 'string' ? payload.userEventId : undefined,
+                  answerEventId: ev.id,
+                })}
+              />
+            )}
+            {streaming && !waiting && !isErrorTurn && !isInlineFailure && (!onlyThought || compactTrace) && (
               <NarrativeLiveStatus startedAt={turnStartedAt} label={liveActivityLabel} />
             )}
           </div>
@@ -1649,198 +1617,20 @@ export function TeamThreadCanvas({
     }
 
     if (ev.kind === 'plan_proposal') {
-      const nodes = Array.isArray(payload.nodes)
-        ? (payload.nodes as Array<{
-          key?: string;
-          title?: string;
-          description?: string;
-          engineId?: string;
-          assigneeName?: string;
-          dependsOnKeys?: string[];
-          inputKeys?: string[];
-        }>)
-        : [];
-      return (
-        <div key={ev.id} className={`t2-event-card is-accent${ev.resolved ? ' is-resolved' : ''}`}>
-          <div className="t2-event-card-head">
-            <Workflow size={14} />
-            <strong>多子线程执行方案</strong>
-            <span className="t2-count-pill">{nodes.length} 个子线程</span>
-            {ev.resolved && <span className="t2-badge is-success">{payload.automation ? '已自动派发' : '已批准派发'}</span>}
-          </div>
-          {ev.content && <p className="t2-event-card-desc">{ev.content}</p>}
-          <ol className="t2-plan-nodes">
-            {nodes.map((node, idx) => (
-              <li key={node.key || idx} className="t2-plan-node">
-                <div className="t2-plan-node-top">
-                  <span className="t2-mono-tag">{node.key || `step-${idx + 1}`}</span>
-                  <strong>{node.title || '子任务'}</strong>
-                  {node.assigneeName && <span className="t2-muted">{node.assigneeName}</span>}
-                  {node.engineId && (
-                    <span className="t2-muted">
-                      {ENGINE_META[node.engineId]?.shortName || node.engineId}
-                    </span>
-                  )}
-                </div>
-                {node.description && <p className="t2-plan-node-desc">{node.description}</p>}
-                {((node.dependsOnKeys && node.dependsOnKeys.length > 0) || (node.inputKeys && node.inputKeys.length > 0)) && (
-                  <div className="t2-plan-node-meta">
-                    {node.dependsOnKeys && node.dependsOnKeys.length > 0 && (
-                      <span>依赖：{node.dependsOnKeys.join(', ')}</span>
-                    )}
-                    {node.inputKeys && node.inputKeys.length > 0 && (
-                      <span>订阅黑板：{node.inputKeys.join(', ')}</span>
-                    )}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ol>
-          {!ev.resolved && (
-            <div className="t2-event-card-actions">
-              <button
-                type="button"
-                className="primary-button t2-btn"
-                disabled={busyAction === ev.id}
-                onClick={() => switchTab('board')}
-              >
-                <Play size={13} />
-                <span>前往画板审阅</span>
-              </button>
-            </div>
-          )}
-        </div>
-      );
+      return <ThreadPlanDecision key={ev.id} event={ev} otherBranch={otherBranch}
+        busyAction={busyAction} onApprove={handleApprovePlan} />;
     }
 
     if (ev.kind === 'permission_request') {
-      const command = typeof payload.command === 'string' ? payload.command : '';
-      const toolName = typeof payload.toolName === 'string' ? payload.toolName : '';
-      return (
-        <div key={ev.id} className={`t2-event-card is-warning${ev.resolved ? ' is-resolved' : ''}`}>
-          <div className="t2-event-card-head">
-            <ShieldAlert size={14} />
-            <strong>需要执行授权</strong>
-            {ev.resolved && (
-              <span className="t2-badge is-neutral">
-                {payload.decision === 'deny' ? '已拒绝' : '已放行'}
-              </span>
-            )}
-          </div>
-          {ev.content && <p className="t2-event-card-desc">{ev.content}</p>}
-          {(toolName || command || typeof payload.path === 'string') && (
-            <pre className="t2-code-snippet">{[toolName, command, typeof payload.path === 'string' ? payload.path : ''].filter(Boolean).join('  ')}</pre>
-          )}
-          {!ev.resolved && (
-            <div className="t2-event-card-actions">
-              {payload.canAllowOnce === false ? <span>此引擎不支持单次授权，请在引擎中确认。</span> : (<>
-                <button
-                  type="button"
-                  className="primary-button t2-btn"
-                  disabled={!!busyAction}
-                  onClick={() => void handleResolvePermission(ev.id, 'allow_once')}
-                >
-                  仅本次允许
-                </button>
-                <button
-                  type="button"
-                  className="secondary-button t2-btn"
-                  disabled={!!busyAction}
-                  onClick={() => void handleResolvePermission(ev.id, 'allow_turn')}
-                >
-                  本轮允许
-                </button>
-                <button
-                  type="button"
-                  className="secondary-button t2-btn"
-                  disabled={!!busyAction}
-                  onClick={() => void handleResolvePermission(ev.id, 'allow_always')}
-                >
-                  此画板始终允许
-                </button>
-              </>)}
-              <button
-                type="button"
-                className="secondary-button t2-btn t2-btn-danger is-danger"
-                disabled={!!busyAction}
-                onClick={() => void handleResolvePermission(ev.id, 'deny')}
-              >
-                拒绝
-              </button>
-            </div>
-          )}
-        </div>
-      );
+      return <ThreadPermissionDecision key={ev.id} event={ev} otherBranch={otherBranch}
+        busyAction={busyAction} onResolve={handleResolvePermission} />;
     }
 
     if (ev.kind === 'escalation') {
-      const options = Array.isArray(payload.options)
-        ? payload.options.map((v) => String(v)).filter(Boolean)
-        : [];
-      const draft = escalationDrafts[ev.id] ?? '';
-      return (
-        <div key={ev.id} className={`t2-event-card is-warning${ev.resolved ? ' is-resolved' : ''}`}>
-          <div className="t2-event-card-head">
-            <AlertTriangle size={14} />
-            <strong>线程遇阻，需要你拍板</strong>
-            {ev.resolved && <span className="t2-badge is-success">已回复</span>}
-          </div>
-          <p className="t2-event-card-desc">{ev.content}</p>
-          {ev.resolved && typeof payload.reply === 'string' && (
-            <div className="t2-event-reply-echo">
-              <strong>你的决策：</strong>
-              <span>{payload.reply}</span>
-            </div>
-          )}
-          {!ev.resolved && (
-            <div className="t2-inbox-reply-box">
-              {options.length > 0 && (
-                <div className="t2-quick-chips">
-                  {options.map((opt) => (
-                    <button
-                      key={opt}
-                      type="button"
-                      className="t2-chip"
-                      disabled={busyAction === ev.id}
-                      aria-pressed={draft === opt}
-                      onClick={() => setEscalationDrafts(prev => ({ ...prev, [ev.id]: opt }))}
-                    >
-                      {opt}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="t2-inbox-reply-row">
-                <input aria-label={`回复当前请求：${ev.content}`}
-                  className="t2-input"
-                  value={draft}
-                  placeholder="选择选项或填写决定，确认后继续…"
-                  disabled={busyAction === ev.id}
-                  onChange={(e) => setEscalationDrafts((prev) => ({ ...prev, [ev.id]: e.target.value }))}
-                  onCompositionStart={() => { escComposingRef.current[ev.id] = true; }}
-                  onCompositionEnd={() => { escComposingRef.current[ev.id] = false; }}
-                  onKeyDown={(e) => {
-                    if (escComposingRef.current[ev.id] || e.nativeEvent.isComposing || e.keyCode === 229) return;
-                    if (e.key === 'Enter' && draft.trim()) {
-                      e.preventDefault();
-                      void handleReplyEscalation(ev.id, draft);
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="primary-button t2-btn"
-                  disabled={busyAction === ev.id || !draft.trim()}
-                  onClick={() => void handleReplyEscalation(ev.id, draft)}
-                >
-                  <Send size={13} />
-                  <span>回复并继续</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      );
+      return <ThreadQuestionDecision key={ev.id} event={ev} otherBranch={otherBranch}
+        busyAction={busyAction} draft={escalationDrafts[ev.id]}
+        onDraftChange={value => setEscalationDrafts(prev => ({ ...prev, [ev.id]: value }))}
+        onReply={handleReplyEscalation} />;
     }
 
     if (ev.kind === 'child_receipt') {
@@ -1854,7 +1644,7 @@ export function TeamThreadCanvas({
             {failed ? <XCircle size={13} /> : <CheckCircle2 size={13} />}
             <strong>{childTitle}</strong>
             {blackboardKey && <code className="t2-bb-key">{blackboardKey}</code>}
-            <span className="t2-msg-time">{formatRelativeTime(ev.createdAt)}</span>
+            <time className="t2-msg-time" title={new Date(ev.createdAt).toLocaleString()}>{formatRelativeTime(ev.createdAt)}</time>
             {childId && (
               <button
                 type="button"
@@ -1865,7 +1655,7 @@ export function TeamThreadCanvas({
               </button>
             )}
           </div>
-          {ev.content && <p className="t2-receipt-body">{ev.content}</p>}
+          {ev.content && <div className="t2-receipt-body"><Markdown>{ev.content}</Markdown></div>}
         </div>
       );
     }
@@ -1892,7 +1682,7 @@ export function TeamThreadCanvas({
           ? 'changes'
           : 'commented';
       return (
-        <div key={ev.id} className={`t2-review-notice is-${verdictTone}`}>
+        <div key={ev.id} id={'turn-' + ev.id} className={`t2-review-notice is-${verdictTone}`}>
           <div className="t2-review-notice-head">
             <span className="t2-review-notice-title">
               {reviewVerdict === 'approved'
@@ -1934,7 +1724,7 @@ export function TeamThreadCanvas({
   if (loading && !thread) {
     return (
       <div className="t2-thread-page" aria-busy="true">
-        <PageLoading onRetry={() => void loadDetail()}>正在打开画板…</PageLoading>
+        <PageLoading onRetry={() => void loadDetail()}>正在打开对话…</PageLoading>
       </div>
     );
   }
@@ -1944,7 +1734,7 @@ export function TeamThreadCanvas({
       <div className="t2-page">
         <div className="t2-empty-state">
           <h2>未找到该协作线程</h2>
-          <p>画板可能已被删除。请返回项目选择其他画板。</p>
+          <p>对话可能已被删除。请返回项目选择其他对话。</p>
           <button type="button" className="primary-button t2-btn" onClick={() => onNavigate({ view: 'inbox', cwd })}>
             返回项目
           </button>
@@ -1953,13 +1743,46 @@ export function TeamThreadCanvas({
     );
   }
 
+  const fileRoot = detail?.runtimeLocation?.cwd || cwd;
+  const directoryProps = {
+    transcript, cwd: fileRoot, context, onVisit: visitRound,
+    reading: canvas.reader || transcript.byId.get(chatOutlineEventIds[chatOutlineActive])?.id || '',
+    onClose: () => setDirectoryOpen(false),
+  };
+  const pathNumbers = contextNumbers(transcript, context.ids);
+  const branchBar = activeChatBranch && !context.manual && (
+    <nav className="t2-chat-branch-bar" aria-label="续聊路径">
+      <div className="t2-chat-branch-info">
+        <GitFork size={13} aria-hidden="true" />
+        <span>续聊路径 · {activeChatBranch.lineageRounds.length}/{activeChatBranch.totalRounds} 轮</span>
+      </div>
+      <div className="round-path-links">
+        {pathNumbers.map((n, i) => {
+          const r = transcript.rounds[n - 1];
+          if (pathNumbers.length > 6 && i >= 1 && i < pathNumbers.length - 4) {
+            return i === 1 ? <span key="more">…</span> : null;
+          }
+          return <button type="button" key={r.id} title={roundTitle(r.prompt)}
+            onClick={() => visitRound(r.id)}>#{n}</button>;
+        })}
+      </div>
+      {!board && activeChatBranch.lineageRounds.length < activeChatBranch.totalRounds &&
+        <button type="button" className="t2-chat-branch-all"
+          onClick={() => { setBrowseAll(!browseAll); setPinned(true); }}>
+          {browseAll ? '只看当前支路' : '显示全部 ' + activeChatBranch.totalRounds + ' 轮'}
+        </button>}
+      <button type="button" className="t2-chat-branch-all" onClick={() => pickBranch('')}
+        title="恢复默认续聊路径" aria-label="恢复默认续聊路径"><X size={14} /></button>
+    </nav>
+  );
   const isTurnActive = isRunning || thread.internalSubstate === 'awaiting_permission';
   const modelPickerControl = <ThreadModelPicker locked cwd={cwd} label="切换模型"
     disabled={busyAction === 'discard'}
     deferredNotice={isTurnActive ? '当前回复不受影响，切换后从下一轮生效' : undefined}
     executors={[{ value: thread.engineId, engineId: thread.engineId,
       label: currentBot?.name || ENGINE_META[thread.engineId]?.shortName || thread.engineId,
-      preset: currentBot?.engineModel, presetReasoning: currentBot?.engineReasoning, remote: !!thread.executionHostId && thread.executionHostId !== 'local' }]}
+      preset: currentBot?.engineModel, presetReasoning: currentBot?.engineReasoning, roleDefaults: currentBot?.runtimeOverrides,
+      remote: !!thread.executionHostId && thread.executionHostId !== 'local' }]}
     value={{ actor: thread.engineId, model: thread.model || '', reasoning: thread.reasoning }}
     onChange={async next => {
       if (next.model === thread.model && next.reasoning === thread.reasoning) return;
@@ -2001,7 +1824,7 @@ export function TeamThreadCanvas({
       )}
 
       {renaming ? (
-        <input aria-label="编辑画板标题"
+        <input aria-label="编辑对话标题"
           className="t2-title-input"
           value={renameDraft}
           autoFocus
@@ -2064,7 +1887,7 @@ export function TeamThreadCanvas({
             className={`t2-icon-btn t2-corner-btn${busyAction === 'review' ? ' is-busy' : ''}`}
             disabled={!reviewProgress?.active && (Boolean(busyAction) || isRunning)}
             aria-label={reviewProgress?.active ? '定位正在进行的 AI 审查' : 'AI 审查'}
-            title={reviewProgress?.active ? '在画板中查看审查进度' : 'AI 代码初审'}
+            title={reviewProgress?.active ? '查看审查进度' : 'AI 代码初审'}
             onClick={() => reviewProgress?.active ? locateReview(reviewProgress.reviewId) : void handleAutoReview()}
           >
             {busyAction === 'review' || reviewProgress?.active ? (
@@ -2134,6 +1957,12 @@ export function TeamThreadCanvas({
         </button>
       )}
 
+      {activeTab === 'chat' && transcript.rounds.length > 1 && (
+        <button type="button" className="t2-icon-btn t2-corner-btn" title="搜索并定位轮次"
+          aria-label="打开轮次目录" aria-haspopup="dialog" aria-expanded={directoryOpen} onClick={() => setDirectoryOpen(true)}>
+          <ListTree size={14} />
+        </button>
+      )}
       <button
         type="button"
         className="t2-icon-btn t2-corner-btn"
@@ -2209,7 +2038,7 @@ export function TeamThreadCanvas({
             {isRunning && (
               <button type="button" className="t2-pop-item" onClick={() => { setOverflowOpen(false); void handleStop(); }}>
                 <Square size={13} />
-                <span>停止运行</span>
+                <span>{reply.multiple ? '停止全部分支' : '停止运行'}</span>
               </button>
             )}
             {thread.branchName && (
@@ -2337,60 +2166,13 @@ export function TeamThreadCanvas({
             </aside>
           )}
 
-          {thread.kind !== 'race_group' && detail && (
-            <div className="board-panel" hidden={activeTab !== 'board'}>
-              <ThreadPanelContent active={activeTab === 'board'}>{() => (
-                <BoardView
-                  key={detail.thread.id}
-                  modelPicker={modelPicker}
-                  detail={detail}
-                  busy={!!busyAction || sending}
-                  liveTodos={liveBoardTodos}
-                  diff={diff}
-                  onOpenFile={onOpenFile && (path => onOpenFile(path, detail.runtimeLocation?.cwd))}
-                  onOpenDiff={path => { setSelectedDiffFile(path ?? ''); switchTab('diff'); }}
-                  onOpenChat={(eventId) => {
-                    pendingChatTurn.current = eventId || '';
-                    enteredChatViaCardRef.current = Boolean(eventId);
-                    setChatBranchTargetId(eventId || '');
-                    switchTab('chat');
-                  }}
-                  onInspectRequests={inspectTurnRequests}
-                  onDecide={handleReplyEscalation}
-                  onOpenChildThread={childId => openChildThread(childId, 'board')}
-                  onApprovePlan={handleApprovePlan}
-                  onRetry={retryThread}
-                  retryLabel={retryActionLabel}
-                  focusRequest={boardFocusRequest}
-                  reviewProgress={reviewProgress}
-                  onStop={isRunning ? handleStop : undefined}
-                  onDeleteRound={handleDeleteRound}
-                  onResolvePermission={handleResolvePermission}
-                  onSendFeedback={async message => {
-                    if (sending) return null;
-                    setSending(true);
-                    try {
-                      const result = await window.piApi.teamThreadSend(thread.id, message);
-                      await loadDetail(true);
-                      return result.event.id;
-                    } catch (cause) {
-                      toast.error(errorText(cause));
-                      return null;
-                    } finally {
-                      setSending(false);
-                    }
-                  }}
-                />
-              )}</ThreadPanelContent>
-            </div>
-          )}
           {thread.kind === 'race_group' ? (
             <TeamRaceCompareView
               thread={thread}
               onNavigate={onNavigate}
               onRefreshThread={() => loadDetail(true)}
             />
-          ) : activeTab === 'board' ? null : activeTab === 'terminal' ? (
+          ) : activeTab === 'terminal' ? (
             <TeamThreadTerminal
               thread={thread}
               worktreeSetup={worktreeSetup}
@@ -2450,30 +2232,19 @@ export function TeamThreadCanvas({
             />
           ) : null}
           {thread.kind !== 'race_group' && (
-            <div className="t2-chat-shell" hidden={activeTab !== 'chat'}>
-              {activeChatBranch && (
-                <div className="t2-chat-branch-bar" role="status">
-                  <div className="t2-chat-branch-info">
-                    <GitFork size={13} aria-hidden="true" />
-                    <span>当前支路 · 仅显示 {activeChatBranch.lineageRounds.length}/{activeChatBranch.totalRounds} 轮</span>
-                    {activeChatBranch.targetRound.prompt && (
-                      <small title={activeChatBranch.targetRound.prompt}>
-                        {activeChatBranch.targetRound.prompt.replace(/\s+/g, ' ').trim()}
-                      </small>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="t2-chat-branch-all"
-                    onClick={() => setChatBranchTargetId('')}
-                  >
-                    显示全部 {activeChatBranch.totalRounds} 轮
-                  </button>
-                </div>
-              )}
-
+            <div className={'t2-chat-shell' + (board ? ' is-board' : '') + (canvas.reader ? ' is-reading' : '')} hidden={!transcriptVisible}>
+              {directoryOpen && <RoundDirectoryDialog {...directoryProps} />}
+              {!board && branchBar}
               {/* Render the current failure once, following its turn. */}
               <div className="t2-chat-feed-wrap">
+                {canvas.reader && <RoundDirectory {...directoryProps} onClose={() => canvas.showCard(canvas.reader)} />}
+                {board && transcript.rounds.length > 0 && <RoundToolbar path={branchBar} onDirectory={() => setDirectoryOpen(true)} canvas={canvas} count={transcript.rounds.length}
+                  pending={pendingDecisions.length} onPending={() => {
+                    const last = pendingDecisions.findIndex(item => item.id === lastLocatedDecision.current);
+                    const next = pendingDecisions[(last + 1) % pendingDecisions.length];
+                    lastLocatedDecision.current = next.id;
+                    revealChatTurn(next.id);
+                  }} />}
                 {activeTab === 'chat' && chatOutlineItems.length >= 2 && (
                   <ConversationOutline
                     items={chatOutlineItems}
@@ -2481,16 +2252,37 @@ export function TeamThreadCanvas({
                     onJump={jumpToChatOutlineIndex}
                   />
                 )}
-                <div className="t2-chat-feed" ref={feedRef} onScroll={handleFeedScroll} onWheel={handleFeedWheel}>
+                <div className="t2-chat-feed" role="region" aria-label={activeTab === 'board' ? '按轮次阅读对话' : '对话记录'} ref={feedRef} onScroll={board ? undefined : handleFeedScroll} onWheel={board ? undefined : handleFeedWheel}>
                   <div className="t2-chat-feed-inner" ref={feedInnerRef}>
                   {visibleEvents.length === 0 && !thread.lastError ? (
                     <div className="t2-chat-empty">
-                      <p>发送一条指令开始执行，或直接描述需要改动的文件与目标。</p>
+                      <TeamEngineIcon engineId={thread.engineId || 'pi-studio'} size={28} />
+                      <p>从下方发送第一条消息</p>
                     </div>
                   ) : (
-                    <ThreadPanelContent active={activeTab === 'chat'}>
-                      {() => visibleEvents.map(renderEvent)}
+                    <ThreadPanelContent active={transcriptVisible}>
+                      {() => (
+                        <BoardView
+                          cwd={fileRoot} board={activeTab === 'board'}
+                          transcript={transcript}
+                          visibleEvents={visibleEvents}
+                          renderEvent={renderEvent}
+                          onRead={changeReadingView}
+                          onBranch={pickBranch}
+                          onToggle={toggleContext}
+                          context={context}
+                          canvas={canvas}
+                          onStop={handleStop}
+                          busy={Boolean(busyAction) || sending}
+                          branchId={context.manual ? undefined : activeChatBranch?.targetRound.id}
+                        />
+                      )}
                     </ThreadPanelContent>
+                  )}
+                  {reviewProgress?.active && (
+                    <div className="t2-review-notice" role="status" id={'turn-review-' + reviewProgress.reviewId}>
+                      <LoadingIndicator size={14} /> {reviewProgress.detail || '正在审查代码变更…'}
+                    </div>
                   )}
                   {showFailure && !inlineFailureTurnId && (
                     <div
@@ -2503,7 +2295,7 @@ export function TeamThreadCanvas({
                         <AlertTriangle size={15} aria-hidden="true" />
                         <span className="t2-msg-error-summary">
                           {thread.lastError
-                            ? summarizeBoardError(thread.lastError)
+                            ? summarizeThreadError(thread.lastError)
                             : (thread.internalSubstate === 'stopped' ? '执行已手动停止。' : thread.internalSubstate === 'interrupted' ? '上次运行已中断。' : '执行失败。')}
                         </span>
                         <button
@@ -2516,7 +2308,7 @@ export function TeamThreadCanvas({
                           <span>{busyAction === 'retry' ? retryBusyLabel : retryActionLabel}</span>
                         </button>
                       </div>
-                      {thread.lastError && thread.lastError.trim() !== summarizeBoardError(thread.lastError) && (
+                      {thread.lastError && thread.lastError.trim() !== summarizeThreadError(thread.lastError) && (
                         <details className="t2-msg-error-details">
                           <summary>查看错误详情</summary>
                           <pre>{thread.lastError}</pre>
@@ -2528,14 +2320,14 @@ export function TeamThreadCanvas({
                 </div>
               </div>
 
-              {!pinnedToBottom && (
+              {!board && !pinnedToBottom && (
                 <div className="t2-jump-latest">
                   <JumpToLatestButton onClick={jumpToLatest} />
                 </div>
               )}
 
-              {/* Bottom Unified Rich Composer */}
-              {activeTab === 'chat' && <TeamRichComposer
+              {dockTodo && <TurnTaskChecklist key={dockTurn} details={dockTodo} live placement="dock" onOpenHistory={openTodoHistory} />}
+              {transcriptVisible && <TeamRichComposer
                 ref={composerRef}
                 scope={`chat:${thread.id}`}
                 cwd={cwd}
@@ -2543,18 +2335,19 @@ export function TeamThreadCanvas({
                 onChange={setInputText}
                 ariaLabel="继续对话"
                 placeholder={
-                  isRunning
-                    ? '正在执行，可随时补充要求（@ 文件 · $ 技能/MCP/插件）'
-                    : '继续对话（@ 文件 · $ 技能/MCP/插件 · Shift + Enter 换行）'
+                  context.manual ? '发起新一轮对话…' : reply.needsSelection ? (chatBranchTargetId ? '请确认当前支路或重新选择上下文' : '请在画板中选择要补充的回答') : composerRunning
+                    ? '补充要求或提供更多信息…'
+                    : '继续对话…'
                 }
                 disabled={sending}
                 submitting={sending}
-                running={isRunning}
+                running={composerRunning}
                 showDictation
                 variant="chat"
-                tools={<BoardDrawToggle disabled={sending} />}
+                tools={context.answers.length > 0 && <RoundContextPicker cwd={fileRoot} key={thread.id} context={context} transcript={transcript}
+                  disabled={sending} onChange={setPickedTurns} branch={Boolean(activeChatBranch)} />}
                 footerExtra={modelPicker}
-                onStop={isRunning ? handleStop : undefined}
+                onStop={composerRunning && !reply.needsSelection ? () => handleStop(reply.steer) : undefined}
                 onSubmit={handleSendMessage}
               />}
             </div>
@@ -2565,7 +2358,8 @@ export function TeamThreadCanvas({
           <TeamThreadTodoDrawer
             threadTitle={thread.title}
             todoState={threadTodo}
-            onClose={() => setTodoOpen(false)}
+            historyRequest={todoHistoryRequest}
+            onClose={() => { setTodoOpen(false); setTodoHistoryRequest(0); }}
           />
         )}
 

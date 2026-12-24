@@ -12,6 +12,7 @@ import { thinkingLabels, type ModelCatalog, type ModelSelection, type ThinkingLe
 import { computeAnchoredPopoverPlacement } from '../../shared/ui/PopoverSurface';
 import { createModelPickerRequests } from './model-picker-requests';
 import {
+  ProviderQuotaCompactSection,
   ProviderQuotaDialog,
   type QuotaProviderItem,
 } from './ProviderQuotaView';
@@ -333,9 +334,11 @@ export function ModelPicker({
             </button>}
           </div>
 
-          <ModelTuning selection={selection} providers={quotaProviders} loading={loading} saving={saving}
-            onOpenAll={() => { close(false); setAllQuotaOpen(true); }}
+          <ModelTuning selection={selection} loading={loading} saving={saving}
             onSelectThinking={level => void choose(() => onSelectThinking(level))}>
+            {activeQuotaProvider && <ProviderQuotaCompactSection {...activeQuotaProvider}
+              hasMultipleProviders={quotaProviders.length > 1}
+              onOpenAll={() => { close(false); setAllQuotaOpen(true); }} />}
             {error && <div className="model-picker-error" role="alert">{error}</div>}
           </ModelTuning>
         </div>

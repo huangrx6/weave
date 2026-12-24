@@ -103,14 +103,27 @@ export type EngineModelCatalog = {
   defaultModel: string;
 };
 
+export type RoleThinking = { defaultThinking?: ConcreteThinkingLevel | ''; maxThinking?: ConcreteThinkingLevel | '' };
+
+/** Mirror the built-in role's executionThinking without pinning an inherited level to the thread. */
+export function roleThinkingLevel(requested: ThinkingLevel, role?: RoleThinking): ThinkingLevel {
+  const target = requested === 'default' ? role?.defaultThinking : requested;
+  const max = role?.maxThinking;
+  if (max && (!target || concreteThinkingLevels.indexOf(target) > concreteThinkingLevels.indexOf(max))) return max;
+  return target || 'default';
+}
+
 /** Resolve a staged selection without mutating the conversation or its global default. */
-export function modelChoice(model: ModelOption | undefined, requested: ThinkingLevel = 'default'): ModelSelection {
+export function modelChoice(model: ModelOption | undefined, requested: ThinkingLevel = 'default', role?: RoleThinking): ModelSelection {
   if (!model) return createEmptyModelSelection();
-  const levels = model.thinkingLevels ?? [];
-  const preferred = model.defaultThinkingLevel;
+  const supported = model.thinkingLevels ?? [];
+  const levels = role?.maxThinking ? supported.filter(level => roleThinkingLevel(level, role) === level) : supported;
+  const inherited = roleThinkingLevel('default', role);
+  const preferred = inherited !== 'default' && levels.includes(inherited) ? inherited : model.defaultThinkingLevel;
   const fallback = preferred && levels.includes(preferred) ? preferred
     : levels.includes('medium') ? 'medium' : levels[0] ?? 'off';
-  const level = requested !== 'default' && levels.includes(requested) ? requested : 'default';
+  const target = requested === 'default' ? 'default' : roleThinkingLevel(requested, role);
+  const level = target !== 'default' && levels.includes(target) ? target : 'default';
   return {
     modelRef: model.id, label: model.name, thinkingLevels: ['default', ...levels], thinkingLevel: level,
     defaultThinkingLevel: fallback, effectiveThinkingLevel: level === 'default' ? fallback : level,

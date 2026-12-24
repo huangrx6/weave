@@ -1,91 +1,119 @@
-/* Sleek live inline task checklist rendered inside the assistant turn stream. */
-
+/* One compact disclosure per turn. Only a live chat can lift it above the composer. */
 .turn-todo-card {
-  position: relative;
+  container: turn-todo / inline-size;
   display: flex;
   flex-direction: column;
+  min-width: 0;
   width: 100%;
-  margin: var(--space-2) 0;
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-card);
-  background: var(--mix-surface-subtle-65);
-  overflow: hidden;
-  contain: layout style;
-  transition: border-color var(--transition-fast), background var(--transition-fast);
-}
-
-.turn-todo-card:not(.is-open) {
-  width: fit-content;
-  max-width: 100%;
-  align-self: flex-start;
-  margin: 0;
-  border-radius: var(--radius-control);
-  background: var(--mix-surface-subtle-58);
-}
-
-.turn-todo-card:not(.is-open):hover {
-  border-color: var(--border);
-}
-
-.turn-todo-card.is-live {
-  border-color: var(--mix-border-82-accent);
-}
-
-.turn-todo-rail {
-  height: 2px;
-  width: 100%;
-  background: var(--divider);
-  overflow: hidden;
-}
-
-.turn-todo-rail-fill {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  transform-origin: left center;
-  transition: transform var(--transition-fast), background-color var(--transition-fast);
-}
-
-.turn-todo-card.is-all-done .turn-todo-rail-fill {
-  background: var(--mix-success-80-accent);
-}
-
-.turn-todo-toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: 32px;
-  padding: 5px 10px;
-  border: 0;
-  background: transparent;
   color: var(--text-2);
   font-size: var(--chat-text-detail);
-  text-align: start;
-  cursor: pointer;
-  transition: background var(--transition-fast), color var(--transition-fast);
+  line-height: var(--leading-normal);
 }
 
-.turn-todo-toggle:hover {
+.turn-todo-card[data-placement="dock"] {
+  flex: none;
+  /* Expand upwards, keeping the disclosure and composer in the same position. */
+  flex-direction: column-reverse;
+  box-sizing: border-box;
+  width: min(var(--page-content-width), 100% - 2 * var(--page-padding));
+  margin: var(--space-2) auto 0;
+  padding: 3px;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-card);
+  background: var(--surface-subtle);
+}
+
+.turn-todo-bar,
+.turn-todo-toggle,
+.turn-todo-history {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.turn-todo-bar {
+  gap: var(--space-1);
+}
+
+.turn-todo-toggle,
+.turn-todo-history {
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+
+.turn-todo-card[data-placement="inline"] .turn-todo-toggle {
+  margin-inline-start: calc(-1 * var(--space-2));
+}
+
+.turn-todo-card[data-placement="dock"] .turn-todo-toggle {
+  flex: 1;
+}
+
+.turn-todo-history {
+  flex: none;
+  gap: 5px;
+  font-size: var(--chat-text-caption);
+}
+
+.turn-todo-history::before {
+  content: '';
+  width: 1px;
+  height: var(--icon-sm);
+  margin-inline: -10px 4px;
+  background: var(--divider);
+}
+
+.turn-todo-toggle:is(:hover, :focus-visible),
+.turn-todo-history:is(:hover, :focus-visible) {
   background: var(--surface-hover);
   color: var(--text-1);
 }
 
+.turn-todo-card :is(button, ul):focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: -2px;
+}
+
+.turn-todo-ring {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  transform: rotate(-90deg);
+  stroke: var(--mix-border-82-accent);
+  stroke-width: 2;
+}
+
+.turn-todo-ring-progress {
+  stroke: var(--accent);
+  transition: stroke-dasharray var(--transition-fast);
+}
+
 .turn-todo-toggle-title {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--text-1);
   font-weight: var(--weight-medium);
 }
 
 .turn-todo-count {
   flex: none;
-  color: var(--text-3);
-  font-family: var(--mono);
-  font-size: var(--text-caption);
+  font-size: var(--chat-text-caption);
   font-variant-numeric: tabular-nums;
+}
+
+.turn-todo-card[data-placement="dock"] .turn-todo-count {
+  margin-inline-start: auto;
 }
 
 .turn-todo-chevron {
@@ -94,37 +122,54 @@
   height: var(--icon-sm);
   color: var(--text-3);
   transform: rotate(-90deg);
-  transition: transform var(--transition-fast), color var(--transition-fast);
+  transition: transform var(--transition-fast);
 }
 
-.turn-todo-card.is-open .turn-todo-chevron {
-  transform: rotate(0deg);
+.turn-todo-card[data-placement="dock"] .turn-todo-chevron {
+  transform: rotate(180deg);
+}
+
+.turn-todo-card.is-open .turn-todo-toggle .turn-todo-chevron {
+  transform: none;
 }
 
 .turn-todo-list {
+  position: relative;
   list-style: none;
-  margin: 0;
-  padding: 6px 8px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  max-height: min(32vh, 260px);
+  margin: var(--space-1) 0;
+  padding: 0 0 0 var(--space-3);
+  border-inline-start: 1px solid var(--divider);
+  margin-inline-start: calc(var(--icon-md) / 2);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-inner);
 }
 
-.turn-todo-toggle + .turn-todo-list {
-  border-top: 1px solid var(--divider);
+.turn-todo-card[data-placement="dock"] .turn-todo-list {
+  max-height: min(25vh, 196px);
+  padding: 0 0 var(--space-1);
+  margin: 0 0 3px;
+  border-inline-start: none;
+  border-bottom: 1px solid var(--divider);
+  border-radius: 0;
 }
 
 .turn-todo-item {
+  flex: none;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 28px;
-  padding: 4px 8px;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-inner);
-  color: var(--text-2);
-  font-size: var(--chat-text-detail);
-  line-height: var(--leading-normal);
-  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.turn-todo-item > .task-status-icon {
+  margin-top: calc((1lh - var(--icon-md)) / 2);
 }
 
 .turn-todo-item.is-active {
@@ -133,13 +178,8 @@
   background: var(--mix-accent-soft-45);
 }
 
-.turn-todo-item.is-completed {
-  color: var(--text-3);
-}
-
-.turn-todo-item.is-unfinished,
-.turn-todo-item.is-blocked {
-  color: var(--text-3);
+.turn-todo-item.is-blocked .turn-todo-badge {
+  color: var(--warning);
 }
 
 .turn-todo-text {
@@ -150,17 +190,20 @@
 
 .turn-todo-badge {
   flex: none;
-  padding: 1px 6px;
-  border-radius: var(--radius-tag);
-  background: var(--surface-subtle);
-  color: var(--text-3);
-  font-size: var(--text-caption);
+  color: var(--text-2);
+  font-size: var(--chat-text-caption);
+}
+
+@container turn-todo (max-width: 380px) {
+  .turn-todo-history span { display: none; }
+  .turn-todo-toggle { gap: 5px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .turn-todo-rail-fill,
-  .turn-todo-chevron,
-  .turn-todo-item {
+  .turn-todo-ring-progress,
+  .turn-todo-toggle,
+  .turn-todo-history,
+  .turn-todo-chevron {
     transition: none;
   }
 }

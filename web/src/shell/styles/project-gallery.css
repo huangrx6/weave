@@ -97,7 +97,7 @@
 }
 .spatial-quick-launch[data-expanded=false] .weave-composer-send { border-radius: var(--radius-control); }
 .spatial-quick-launch[data-expanded=false] .weave-composer-footer { padding: 0; align-items: center; }
-.spatial-quick-launch[data-expanded=false] :is(.weave-composer-shortcuts, .board-draw-toggle) { display: none; }
+.spatial-quick-launch[data-expanded=false] .weave-composer-shortcuts { display: none; }
 .spatial-quick-launch .weave-composer-footer { flex-wrap: wrap; }
 .spatial-quick-launch .weave-composer-actions { flex-wrap: wrap; max-width: 100%; margin-left: auto; }
 

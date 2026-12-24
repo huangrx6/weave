@@ -499,7 +499,7 @@ try {
       if (title === 'Excalidraw') {
         const gallery = instance.frameLocator('iframe.is-ready');
         await gallery.locator('.g-first img').waitFor({timeout:8000});
-        assert.equal(await gallery.getByRole('button', {name:'新建画板'}).count(), 1);
+        assert.equal(await gallery.getByRole('button', {name:'新建对话'}).count(), 1);
         if (process.env.WEAVE_QA_CAPTURE) await instance.screenshot({path:process.env.WEAVE_QA_CAPTURE + '/first.png', scale:'css'});
       }
     }

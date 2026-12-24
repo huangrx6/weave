@@ -69,9 +69,7 @@ const SLOW_CALL_EXCLUDED_CHANNELS = Object.freeze(new Set([
   'pi:temporary-prompt',
   'pi:search-file-contents',
   'pi:git-workspace-changes',
-  // Team board LLM drawing, image generation, worktree/command execution & engine discovery
-  'pi:team-board-draw',
-  'pi:team-board-generate-image',
+  // Team decisions, worktree/command execution & engine discovery
   'pi:team-draw-decision-microdiagrams',
   'pi:team-thread-auto-title',
   'pi:team-thread-delete',

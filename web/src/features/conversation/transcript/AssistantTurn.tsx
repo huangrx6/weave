@@ -167,7 +167,7 @@ function AssistantTurnViewComponent({
     <div className="assistant-turn-rail" aria-hidden="true"><span className="assistant-orb"><span className="pi-mark" /></span></div>
     <div className="assistant-turn-main">
       <div className="assistant-turn-head">
-        <span className="assistant-turn-name">Pi</span>
+        <span className="assistant-turn-name">Weave</span>
         {headerTimeLabel && <time title={headerTimeTitle}>{headerTimeLabel}</time>}
       </div>
 
@@ -352,7 +352,7 @@ function AssistantTurnViewComponent({
           ? `查看本轮请求详情（${requestTraces.length} 次调用${durationLabel ? ` · ${durationLabel}` : ''}）`
           : `查看本轮请求详情${durationLabel ? `（${durationLabel}）` : ''}`;
         return (
-          <MessageActions text={answerText} time={latest?.timestamp} label="复制回答">
+          <MessageActions text={answerText} label="复制回答">
             {sources.length > 0 && <WebSources sources={sources} />}
             {canInspectRequests && (
               <button

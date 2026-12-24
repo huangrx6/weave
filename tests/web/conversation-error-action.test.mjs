@@ -8,6 +8,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import { errorText } from '../../web/src/shared/lib/error-text.ts';
+import { conversationErrorPresentation } from '../../web/src/features/conversation/transcript/error-presentation.ts';
 
 const require = createRequire(import.meta.url);
 const source = fs.readFileSync(new URL('../../web/src/features/conversation/transcript/ConversationError.tsx', import.meta.url), 'utf8');
@@ -19,17 +20,9 @@ const context = {
   exports: {},
   require(id) {
     if (id.endsWith('.css')) return {};
-      if (id.endsWith('/Accordion')) return { Accordion };
+    if (id.endsWith('/Accordion')) return { Accordion };
     if (id.endsWith('/error-text')) return { errorText };
-    if (id === './error-presentation') {
-      return {
-        conversationErrorPresentation: (message) => ({
-          summary: message.split('\n')[0],
-          details: message.includes('\n') ? message : null,
-        }),
-      };
-    }
-    if (id === 'lucide-react') return { X: () => React.createElement('span', null, 'x') };
+    if (id === './error-presentation') return { conversationErrorPresentation };
     return require(id);
   },
 };
@@ -53,4 +46,13 @@ test('ordinary dismiss-only errors do not gain a reconnect action', () => {
   const html = render({ message: '执行失败。', onDismiss() {} });
   assert.doesNotMatch(html, /conversation-error-action|重新连接/);
   assert.match(html, /aria-label="关闭错误提示"/);
+});
+
+test('long errors retain the complete reason behind a compact disclosure', () => {
+  const message = '执行失败。\n' + '详细原因'.repeat(50);
+  const html = render({ message });
+  assert.match(html, /<svg[^>]*aria-hidden="true"/);
+  assert.match(html, /<span>执行失败。<\/span>/);
+  assert.ok(html.includes('<pre>' + message + '</pre>'));
+  assert.equal((html.match(/<details/g) || []).length, 1);
 });

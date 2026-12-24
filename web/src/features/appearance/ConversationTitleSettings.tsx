@@ -149,7 +149,7 @@ export function ConversationTitleSettings({ models = [] }: Props) {
   const hasCustomPrompt = Boolean(saved.customPrompt || normalizedDraft);
 
   return (
-    <PreferenceGroup title="画板与对话命名" summary={groupSummary} defaultOpen>
+    <PreferenceGroup title="对话命名" summary={groupSummary} defaultOpen>
       <PreferenceRow
         title="AI 自动命名"
         description="发送首条消息后生成标题。"

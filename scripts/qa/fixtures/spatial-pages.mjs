@@ -13,7 +13,7 @@ export async function seedSpatialPages(page, database, ws1, ws2) {
     await window.piApi.teamSaveBot({ name: '项目负责人', title: '任务规划', description: '拆分开发步骤，梳理依赖并检查交付结果。',
       roleKind: 'lead', engineId: 'pi-studio' });
     await window.piApi.teamSaveBot({ name: '全栈研发工程师', title: '代码实现', description: '按计划实现功能，补充测试并记录验证结果。',
-      roleKind: 'worker', engineId: 'codex' });
+      roleKind: 'worker', engineId: 'codex', engineModel: 'demo-extended' });
   });
   const addBoard = db.prepare(`INSERT INTO weave_team_threads(id,workspace,seq_no,title,description,display_state,internal_substate,kind,created_at,updated_at)
     VALUES(?,?,?,?,?,?,?,?,?,?)`);

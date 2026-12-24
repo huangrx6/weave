@@ -7,6 +7,8 @@ const { createStreamUpdates } = require('../../team-stream-updates.cjs');
 const {
   DETACHED_SPAWN,
   appendThought,
+  completedEditPatch,
+  taskSnapshot,
   transcriptTimeline,
   createTailBuffer,
   killProcessTree,
@@ -63,7 +65,7 @@ function resolveAcpPermissionRequest(messageId, { optionId = '', decision = '', 
   const options = Array.isArray(entry.options) ? entry.options : [];
 
   let chosen = optionId ? options.find((o) => o.optionId === optionId) : null;
-  // Studio's grants are scoped to the turn or board. Never persist them at provider level.
+  // Studio's grants are scoped to the turn or thread. Never persist them at provider level.
   if (!chosen && ['allow_once', 'allow_turn', 'allow_always', 'deny'].includes(decision)) {
     chosen = options.find(o => o.kind === (decision === 'deny' ? 'reject_once' : 'allow_once'));
   } else if (!chosen) {
@@ -718,6 +720,7 @@ async function executeAcpAdapter({
   const toolById = new Map();
   let thoughtSeq = 0;
   let textSeq = 0;
+  let plan;
 
   const pushTimelineItem = (item) => {
     if (timeline.length >= MAX_ACP_TIMELINE_ITEMS) {
@@ -742,6 +745,7 @@ async function executeAcpAdapter({
           ...(item.kind ? { kind: item.kind } : {}),
           arguments: item.arguments,
           status: item.status,
+          ...(item.patch ? { patch: item.patch } : {}),
           ...(item.output ? { output: item.output } : {}),
         });
       } else if (item.type === 'text') {
@@ -759,6 +763,7 @@ async function executeAcpAdapter({
     return [
       { role: 'user', content: [{ type: 'text', text: String(prompt || '').slice(0, 8_000) }], timestamp: startedAt },
       ...(blocks.length ? [{ role: 'assistant', content: blocks, timestamp: Date.now() }] : []),
+      ...(plan ? [plan] : []),
     ];
   };
 
@@ -800,6 +805,8 @@ async function executeAcpAdapter({
         }
       } else if (kind === 'agent_thought_chunk' && typeof update.content?.text === 'string') {
         appendThought(timeline, pushTimelineItem, `acp-think-${++thoughtSeq}`, update.content.text);
+      } else if (kind === 'plan' && Array.isArray(update.entries)) {
+        plan = taskSnapshot(update.entries);
       } else if (kind === 'tool_call' || kind === 'tool_call_update') {
         const toolId = String(update.toolCallId || `acp-tool-${toolById.size + 1}`);
         let call = toolById.get(toolId);
@@ -813,15 +820,28 @@ async function executeAcpAdapter({
         if (typeof update.kind === 'string' && update.kind.trim()) {
           call.kind = update.kind.trim().toLowerCase().slice(0, 32);
         }
-        if (update.title || update.name) call.name = String(update.title || update.name).slice(0, 160);
-        if (update.rawInput) call.arguments = truncateToolArguments(update.rawInput);
+        // OpenCode replaces the tool name with a filename or a count on
+        // completion. Match those updates by id and retain the operation.
+        const name = String(update.name || update.title || '').trim().slice(0, 160);
+        if (name && (bot.engineId !== 'opencode' || call.name === 'tool' || update.name)) {
+          call.name = name === 'todowrite' ? 'todo' : name;
+        }
+        if (update.rawInput && Object.keys(update.rawInput).length) {
+          call.arguments = truncateToolArguments(update.rawInput);
+          if (call.name === 'todo') call.pendingTasks = taskSnapshot(update.rawInput.todos, toolId);
+        }
         if (Array.isArray(update.locations) && update.locations.length > 0) {
           const locPath = update.locations.find((loc) => typeof loc?.path === 'string' && loc.path.trim())?.path;
-          if (locPath && (!call.arguments || (!call.arguments.path && !call.arguments.file_path))) {
+          if (locPath && !call.arguments.path && !call.arguments.file_path && !call.arguments.filePath) {
             call.arguments = { ...(call.arguments || {}), path: String(locPath).slice(0, 260) };
           }
         }
         if (update.status) call.status = ['completed', 'failed'].includes(update.status) ? update.status : 'running';
+        if (call.status === 'completed') {
+          const metadata = update.rawOutput?.metadata;
+          if (call.name === 'todo') plan = taskSnapshot(metadata?.todos, toolId) ?? call.pendingTasks ?? plan;
+          call.patch = completedEditPatch(call.name, metadata) || call.patch;
+        }
         if (Array.isArray(update.content)) {
           const last = update.content.filter((part) => part?.type === 'content' && part.content?.type === 'text').at(-1);
           if (typeof last?.content.text === 'string') call.output = last.content.text.slice(-2000);
@@ -907,7 +927,7 @@ async function executeAcpAdapter({
       reusedSession: reused,
       status: signal?.aborted ? 'stopped' : 'completed',
       summary: (textBuf.toString().trim() || '已完成 ACP 执行').slice(0, 600),
-      tokens: 0,
+      tokens: Number.isSafeInteger(promptRes?.usage?.totalTokens) ? Math.max(0, promptRes.usage.totalTokens) : 0,
       costUsd: 0,
       transcript,
     };

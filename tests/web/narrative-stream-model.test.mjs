@@ -21,6 +21,15 @@ const call = (id, name, args = {}) => ({ type: 'toolCall', id, name, arguments: 
 const result = (id, content, isError = false) => [id, { role: 'toolResult', toolCallId: id, content, isError }];
 const tinyPng = { type: 'image', mimeType: 'image/png', data: 'AQID' };
 
+test('a failed task update never uses a successful completion label or a thinking glyph', () => {
+  const results = new Map([result('sync', [text('未保存')], true)]);
+  const entry = { kind: 'tool', key: 'sync', call: call('sync', 'todo', { action: 'sync' }), live: false };
+  const [phase] = buildNarrativePhases([entry], results);
+  assert.equal(phase.steps[0].icon, 'task');
+  assert.equal(phase.steps[0].status, 'error');
+  assert.equal(phase.steps[0].prefix, '更新任务清单');
+});
+
 test('extractThoughtHeadline filters tiny fragments and extracts a clean clause', () => {
   assert.equal(
     extractThoughtHeadline('## 先核对 `nginx.conf` 的同源反代约束。然后再改前端样式。'),

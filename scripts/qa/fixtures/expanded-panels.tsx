@@ -6,7 +6,7 @@ import '../../../web/src/styles/palette.css';
 import '../../../web/src/styles/app.css';
 import '../../../web/src/shell/styles/spatial.css';
 import '../../../web/src/features/team/styles/team-threads.css';
-import '../../../web/src/features/team/styles/board.css';
+import '../../../web/src/features/team/styles/conversation-board.css';
 import '../../../web/src/features/usage/styles/request-events.css';
 import '../../../web/src/features/plans/styles/plans-home.css';
 import '../../../web/src/features/plans/styles/runs.css';
@@ -34,7 +34,6 @@ import { TeamThreadInspector } from '../../../web/src/features/team/TeamThreadIn
 import { TeamBotDetailDrawer, TeamTemplateDetailDrawer } from '../../../web/src/features/team/TeamPresetDrawer';
 import { TeamTurnRequestsDrawer } from '../../../web/src/features/team/TeamTurnRequestsDialog';
 import { NeedsYouModal } from '../../../web/src/features/team/NeedsYouModal';
-import { BoardContextPicker } from '../../../web/src/features/team/BoardContextPicker';
 import { WebSources } from '../../../web/src/features/conversation/transcript/WebSources';
 import { RemoteHostDrawer } from '../../../web/src/features/remote-hosts/RemoteHostDrawer';
 import { PlanDetailDrawer } from '../../../web/src/features/plans/PlanDetailDrawer';
@@ -152,13 +151,12 @@ const cases = {
   inspector: <TeamThreadInspector {...common} thread={thread} children={[]} blackboard={blackboard} diff={fileDiff(files)} />,
   changes: <TeamThreadInspector {...common} thread={{...thread, title: '审查当前项目中未使用的文件和代码'}} children={[]} blackboard={[]} diff={fileDiff(manyFiles)} onJumpToFile={path => fixture.selectedPath = path} />,
   mixed: <TeamThreadInspector {...common} thread={thread} children={[]} blackboard={blackboard} diff={fileDiff(manyFiles)} />,
-  requests: <TeamTurnRequestsDrawer {...common} target={{ eventId: 'e', conversationId: 'c' }} />,
+  requests: <TeamTurnRequestsDrawer {...common} target={{ eventId: 'e', threadId: thread.id }} />,
   threadCalls: <ThreadRequestEventsDrawer {...common} threadId="demo" threadTitle="演示线程" />,
   request: <RequestEventDetailDrawer {...common} event={event} displayCurrency="USD" usdToCnyRate={7.2} />,
   decisions: <NeedsYouModal {...common} />,
   preset: <TeamBotDetailDrawer {...common} bot={bot} />,
   template: <TeamTemplateDetailDrawer {...common} template={bot} />,
-  context: <BoardContextPicker {...common} rounds={rounds} completedRounds={rounds} pathRoundIds={[rounds[0].id]} />,
   sources: <WebSources sources={sources} />,
   host: <RemoteHostDrawer {...common} host={host} hosts={[host]} />,
   plan: <PlanDetailDrawer {...common} plan={{ ...run, readRoots: [longPath], retentionCount: 20, retentionDays: 30, retentionMaxMb: 512, schedule: { kind: 'interval', minutes: 60 }, nextAt: now + 3600000, status: 'active' }} index={0} total={2} />,

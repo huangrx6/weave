@@ -57,14 +57,36 @@ function ThinkingBody({ entry }: { entry: Extract<ActivityEntry, { kind: 'thinki
   </div>;
 }
 
+function ActivityCopyButton({ title, text }: { title: string; text: string }) {
+  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  useEffect(() => {
+    if (status === 'idle') return;
+    const timer = window.setTimeout(() => setStatus('idle'), 1600);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+  const feedback = status === 'copied' ? '已复制' : status === 'failed' ? '复制失败' : '';
+  return (
+    <button
+      type="button"
+      className={`activity-code-copy is-${status}`}
+      aria-label={feedback || `复制${title}`}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setStatus('copied');
+        } catch {
+          setStatus('failed');
+        }
+      }}
+    >
+      {status === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+      <span aria-live="polite">{feedback || '复制'}</span>
+    </button>
+  );
+}
+
 function ExpandableCodeComponent({ title, text, jsonValue, error = false }: { title: string; text: string; jsonValue?: unknown; error?: boolean }) {
   const [limit, setLimit] = useState(ACTIVITY_OUTPUT_SOFT_LIMIT);
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1600);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
   const structuredJson = useMemo(
     () => (jsonValue !== undefined ? jsonValue : tryParseJsonStructured(text)),
     [jsonValue, text],
@@ -76,19 +98,13 @@ function ExpandableCodeComponent({ title, text, jsonValue, error = false }: { ti
   return <div className={'activity-code-block' + (error ? ' is-error' : '')}>
     <div className="activity-code-head">
       <span className="activity-tool-label">{title}</span>
-      <button type="button" className={'activity-code-copy' + (copied ? ' is-copied' : '')}
-        aria-label={copied ? '已复制' : `复制${title}`}
-        onClick={() => {
-          void navigator.clipboard?.writeText(text).then(() => setCopied(true)).catch(() => {});
-        }}>
-        {copied ? <><Check aria-hidden="true" /><span>已复制</span></> : <><Copy aria-hidden="true" /><span>复制</span></>}
-      </button>
+      <ActivityCopyButton title={title} text={text} />
     </div>
     {structuredJson !== null && structuredJson !== undefined ? (
       <JsonViewer value={structuredJson} embedded maxHeight={340} />
     ) : (
       <>
-        <pre className={'activity-tool-code' + (error ? ' is-error' : '') + (text.length > ACTIVITY_OUTPUT_SOFT_LIMIT ? ' is-long' : '')}>{clamped.text}</pre>
+        <pre aria-label={title} className={'activity-tool-code' + (error ? ' is-error' : '') + (text.length > ACTIVITY_OUTPUT_SOFT_LIMIT ? ' is-long' : '')}>{clamped.text}</pre>
         {(!fullyShown || text.length > ACTIVITY_OUTPUT_SOFT_LIMIT) && (
           <div className="activity-output-actions">
             {!fullyShown && (
@@ -135,12 +151,6 @@ const DIFF_OMITTED_ARG_KEYS = new Set([
 ]);
 
 function ToolDiffPreview({ file }: { file: TurnDiffFile }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1600);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
   return (
     <div className="activity-code-block activity-diff-block">
       <div className="activity-code-head">
@@ -153,18 +163,7 @@ function ToolDiffPreview({ file }: { file: TurnDiffFile }) {
             </span>
           )}
         </span>
-        {file.patch && (
-          <button
-            type="button"
-            className={'activity-code-copy' + (copied ? ' is-copied' : '')}
-            aria-label={copied ? '已复制' : '复制差异'}
-            onClick={() => {
-              void navigator.clipboard?.writeText(file.patch || '').then(() => setCopied(true)).catch(() => {});
-            }}
-          >
-            {copied ? <><Check aria-hidden="true" /><span>已复制</span></> : <><Copy aria-hidden="true" /><span>复制</span></>}
-          </button>
-        )}
+        {file.patch && <ActivityCopyButton title="差异" text={file.patch} />}
       </div>
       <div className="activity-diff-scroll">
         <DiffView file={file} embedded responsive />

@@ -42,11 +42,11 @@ try {
     decisions: '.needs-you-body', plan: '.pdd-body', report: '.plan-run-drawer-body',
     threadCalls: '.req-thread-list-scroll', requests: '[data-panel-workspace]', remotes: '.remote-ide-split', request: '.req-detail-scroll', host: '.remote-drawer-body',
     preset: '.t2-drawer-body', template: '.t2-drawer-body', sources: '.web-sources-list',
-    context: '.board-context-tools', skills: '.skill-source-panel fieldset', skill: '.skill-detail-hero',
+    skills: '.skill-source-panel fieldset', skill: '.skill-detail-hero',
     quota: '.quota-detail-body', update: '.update-body', plugin: '.plugin-detail-drawer-body',
     shortcuts: '.shortcut-list', mcp: '.mcp-detail-body',
   };
-  const triggers = { sources: '.web-sources-trigger', context: '.board-context-trigger', report: '.plan-dossier-hit',
+  const triggers = { sources: '.web-sources-trigger', report: '.plan-dossier-hit',
     publishers: '.extension-library-tool', directories: '.skill-library-action:has-text("技能目录")',
     skills: '.skill-library-action:has-text("管理源")', tool: '.agent-tool-open' };
   const drawer = page.locator('.pi-side-drawer');
@@ -229,6 +229,17 @@ try {
           assert.ok(Math.abs((await drawer.boundingBox()).width - width) < 2, name + ' drawer width ' + width);
           await checkDetailColumn(name);
           if (width < 560) await drawer.screenshot({ path: path.join(output, name + '-' + width + '.png'), animations: 'disabled' });
+          if (name === 'requests' && width === 340) {
+            const tabs = drawer.getByRole('tablist', { name: '本轮请求列表' }).getByRole('tab');
+            const detail = drawer.locator('.t2-turn-req-detail');
+            await tabs.first().press('End');
+            assert.equal(await tabs.last().getAttribute('aria-selected'), 'true');
+            assert.equal(await detail.getAttribute('aria-labelledby'), await tabs.last().getAttribute('id'));
+            assert.equal(await tabs.last().getAttribute('aria-controls'), await detail.getAttribute('id'));
+            assert.ok(await drawer.locator('.req-detail-scroll').evaluate(el => el.clientHeight > 0));
+            await tabs.last().press('Home');
+            assert.equal(await tabs.first().getAttribute('aria-selected'), 'true');
+          }
           if (name === 'report') {
             await drawer.locator('.plan-artifact-chip').first().click({ trial: true, timeout: 2000 });
             assert.ok(await drawer.locator('.plan-run-report-body').evaluate(body => {

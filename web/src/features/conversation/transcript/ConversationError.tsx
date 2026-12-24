@@ -1,5 +1,5 @@
 import { Accordion } from '../../../shared/ui/Accordion';
-import { X } from 'lucide-react';
+import { AlertTriangle, X } from 'lucide-react';
 import { errorText } from '../../../shared/lib/error-text';
 import { conversationErrorPresentation } from './error-presentation';
 import '../styles/conversation-error.css';
@@ -26,7 +26,7 @@ export function ConversationError({
 }) {
   const { summary, details } = conversationErrorPresentation(errorText(message));
   return <div className={`error-card conversation-error ${onDismiss ? 'has-dismiss' : ''} ${className}`.trim()} role={announce ? 'alert' : undefined}>
-    <p>{summary}</p>
+    <p><AlertTriangle aria-hidden="true" /><span>{summary}</span></p>
     {details && <Accordion key={message} className="conversation-error-details" summary="查看详情" compact>
       <pre>{details}</pre>
     </Accordion>}

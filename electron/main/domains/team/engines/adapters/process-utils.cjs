@@ -5,6 +5,7 @@
  * CLI adapters (`stream-cli`, `acp`, `pty`).
  */
 
+const MAX_TRACE_PATCH_CHARS = 16_000;
 const DETACHED_SPAWN = process.platform !== 'win32';
 
 /**
@@ -132,6 +133,27 @@ function appendThought(timeline, push, id, text, { live = false, replace = false
   }
 }
 
+// ACP plan entries and OpenCode todowrite are complete snapshots, including
+// an empty list when the agent clears the plan. Do not parse narration as tasks.
+function taskSnapshot(entries, toolCallId) {
+  if (!Array.isArray(entries)) return undefined;
+  const tasks = [];
+  for (const entry of entries) {
+    if (tasks.length >= 100) break;
+    const subject = entry?.content ?? entry?.title;
+    if (typeof subject !== 'string' || !subject.trim() || ['cancelled', 'canceled', 'deleted'].includes(entry.status)) continue;
+    const status = ['in_progress', 'completed'].includes(entry.status) ? entry.status : 'pending';
+    tasks.push({ id: tasks.length + 1, subject: subject.trim().slice(0, 512), status });
+  }
+  return { role: 'toolResult', toolName: 'todo', toolCallId, details: { tasks }, timestamp: Date.now() };
+}
+
+function completedEditPatch(name, metadata) {
+  if (!['edit', 'write', 'apply_patch', 'patch'].includes(name) || typeof metadata?.diff !== 'string') return '';
+  // Leave the existing trace clipping code one character to detect truncation.
+  return metadata.diff.slice(0, MAX_TRACE_PATCH_CHARS + 1);
+}
+
 function* transcriptTimeline(timeline) {
   for (let i = 0; i < timeline.length; i++) {
     const item = timeline[i];
@@ -148,6 +170,9 @@ function* transcriptTimeline(timeline) {
 }
 
 module.exports = {
+  MAX_TRACE_PATCH_CHARS,
+  taskSnapshot,
+  completedEditPatch,
   appendThought,
   transcriptTimeline,
   DETACHED_SPAWN,

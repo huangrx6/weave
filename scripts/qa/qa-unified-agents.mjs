@@ -182,7 +182,7 @@ try {
   await page.locator('.thread-picker nav button').filter({ hasText: role.name }).waitFor();
   await shot('picker');
   await page.keyboard.press('Escape');
-  const prompt = page.getByRole('textbox', { name: '新画板任务' });
+  const prompt = page.getByRole('textbox', { name: '新对话内容' });
   await prompt.click();
   await page.keyboard.insertText('#');
   await page.locator('.composer-picker').getByText(role.name, { exact: true }).waitFor();

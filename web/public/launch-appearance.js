@@ -13,7 +13,6 @@
   root.dataset.palette = ['ocean', 'teal', 'jade', 'gold', 'amber', 'rose', 'berry', 'slate'].includes(preferences?.palette)
     ? preferences.palette : 'ocean';
   root.dataset.visualStyle = preferences?.visualStyle === 'pop3d' ? 'pop3d' : 'sculpture';
-  root.dataset.canvasStyle = preferences?.canvasStyle === 'minimal' ? 'minimal' : 'sketch';
   root.dataset.reducedMotion = preferences?.reducedMotion === true ? 'true' : 'false';
   const radiusPresets = {
     square: { tag: 0, control: 0, card: 0, panel: 0, round: 0 },

@@ -129,10 +129,9 @@ function buildRoundGraph(events = []) {
       continue;
     }
 
-    if (ev.kind === 'plan_proposal' || ev.kind === 'escalation' || ev.kind === 'permission_request') {
-      const owner = typeof p.answerEventId === 'string' ? byAnswerId.get(p.answerEventId) : null;
-      if (owner) owner.eventIds.add(ev.id);
-    }
+    // Decisions, child receipts and reviews are owned by their explicit
+    // answer. A legacy or unrelated thread-level notice stays independent.
+    if (typeof p.answerEventId === 'string') byAnswerId.get(p.answerEventId)?.eventIds.add(ev.id);
   }
 
   // Catch any late steered user_message whose target answer appeared after it

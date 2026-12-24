@@ -1,5 +1,5 @@
 import { Accordion } from '../../../shared/ui/Accordion';
-import { memo, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { memo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import type { ChatAttachment, ChatMessage } from '../../../types/chat-types';
 import { AttachmentFileDetails } from '../composer/AttachmentFileDetails';
 import { AttachmentStrip } from '../composer/AttachmentStrip';
@@ -9,6 +9,7 @@ import { preloadFilePreview } from '../../../shared/files/DeferredFilePreview';
 import { isComposingKey } from '../../../shared/lib/keyboard-navigation';
 import { ConversationImageGallery } from './ConversationImageGallery';
 import { imagesFromBlocks, textBlocks } from './message-content';
+import { MessageDisclosure } from './MessageDisclosure';
 import { MessageActions } from './MessageActions';
 import { readableComposerReferences, splitMessageText, type Reference } from '../composer/references';
 import { ReferenceChip } from '../composer/ReferenceChip';
@@ -79,80 +80,10 @@ function MessageReference({ reference }: { reference: Reference }) {
   </>;
 }
 
-const USER_TEXT_COLLAPSE_MAX_HEIGHT = 136;
-const USER_TEXT_COLLAPSE_HYSTERESIS = 16;
-
 /** 用户正文：普通文本原样输出，技能/当前工作区文件引用替换成徽章（不改变消息本身）。 */
 function UserText({ text, cwd }: { text: string; cwd?: string }) {
   const segments = splitMessageText(text, { cwd });
-  const [expanded, setExpanded] = useState(false);
-  const [overflow, setOverflow] = useState(false);
-  const content = useRef<HTMLDivElement>(null);
-  const container = useRef<HTMLDivElement>(null);
-  // Short replies never need a disclosure; skip ResizeObserver cost on long histories.
-  const maybeLong = text.length > 140 || text.includes('\n');
-  useLayoutEffect(() => {
-    setExpanded(false);
-    if (!maybeLong) {
-      setOverflow(false);
-      return;
-    }
-    const node = content.current;
-    if (!node) return;
-    let raf = 0;
-    const measure = () => {
-      raf = 0;
-      setOverflow(node.getBoundingClientRect().height > USER_TEXT_COLLAPSE_MAX_HEIGHT + USER_TEXT_COLLAPSE_HYSTERESIS);
-    };
-    measure();
-    const observer = new ResizeObserver(() => {
-      if (!raf) raf = requestAnimationFrame(measure);
-    });
-    observer.observe(node);
-    return () => {
-      observer.disconnect();
-      if (raf) cancelAnimationFrame(raf);
-    };
-  }, [text, maybeLong]);
-
-  const toggleExpand = () => {
-    if (!overflow) return;
-    if (expanded && container.current && container.current.getBoundingClientRect().top < 0) {
-      container.current.scrollIntoView({ block: 'start' });
-    }
-    setExpanded(value => !value);
-  };
-
-  const handleClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (!overflow) return;
-    const target = event.target as HTMLElement | null;
-    if (target?.closest('a, button, input, textarea, select')) return;
-    const selection = window.getSelection();
-    if (selection && !selection.isCollapsed && selection.toString().trim()) return;
-    toggleExpand();
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!overflow || event.target !== event.currentTarget) return;
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      toggleExpand();
-    }
-  };
-
-  const collapsed = overflow && !expanded;
-
-  return <div
-    ref={container}
-    className={`user-text-disclosure${overflow ? ' is-collapsible' : ''}${collapsed ? ' is-collapsed' : ''}`}
-    role={overflow ? 'button' : undefined}
-    tabIndex={overflow ? 0 : undefined}
-    aria-expanded={overflow ? expanded : undefined}
-    title={collapsed ? '点击展开完整内容' : undefined}
-    onClick={overflow ? handleClick : undefined}
-    onKeyDown={overflow ? handleKeyDown : undefined}
-  >
-    <div className="user-text-viewport"><div ref={content} className="user-text">
+  return <MessageDisclosure text={text} contentClass="user-text">
     {segments.map((segment, index) => {
       if (segment.kind === 'reference') return <MessageReference key={index} reference={segment.reference} />;
       const before = segments[index - 1];
@@ -160,8 +91,7 @@ function UserText({ text, cwd }: { text: string; cwd?: string }) {
       const gap = before?.kind === 'reference' && !before.reference.body && /^[\p{L}\p{N}]/u.test(segment.text) ? ' ' : '';
       return <span key={index}>{gap + segment.text}</span>;
     })}
-    </div></div>
-  </div>;
+  </MessageDisclosure>;
 }
 
 /**

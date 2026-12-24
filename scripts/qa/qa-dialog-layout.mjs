@@ -75,8 +75,8 @@ try {
           }
         });
         assert.deepEqual(toast, ['grid', 'rgba(0, 0, 0, 0)'], 'Toast must not inherit the picker panel surface');
-        const nav = dialog.locator('.thread-picker-body:not(:has(> .model-picker-right)) > nav');
-        if (await nav.count()) assert.ok(await nav.evaluate(el => el.offsetHeight === el.parentElement.clientHeight),
+        const sidebar = dialog.locator('.thread-picker-body:not(:has(> .model-picker-right)) > .thread-picker-sidebar');
+        if (await sidebar.count()) assert.ok(await sidebar.evaluate(el => el.offsetHeight === el.parentElement.clientHeight),
           'Without tuning controls the model list should fill the available height');
       }
       if (tier) {

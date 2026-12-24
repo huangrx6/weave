@@ -1,0 +1,44 @@
+/* Answers keep a small, discoverable toolbar. Prompt actions sit beside the bubble. */
+.message-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--icon-button);
+  user-select: none;
+}
+.message-actions.is-end { justify-content: flex-end; flex: none; white-space: nowrap; }
+.message-actions.is-start { margin-inline-start: -6px; align-self: flex-start; }
+.assistant-turn-main > .message-actions { margin-top: var(--space-3); }
+.message-action {
+  display: grid;
+  place-items: center;
+  width: var(--icon-button);
+  height: var(--icon-button);
+  padding: 0;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+}
+.message-action svg { width: var(--icon-md); height: var(--icon-md); }
+.message-action[aria-expanded="true"] { color: var(--accent); background: var(--accent-soft); }
+.message-action.is-copied { color: var(--success); }
+.message-action.is-copy-error { color: var(--error); }
+.message-action-time {
+  padding: 0 var(--space-1);
+  color: var(--muted);
+  font-size: var(--chat-text-caption);
+  font-variant-numeric: tabular-nums;
+}
+.message-action:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .message-actions.is-end { transition: opacity var(--transition-fast); }
+  :is(.message.user, .t2-msg-user):not(:hover, :focus-within) .message-actions.is-end:not(:has(.is-copied, .is-copy-error)) {
+    opacity: 0;
+  }
+}
+@container (width < 640px) {
+  .message-actions.is-end .message-action-time { display: none; }
+}

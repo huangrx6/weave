@@ -152,9 +152,5 @@ test('external CLI engine Harness injection is strictly opt-in via harnessProfil
       },
     });
     assert.equal(resolveExternalEngineHarnessBlock(profile.id), '');
-
-    // Board settings no longer add a presentation language to external prompts.
-    saveTeamSettings({ boardAutoDraw: true });
-    assert.doesNotMatch(resolveExternalEngineHarnessBlock(profile.id), /openui/i);
   });
 });

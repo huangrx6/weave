@@ -40,10 +40,8 @@ try {
   for (let i = 1; i <= count; i++) {
     const steps = Array.from({ length: 36 }, (_, j) => tool(j % 2 ? 'read' : 'bash', 'src/task-' + j + '.ts', String(j)));
     turn('long', i, '## 第 ' + i + ' 轮复审\n\n' + paragraph.repeat(10),
-      '## 复审结果\n\n' + paragraph + '\n\n### 具体变更\n\n- 核对状态\n- 保留人员\n- 任务汇总\n\n### 验证\n\n' + paragraph.repeat(6),
-      i - 1, { steps, boardDirected: true, readingVersion: 2, boardSketch: {
-        title: '任务复审', nodes: [], notes: [], finalized: true, conclusion: { text: '任务已更新，仍待验证。', quote: paragraph },
-      } });
+      '## 复审结果\n\n' + paragraph + '\n\n### 具体变更\n\n- 核对状态\n- 保留人员\n- 任务汇总\n\n### 验证\n\n' + paragraph.repeat(i === count ? 52 : 6),
+      i - 1, { steps });
   }
   db.exec('COMMIT');
   db.close();
@@ -58,7 +56,7 @@ try {
     }
     await page.locator('.spatial-folder-open').filter({ hasText: 'Studio' }).click();
     await page.locator('.spatial-board-card').filter({ hasText: name }).click();
-    await page.locator('.turn-card').first().waitFor();
+    await page.locator('.t2-chat-feed').first().waitFor();
   };
 
   await open('长会话定位', 'light');
@@ -80,8 +78,8 @@ try {
     }, [name, view]);
     timings.push([view, elapsed]);
     assert.equal(await page.locator('.t2-thread-tabs [aria-selected=true]').getAttribute('aria-label'), name);
-    assert.equal(await page.locator('.t2-chat-feed').isVisible(), view === 'chat');
-    assert.equal(await page.locator('.board-panel').isVisible(), view === 'board');
+    assert.equal(await page.locator('.t2-chat-feed').isVisible(), view === 'chat' || view === 'board');
+    assert.equal(await page.locator('.t2-chat-shell.is-board').isVisible(), view === 'board');
     await page.waitForTimeout(220);
   };
   await switchView('对话', 'chat');
@@ -98,6 +96,22 @@ try {
   console.log('Tab switch ms', timings);
   assert.ok(await before.evaluate(el => el.isConnected), 'Chat history should survive a board visit');
   // With more than 20 prompts the leading cluster changes after a jump.
+  const cluster = page.locator('.outline-tick.is-cluster').first();
+  await cluster.focus();
+  await page.locator('.outline-preview.is-cluster').waitFor();
+  await cluster.press('ArrowRight');
+  const clusterRows = page.locator('.outline-cluster-row');
+  assert.ok(await clusterRows.first().evaluate(row => row === document.activeElement));
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await clusterRows.nth(1).evaluate(row => row === document.activeElement));
+  await page.keyboard.press('Escape');
+  assert.ok(await cluster.evaluate(row => row === document.activeElement));
+  await page.locator('.outline-preview').waitFor({ state: 'hidden' });
+  await page.keyboard.press('ArrowRight');
+  assert.ok(await clusterRows.first().evaluate(row => row === document.activeElement));
+  await page.keyboard.press('ArrowLeft');
+  assert.ok(await cluster.evaluate(row => row === document.activeElement));
+  await page.keyboard.press('Escape');
   const firstDot = page.locator('.outline-tick.is-dot').first();
   const selectedLabel = await firstDot.getAttribute('aria-label');
   const selected = feed.locator('.t2-msg-user-bubble').nth(Number(selectedLabel.match(/\d+/)[0]) - 1);
@@ -115,8 +129,10 @@ try {
   await highlight.waitFor({ state: 'detached' });
   assert.equal(await page.locator('.outline-tick.is-active').getAttribute('aria-label'), selectedLabel);
   assert.equal(await selected.evaluate(el => el.clientWidth), measured.width);
-  await selected.click();
-  assert.equal(await selected.getAttribute('aria-expanded'), 'true');
+  const disclosure = selected.locator('.user-text-toggle');
+  assert.equal(await disclosure.getAttribute('aria-expanded'), 'false');
+  await disclosure.press('Enter');
+  assert.equal(await disclosure.getAttribute('aria-expanded'), 'true');
   await page.getByRole('button', { name: '跳转到第 10 条提问' }).click();
   await highlight.waitFor();
   await page.getByRole('button', { name: '跳转到第 12 条提问' }).click();
@@ -126,9 +142,32 @@ try {
   const position = await feed.evaluate(el => el.scrollTop);
   assert.ok(position > 0);
   await switchView('画板', 'board');
+  const rounds = feed.locator('.conversation-round');
+  assert.equal(await rounds.count(), count);
+  assert.equal(await rounds.locator('.t2-msg-user').count(), count);
+  assert.equal(await rounds.locator('.t2-msg-agent').count(), count);
+  assert.equal(await rounds.locator('.t2-msg-markdown h2').count(), count);
+  if (process.env.WEAVE_QA_SCREEN) await page.screenshot({ path: path.join(out, 'rounds.png'), scale: 'css' });
   await switchView('对话', 'chat');
-  assert.equal(await selected.getAttribute('aria-expanded'), 'true');
+  assert.equal(await disclosure.getAttribute('aria-expanded'), 'true');
   assert.ok(Math.abs(await feed.evaluate(el => el.scrollTop) - position) < 2, 'Reading position should survive switching tabs');
+  await disclosure.press('Space');
+  assert.equal(await disclosure.getAttribute('aria-expanded'), 'false');
+  await page.locator('.t2-jump-latest button').click();
+  await page.waitForFunction(() => {
+    const feed = document.querySelector('.t2-chat-feed');
+    return feed.scrollHeight - feed.clientHeight - feed.scrollTop < 2;
+  });
+  await feed.getByRole('button', { name: '在画板中查看' }).last().click();
+  await highlight.waitFor();
+  const answer = feed.locator('.conversation-round .t2-msg-agent').last();
+  assert.ok(await answer.evaluate(el => el.clientHeight > el.closest('.t2-chat-feed').clientHeight));
+  await page.waitForFunction(() => {
+    const feed = document.querySelector('.t2-chat-feed');
+    const answer = Array.from(feed.querySelectorAll('.conversation-round .t2-msg-agent')).at(-1);
+    const offset = answer.getBoundingClientRect().top - feed.getBoundingClientRect().top;
+    return offset >= 0 && offset <= 24;
+  }, null, { timeout: 3000 });
   assert.deepEqual(errors, []);
 } catch (error) {
   console.error(errors);

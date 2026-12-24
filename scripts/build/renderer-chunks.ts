@@ -99,14 +99,6 @@ export function rendererChunks(): Rollup.GetManualChunk {
     if (id === '\0virtual:studio-file-icons') return 'file-icons';
     if (id.includes('/node_modules/zrender/')) return 'chart-renderer';
     if (id.includes('/node_modules/zod/')) return 'schema';
-    if (id.includes('/node_modules/weave-board/') || id.includes('/node_modules/weave-cast/')) return 'board-runtime';
-    if (/\/web\/src\/features\/team\/(?:board-(?:local|wave|answer-map|answer-drawing|answer-decision|answer-comparison|answer-topics|answer-tradeoffs)\.ts|Board(?:AnswerMap|AnswerDrawing|Decision|AnswerComparison|AnswerTopics|AnswerTradeoffs)\.tsx)$/.test(id)) return 'board-answer';
-    if (/\/web\/src\/features\/team\/board-(?:sentence|trend-table|icons|relations|explanation|question|thought|scene)\.ts$/.test(id)) return 'board-language';
-    // Keep the reusable SVG illustrations together without pulling the team
-    // canvas into the startup chunk that also uses the generic stroke helper.
-    if (/\/web\/src\/features\/team\/(?:Board(?:Outline|Doodle|DrawingPen|Ink|Marks|QuestionMap|Symbol|Scene|Wave)|Cast(?:Drawing|Scenes|Sections|Trend|Explanation|Projection|Subjects))\.tsx$/.test(id)) {
-      return 'board-illustrations';
-    }
     groups ??= partition(meta);
     return groups.get(id);
   };

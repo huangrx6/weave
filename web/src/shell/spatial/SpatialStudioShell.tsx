@@ -486,7 +486,7 @@ export function SpatialStudioShell({
   }, [settingsOpen, scratchpad, route, navigate, visit, onNewScratchpad, shortcuts, toggleLeftSidebar, handleToggleWorkbench, stepHistory, toolsAllowed, visitSettings]);
 
   const handleTeamRouteBridge = (next: TeamRoute) => {
-    if (next.view === 'thread') void visit({ level: 'board', cwd: next.cwd, threadId: next.threadId, tab: next.tab || 'board' });
+    if (next.view === 'thread') void visit({ level: 'board', cwd: next.cwd, threadId: next.threadId, tab: next.tab || 'chat' });
     else if (next.view === 'members') {
       onOpenSettings(next.subview === 'templates' ? 'agent-templates' : 'agent-roles');
     } else if (next.cwd) void visit({ level: 'project', cwd: next.cwd });
@@ -513,7 +513,7 @@ export function SpatialStudioShell({
     ];
     return navigation.flatMap(group => group.items);
   }
-  const sourceTitle = location.level === 'board' ? activeBoard?.title || '画板'
+  const sourceTitle = location.level === 'board' ? activeBoard?.title || '对话'
     : location.level === 'project' ? projectName || shortPath(location.cwd)
     : location.level === 'desktop' ? '项目'
     : locationLinks().find(item => item.active)?.label || (location.level === 'scratchpad' ? '临时对话' : '设置');
@@ -595,17 +595,17 @@ export function SpatialStudioShell({
 
     const contextActions: PaletteActionEntry[] = [];
     if (location.level === 'board') {
-      const currentTab = location.tab || 'board';
+      const currentTab = location.tab || 'chat';
       const boardTabEntries: Array<{ tab: 'board' | 'chat' | 'diff' | 'terminal'; label: string; iconKey: string; keywords: string[] }> = [
         { tab: 'board', label: '切换到画板视图', iconKey: 'view-board', keywords: ['画板', '视图', 'board', 'canvas'] },
         { tab: 'chat', label: '切换到对话视图', iconKey: 'view-chat', keywords: ['对话', '消息', 'chat', 'conversation'] },
         { tab: 'diff', label: '切换到代码变更', iconKey: 'view-diff', keywords: ['变更', '差异', 'diff', 'git', 'code'] },
-        { tab: 'terminal', label: '切换到画板终端', iconKey: 'view-terminal', keywords: ['终端', '命令行', 'terminal', 'shell'] },
+        { tab: 'terminal', label: '切换到对话终端', iconKey: 'view-terminal', keywords: ['终端', '命令行', 'terminal', 'shell'] },
       ];
       for (const entry of boardTabEntries) {
         contextActions.push({
           id: `context:board-tab:${entry.tab}`,
-          group: '当前画板',
+          group: '当前对话',
           title: entry.label,
           subtitle: activeBoard?.title || projectName,
           current: currentTab === entry.tab,
@@ -617,7 +617,7 @@ export function SpatialStudioShell({
       }
       contextActions.push({
         id: 'context:files',
-        group: '当前画板',
+        group: '当前对话',
         title: filesOpen ? '收起项目文件面板' : '打开项目文件面板',
         subtitle: projectName || shortPath(location.cwd),
         iconKey: 'files',
@@ -626,23 +626,23 @@ export function SpatialStudioShell({
       });
       contextActions.push({
         id: 'context:parent-project',
-        group: '当前画板',
+        group: '当前对话',
         title: `返回项目「${projectName || shortPath(location.cwd)}」`,
-        subtitle: '查看该项目下的全部画板',
+        subtitle: '查看该项目下的全部对话',
         featured: false,
         iconKey: 'project',
-        keywords: ['返回', '项目', '画板列表', 'back', 'project'],
+        keywords: ['返回', '项目', '对话列表', 'back', 'project'],
         select: () => void visit({ level: 'project', cwd: location.cwd }),
       });
     } else if (location.level === 'project') {
       contextActions.push({
         id: 'context:new-board',
         group: '当前项目',
-        title: '新建画板',
+        title: '新建对话',
         subtitle: projectName || shortPath(location.cwd),
         shortcut: formatShortcut(shortcuts.newChat),
         iconKey: 'add-project',
-        keywords: ['新建', '画板', '任务', 'new', 'board', 'create'],
+        keywords: ['新建', '对话', '任务', 'new', 'board', 'create'],
         select: () => {
           document.querySelector<HTMLElement>('.spatial-quick-launch .composer-editor, .spatial-quick-launch textarea')?.focus();
         },
@@ -803,7 +803,7 @@ export function SpatialStudioShell({
         id: 'space:desktop:needs_you',
         group: '工作台空间',
         title: '待处理项目',
-        subtitle: '聚焦需要你介入的项目与画板',
+        subtitle: '聚焦需要你介入的项目与对话',
         badge: projectGroups.needs_you.length > 0 ? `${projectGroups.needs_you.length}` : undefined,
         badgeTone: projectGroups.needs_you.length > 0 ? 'needs_you' : undefined,
         current: location.level === 'desktop' && projectFilter === 'needs_you',
@@ -960,7 +960,7 @@ export function SpatialStudioShell({
       scratchDrafts,
       settings: settingsEntries,
       onOpenBoard: (cwd, threadId) => void visit(lastBoardRoute?.threadId === threadId && lastBoardRoute.cwd === cwd
-        ? lastBoardRoute : { level: 'board', cwd, threadId, tab: 'board' }),
+        ? lastBoardRoute : { level: 'board', cwd, threadId, tab: 'chat' }),
       onOpenProject: cwd => {
         setFocusComposer(false);
         void visit({ level: 'project', cwd });
@@ -1053,7 +1053,7 @@ export function SpatialStudioShell({
                   <DesktopFoldersView onDropFolder={onDropFolder} groups={projectGroups} art={covers} onEditCover={onEditCover} filter={projectFilter}
                     loading={loadingProjects} loadingBoards={loadingBoards}
                     onOpenProject={openProject}
-                    onOpenBoard={(cwd, threadId) => void visit({ level: 'board', cwd, threadId, tab: 'board' })}
+                    onOpenBoard={(cwd, threadId) => void visit({ level: 'board', cwd, threadId, tab: 'chat' })}
                     onAddProject={onAddProject}
                     onDeleteProject={onRemoveProject ? async (ws) => {
                       await onRemoveProject(ws.cwd);
@@ -1071,7 +1071,7 @@ export function SpatialStudioShell({
                 {route.level === 'project' && (
                   <ProjectGalleryView key={route.cwd} cover={covers.get(route.cwd)?.src} cwd={route.cwd} projectName={projectName || shortPath(route.cwd)}
                     threads={threads} bots={bots} loadingBoards={loadingBoards} drafts={drafts.current} focusComposer={focusComposer}
-                    onOpenBoard={threadId => void visit({ level: 'board', cwd: route.cwd, threadId, tab: 'board' })}
+                    onOpenBoard={threadId => void visit({ level: 'board', cwd: route.cwd, threadId, tab: 'chat' })}
                     onDeleteBoard={async (thread) => {
                       await window.piApi.teamThreadDelete(thread.id);
                       if (lastBoardRoute?.threadId === thread.id) {
@@ -1085,10 +1085,10 @@ export function SpatialStudioShell({
                       const board = 'thread' in created ? created.thread : created;
                       void refresh();
                       if (currentRoute.current !== route) return;
-                      navigate({ level: 'board', cwd: route.cwd, threadId: board.id, tab: 'board' });
+                      navigate({ level: 'board', cwd: route.cwd, threadId: board.id, tab: 'chat' });
                     }} />
                 )}
-                {route.level === 'board' && <Suspense fallback={<PageLoading>正在打开画板…</PageLoading>}>
+                {route.level === 'board' && <Suspense fallback={<PageLoading>正在打开对话…</PageLoading>}>
                   <TeamCanvas {...teamProps} key={route.threadId} fileTrigger={fileTrigger}
                     onOpenFile={(path, cwd) => {
                       setFileRoot(cwd || route.cwd);
@@ -1097,7 +1097,7 @@ export function SpatialStudioShell({
                       if (filesOpen && fileRoot === (cwd || route.cwd)) activatePanel('项目文件');
                       setWorkbenchOpen?.(true);
                     }}
-                    route={{ view: 'thread', cwd: route.cwd, threadId: route.threadId, tab: route.tab || 'board' }} />
+                    route={{ view: 'thread', cwd: route.cwd, threadId: route.threadId, tab: route.tab || 'chat' }} />
                 </Suspense>}
                 {route.level === 'capabilities' && (
                   <CapabilitiesHub navigation={navigation}>
@@ -1144,7 +1144,7 @@ export function SpatialStudioShell({
           });
         }} />}
       {needsYouOpen && <NeedsYouModal onClose={() => setNeedsYouOpen(false)}
-        onOpenBoard={(cwd, threadId, tab) => void visit({ level: 'board', cwd, threadId, tab: tab || 'board' })}
+        onOpenBoard={(cwd, threadId, tab) => void visit({ level: 'board', cwd, threadId, tab: tab || 'chat' })}
         onChanged={refresh} />}
     </div>
   );

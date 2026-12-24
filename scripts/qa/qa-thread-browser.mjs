@@ -56,7 +56,6 @@ try {
     const require = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
     require('./electron/main/core/studio-db.cjs').getStudioDatabase().upsertWorkspace({ cwd, name: 'BrowserQA' });
     const team = require('./electron/main/domains/team/index.cjs');
-    team.saveTeamSettings({ boardAutoDraw: false, boardModelRef: 'local' });
     const thread = await team.createAndStartThread(cwd, {
       title: '浏览器回放', prompt: '打开本地测试页面并列出标签', isolation: 'workspace', engineId: 'pi-studio',
     });
@@ -84,7 +83,7 @@ try {
   const [tabId] = Object.keys(before.agentStageStates);
   assert.equal(before.visible, false);
   assert.equal(before.agentStageStates[tabId], 'parked');
-  const toolbar = await page.locator('.board-toolbar').boundingBox();
+  const toolbar = await page.locator('.spatial-header').boundingBox();
   await page.evaluate(() => document.documentElement.dataset.theme = 'light');
   if (process.env.WEAVE_QA_SCREEN) await page.screenshot({path: root + 'qa-thread-stage.png', scale: 'css'});
   assert.ok((await stage.boundingBox()).y > toolbar.y + toolbar.height);

@@ -39,11 +39,9 @@ function productionGraph() {
   };
   walk(root);
   // Omit only our local packages, retaining their transitive dependencies.
-  const dependencies = readManifest(rootDir).dependencies;
-  return [...found.values()].filter(entry => {
-    if (entry.name === '@pi-studio/remote-protocol') return entry.dir !== path.join(rootDir, 'remote/protocol');
-    return entry.name !== 'weave-board' || dependencies[entry.name] !== `file:vendor/board/weave-board-${entry.version}.tgz`;
-  });
+  return [...found.values()].filter(entry =>
+    entry.name !== '@pi-studio/remote-protocol' || entry.dir !== path.join(rootDir, 'remote/protocol'));
+
 }
 
 function readManifest(dir) {
@@ -127,14 +125,6 @@ function collectComponents() {
       platformOnly: true,
     });
   }
-  // weave-cast bundles Drawcast's timing and arrow helpers into the renderer.
-  components.push({
-    name: 'drawcast-org/drawcast.me',
-    version: '04e2cf2',
-    license: 'MIT',
-    licenseFile: 'resources/licenses/drawcast/LICENSE',
-    text: fs.readFileSync(path.join(rootDir, 'node_modules/weave-cast/src/LICENSE.drawcast'), 'utf8').trim(),
-  });
   return components.sort((left, right) => (
     left.name.localeCompare(right.name) || left.version.localeCompare(right.version)
   ));

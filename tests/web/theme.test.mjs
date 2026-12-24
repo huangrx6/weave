@@ -34,26 +34,6 @@ const sourceFiles = fs.readdirSync('web/src', { recursive: true })
   .filter((file) => /\.(css|tsx|ts)$/.test(file))
   .map((file) => path.join('web/src', file));
 
-test('board widget instructions and bootstrap only use roles shared by the host across all palettes', () => {
-  const frame = fs.readFileSync('web/src/features/team/BoardWidgetFrame.tsx', 'utf8');
-  const forwarded = new Set(frame.match(/--[a-z-]+/g));
-  for (const file of ['tests/electron/helpers/board-legacy/board-director.cjs', 'electron/main/domains/team/board-widget.cjs']) {
-    const source = fs.readFileSync(file, 'utf8');
-    for (const [, name] of source.matchAll(/var\((--[\w-]+)\)/g)) {
-      assert.ok(forwarded.has(name), file + ' refers to a token absent from the child frame: ' + name);
-    }
-  }
-  for (const mode of ['light', 'dark']) {
-    for (const name of paletteIds) {
-      const roles = tokens(mode, name);
-      for (const key of [...forwarded, '--sketch-ink', '--badge-teal', '--badge-violet']) {
-        assert.ok(roles[key], 'missing board token ' + key);
-      }
-      assert.equal(roles['--accent'], roles['--theme-accent']);
-    }
-  }
-});
-
 test('the sandbox theme SDK follows the host palette, scopes exports and clears missing roles', () => {
   const definitions = new Set();
   for (const file of ['palette', 'tokens', 'typography', 'icon-sizes']) {
@@ -244,6 +224,8 @@ for (const paletteName of paletteIds) {
   for (const mode of ['light', 'dark']) {
     test(`${mode} ${paletteName} has neutral surfaces and readable semantic color pairs`, () => {
       const t = tokens(mode, paletteName);
+      assert.equal(t['--accent'], t['--theme-accent']);
+      for (const key of ['--badge-teal', '--badge-violet']) assert.ok(t[key], 'missing badge token ' + key);
       for (const key of ['--bg', '--surface', '--sidebar-bg']) {
         const color = t[key].slice(1).match(/../g).map((value) => parseInt(value, 16));
         // 允许中性灰的各通道相差最多 12/255。
@@ -453,7 +435,7 @@ test('the first paint uses the same saved appearance as the application', () => 
     });
     for (const [role, value] of Object.entries(preset)) assert.equal(values['--radius-' + role], value + 'px');
   }
-  for (const raw of [null, '{', '{"canvasStyle":"minimal","reducedMotion":true}', '{"theme":"invalid","palette":"unknown","visualStyle":"anime"}', ...preferences]) {
+  for (const raw of [null, '{', '{"reducedMotion":true}', '{"theme":"invalid","palette":"unknown","visualStyle":"anime"}', ...preferences]) {
     let saved;
     try { saved = JSON.parse(raw); } catch { /* Corrupt storage uses defaults. */ }
     const expected = normalizePreferences(saved);
@@ -466,7 +448,7 @@ test('the first paint uses the same saved appearance as the application', () => 
       });
       const theme = expected.theme === 'system' ? (systemDark ? 'dark' : 'light') : expected.theme;
       assert.deepEqual(dataset, { theme, palette: expected.palette, visualStyle: expected.visualStyle,
-        canvasStyle: expected.canvasStyle, reducedMotion: String(expected.reducedMotion) });
+        reducedMotion: String(expected.reducedMotion) });
     }
   }
 });
@@ -545,9 +527,6 @@ test('all floating popovers, dropdowns, menus, and dialogs share the single --di
     ['web/src/shell/styles/spatial.css', '.studio-sidebar-space-menu'],
     ['web/src/shell/styles/project-launcher.css', '.project-launcher-dialog.settings-dialog'],
     ['web/src/features/models/styles/model-picker-dialog.css', '.thread-picker'],
-    ['web/src/features/team/styles/board.css', '.board-modal'],
-    ['web/src/features/team/styles/board-draw-menu.css', '.action-menu.board-draw-menu'],
-    ['web/src/features/team/styles/board.css', '.board-card-menu'],
     ['web/src/features/team/styles/team-threads.css', '.t2-ctx-menu'],
     ['web/src/features/team/styles/team-threads.css', '.t2-popover'],
     ['web/src/features/team/styles/team-merge-conflict.css', 'dialog.tmc-modal'],

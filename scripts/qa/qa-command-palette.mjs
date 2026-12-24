@@ -97,7 +97,7 @@ try {
   await key('Enter');
   await page.locator('.spatial-quick-launch').waitFor();
   await open();
-  await input.fill('新建画板');
+  await input.fill('新建对话');
   await key('Enter');
   await page.waitForFunction(() => document.activeElement?.closest('.spatial-quick-launch'));
   await app.evaluate(({ BrowserWindow }) => {

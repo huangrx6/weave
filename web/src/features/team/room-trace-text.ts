@@ -24,6 +24,42 @@ export type RoomTraceStep =
       kind: 'tool';
     } & RoomToolCallItem);
 
+/** Use the same visible steps for the live activity label and the execution journal.
+ * The checklist replaces only successful or pending task updates. Errors remain inspectable. */
+export function visibleRoomTraceSteps(
+  steps: readonly RoomTraceStep[] | undefined,
+  thinking: string,
+  toolCalls: readonly RoomToolCallItem[],
+  isStreaming: boolean,
+  hasText: boolean,
+  hasTaskSummary = false,
+): RoomTraceStep[] {
+  const includeTool = (tool: RoomToolCallItem) => !hasTaskSummary
+    || tool.status === 'failed' || String(tool.name).trim().toLowerCase() !== 'todo';
+  if (Array.isArray(steps) && steps.length > 0) {
+    return steps.filter((step) => {
+      if (!step) return false;
+      if (step.kind === 'thinking' || step.kind === 'text') return Boolean(step.text?.trim());
+      return Boolean(step.name) && includeTool(step);
+    }).map((step, i) => step.id ? step : { ...step, id: step.kind + ':' + i });
+  }
+  const fallback: RoomTraceStep[] = [];
+  const cleanThinking = thinking.trim();
+  const hasRunningTool = isStreaming && toolCalls.some((tc) => tc.status === 'running');
+  const placeThinkingLast = Boolean(cleanThinking && isStreaming && !hasText && !hasRunningTool && toolCalls.length > 0);
+  if (cleanThinking && !placeThinkingLast) {
+    fallback.push({ kind: 'thinking', id: '__thinking__', text: cleanThinking });
+  }
+  for (const tc of toolCalls) {
+    if (!includeTool(tc)) continue;
+    fallback.push({ kind: 'tool', ...tc });
+  }
+  if (cleanThinking && placeThinkingLast) {
+    fallback.push({ kind: 'thinking', id: '__thinking__', text: cleanThinking });
+  }
+  return fallback;
+}
+
 // The transcript stores adjacent text parts with blank lines between them.
 // Repair only a complete tag. Open on the first part and close on the last
 // so the original public text, paragraph boundaries and step ids survive.
@@ -99,83 +135,11 @@ function visibleAssistantText(text: string, state: { fence: string; reasoningEnd
   return visible.join('\n');
 }
 
-export function stripLiveBoardProtocolText(rawText: string, { settled = true, state = { fence: '', reasoningEnd: '' } } = {}) {
-  const input = typeof rawText === 'string' ? visibleAssistantText(rawText, state, settled) : '';
-  if (!input || !input.includes(':::')) return input;
-  const normalized = input.replace(/\r\n/g, '\n');
-  const lines = normalized.split('\n');
-  const hasTrailingNewline = normalized.endsWith('\n');
-  const completeCount = settled ? lines.length : lines.length - 1;
-  const visible: string[] = [];
-  let inCard = false;
-  let fence = '';
-  let lastWasDirective = false;
-
-  for (let i = 0; i < completeCount; i += 1) {
-    const line = lines[i];
-    const trimmed = line.trim();
-    if (inCard) {
-      if (/^(`{3,}|~{3,})\s*(pi-dag|pi-result)\b/i.test(trimmed)) {
-        inCard = false;
-        const marker = /^(`{3,}|~{3,})/.exec(trimmed)![1];
-        fence = marker[0].repeat(marker.length);
-        visible.push(line);
-        lastWasDirective = false;
-        continue;
-      }
-      if (trimmed === ':::endcard' || /^:::endcard["']?\s*\/?>$/.test(trimmed) || trimmed === ':::') {
-        inCard = false;
-        lastWasDirective = true;
-      }
-      continue;
-    }
-    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
-    if (fenceMatch) {
-      const marker = fenceMatch[1];
-      if (!fence) fence = marker[0].repeat(marker.length);
-      else if (trimmed.startsWith(fence) && trimmed.slice(fence.length).trim() === '') fence = '';
-      visible.push(line);
-      lastWasDirective = false;
-      continue;
-    }
-    if (!fence && (trimmed === ':::card' || trimmed.startsWith(':::card ') || trimmed.startsWith(':::board'))) {
-      if (trimmed === ':::card' || trimmed.startsWith(':::card ')) inCard = true;
-      lastWasDirective = true;
-      continue;
-    }
-    if (lastWasDirective && trimmed === '' && (visible.length === 0 || visible[visible.length - 1].trim() === '')) {
-      lastWasDirective = false;
-      continue;
-    }
-    visible.push(line);
-    lastWasDirective = false;
-  }
-
-  if (!settled && !hasTrailingNewline) {
-    const tail = lines[lines.length - 1];
-    const trimmedTail = tail.trimStart();
-    const isPartialPrefix = trimmedTail.length > 0 && (
-      ':::board'.startsWith(trimmedTail)
-      || trimmedTail.startsWith(':::board')
-      || ':::card'.startsWith(trimmedTail)
-      || trimmedTail.startsWith(':::card')
-    );
-    if (!inCard && !(!fence && isPartialPrefix) && !(lastWasDirective && trimmedTail === '')) {
-      visible.push(tail);
-    }
-  } else if (!settled && hasTrailingNewline && !inCard && !lastWasDirective && visible.length > 0) {
-    visible.push('');
-  }
-
-  const out = visible.join('\n').replace(/\n{3,}/g, '\n\n');
-  return settled ? out.trim() : out;
-}
-
 // A separately recorded answer can start inside a private block. Recover
 // only the open tag from its matching trace prefix. Never join fragments,
 // carry Markdown fences or forward prior public progress across work steps.
-export function stripFinalBoardText(text: string, steps: readonly { kind?: string; text?: string }[] = [], settled = true) {
-  if (typeof text !== 'string' || !text || !steps.length) return stripLiveBoardProtocolText(text, { settled });
+function visibleFinalText(text: string, steps: readonly { kind?: string; text?: string }[] = [], settled = true) {
+  if (typeof text !== 'string' || !text) return '';
   const state = { fence: '', reasoningEnd: '' };
   let rest = text.trim();
   let start = steps.length;
@@ -194,7 +158,7 @@ export function stripFinalBoardText(text: string, steps: readonly { kind?: strin
       state.fence = '';
     }
   }
-  return stripLiveBoardProtocolText(text, { state, settled });
+  return visibleAssistantText(text, state, settled);
 }
 
 /**
@@ -226,7 +190,7 @@ export function partitionRoomTraceSteps(
       if (step.kind !== 'text') state.fence = '';
       if (step.kind === 'text') {
         if (!state.fence) restoreReasoningTag(parts, i, settled);
-        const cleaned = stripLiveBoardProtocolText(parts[i]!, { state, settled: settled || i < rawSteps.length - 1 });
+        const cleaned = visibleAssistantText(parts[i]!, state, settled || i < rawSteps.length - 1);
         if (cleaned.trim()) steps.push({ ...step, text: cleaned });
       } else if (step.kind === 'thinking') {
         if (step.text?.trim()) steps.push(step);
@@ -240,7 +204,7 @@ export function partitionRoomTraceSteps(
   // Adjacent assistant messages need not have a tool or thinking block between
   // them. The recorded final message owns only its matching suffix of steps.
   if (settled && typeof options?.finalContent === 'string') {
-    const trailingText = stripFinalBoardText(options.finalContent, rawSteps).trim();
+    const trailingText = visibleFinalText(options.finalContent, rawSteps).trim();
     let end = steps.length;
     let rest = trailingText;
     while (rest && end > 0) {
@@ -254,7 +218,7 @@ export function partitionRoomTraceSteps(
   if (!hasInterleavedText) {
     return {
       processSteps: steps,
-      trailingText: stripFinalBoardText(fallbackText, rawSteps, settled),
+      trailingText: visibleFinalText(fallbackText, rawSteps, settled),
       hasInterleavedText: false,
     };
   }

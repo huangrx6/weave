@@ -78,13 +78,7 @@ export const THINKING_SLIDER_PALETTES = [
   { id: 'mono', label: '钛银单色', description: '无彩感高级冷银金属单色' },
 ] as const;
 export type ThinkingSliderPalette = typeof THINKING_SLIDER_PALETTES[number]['id'];
-/** 全局画布风格：纯代码驱动的双风格体系，零内置场景大图。 */
-export const CANVAS_STYLES = [
-  { id: 'sketch', label: '手绘白板', description: '点阵纸、手绘连线和便签' },
-  { id: 'minimal', label: '极简工程', description: '纯色画布和清晰的细线边框' },
-] as const;
-export type CanvasStyle = typeof CANVAS_STYLES[number]['id'];
-/** 全局视觉风格：保留类型兼容；新界面统一消费 canvasStyle。 */
+/** 兼容历史视觉风格设置。 */
 export const VISUAL_STYLES = [
   { id: 'sculpture', label: '3D 雕塑风', description: '黑曜石钛金属与磨砂水晶工业雕塑，端正克制' },
   { id: 'pop3d', label: '粗描边潮酷风', description: '粗黑描边、实心 3D 挤出底厚与高对比色块，启动页同款潮流质感' },
@@ -352,11 +346,9 @@ export type Preferences = {
   thinkingSliderStyle: ThinkingSliderStyle;
   /** 思考强度滑块配色；theme 表示默认跟随主题强调色。 */
   thinkingSliderPalette: ThinkingSliderPalette;
-  /** 全局画布风格：手绘白板（sketch）或极简工程（minimal）。 */
-  canvasStyle: CanvasStyle;
   /** 是否减少界面装饰与过渡动效。 */
   reducedMotion: boolean;
-  /** 全局视觉风格（历史兼容字段，新界面统一使用 canvasStyle）。 */
+  /** 全局视觉风格（历史兼容字段）。 */
   visualStyle: VisualStyle;
   /** 回复处理中的实时加载指示样式。 */
   liveIndicatorStyle: LiveIndicatorStyle;
@@ -442,7 +434,6 @@ export const DEFAULT_PREFERENCES: Preferences = {
   linkOpen: 'external',
   toastPosition: 'bottom-right',
   radiusStyle: 'standard',
-  canvasStyle: 'sketch',
   reducedMotion: false,
   composerGlow: false,
   composerAtmosphere: 'off',
@@ -472,7 +463,6 @@ const TOAST_POSITION_IDS = new Set<ToastPosition>(TOAST_POSITIONS.map((item) => 
 const GLOW_PALETTE_IDS = new Set<GlowPalette>(GLOW_PALETTES.map((item) => item.id));
 const THINKING_SLIDER_STYLE_IDS = new Set<ThinkingSliderStyle>(THINKING_SLIDER_STYLES.map((item) => item.id));
 const THINKING_SLIDER_PALETTE_IDS = new Set<ThinkingSliderPalette>(THINKING_SLIDER_PALETTES.map((item) => item.id));
-const CANVAS_STYLE_IDS = new Set<CanvasStyle>(CANVAS_STYLES.map((item) => item.id));
 const VISUAL_STYLE_IDS = new Set<VisualStyle>(VISUAL_STYLES.map((item) => item.id));
 const LIVE_INDICATOR_STYLE_IDS = new Set<LiveIndicatorStyle>(LIVE_INDICATOR_STYLES.map((item) => item.id));
 const WELCOME_BACKDROP_STYLE_IDS = new Set<WelcomeBackdropStyle>(WELCOME_BACKDROP_STYLES.map((item) => item.id));
@@ -795,9 +785,6 @@ export function normalizePreferences(value: unknown): Preferences {
     radiusStyle: typeof source.radiusStyle === 'string' && Object.hasOwn(RADIUS_PRESETS, source.radiusStyle)
       ? source.radiusStyle as RadiusStyle
       : DEFAULT_PREFERENCES.radiusStyle,
-    canvasStyle: CANVAS_STYLE_IDS.has(source.canvasStyle as CanvasStyle)
-      ? source.canvasStyle as CanvasStyle
-      : DEFAULT_PREFERENCES.canvasStyle,
     reducedMotion: typeof source.reducedMotion === 'boolean'
       ? source.reducedMotion
       : DEFAULT_PREFERENCES.reducedMotion,
@@ -1001,7 +988,6 @@ export function requestPreferenceUpdate<K extends keyof Preferences>(key: K, val
 
 export function applyWindowAppearance(preferences: Preferences, root = document.documentElement) {
   root.dataset.palette = preferences.palette;
-  root.dataset.canvasStyle = preferences.canvasStyle;
   root.dataset.reducedMotion = preferences.reducedMotion ? 'true' : 'false';
   root.dataset.composerGlow = preferences.composerGlow ? 'on' : 'off';
   root.dataset.composerAtmosphere = preferences.composerAtmosphere;

@@ -18,7 +18,10 @@ export function WebSources({ sources }: { sources: WebSource[] }) {
   const label = `网页来源（${sources.length} 个网站）`;
   return <>
     <button type="button" className="message-action web-sources-trigger" aria-haspopup="dialog"
-      aria-label={label} title={label} onClick={() => setOpen(true)}><Globe aria-hidden="true" /></button>
+      aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(true)}>
+      <Globe aria-hidden="true" />
+      <span>来源 {sources.length}</span>
+    </button>
     {open && <DetailDialog side icon={Globe} layout="list" title={label} closeLabel="关闭网页来源" label="网页来源" className="web-sources-dialog" onClose={() => setOpen(false)}>
       {(close) => <>
       <ul className="web-sources-list">

@@ -44,7 +44,7 @@ export function DesktopFoldersView({
     if (!onDeleteProject || deletingCwd) return;
     const sessionCount = ws.sessionCount ?? ws.sessions?.length ?? 0;
     const scopeParts = [
-      boardCount > 0 ? `${boardCount} 张画板` : '',
+      boardCount > 0 ? `${boardCount} 个对话` : '',
       sessionCount > 0 ? `${sessionCount} 个会话` : '',
     ].filter(Boolean);
     const description = scopeParts.length > 0
@@ -90,7 +90,7 @@ export function DesktopFoldersView({
                   </span>
                   <strong className="spatial-folder-title"><span>{ws.name}</span>{parent && <small>{parent}</small>}</strong>
                   <span className="spatial-folder-footer">
-                    <span>{loadingBoards ? '同步中…' : boards.length ? `${boards.length} 张画板` : '暂无画板'}</span>
+                    <span>{loadingBoards ? '同步中…' : boards.length ? `${boards.length} 个对话` : '暂无对话'}</span>
                     {needsYou > 0 && <span data-state="needs_you">待处理 {needsYou}</span>}
                     {running > 0 && <span data-state="running"><LiveIndicatorGlyph />运行中 {running}</span>}
                     {!loadingBoards && updatedAt > 0 && <time dateTime={new Date(updatedAt).toISOString()}>
@@ -109,7 +109,7 @@ export function DesktopFoldersView({
                 </button>}
               </article>
             ))}
-          </div> : loadingBoards && groups.all.length ? <LoadingState variant="section">正在读取画板…</LoadingState> :
+          </div> : loadingBoards && groups.all.length ? <LoadingState variant="section">正在读取对话…</LoadingState> :
             showNoProjectsEmpty ? <button type="button" className="project-start" onClick={onAddProject}
               onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }}
               onDrop={event => {
@@ -121,8 +121,8 @@ export function DesktopFoldersView({
               <span><strong>打开项目文件夹</strong>也可以把文件夹拖到这里</span>
               <Plus size={18} />
             </button> : <div role="status" className="project-filter-empty">暂无{heading}</div>}
-          {!!recent.length && <section className="project-recent" aria-label="最近更新的画板">
-            <h2>{filter === 'all' ? '最近画板' : filter === 'needs_you' ? '待处理画板' : '运行中的画板'}</h2>
+          {!!recent.length && <section className="project-recent" aria-label="最近更新的对话">
+            <h2>{filter === 'all' ? '最近对话' : filter === 'needs_you' ? '待处理对话' : '运行中的对话'}</h2>
             <div className="project-recent-list">
               {recent.map(({ ws, parent, board }) => (
                 <button type="button" key={board.id} disabled={deletingCwd === ws.cwd}

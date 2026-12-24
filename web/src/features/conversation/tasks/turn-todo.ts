@@ -3,7 +3,7 @@ import {
   extractThoughtHeadline,
   type NarrativeBlock,
 } from '../transcript/narrative-stream-model.ts';
-import { taskIsBlocked } from './todo-status.ts';
+import { taskIsBlocked, type TaskStatus } from './todo-status.ts';
 
 function isTodoDetails(value: unknown): value is TodoDetails {
   return Boolean(
@@ -198,6 +198,25 @@ export function summarizeTurnTodo(details: TodoDetails): TurnTodoSummary {
     allDone: total > 0 && done === total,
     blockedIds,
   };
+}
+
+/** Only the running turn may describe an item as active. Waiting is not the same as working. */
+export function turnTodoHeadline(summary: TurnTodoSummary, live: boolean): string {
+  if (!summary.total) return '任务已结束';
+  if (summary.allDone) return '任务已完成';
+  if (!live) return `还有 ${summary.total - summary.done} 项任务未完成`;
+  if (summary.activeTask) return summary.activeTask.activeForm?.trim() || summary.activeTask.subject;
+
+  const next = summary.tasks.find(task => task.status === 'pending' && !task.closedAt && !summary.blockedIds.has(task.id));
+  if (next) return `待开始 · ${next.subject}`;
+  return '正在等待前置任务';
+}
+
+export function turnTaskStatus(task: TodoTask, summary: TurnTodoSummary, live: boolean): TaskStatus {
+  if (task.status === 'completed') return 'completed';
+  if (!live || task.closedAt) return 'unfinished';
+  if (task.status === 'in_progress') return 'active';
+  return summary.blockedIds.has(task.id) ? 'blocked' : 'pending';
 }
 
 function compactSnippet(value: unknown, limit = 38): string {

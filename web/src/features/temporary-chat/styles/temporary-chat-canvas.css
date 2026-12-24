@@ -1,3 +1,26 @@
+.temporary-chat:not(.is-empty) .temporary-scroll {
+  scrollbar-gutter: stable both-edges;
+  padding-block: var(--space-5) var(--space-2);
+  mask-image: none;
+}
+.temporary-chat .transcript-viewport:has(.conversation-outline) .temporary-scroll {
+  padding-inline: max(var(--page-padding), var(--space-7));
+}
+.temporary-chat:not(.is-empty) .temporary-composer {
+  border-radius: var(--radius-panel);
+  background: var(--studio-surface);
+  box-shadow: var(--shadow-control);
+}
+.temporary-chat .temporary-composer:focus-within { border-color: var(--focus-color); }
+.temporary-chat:not(.is-empty) .temporary-composer .temporary-textarea {
+  min-height: calc(1lh + var(--space-6));
+  max-height: min(30vh, 260px);
+}
+.temporary-chat :is(.scratch-ideas button, .scratch-setup, .temporary-mounted-plugin-remove):focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
 .temporary-chat.is-empty {
   position: relative;
   isolation: isolate;

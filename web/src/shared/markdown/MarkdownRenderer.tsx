@@ -8,7 +8,7 @@ import { createContext, memo, useContext, useEffect, useMemo, useState } from 'r
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { quotedStrong } from './markdown-quoted-strong.ts';
-import { Check, Copy } from 'lucide-react';
+import { Check, CircleAlert, Copy, WrapText } from 'lucide-react';
 import { safeMarkdownImageSource } from '../lib/safe-url.ts';
 import rehypeLocalPaths from './rehype-local-paths.ts';
 import { createRehypeMentions } from './rehype-mentions.ts';
@@ -94,32 +94,48 @@ const MARKDOWN_REMARK_PLUGINS = [remarkGfm, () =>
 const MARKDOWN_REHYPE_BASE = [rehypeLocalPaths];
 
 /**
- * 代码块外壳：语言标签 + 复制。文件源码视图会关闭这层 chrome，保留同一套
+ * 代码块外壳：语言标签、换行与复制。文件源码视图会关闭这层 chrome，保留同一套
  * Markdown/高亮解析，但把代码直接铺在编辑器式的内容面上。
  *
  * 代码块本身仍由 `<pre><code>` 承担，这里只加一层 chrome；语言从
- * rehype 挂在 code 上的 `language-*` class 里取，取不到就不显示标签。
+ * rehype 挂在 code 上的 `language-*` class 里取。换行仅影响排版，不改变复制原文。
  */
 function MarkdownCodeBlock({ language, children }: { language: string; children: React.ReactNode }) {
-  const [copied, setCopied] = useState(false);
+  const [wrap, setWrap] = useState(false);
+  const [result, setResult] = useState<'copied' | 'failed' | null>(null);
   useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1600);
+    if (!result) return;
+    const timer = setTimeout(() => setResult(null), 1800);
     return () => clearTimeout(timer);
-  }, [copied]);
-  return <div className="markdown-code">
+  }, [result]);
+  const label = result === 'copied' ? '已复制' : result === 'failed' ? '复制失败，请手动选择代码' : '复制代码';
+  const CopyIcon = result === 'copied' ? Check : result === 'failed' ? CircleAlert : Copy;
+  return <div className="markdown-code" data-wrap={wrap || undefined}>
     <div className="markdown-code-bar">
-      <span className="markdown-code-language">{language || 'text'}</span>
+      <span className="markdown-code-language" title={language || undefined}>{language || 'text'}</span>
       <button
         type="button"
-        className={`markdown-code-copy${copied ? ' is-copied' : ''}`}
-        aria-label={copied ? '已复制' : '复制代码'}
-        title={copied ? '已复制' : '复制代码'}
-        onClick={(event) => {
+        className="markdown-code-wrap"
+        aria-label="代码自动换行"
+        aria-pressed={wrap}
+        title={wrap ? '关闭自动换行' : '自动换行'}
+        onClick={() => setWrap(current => !current)}
+      ><WrapText aria-hidden="true" /></button>
+      <button
+        type="button"
+        className={`markdown-code-copy${result ? ' is-' + result : ''}`}
+        aria-label={label}
+        title={label}
+        onClick={async (event) => {
           const text = event.currentTarget.closest('.markdown-code')?.querySelector('pre')?.textContent ?? '';
-          void navigator.clipboard.writeText(text).then(() => setCopied(true)).catch(() => setCopied(false));
+          try {
+            await navigator.clipboard.writeText(text);
+            setResult('copied');
+          } catch {
+            setResult('failed');
+          }
         }}
-      >{copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</button>
+      ><CopyIcon aria-hidden="true" /></button>
     </div>
     {children}
   </div>;

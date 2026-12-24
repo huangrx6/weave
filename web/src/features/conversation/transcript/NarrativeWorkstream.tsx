@@ -197,7 +197,8 @@ function StepLeafRow({
             )}
             {isRunning && <span className="narrative-running-dot" aria-hidden="true" />}
           </span>
-          {canExpand && expanded && <ChevronDown className="narrative-step-chevron" aria-hidden="true" />}
+          {step.status === 'error' && <span className="narrative-failure">失败</span>}
+          {canExpand && <ChevronDown className="narrative-step-chevron" aria-hidden="true" />}
         </button>
       </div>
 
@@ -302,6 +303,7 @@ function NarrativeWorkstreamComponent({
   }
 
   const summary = summarizeNarrativeWorkstream(phases, allSteps);
+  const failedCount = allSteps.filter(step => step.status === 'error').length;
   const summaryGlyphKind = summary.icon;
   const summaryTitle = summary.title;
   const isRunning = live && allSteps.some((step) => step.status === 'running');
@@ -330,6 +332,7 @@ function NarrativeWorkstreamComponent({
             </span>
             <span className="narrative-group-title">{summaryTitle}</span>
             {summary.meta && <span className="narrative-stream-count">{summary.meta}</span>}
+            {failedCount > 0 && <span className="narrative-failure">{failedCount} 次失败</span>}
             {isRunning && <span className="narrative-running-dot" aria-hidden="true" />}
             <ChevronDown className="narrative-chevron" aria-hidden="true" />
           </button>
@@ -384,6 +387,7 @@ function NarrativeProcessJournalComponent({
   onOpenChangeDiff,
 }: NarrativeProcessJournalProps) {
   const contentId = useId();
+  const summaryButton = useRef<HTMLButtonElement>(null);
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
   const [expandedStepKeys, setExpandedStepKeys] = useState<Set<string>>(() => new Set());
 
@@ -430,6 +434,7 @@ function NarrativeProcessJournalComponent({
   if (timelineItems.length === 0) return null;
 
   const summary = summarizeNarrativeJournal(allSteps, noteCount);
+  const failedCount = allSteps.filter(step => step.status === 'error').length;
   const isRunning = live && allSteps.some((step) => step.status === 'running');
   const keepOpen = policy === 'keep-open' || density === 'detailed';
   const isOpen = userOpen ?? (live || !hasFinalAnswer || keepOpen);
@@ -462,6 +467,7 @@ function NarrativeProcessJournalComponent({
           <button
             type="button"
             className="narrative-group-trigger"
+            ref={summaryButton}
             aria-controls={contentId}
             aria-expanded={isOpen}
             onClick={() => setUserOpen(!isOpen)}
@@ -474,6 +480,7 @@ function NarrativeProcessJournalComponent({
             </span>
             <span className="narrative-group-title">{summary.title}</span>
             {summary.meta && <span className="narrative-stream-count">{summary.meta}</span>}
+            {failedCount > 0 && <span className="narrative-failure">{failedCount} 次失败</span>}
             {isRunning && <span className="narrative-running-dot" aria-hidden="true" />}
             <ChevronDown className="narrative-chevron" aria-hidden="true" />
           </button>
@@ -525,7 +532,10 @@ function NarrativeProcessJournalComponent({
                 <button
                   type="button"
                   className="narrative-collapse-foot"
-                  onClick={() => setUserOpen(false)}
+                  onClick={() => {
+                    summaryButton.current?.focus();
+                    setUserOpen(false);
+                  }}
                 >
                   <ChevronUp aria-hidden="true" />
                   <span>收起过程</span>
@@ -566,7 +576,7 @@ export function NarrativeLiveStatus({
   return (
     <div className={`narrative-live-status${retry ? ' is-retrying' : ''}`}>
       <LiveIndicatorGlyph />
-      <span className="narrative-live-label" role="status">{label}</span>
+      <span className="narrative-live-label" role="status" title={label}>{label}</span>
       <span className="narrative-live-sep" aria-hidden="true">·</span>
       <span className="narrative-live-duration">{duration}</span>
     </div>

@@ -1,6 +1,6 @@
 import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { TabIndicator } from '../../shared/ui/TabIndicator';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { ChevronDown, RefreshCw, Search, SquareCheck, Trash2, X } from 'lucide-react';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { SideDrawer } from '../../shared/ui/SideDrawer';
@@ -14,7 +14,7 @@ import {
   taskStatusNames,
   type TaskFilter,
 } from '../conversation/tasks/todo-status';
-import { summarizeTurnTodo } from '../conversation/tasks/turn-todo';
+import { summarizeTurnTodo, turnTaskStatus } from '../conversation/tasks/turn-todo';
 import { formatRelativeTime } from './team-display';
 import type { ThreadTodoState } from './useThreadTodo';
 import './styles/thread-todo-drawer.css';
@@ -40,22 +40,15 @@ function lifecycleLabel(lifecycle: TodoHistoryPlan['lifecycle']): string {
   return '历史';
 }
 
-function planCounts(plan: TodoHistoryPlan) {
-  const visible = plan.tasks.filter((task) => task.status !== 'deleted' && !task.archivedAt);
-  const done = visible.filter((task) => task.status === 'completed').length;
-  const closed = visible.filter((task) => task.status !== 'completed' && Boolean(task.closedAt)).length;
-  const total = Math.max(visible.length - closed, done);
-  const percent = total > 0 ? Math.round((done / total) * 100) : 0;
-  return { visible, done, total, percent };
-}
-
 export function TeamThreadTodoDrawer({
   threadTitle,
   todoState,
+  historyRequest = 0,
   onClose,
 }: {
   threadTitle: string;
   todoState: ThreadTodoState;
+  historyRequest?: number;
   onClose: () => void;
 }) {
   const {
@@ -73,29 +66,23 @@ export function TeamThreadTodoDrawer({
     clearHistory,
   } = todoState;
   const confirmation = useActionConfirmation();
+  const panelId = useId();
   const currentSummary = useMemo(() => (current ? summarizeTurnTodo(current) : null), [current]);
   const hasCurrent = Boolean(currentSummary && currentSummary.tasks.length > 0);
-  const [tab, setTab] = useState<DrawerTab>(() => (hasCurrent ? 'current' : history.length > 0 ? 'history' : 'current'));
-  const [userPickedTab, setUserPickedTab] = useState(false);
+  const [selectedTab, setSelectedTab] = useState<DrawerTab | null>(historyRequest ? 'history' : null);
+  const tab = selectedTab ?? (hasCurrent || !history.length ? 'current' : 'history');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<TaskFilter>('all');
 
   useEffect(() => {
-    if (userPickedTab) return;
-    if (hasCurrent) setTab('current');
-    else if (history.length > 0) setTab('history');
-  }, [hasCurrent, history.length, userPickedTab]);
+    if (historyRequest) setSelectedTab('history');
+  }, [historyRequest]);
 
   const normalizedQuery = query.trim().toLowerCase();
   const filteredHistory = useMemo(
     () => history.filter((plan) => matchesTaskFilter(plan, filter, normalizedQuery)),
     [history, filter, normalizedQuery],
   );
-
-  function selectTab(next: DrawerTab) {
-    setUserPickedTab(true);
-    setTab(next);
-  }
 
   async function handleDeleteHistory(plan: TodoHistoryPlan) {
     if (!canDeleteHistory || deleting) return;
@@ -135,8 +122,10 @@ export function TeamThreadTodoDrawer({
             <button
               type="button"
               role="tab"
+              id={panelId + '-current'}
+              aria-controls={panelId}
               aria-selected={tab === 'current'}
-              onClick={() => selectTab('current')}
+              onClick={() => setSelectedTab('current')}
             >
               <span>当前清单</span>
               {currentSummary && currentSummary.total > 0 && (
@@ -148,8 +137,10 @@ export function TeamThreadTodoDrawer({
             <button
               type="button"
               role="tab"
+              id={panelId + '-history'}
+              aria-controls={panelId}
               aria-selected={tab === 'history'}
-              onClick={() => selectTab('history')}
+              onClick={() => setSelectedTab('history')}
             >
               <span>历史任务</span>
               {history.length > 0 && (
@@ -170,7 +161,8 @@ export function TeamThreadTodoDrawer({
           </button>
         </div>
 
-        <div data-panel-content="" className="t2-todo-scroll">
+        <div data-panel-content="" className="t2-todo-scroll" role="tabpanel" id={panelId}
+          aria-labelledby={panelId + '-' + tab} aria-busy={loading} tabIndex={0}>
           {error && (
             <div className="t2-todo-notice" role="alert">
               <span>{error}</span>
@@ -192,24 +184,13 @@ export function TeamThreadTodoDrawer({
                     <span className="t2-todo-scope-tag">{scopeLabel(current?.scope)}</span>
                   </div>
                   <span className="t2-todo-progress-text">
-                    {currentSummary.done}/{currentSummary.total}
+                    {currentSummary.total ? `${currentSummary.done}/${currentSummary.total}` : '已结束'}
                   </span>
                 </header>
                 <ul className="t2-todo-items">
                   {currentSummary.tasks.map((task) => {
-                    const complete = task.status === 'completed';
-                    const closed = Boolean(task.closedAt);
-                    const active = task.status === 'in_progress' && !closed;
-                    const blocked = currentSummary.blockedIds.has(task.id);
-                    const status = complete
-                      ? 'completed'
-                      : closed
-                        ? 'unfinished'
-                        : blocked
-                          ? 'blocked'
-                          : active
-                            ? 'active'
-                            : 'pending';
+                    const status = turnTaskStatus(task, currentSummary, true);
+                    const active = status === 'active';
                     const headline = active ? (task.activeForm || task.subject) : task.subject;
                     return (
                       <li key={task.id} className={`t2-todo-row is-${status}`}>
@@ -218,12 +199,12 @@ export function TeamThreadTodoDrawer({
                           <div className="t2-todo-row-top">
                             <span className="t2-todo-row-id">#{task.id}</span>
                             <span className="t2-todo-row-text">{headline}</span>
-                            {blocked && !complete && !closed && (
+                            {status === 'blocked' && (
                               <span className="t2-todo-status-chip">
                                 依赖 {(task.blockedBy || []).map((id) => `#${id}`).join('、')}
                               </span>
                             )}
-                            {closed && !complete && (
+                            {status === 'unfinished' && (
                               <span className="t2-todo-status-chip">已结束</span>
                             )}
                           </div>
@@ -247,12 +228,12 @@ export function TeamThreadTodoDrawer({
                 <span className="t2-todo-empty-icon" aria-hidden="true">
                   <SquareCheck size={16} />
                 </span>
-                <span className="t2-todo-empty-label">暂无进行中的任务</span>
+                <span className="t2-todo-empty-label">{loading ? '正在读取任务…' : '暂无进行中的任务'}</span>
                 {history.length > 0 && (
                   <button
                     type="button"
                     className="t2-todo-empty-link"
-                    onClick={() => selectTab('history')}
+                    onClick={() => setSelectedTab('history')}
                   >
                     查看历史 ({history.length})
                   </button>
@@ -318,7 +299,7 @@ export function TeamThreadTodoDrawer({
                   <span className="t2-todo-empty-icon" aria-hidden="true">
                     <SquareCheck size={16} />
                   </span>
-                  <span className="t2-todo-empty-label">暂无历史任务</span>
+                  <span className="t2-todo-empty-label">{loading ? '正在读取历史任务…' : '暂无历史任务'}</span>
                 </div>
               ) : filteredHistory.length === 0 ? (
                 <div className="t2-todo-empty">
@@ -330,8 +311,8 @@ export function TeamThreadTodoDrawer({
               ) : (
                 <div className="t2-todo-plan-list">
                   {filteredHistory.map((plan, index) => {
-                    const counts = planCounts(plan);
-                    const matchingTasks = counts.visible.filter((task) => (
+                    const counts = summarizeTurnTodo(plan);
+                    const matchingTasks = counts.tasks.filter((task) => (
                       matchesTaskQuery(plan, task, normalizedQuery)
                       && (filter === 'all' || matchesStatus(historyTaskStatus(plan, task), filter))
                     ));
@@ -369,8 +350,12 @@ export function TeamThreadTodoDrawer({
                           </div>
                           <div className="t2-todo-plan-meta">
                             <span>{scopeLabel(plan.scope)}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{counts.done}/{counts.total}</span>
+                            {counts.total > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{counts.done}/{counts.total}</span>
+                              </>
+                            )}
                             {timestamp && (
                               <>
                                 <span aria-hidden="true">·</span>
@@ -408,18 +393,18 @@ export function TeamThreadTodoDrawer({
                     );
                   })}
 
-                  {nextCursor !== null && (
-                    <div className="t2-todo-more">
-                      <button
-                        type="button"
-                        className="secondary-button t2-btn t2-btn-sm"
-                        disabled={loadingMore}
-                        onClick={() => void loadMore()}
-                      >
-                        {loadingMore ? '正在加载…' : '加载更早记录'}
-                      </button>
-                    </div>
-                  )}
+                </div>
+              )}
+              {nextCursor !== null && (
+                <div className="t2-todo-more">
+                  <button
+                    type="button"
+                    className="secondary-button t2-btn t2-btn-sm"
+                    disabled={loadingMore}
+                    onClick={() => void loadMore()}
+                  >
+                    {loadingMore ? '正在加载…' : '加载更早记录'}
+                  </button>
                 </div>
               )}
             </div>

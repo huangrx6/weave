@@ -77,22 +77,28 @@ export function ContextUsageChip({
   }
 
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || !trigger.current) return;
+    // In a split thread, the trigger can sit to the left of a long model name.
+    // Use the whole input as the panel's anchor so it stays in the reading column.
+    const anchor = trigger.current.closest('.weave-composer--chat') ?? trigger.current;
     const update = () => {
-      if (!trigger.current) return;
-      setPlacement(computeAnchoredPopoverPlacement(trigger.current, {
+      const next = computeAnchoredPopoverPlacement(anchor, {
         prefer: 'above',
         gap: 8,
         edgePadding: 12,
         maxHeight: 560,
         minPreferredHeight: 300,
-      }));
+      });
+      setPlacement(old => old.below === next.below && old.maxHeight === next.maxHeight ? old : next);
     };
     update();
+    const observer = new ResizeObserver(update);
+    observer.observe(anchor);
     heading.current?.focus({ preventScroll: true });
     window.addEventListener('resize', update);
     window.addEventListener('scroll', update, true);
     return () => {
+      observer.disconnect();
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
     };

@@ -12,11 +12,11 @@ export function attentionChoices(item: TeamAttentionNeedsYouItem): AttentionChoi
       return [
         { kind: 'permission', decision: 'allow_once', label: '仅本次允许' },
         { kind: 'permission', decision: 'allow_turn', label: '本轮允许' },
-        { kind: 'permission', decision: 'allow_always', label: '此画板始终允许' },
+        { kind: 'permission', decision: 'allow_always', label: '此对话始终允许' },
         { kind: 'permission', decision: 'deny', label: '拒绝' },
       ];
     case 'plan_proposal':
-      // The board owns unsaved annotations and dependencies. Never approve the unedited proposal here.
+      // Review the full proposal and dependencies in the conversation before approving.
       return [];
     case 'relay_cap': return [{ kind: 'relay', label: '继续接力' }];
     case 'failed': return [{ kind: 'retry', label: '重新执行' }];

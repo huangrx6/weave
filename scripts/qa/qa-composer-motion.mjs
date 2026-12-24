@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { launchTestDesktop } from './fixtures/isolated-desktop.mjs';
+import { composerValue } from './fixtures/composer-editor.mjs';
 
 const output = fileURLToPath(new URL('../../.qa/composer-motion/', import.meta.url));
 await mkdir(output, { recursive: true });
@@ -26,7 +27,7 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.locator('.spatial-folder-open').first().click();
 
-  async function sample(box, name, reduced, opening) {
+  async function sample(box, reduced, opening) {
     await box.evaluate((root, reduced) => {
       document.documentElement.dataset.reducedMotion = String(reduced);
       const editor = root.querySelector('[contenteditable]');
@@ -50,7 +51,7 @@ try {
     else await page.mouse.click(650, 30);
     await page.waitForTimeout(380);
     const frames = await page.evaluate(() => window.stopTrace());
-    const label = [name, reduced ? 'reduced' : 'normal', opening ? 'open' : 'close'].join('-');
+    const label = ['launch', reduced ? 'reduced' : 'normal', opening ? 'open' : 'close'].join('-');
     await writeFile(output + label + '.json', JSON.stringify(frames));
     const count = key => new Set(frames.map(frame => frame[key])).size;
     for (const key of ['formWidth', 'formHeight', 'editorWidth', 'rowTop']) {
@@ -71,37 +72,85 @@ try {
     console.log(label, count('editorWidth'), 'editor widths,', count('height'), 'surface heights');
   }
 
-  for (const name of ['launch', 'board']) {
-    if (name === 'board') await page.locator('.spatial-board-card').first().click();
-    const box = page.locator('.weave-composer--' + name).first();
-    await box.waitFor();
-    await page.waitForTimeout(500);
-    for (const reduced of [false, true]) {
-      await sample(box, name, reduced, true);
-      await sample(box, name, reduced, false);
-    }
-    await page.evaluate(() => document.documentElement.dataset.reducedMotion = 'false');
-    const editor = box.locator('[contenteditable]');
-    await editor.focus();
-    await page.waitForTimeout(60);
-    await page.mouse.click(650, 30);
-    await page.waitForTimeout(45);
-    await editor.focus();
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Input.imeSetComposition', { text: 'caogao', selectionStart: 6, selectionEnd: 6 });
-    await cdp.send('Input.insertText', { text: '草稿' });
-    await cdp.detach();
-    await page.waitForTimeout(270);
-    await page.mouse.click(650, 30);
-    assert.equal(await box.getAttribute('data-expanded'), 'true');
-    assert.match(await editor.innerText(), /草稿/);
-    assert.equal(await box.locator('.weave-composer-shell').evaluate(el => getComputedStyle(el).transform), 'none');
-    await box.screenshot({ path: output + name + '.png', scale: 'css' });
-    await editor.focus();
-    await page.keyboard.press('ControlOrMeta+a');
-    await page.keyboard.press('Backspace');
-    await page.keyboard.press('Escape');
+  async function checkComposerTools(form) {
+    assert.equal(await form.getByText('图解设置', { exact: true }).count(), 0);
+    assert.equal(await form.locator('.weave-composer-shortcuts button').count(), 2);
+    assert.equal(await form.locator('.weave-composer-actions .thread-model-trigger').count(), 1);
   }
+  const box = page.locator('.weave-composer--launch');
+  await box.waitFor();
+  await page.waitForTimeout(500);
+  for (const reduced of [false, true]) {
+    await sample(box, reduced, true);
+    await sample(box, reduced, false);
+  }
+  await page.evaluate(() => document.documentElement.dataset.reducedMotion = 'false');
+  const editor = box.locator('[contenteditable]');
+  await editor.focus();
+  await page.waitForTimeout(60);
+  await page.mouse.click(650, 30);
+  await page.waitForTimeout(45);
+  await editor.focus();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: 'caogao', selectionStart: 6, selectionEnd: 6 });
+  await cdp.send('Input.insertText', { text: '草稿' });
+  await cdp.detach();
+  await page.waitForTimeout(270);
+  await page.mouse.click(650, 30);
+  assert.equal(await box.getAttribute('data-expanded'), 'true');
+  assert.match(await editor.innerText(), /草稿/);
+  assert.equal(await box.locator('.weave-composer-shell').evaluate(el => getComputedStyle(el).transform), 'none');
+  await checkComposerTools(box);
+  await box.screenshot({ path: output + 'launch.png', scale: 'css' });
+  await editor.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Escape');
+
+  // Both views keep the same editor and draft when switching during a conversation.
+  await page.locator('.spatial-board-card').first().click();
+  await page.locator('.t2-thread-body[data-view="chat"]').waitFor();
+  const composer = page.locator('.weave-composer--chat');
+  const draft = composer.locator('[contenteditable]');
+  await draft.fill('草稿');
+  const original = await draft.elementHandle();
+  for (const [tab, view] of [['画板', 'board'], ['对话', 'chat']]) {
+    await page.getByRole('tab', { name: tab, exact: true }).click();
+    await page.locator('.t2-thread-body[data-view="' + view + '"]').waitFor();
+    assert.equal(await draft.evaluate((node, previous) => node === previous, original), true, 'switching views remounted the editor');
+    assert.match(await draft.innerText(), /草稿/);
+    await checkComposerTools(composer);
+    assert.equal(await composer.locator('.weave-composer-tools > *').count(), 1);
+    assert.equal(await composer.locator('.weave-composer-shortcuts').evaluate(el => getComputedStyle(el, '::after').content), 'none');
+    assert.equal(await composer.count(), 1);
+    assert.equal(await composer.getAttribute('data-expanded'), 'true');
+  }
+
+  // Use the desktop file search, including its asynchronous initial result.
+  await Promise.all(Array.from({ length: 20 }, (_, i) => writeFile(`${cwd}/reference-${i}.md`, '')));
+  await draft.fill('');
+  const files = composer.getByRole('button', { name: '引用项目文件' });
+  const choices = composer.getByRole('listbox', { name: '引用建议' });
+  await files.click();
+  await choices.getByRole('option').nth(19).waitFor();
+  assert.equal(await draft.getAttribute('aria-controls'), await choices.getAttribute('id'));
+  await draft.press('ArrowUp');
+  const current = choices.getByRole('option', { selected: true });
+  assert.equal(await draft.getAttribute('aria-activedescendant'), await current.getAttribute('id'));
+  assert.ok(await current.evaluate(option => {
+    const list = option.closest('[role="listbox"]');
+    const bounds = list.getBoundingClientRect();
+    const row = option.getBoundingClientRect();
+    return list.scrollTop > 0 && row.top >= bounds.top - 1 && row.bottom <= bounds.bottom + 1;
+  }), 'wrapping to the last reference must scroll it into view');
+  await draft.press('Escape');
+  await choices.waitFor({ state: 'detached' });
+  await files.click();
+  await choices.getByRole('option').first().waitFor();
+  assert.equal(await composerValue(draft), '@', 'reopening a reference does not append a duplicate marker');
+  await draft.press('Shift+Enter');
+  assert.equal(await composerValue(draft), '@\n', 'newline must not select a reference');
+  assert.equal(await draft.getAttribute('aria-activedescendant'), null);
   assert.deepEqual(errors, []);
 } finally {
   await app.close();

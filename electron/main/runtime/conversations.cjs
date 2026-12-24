@@ -638,17 +638,7 @@ async function submitConversation(input = {}, options = {}) {
 async function admitConversation(row, conversation, runtime, originalText, input, options) {
   const projectedGoal = Boolean(row.goal);
   // Only privileged main-process callers can select an execution role.
-  const baseRole = options.executionRoleId ? executionRole(options.executionRoleId, row.workspace, options.fileAccess) : null;
-  const role = options.boardOpenUI !== undefined
-    ? {
-        ...(baseRole || {}),
-        rolePrompt: {
-          ...(baseRole?.rolePrompt || {}),
-          boardOpenUI: options.boardOpenUI,
-          ...(options.boardNativeDrawing === true && { boardNativeDrawing: true }),
-        },
-      }
-    : baseRole;
+  const role = options.executionRoleId ? executionRole(options.executionRoleId, row.workspace, options.fileAccess) : null;
   const select = longTask => runtimeSelection({
     kind: row.kind, longTask, cwd: row.workspace, profileId: role?.profileId, filterTool: role?.filterTool,
   });
@@ -662,7 +652,7 @@ async function admitConversation(row, conversation, runtime, originalText, input
     references = submissionReferences(originalText, row.workspace, selection, role);
   }
   const { displayText, readable, prompt } = references;
-  if (options.executionRoleId !== undefined || options.boardOpenUI !== undefined) {
+  if (options.executionRoleId !== undefined) {
     await setExecutionRole(conversation, runtime, role);
   }
   await conversation.configure({

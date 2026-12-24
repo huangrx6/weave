@@ -23,11 +23,6 @@
   background: var(--surface-soft);
 }
 
-.app :is(.chat-scroll, .temporary-scroll, .tr-timeline-scroll) .markdown blockquote {
-  background: var(--surface-soft);
-  color: var(--text-2);
-}
-
 .app :is(.chat-scroll, .temporary-scroll, .composer-dock) :is(
   .attachment-card.is-openable, .conversation-image-tile,
   .message-edit-cancel:not(:disabled),

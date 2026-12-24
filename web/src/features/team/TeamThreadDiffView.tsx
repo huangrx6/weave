@@ -286,7 +286,7 @@ export function TeamThreadDiffView({
     <div className="t2-diff-shell">
       {reviewProgress?.active ? (
         <button className="t2-diff-review-banner is-running" type="button"
-          onClick={() => onLocateReview(reviewProgress.reviewId)} title="在画板中定位审查节点">
+          onClick={() => onLocateReview(reviewProgress.reviewId)} title="查看审查进度">
           <LoadingIndicator size={13} />
           <span className="t2-diff-review-title">
             AI 代码初审{reviewProgress.reviewerName ? ` · ${reviewProgress.reviewerName}` : ''}

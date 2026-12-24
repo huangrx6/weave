@@ -20,7 +20,7 @@ export function ScratchModelPicker({ selection, disabled, deferredNotice, onChoo
       effort={displayedThinkingLevel(selection)}
       hint={deferredNotice}
       open={open} disabled={disabled} onOpen={() => setOpen(true)} />
-    {open && <CatalogModelDialog selection={selection} disabled={disabled} deferredNotice={deferredNotice} onChoose={onChoose}
+    {open && <CatalogModelDialog selection={selection} disabled={disabled} onChoose={onChoose}
       resolveChoice={modelRef => window.piApi.temporaryModel({ modelRef })} onClose={() => setOpen(false)} />}
   </>;
 }

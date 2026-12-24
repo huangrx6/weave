@@ -1000,37 +1000,7 @@ declare global {
       teamThreadAutoTitle(threadId: string): Promise<{ ok: boolean; title: string; error?: string }>;
       teamThreadSetDeps(threadId: string, dependsOnIds: string[]): Promise<import('./team').TeamThread>;
       teamThreadSend(threadId: string, input: import('./team').TeamThreadMessage): Promise<{ mode: 'steered' | 'queued_steer' | 'dispatched'; event: import('./team').TeamThreadEvent; thread: import('./team').TeamThread }>;
-      teamBoardWhiteboard(threadId: string, answerId: string): Promise<import('../features/team/whiteboard').WhiteboardSnapshot>;
-      teamBoardSaveWhiteboard(threadId: string, answerId: string, revision: number, doc: import('../features/team/whiteboard').WhiteboardDocument): Promise<number>;
-      teamBoardEditing(threadId: string, answerId: string, busy: boolean): Promise<void>;
-      teamBoardSnapshot(threadId: string, answerId: string): Promise<{
-        snapshot: Record<string, unknown> | null;
-        canUndo: boolean;
-        commitSummary: Record<string, number> | null;
-        pendingProposal: { summary: Record<string, number>; at: number } | null;
-        whiteboard: import('../features/team/whiteboard').WhiteboardSnapshot;
-        budget: { status: string; modelRef: string } | null;
-        history: Array<{ revision: number; kind: string; summary: Record<string, unknown> | null; isActive: boolean; protected: boolean; createdAt: number }>;
-      }>;
-      teamBoardApplyProposal(threadId: string, answerId: string, decision: 'apply' | 'dismiss'): Promise<{ ok: boolean; status?: string; reason?: string }>;
-      teamBoardUndo(threadId: string, answerId: string): Promise<{ ok: boolean; reason?: string }>;
-      teamBoardRestoreBlock(threadId: string, answerId: string, blockId: string): Promise<{ ok: boolean; reason?: string }>;
-      teamBoardAdoptCorrection(threadId: string, answerId: string, blockId: string): Promise<{ ok: boolean; reason?: string }>;
-      teamBoardPinBlock(threadId: string, answerId: string, blockId: string, blockRevision?: number): Promise<{ revision: number; pinned: boolean; doc: import('../features/team/whiteboard').WhiteboardDocument }>;
-      teamBoardHistory(threadId: string, answerEventId: string): Promise<import('./team').BoardDrawingRecord[]>;
-      teamBoardDraw(threadId: string, input: { answerEventId: string }): Promise<{ ok: boolean; reason?: string; completedBlocks?: number }>;
-      teamBoardCancelDraw(threadId: string, input: {answerEventId: string}): Promise<{ ok: boolean; cancelled: boolean }>;
-      teamBoardUpdateCardState(
-        threadId: string,
-        input: {answerEventId: string; revisionId?: string; patch: import('../features/team/board-v2').BoardCardStatePatch},
-      ): Promise<{ ok: boolean; revisionId: string; state: import('../features/team/board-v2').BoardCardState }>;
-      teamBoardImage(threadId: string, input: {answerEventId: string; assetId: string}): Promise<string | null>;
-      teamBoardAttachImage(threadId: string, input: {answerEventId: string; dataUrl: string; alt: string}): Promise<import('./team').BoardAsset>;
-      teamBoardRemoveImage(threadId: string, input: {answerEventId: string; assetId: string}): Promise<boolean>;
-      teamBoardAttachFiles(threadId: string, input: {answerEventId: string; files: import('./team').BoardFileRef[]}): Promise<import('./team').BoardFileRef[]>;
-      teamBoardRemoveFile(threadId: string, input: {answerEventId: string; path: string}): Promise<boolean>;
-      teamBoardImageModels(): Promise<{value: string; label: string}[]>;
-      teamBoardGenerateImage(threadId: string, input: {answerEventId: string; revisionId?: string; modelRef?: string; prompt?: string}): Promise<import('./team').BoardAsset>;
+      teamThreadImage(threadId: string, input: { eventId: string; assetId: string }): Promise<string | null>;
       teamThreadDispatch(threadId: string, options?: { extraNote?: string; trigger?: string; userEventId?: string; concurrent?: boolean }): Promise<import('./team').TeamThread>;
       teamThreadStop(threadId: string, options?: { answerEventId?: string }): Promise<import('./team').TeamThread | null>;
       teamThreadArchive(threadId: string): Promise<import('./team').TeamThread>;

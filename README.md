@@ -7,7 +7,7 @@
   <sub>Weave scattered threads into order — turn thought into craft.</sub>
 </p>
 
-<p align="center">本地优先的桌面 AI 工作台，将零散的需求、方案推演与代码改动，编织在同一张清晰的画板上。</p>
+<p align="center">本地优先的桌面 AI 工作台，在一个项目里讨论需求、执行任务、核对代码改动。</p>
 
 <p align="center">
   <a href="https://github.com/huangrx6/weave/releases/latest">下载桌面版</a> ·
@@ -19,45 +19,35 @@
   <a href="https://github.com/huangrx6/weave/issues">反馈问题</a>
 </p>
 
-![Weave 项目空间中的任务列表](./website/assets/screens/gallery-light.png)
+![Weave 项目空间](./website/assets/screens/projects-light.png)
 
 ## 从一个项目开始
 
 1. 下载适合 Apple 芯片 Mac 或 Windows x64 的[安装包](https://github.com/huangrx6/weave/releases/latest)。旧版本可能仍使用 Pi Studio 文件名。
 2. 在系统设置中连接模型，打开本地项目，确认当前分支、执行者和工具权限。
-3. 试试「只读梳理这个项目，从入口追到数据层，列出关键文件和测试命令」。在画板上展开执行记录，核对改动的文件和失败的命令。点击节点可切换到对话原文。
-4. 从一个节点继续探索不同方案。需要并行修改时选用独立的 Git 工作树，交付前对照代码变更和测试结果。
+3. 试试「只读梳理这个项目，从入口追到数据层，列出关键文件和测试命令」。打开画板，按轮次回看提问、回复和执行过程。
+4. 在同一段对话里追问，或选择「对比两种方案」启动并行任务。需要并行修改时选用独立的 Git 工作树，交付前对照代码变更和测试结果。
 
-![从同一问题展开两条方案分支](./website/assets/screens/compare-light.png)
-
-以上截图使用开发版和演示数据。功能与入口可能随版本变化。
+上图使用开发版和演示数据。功能与入口可能随版本变化。
 
 ## 常用入口
 
 | 任务 | 去哪里 |
 | --- | --- |
-| 回看一轮执行，沿原来的思路继续 | [画板与对话](https://huangrx6.github.io/weave/workbench.html#conversations)提供节点、图解和原文。执行记录来自 Pi Durable。 |
+| 回看一轮执行，沿原来的思路继续 | [画板与对话](https://huangrx6.github.io/weave/workbench.html#conversations)展示同一份消息和执行记录。执行记录来自 Pi Durable。 |
 | 给实现、审查和调研分配不同职责 | [角色管理](https://huangrx6.github.io/weave/models-harness.html#subagents)保存指令、模型、技能、工具与执行方式。内置引擎与外部 CLI 各自有权限边界。 |
 | 让例行任务按计划运行 | 在[执行日程](https://huangrx6.github.io/weave/automation-remote.html)安排任务，通过运行记录排查失败。需要跨设备时可连接 SSH 主机或配对手机。 |
 | 为项目添加工具 | [能力中心](https://huangrx6.github.io/weave/plugins-ecosystem.html)管理插件、MCP、技能与扩展。官方插件独立维护在 [weave-plugins](https://github.com/huangrx6/weave-plugins)。 |
 
 旧客户端若无法刷新插件目录，可添加官方源 `https://huangrx6.github.io/weave-plugins/registry.json`。旧仓库链接可通过 GitHub 跳转，Pages 资源请使用新地址。
 
-## 实时图解
+## 一段对话，两种读法
 
-画板先从提问里找出目标和约束，再跟随助手公开的正文逐步成图。点击图解旁的「查看原段」可核对原文，或从该段开始听讲解。自动图解在本地完成，无需额外的绘图模型。手动重绘使用单独配置的模型。
-
-| 独立项目 | 职责 |
-| --- | --- |
-| [Weave Board](https://github.com/huangrx6/weave-board) | 文档协议、React 控件和 SVG 图表 |
-| [Weave Ink](https://github.com/huangrx6/weave-ink) | 路径、笔压、标记和纹理 |
-| [Weave Cast](https://github.com/huangrx6/weave-cast) | 公开文本分段、字幕和动作时间轴 |
-
-桌面端从 [vendor/board](./vendor/board) 安装锁定版本，单独检出本仓库即可构建。三个项目各自维护源码、测试与打包说明。
+想跟进最新回复，打开「对话」按时间顺序阅读。想查上一轮问了什么、执行了哪些操作，切到「画板」按轮次查看。两个视图共用输入框、消息、执行过程和审批状态。切换视图不会重新发送问题，也不会额外调用模型。
 
 ## 数据、权限与兼容性
 
-远程模型会收到执行所需的上下文。使用外部 CLI、模型辅助排版或远程主机前，请确认项目的数据约束。扩展中的 Node.js 代码以受信任代码在主进程执行。独立界面由 `pi-ext://` 和受控 iframe 承载，文件完整性校验不能限制主进程代码的访问范围。
+远程模型会收到执行所需的上下文。使用外部 CLI 或远程主机前，请确认项目的数据约束。扩展中的 Node.js 代码以受信任代码在主进程执行。独立界面由 `pi-ext://` 和受控 iframe 承载，文件完整性校验不能限制主进程代码的访问范围。
 
 旧存储版本使用 `~/.pi-studio/` 与 `~/.pi-studio-dev/`。以下说明适用于已启用新存储的开发版本。升级前建议退出应用并备份，以运行版本显示的实际目录为准。
 

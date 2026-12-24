@@ -67,7 +67,7 @@ function transform(node: Root | Element, ancestors: Element[]) {
       const text = child.children?.length === 1 && child.children[0].type === 'text'
         ? child.children[0].value
         : '';
-      if (child.tagName === 'code' && text && !hasElementParent(ancestors, 'pre')) {
+      if (child.tagName === 'code' && text && !hasElementParent(ancestors, 'pre') && !hasElementParent(ancestors, 'a')) {
         const path = pathToken(text);
         if (path) {
           next.push({

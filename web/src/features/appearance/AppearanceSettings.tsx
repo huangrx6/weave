@@ -347,7 +347,7 @@ export function AppearanceSettings({
               </div>
             </div>
             <p className="general-typography-preview-body">
-              正文与对话字号同步应用于空间画板、原始对话流与文档阅读区域。
+              正文与对话字号同步应用于画板、对话与文档阅读区域。
             </p>
             <code className="general-typography-preview-code">
               {`const typography = { body: ${typography.body}px, code: ${typography.code}px };`}

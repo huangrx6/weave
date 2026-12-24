@@ -38,6 +38,10 @@ function isTimeLike(metric: QuotaMetric): boolean {
   return Boolean(metric.value && /\d{2}\/\d{2}\s+\d{2}:\d{2}|\d{4}[/-]\d{2}[/-]\d{2}/.test(metric.value));
 }
 
+function hasSingleValue(metrics: QuotaMetric[]): boolean {
+  return metrics.length === 1 && metrics[0].value !== null && metrics[0].percent === undefined && !isTimeLike(metrics[0]);
+}
+
 export function quotaSummary(metrics: QuotaMetric[]) {
   if (!metrics.some(metric => metric.value !== null)) return noMappedFields;
   return metrics.filter(metric => metric.summary && metric.value !== null).map(displayMetric).map(metric => `${metric.label} ${metric.value}`).join(' · ') || `查看全部 ${metrics.length} 项额度`;
@@ -68,32 +72,38 @@ export function ProviderQuotaGroupBadge({ id, name }: { id: string; name: string
   );
 }
 
-/** 双栏模型选择器右栏内嵌的紧凑额度区。 */
+/** 按来源独立读取、展示和刷新额度。 */
 export function ProviderQuotaCompactSection({
   id,
   name,
+  standalone = false,
   hasMultipleProviders = false,
   onOpenAll,
 }: {
   id: string;
   name: string;
+  standalone?: boolean;
   hasMultipleProviders?: boolean;
   onOpenAll?: () => void;
 }) {
   const { snapshot, busy, read } = useProviderQuota(id);
-  const notice = snapshot ? quotaNotice(snapshot) : undefined;
+  const singleValue = standalone && snapshot && hasSingleValue(snapshot.metrics);
+  const updated = singleValue && snapshot?.updatedAt ? new Date(snapshot.updatedAt) : null;
   return (
-    <section className="model-picker-quota" aria-label={`${name} 来源额度`}>
+    <section className="model-picker-quota" aria-label={`${name} 来源额度`} data-single-value={singleValue || undefined}>
       <div className="model-picker-quota-head">
-        <span className="model-picker-quota-title">来源额度</span>
+        <span className="model-picker-quota-title" title={name}>
+          <span>{name}</span>额度
+        </span>
         <div className="model-picker-quota-actions">
           {hasMultipleProviders && onOpenAll && (
             <button
               type="button"
               className="model-picker-quota-all"
+              aria-label="查看全部来源额度"
               onClick={onOpenAll}
             >
-              全部来源
+              查看全部
             </button>
           )}
           <button
@@ -108,18 +118,12 @@ export function ProviderQuotaCompactSection({
           </button>
         </div>
       </div>
-      {!snapshot ? (
-        <LoadingState variant="inline" className="quota-detail-loading">正在查询额度</LoadingState>
-      ) : (
-        <>
-          {notice && (
-            <p className="quota-detail-notice" data-status={snapshot.status} role="status">
-              <CircleAlert aria-hidden="true" /><span>{notice}</span>
-            </p>
-          )}
-          {snapshot.metrics.length > 0 && <QuotaMetricList metrics={snapshot.metrics} emphasize />}
-        </>
-      )}
+      <QuotaMetrics snapshot={snapshot} />
+      {updated && <small className="thread-picker-quota-updated">
+        {snapshot?.status === 'stale' ? '上次成功' : '更新于'} <time dateTime={updated.toISOString()} title={updated.toLocaleString()}>{updated.toLocaleString(undefined, {
+          month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+        })}</time>
+      </small>}
     </section>
   );
 }
@@ -146,6 +150,7 @@ export function QuotaMetricList({ metrics, emphasize = false }: { metrics: Quota
   // Keep every configured label next to its value, including reset times for different windows.
   const barMetrics = metrics.filter(metric => metric.percent !== undefined);
   const otherMetrics = metrics.filter(metric => metric.percent === undefined);
+  const isSingleHero = hasSingleValue(metrics);
   return <div className="quota-readings-stack">
     {barMetrics.length > 0 && (
       <div className="quota-limit-grid">
@@ -179,7 +184,6 @@ export function QuotaMetricList({ metrics, emphasize = false }: { metrics: Quota
       <dl className={`quota-stat-grid${barMetrics.length > 0 ? ' has-divider' : ''}`}>
         {otherMetrics.map((metric, index) => {
           const { label, value } = displayMetric(metric);
-          const isSingleHero = metrics.length === 1 && !isTimeLike(metric);
           return (
             <div className={`quota-stat-item${isSingleHero ? ' is-hero' : ''}`} key={`${metric.label}-${index}`}>
               <dt title={metric.label}>{label}</dt>

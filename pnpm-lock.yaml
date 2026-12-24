@@ -56,9 +56,6 @@ importers:
       typescript:
         specifier: 5.9.3
         version: 5.9.3
-      weave-board:
-        specifier: file:vendor/board/weave-board-0.2.0.tgz
-        version: file:vendor/board/weave-board-0.2.0.tgz(react@18.3.1)
       yaml:
         specifier: 2.9.0
         version: 2.9.0
@@ -186,12 +183,6 @@ importers:
       wait-on:
         specifier: ^8.0.1
         version: 8.0.5(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
-      weave-cast:
-        specifier: file:vendor/board/weave-cast-0.5.1.tgz
-        version: file:vendor/board/weave-cast-0.5.1.tgz
-      weave-ink:
-        specifier: file:vendor/board/weave-ink-0.3.1.tgz
-        version: file:vendor/board/weave-ink-0.3.1.tgz
       yet-another-react-lightbox:
         specifier: ^3.32.2
         version: 3.32.2(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -3656,20 +3647,6 @@ packages:
 
   wcwidth@1.0.1:
     resolution: {integrity: sha512-XHPEwS0q6TaxcvG85+8EYkbiCux2XtWG2mkc47Ng2A77BQu9+DqIOJldST4HgPkuea7dvKSj5VgX3P1d4rW8Tg==}
-
-  weave-board@file:vendor/board/weave-board-0.2.0.tgz:
-    resolution: {integrity: sha512-CXSoHCsYkmotUsZ6J58DoRag9AAKzMpIXJJx3oq5cH5dYqBtVIWXXnTKDGNFnEXBCWEBLKfeacEaBtjgT8MO1A==, tarball: file:vendor/board/weave-board-0.2.0.tgz}
-    version: 0.2.0
-    peerDependencies:
-      react: '>=18'
-
-  weave-cast@file:vendor/board/weave-cast-0.5.1.tgz:
-    resolution: {integrity: sha512-NKALW+IgjdyJ4/inT0EgfZuO/k7TSqIZhDk9BTI8CRJ/WqffhaUTKN3AnJtPVamkor9utUF45qHFLEaz/y3vvA==, tarball: file:vendor/board/weave-cast-0.5.1.tgz}
-    version: 0.5.1
-
-  weave-ink@file:vendor/board/weave-ink-0.3.1.tgz:
-    resolution: {integrity: sha512-YK581g1jEaRjXw9SdwQD1NCMEmDZls8inGI34MkjIbWk6r8C4K4UFdTEaJqzmhvy1gu4AYG4iu59n1QbEtO/MA==, tarball: file:vendor/board/weave-ink-0.3.1.tgz}
-    version: 0.3.1
 
   web-streams-polyfill@3.3.3:
     resolution: {integrity: sha512-d2JWLCivmZYTSIoge9MsgFCZrt571BikcWGYkjC1khllbTeDlGqZ2D8vD8E/lJa8WGWbb7Plm8/XJYV7IJHZZw==}
@@ -7965,14 +7942,6 @@ snapshots:
   wcwidth@1.0.1:
     dependencies:
       defaults: 1.0.4
-
-  weave-board@file:vendor/board/weave-board-0.2.0.tgz(react@18.3.1):
-    dependencies:
-      react: 18.3.1
-
-  weave-cast@file:vendor/board/weave-cast-0.5.1.tgz: {}
-
-  weave-ink@file:vendor/board/weave-ink-0.3.1.tgz: {}
 
   web-streams-polyfill@3.3.3: {}
 

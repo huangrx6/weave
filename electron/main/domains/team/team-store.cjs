@@ -3,7 +3,6 @@
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
-const { splitModelRef } = require('../models/index.cjs');
 const {
   findSubagentProfile, listSubagentProfiles, roleResources, removeSubagentProfile, saveSubagentProfile,
 } = require('../subagents/index.cjs');
@@ -43,12 +42,6 @@ const DEFAULT_TEAM_SETTINGS = Object.freeze({
   defaultIsolation: 'worktree',
   defaultEngineId: '',
   visualTheme: 'anime',
-  boardNativeDrawing: true,
-  boardAutoDraw: true,
-  boardDefaultMode: 'auto',
-  boardModelRef: '',
-  boardAutoImage: false,
-  boardImageModelRef: '',
   idleTerminalHibernateMinutes: 5,
   engines: {},
 });
@@ -200,23 +193,9 @@ function mapBotTemplateRow(row) {
   };
 }
 
-function studioModelRef(value, saving = false) {
-  const ref = typeof value === 'string' ? value.trim() : '';
-  if (splitModelRef(ref) && !/[\s\u0000-\u001f\u007f]/u.test(ref)) return ref;
-  if (saving && value !== '') throw new Error('绘图模型标识无效，请重新选择');
-  return '';
-}
-
-// The empty preference follows the current enabled Studio model. Preserve
-// an explicit opt-out even when an unrelated team setting changes.
-function boardModelRef(value, saving = false) {
-  return value === 'title' || value === 'local' ? value : studioModelRef(value, saving);
-}
-
 function getTeamSettings() {
   const studio = getStudioDatabase();
   const raw = studio.getSetting(TEAM_SETTINGS_KEY, {});
-  const boardImageModelRef = studioModelRef(raw?.boardImageModelRef);
   const maxConcurrentTasks = Number.isFinite(Number(raw?.maxConcurrentTasks))
     ? Math.max(1, Math.min(8, Math.floor(Number(raw.maxConcurrentTasks))))
     : DEFAULT_TEAM_SETTINGS.maxConcurrentTasks;
@@ -249,14 +228,6 @@ function getTeamSettings() {
       ? raw.defaultEngineId
       : DEFAULT_TEAM_SETTINGS.defaultEngineId,
     visualTheme: raw?.visualTheme === 'sculpture' ? 'sculpture' : 'anime',
-    boardNativeDrawing: raw?.boardNativeDrawing === undefined ? DEFAULT_TEAM_SETTINGS.boardNativeDrawing : raw.boardNativeDrawing === true,
-    boardAutoDraw: raw?.boardAutoDraw === undefined ? DEFAULT_TEAM_SETTINGS.boardAutoDraw : raw.boardAutoDraw === true,
-    boardDefaultMode: ['auto', 'html', 'sketch', 'interactive', 'image'].includes(raw?.boardDefaultMode)
-      ? raw.boardDefaultMode
-      : DEFAULT_TEAM_SETTINGS.boardDefaultMode,
-    boardModelRef: boardModelRef(raw?.boardModelRef),
-    boardAutoImage: raw?.boardAutoImage === true && (!raw.boardImageModelRef || Boolean(boardImageModelRef)),
-    boardImageModelRef,
     idleTerminalHibernateMinutes: raw?.idleTerminalHibernateMinutes !== undefined && Number.isFinite(Number(raw.idleTerminalHibernateMinutes))
       ? Math.max(0, Math.min(240, Math.floor(Number(raw.idleTerminalHibernateMinutes))))
       : DEFAULT_TEAM_SETTINGS.idleTerminalHibernateMinutes,
@@ -323,14 +294,6 @@ function saveTeamSettings(patch = {}) {
       visualTheme: patch.visualTheme === 'anime' || patch.visualTheme === 'sculpture'
         ? patch.visualTheme
         : current.visualTheme,
-      boardNativeDrawing: patch.boardNativeDrawing === undefined ? current.boardNativeDrawing : patch.boardNativeDrawing === true,
-      boardAutoDraw: patch.boardAutoDraw === undefined ? current.boardAutoDraw : patch.boardAutoDraw === true,
-      boardDefaultMode: patch.boardDefaultMode === undefined
-        ? current.boardDefaultMode
-        : (['auto', 'html', 'sketch', 'interactive', 'image'].includes(patch.boardDefaultMode) ? patch.boardDefaultMode : current.boardDefaultMode),
-      boardModelRef: patch.boardModelRef === undefined ? current.boardModelRef : boardModelRef(patch.boardModelRef, true),
-      boardAutoImage: patch.boardAutoImage === undefined ? current.boardAutoImage : patch.boardAutoImage === true,
-      boardImageModelRef: patch.boardImageModelRef === undefined ? current.boardImageModelRef : studioModelRef(patch.boardImageModelRef, true),
       idleTerminalHibernateMinutes: patch.idleTerminalHibernateMinutes !== undefined
         ? Math.max(0, Math.min(240, Math.floor(Number(patch.idleTerminalHibernateMinutes))))
         : current.idleTerminalHibernateMinutes,
@@ -343,7 +306,8 @@ function saveTeamSettings(patch = {}) {
         }
       }
     }
-    studio.setSetting(TEAM_SETTINGS_KEY, next);
+    // Preserve stored preferences from other releases without exposing them to clients.
+    studio.setSetting(TEAM_SETTINGS_KEY, { ...studio.getSetting(TEAM_SETTINGS_KEY, {}), ...next });
     return next;
   });
 }

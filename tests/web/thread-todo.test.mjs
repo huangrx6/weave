@@ -1,14 +1,59 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { visibleRoomTraceSteps } from '../../web/src/features/team/room-trace-text.ts';
+import { summarizeTurnTodo, turnTaskStatus, turnTodoHeadline } from '../../web/src/features/conversation/tasks/turn-todo.ts';
 import {
   dedupeSupersededHistoryPlans,
   extractStreamingTurnTodo,
-  progressTodosFromDetails,
-  resolveRoundProgressTodos,
+  hasVisibleTodoTasks,
   summarizeThreadTodoBadge,
   synthesizeHistoryFromEvents,
   todoDetailsFromPayload,
 } from '../../web/src/features/team/thread-todo.ts';
+
+test('a task disclosure replaces successful task tool rows without losing errors or unrelated work', () => {
+  const tools = [
+    { id: 'a', name: 'todo', status: 'completed' },
+    { id: 'b', name: 'read', status: 'completed' },
+    { id: 'c', name: 'todo', status: 'failed', output: '写入失败' },
+    { id: 'd', name: ' TODO ', status: 'running' },
+  ];
+  for (const steps of [undefined, tools.map(tool => ({ ...tool, kind: 'tool' }))]) {
+    const visible = visibleRoomTraceSteps(steps, '', tools, true, false, true);
+    assert.deepEqual(visible.map(step => step.id), ['b', 'c']);
+    assert.equal(visible.at(-1).output, '写入失败');
+    assert.equal(visibleRoomTraceSteps(steps, '', tools, true, false).length, tools.length);
+  }
+});
+
+test('task summaries describe the current phase without leaking stale progress into past answers', () => {
+  const removed = [
+    { id: 1, subject: '已归档', status: 'in_progress', archivedAt: 10 },
+    { id: 2, subject: '已删除', status: 'deleted' },
+  ];
+  assert.equal(hasVisibleTodoTasks(removed), false);
+  assert.equal(hasVisibleTodoTasks([{ ...removed[0], archivedAt: undefined, closedAt: 15 }]), true);
+  assert.equal(todoDetailsFromPayload([removed[1]]), undefined);
+  assert.equal(todoDetailsFromPayload(removed), undefined);
+  const tasks = [
+    ...removed,
+    { id: 3, subject: '改版', status: 'completed' },
+    { id: 4, subject: '验收', status: 'in_progress', activeForm: '正在验收' },
+    { id: 5, subject: '归档', status: 'pending', blockedBy: [4] },
+    { id: 6, subject: '关闭', status: 'pending', closedAt: 7 },
+  ];
+  const summary = summarizeTurnTodo(todoDetailsFromPayload(tasks));
+  assert.deepEqual([summary.done, summary.total], [1, 3]);
+  assert.deepEqual(summary.tasks.map(task => turnTaskStatus(task, summary, true)), ['completed', 'active', 'blocked', 'unfinished']);
+  assert.deepEqual(summary.tasks.map(task => turnTaskStatus(task, summary, false)), ['completed', 'unfinished', 'unfinished', 'unfinished']);
+  assert.equal(turnTodoHeadline(summary, true), '正在验收');
+  assert.equal(turnTodoHeadline(summary, false), '还有 2 项任务未完成');
+  tasks[3].status = 'pending';
+  assert.equal(turnTodoHeadline(summarizeTurnTodo({ tasks }), true), '待开始 · 验收');
+  tasks[3].status = tasks[4].status = 'completed';
+  assert.equal(turnTodoHeadline(summarizeTurnTodo({ tasks }), false), '任务已完成');
+  assert.equal(turnTodoHeadline(summarizeTurnTodo({ tasks: tasks.slice(-1) }), false), '任务已结束');
+});
 
 test('todoDetailsFromPayload normalizes studio-todo subject/title and statuses', () => {
   assert.equal(todoDetailsFromPayload(undefined), undefined);
@@ -168,82 +213,4 @@ test('extractStreamingTurnTodo never bleeds a previous finished turn checklist i
   assert.ok(active);
   assert.equal(active.tasks.length, 1);
   assert.equal(active.tasks[0].subject, '本轮新任务');
-});
-
-test('resolveRoundProgressTodos preserves tasks across retried attempts and syncs live durable todos', () => {
-  const attempt1 = {
-    id: 'a1',
-    threadId: 't1',
-    kind: 'agent_turn',
-    content: '',
-    payload: {
-      error: true,
-      todos: [
-        { id: 1, title: '修复并发恢复原子模占', status: 'in_progress' },
-        { id: 2, title: 'P1-2 降级期间已移除用户仍有成员读取权', status: 'pending' },
-      ],
-    },
-    resolved: true,
-    createdAt: 1000,
-  };
-  const attempt2RetryStreaming = {
-    id: 'a2',
-    threadId: 't1',
-    kind: 'agent_turn',
-    content: '',
-    payload: { streaming: true },
-    resolved: false,
-    createdAt: 2000,
-  };
-
-  // Live retry prefers durable liveTodos when available.
-  const liveTodos = progressTodosFromDetails({
-    schemaVersion: 2,
-    nextId: 4,
-    tasks: [
-      { id: 1, subject: '修复并发恢复原子模占', status: 'completed' },
-      { id: 2, subject: 'P1-2 降级期间已移除用户仍有成员读取权', status: 'in_progress' },
-      { id: 3, subject: '删除项', status: 'deleted' },
-    ],
-  });
-  assert.equal(liveTodos?.length, 2);
-  const fromLive = resolveRoundProgressTodos({
-    live: true,
-    status: 'working',
-    attempts: [attempt1, attempt2RetryStreaming],
-    liveTodos,
-  });
-  assert.deepEqual(fromLive?.map((t) => [t.title, t.status]), [
-    ['修复并发恢复原子模占', 'completed'],
-    ['P1-2 降级期间已移除用户仍有成员读取权', 'in_progress'],
-  ]);
-
-  // Live retry falls back to prior attempt of the same round before durable state arrives.
-  const fromPriorWhileLive = resolveRoundProgressTodos({
-    live: true,
-    status: 'working',
-    attempts: [attempt1, attempt2RetryStreaming],
-  });
-  assert.equal(fromPriorWhileLive?.length, 2);
-  assert.equal(fromPriorWhileLive?.[0].title, '修复并发恢复原子模占');
-
-  // Failed retry keeps prior attempt's unfinished todos visible.
-  const attempt2Failed = { ...attempt2RetryStreaming, payload: { error: true }, resolved: true };
-  const fromPriorWhenFailed = resolveRoundProgressTodos({
-    live: false,
-    status: 'failed',
-    attempts: [attempt1, attempt2Failed],
-  });
-  assert.equal(fromPriorWhenFailed?.length, 2);
-
-  // Answered retry without new todos does not resurrect stale unfinished todos from a failed attempt.
-  const attempt2Answered = { ...attempt2RetryStreaming, content: '已修复完成', payload: { streaming: false }, resolved: true };
-  assert.equal(
-    resolveRoundProgressTodos({
-      live: false,
-      status: 'answered',
-      attempts: [attempt1, attempt2Answered],
-    }),
-    undefined,
-  );
 });

@@ -487,11 +487,6 @@ html[data-window-fullscreen='true'] .app {
   padding: 16px clamp(20px, 2.2vw, 32px) 44px;
   background-color: var(--spatial-paper);
 }
-.t2-thread-page .board-viewport {
-  background-color: var(--sketch-canvas-bg);
-  background-image: radial-gradient(circle, var(--mix-sketch-dot-color-70) .85px, transparent 1px);
-  background-size: 20px 20px;
-}
 .spatial-page-hero {
   display: flex;
   align-items: center;

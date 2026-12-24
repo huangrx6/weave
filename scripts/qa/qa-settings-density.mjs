@@ -28,7 +28,7 @@ try {
   assert(ids.length > 0 && ids.every(id => available.includes(id)));
   const report = {};
   const sections = {
-    agents: ['多任务与画板'],
+    agents: ['多任务协作'],
     'agent-profiles': ['权限策略', '提示词与运行'],
     'agent-roles': ['角色模板'],
   };

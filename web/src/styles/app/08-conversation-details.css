@@ -2,13 +2,11 @@
 
 
 /* Editorial assistant turns: a quiet identity rail, clustered work, and clean prose. */
-/* 助手回合改成身份轨道加内容的两列网格：左侧 32px 轨道画头像和连接线，右侧
-放状态、步骤和正文。最后一个回合隐藏连接线；流式状态显示在回复末尾。正文
-Markdown 在这里被重新调大行高，标题改用衬线展示字体。 */
 
-.messages { gap: 36px; }
+
+.messages { gap: var(--space-5); }
 .message.user { align-items: flex-end; }
-.user-bubble { border-radius: var(--radius-panel); }
+
 /* 助手回合：头像放在左上角，正文与输入框同宽（不再为轨道让出 44px 缩进），
    footer 与 composer 共用同一个内容宽度。 */
 .assistant-turn { position: relative; display: block; animation: assistant-turn-in .32s cubic-bezier(.22,.8,.2,1) both; }
@@ -19,17 +17,14 @@ Markdown 在这里被重新调大行高，标题改用衬线展示字体。 */
 .assistant-orb { display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: var(--radius-tag); background: transparent; color: var(--text-1); font: var(--weight-semibold) var(--text-body)/1 var(--font); box-shadow: none; }
 .assistant-orb .pi-mark { width: calc(var(--icon-md) + 2px); }
 .assistant-turn.is-live .assistant-orb { border: 0; background: transparent; color: var(--accent-foreground); box-shadow: none; }
-.assistant-turn-name { color: var(--text); font-family: var(--font); font-size: var(--text-label); font-weight: var(--weight-semibold); letter-spacing: .01em; line-height: 22px; }
+.assistant-turn-name { color: var(--text); font-family: var(--font); font-size: var(--chat-text-detail); font-weight: var(--weight-semibold); letter-spacing: .01em; line-height: 22px; }
 .assistant-turn-status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--text-caption); font-weight: var(--weight-medium); line-height: 20px; }
 .assistant-turn.is-live .assistant-turn-status { color: var(--accent-foreground); }
 .assistant-turn.is-live .assistant-turn-status::before { content: ''; width: 5px; height: 5px; flex: none; border-radius: 50%; background: currentColor; }
 .assistant-turn-meta { color: var(--faint); font-size: var(--text-caption); letter-spacing: .02em; }
-.assistant-turn-head time { margin-left: auto; color: var(--faint); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
+.assistant-turn-head time { color: var(--muted); font-size: var(--chat-text-caption); font-variant-numeric: tabular-nums; }
 .assistant-step + .assistant-step { margin-top: 16px; }
 .assistant-step > .markdown { font-size: var(--chat-font-size); line-height: var(--chat-line-height); line-height: round(up, calc(var(--chat-font-size) * var(--chat-line-height)), 1px); }
-.assistant-step > .markdown > p:first-child { margin-top: 0; }
-.markdown h1, .markdown h2 { font-family: inherit; font-weight: var(--weight-semibold); letter-spacing: -.35px; }
-.markdown h3 { font-weight: var(--weight-bold); }
 @keyframes assistant-turn-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .assistant-turn { animation: none; } }
 
@@ -44,11 +39,6 @@ Markdown 在这里被重新调大行高，标题改用衬线展示字体。 */
 /* Run log + warm reply sheet: activity is a compact aside, the answer is the artifact. */
 .assistant-response { position: relative; margin: 10px 0 0; padding: 15px 18px 17px 20px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface-soft); box-shadow: var(--shadow-card); }
 .assistant-response::before { content: ''; position: absolute; left: -1px; top: 15px; bottom: 15px; width: 2px; border-radius: 0 var(--radius-tag) var(--radius-tag) 0; background: var(--border); }
-.assistant-response .markdown { font-size: var(--chat-font-size); line-height: var(--chat-line-height); }
-.assistant-response .markdown h1, .assistant-response .markdown h2 { color: var(--text); }
-.assistant-response .markdown h2 { margin-top: 24px; }
-.assistant-response .markdown pre { border-color: var(--border-strong); background: var(--surface-soft); }
-.assistant-response .markdown code { background: var(--surface-soft); }
 .response-kicker { display: flex; align-items: center; gap: 6px; margin-bottom: 9px; color: var(--faint); font: var(--text-caption) var(--mono); letter-spacing: .14em; text-transform: uppercase; }
 .response-kicker::before { content: ''; width: 13px; height: 1px; background: var(--border); }
 @media (max-width: 700px) { .assistant-response { padding: 13px 14px; } }
@@ -89,8 +79,8 @@ Markdown 在这里被重新调大行高，标题改用衬线展示字体。 */
   border-left: 1px solid var(--divider);
 }
 .assistant-response.is-narration .markdown { color: var(--narration-text); }
-.assistant-response.is-narration .markdown p { margin-bottom: 8px; }
-.assistant-response.is-narration .markdown code {
+.assistant-response.is-narration .markdown p:not(:last-child) { margin-bottom: var(--space-2); }
+.assistant-response.is-narration .markdown :not(pre) > code {
   background: var(--narration-code-bg);
   color: var(--narration-code-fg);
   border: 0;
@@ -129,197 +119,6 @@ Markdown 在这里被重新调大行高，标题改用衬线展示字体。 */
 }
 .assistant-response::before { display: none; }
 .assistant-response .markdown { font-size: var(--chat-font-size); line-height: var(--chat-line-height); line-height: round(up, calc(var(--chat-font-size) * var(--chat-line-height)), 1px); }
-.assistant-response .markdown pre { border-color: var(--divider); background: var(--code-bg); }
-.assistant-response .markdown code { background: var(--transcript-code-bg); color: var(--transcript-code-fg); border: 0; }
-.assistant-response.is-narration .markdown code { background: var(--narration-code-bg); color: var(--narration-code-fg); border: 0; }
-.assistant-response .markdown pre code { background: var(--transparent); border: 0; }
-.assistant-response .markdown a.md-path-link > .md-path-label > code,
-.assistant-response .markdown a.md-path-link > code { background: var(--transparent); border: 0; }
-
-/* Open execution canvas: dot grid, vertical thread, colored nodes, soft log rows. */
-
-/* 会话缩略导航：固定槽位上限（最多 20 格），紧贴主区域左缘。
-   焦点附近逐轮以圆点展开，上下超出部分自动聚合成胶囊段，保持高度恒定。 */
-.conversation-outline {
-  --outline-width: 22px;
-  --outline-gutter: max(var(--session-gutter), calc((100cqw - var(--content) - var(--dsh-scrollbar-width)) / 2));
-  position: absolute;
-  z-index: 9;
-  inset-block: 0;
-  left: 4px;
-  display: flex;
-  width: min(var(--outline-width), var(--outline-gutter));
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-.outline-track {
-  position: relative;
-  display: flex;
-  width: 100%;
-  flex-direction: column;
-  align-items: center;
-  padding: 6px 0;
-  pointer-events: auto;
-}
-.outline-item {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  width: 100%;
-  min-height: 14px;
-  height: 14px;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-}
-.outline-item.is-cluster {
-  min-height: 20px;
-  height: 20px;
-}
-.outline-item.is-hovered { z-index: 4; }
-.outline-tick {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border-radius: var(--radius-round);
-  cursor: pointer;
-}
-.outline-tick:focus-visible { outline: 1px solid var(--focus-color); outline-offset: -2px; }
-.outline-line {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-round);
-  background: var(--border-strong);
-  transition: background-color var(--transition-fast), transform var(--transition-fast), width var(--transition-fast);
-}
-.outline-tick.is-cluster .outline-line {
-  width: 4px;
-  height: 14px;
-}
-.outline-tick:hover .outline-line,
-.outline-tick.is-hovered .outline-line {
-  background: var(--text-2);
-}
-.outline-tick.is-cluster:hover .outline-line,
-.outline-tick.is-cluster.is-hovered .outline-line {
-  width: 5px;
-  background: var(--text);
-}
-.outline-tick.is-active .outline-line {
-  background: var(--accent);
-}
-.outline-preview {
-  position: absolute;
-  z-index: 40;
-  left: calc(100% + 6px);
-  pointer-events: auto;
-  width: min(340px, calc(100cqw - var(--outline-width) - var(--space-6)));
-  padding: 12px 14px 13px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-popover);
-  background: var(--overlay-surface);
-  box-shadow: var(--shadow-popover);
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-/* 桥接左侧轨道与浮窗之间的 6px 空隙，防止鼠标横移进入列表时误关闭。 */
-.outline-preview::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 -10px;
-  width: 10px;
-}
-.outline-preview:hover { border-color: var(--border-hover); }
-.outline-preview:focus-visible { outline: 1px solid var(--focus-color); outline-offset: 2px; }
-.outline-preview-role { display: flex; align-items: center; gap: 6px; color: var(--faint); font-size: var(--text-caption); letter-spacing: 0; }
-.outline-preview-role::before { content: ''; width: 5px; height: 5px; border-radius: var(--radius-round); background: var(--accent); }
-.outline-preview-role > span { margin-left: auto; color: var(--faint); font-variant-numeric: tabular-nums; }
-.outline-preview-text { display: -webkit-box; margin-top: 7px; overflow: hidden; color: var(--muted); font-size: var(--text-description); line-height: var(--leading-relaxed); -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
-
-.outline-preview.is-cluster {
-  display: flex;
-  flex-direction: column;
-  width: min(360px, calc(100cqw - var(--outline-width) - var(--space-6)));
-  padding: 0;
-  cursor: default;
-}
-.outline-cluster-head {
-  display: grid;
-  gap: 2px;
-  flex: none;
-  padding: var(--space-3) var(--space-4) var(--space-2);
-  border-bottom: 1px solid var(--divider);
-}
-.outline-cluster-head strong {
-  color: var(--text);
-  font-size: var(--text-label);
-  font-weight: var(--weight-semibold);
-}
-.outline-cluster-head span {
-  color: var(--faint);
-  font-size: var(--text-caption);
-  font-variant-numeric: tabular-nums;
-}
-.outline-cluster-list {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  max-height: min(300px, 52vh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: var(--space-1);
-}
-.outline-cluster-row {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  width: 100%;
-  padding: 6px var(--space-2);
-  border: 0;
-  border-radius: var(--radius-inner);
-  background: transparent;
-  color: var(--text);
-  text-align: start;
-  cursor: pointer;
-  transition: background-color var(--transition-fast);
-}
-.outline-cluster-row:hover,
-.outline-cluster-row:focus-visible {
-  background: var(--surface-hover);
-  outline: none;
-}
-.outline-cluster-time {
-  flex: none;
-  min-width: 36px;
-  color: var(--faint);
-  font-family: var(--mono);
-  font-size: var(--text-caption);
-  font-variant-numeric: tabular-nums;
-}
-.outline-cluster-text {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-  font-size: var(--text-description);
-  line-height: var(--leading-normal);
-}
-@media (max-height: 560px) {
-  .outline-item { min-height: 12px; height: 12px; }
-  .outline-item.is-cluster { min-height: 17px; height: 17px; }
-  .outline-tick.is-cluster .outline-line { height: 12px; }
-  .outline-preview { padding-block: 10px; }
-  .outline-preview.is-cluster { padding-block: 0; }
-}
-
 .user-text { white-space: pre-wrap; }
 .attachment-card { display: flex; align-items: center; gap: 9px; min-width: 240px; max-width: min(100%, 460px); margin-top: 9px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); text-align: left; }
 .attachment-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; }

@@ -23,7 +23,14 @@ test('following the executor resolves capabilities without pinning the inherited
   assert.equal(state.following, true);
   assert.equal(state.selected, models[0]);
   assert.equal(state.canConfirm, true);
-  assert.equal(catalogOptions(models, '', 'Fast', '', project).canConfirm, false);
+  const filtered = catalogOptions(models, 'a', 'Fast', '', project);
+  assert.equal(filtered.selectedId, 'a/fast');
+  assert.equal(filtered.selected, models[0]);
+  assert.equal(filtered.canConfirm, true);
+  const otherSource = catalogOptions(models, 'b', 'Fast', '', project);
+  assert.equal(otherSource.selected, undefined);
+  assert.equal(otherSource.canConfirm, false, 'a namesake from another provider cannot stand in for the default');
+  assert.equal(catalogOptions(models, '', 'missing', '', project).canConfirm, false);
   assert.equal(catalogOptions([], '', '', '', { external: true }).canConfirm, true);
   assert.equal(catalogOptions(models, '', '', '').canConfirm, false);
 });
@@ -46,6 +53,9 @@ test('CLI model IDs encoding effort share one row and remain individually search
   const variants = Object.values(thinkingModelIds).map(id => ({ id, provider: 'agy', providerName: 'AGY', name: id, thinkingModelIds }));
   const source = { external: true };
   assert.deepEqual(catalogOptions(variants, '', '', '', source).visible, [variants[0]]);
+  const inherited = { ...source, inherited: 'flash-high' };
+  assert.deepEqual(catalogOptions(variants, '', '', 'another', inherited).visible, [variants[1]]);
+  assert.deepEqual(catalogOptions(variants, '', '', 'flash-low', inherited).visible, [variants[0]]);
   assert.deepEqual(catalogOptions(variants, '', '', 'flash-high', source).visible, [variants[1]]);
   assert.deepEqual(catalogOptions(variants, '', 'flash-high', '', source).visible, [variants[1]]);
   assert.equal(catalogOptions(variants, '', 'flash-high', 'flash-low', source).canConfirm, false);

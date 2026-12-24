@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, Copy, Pencil } from 'lucide-react';
+import { Check, Copy, CopyX, Pencil } from 'lucide-react';
 import { messageClipboardHtml } from './message-copy';
+import '../styles/message-actions.css';
 import { formatTime } from './message-content';
 
 /** 写入剪贴板；Clipboard API 不可用时退回 execCommand。 */
@@ -37,27 +38,31 @@ async function writeRichClipboard(text: string, html: string): Promise<boolean> 
 
 /** 复制按钮：点击后短暂切换成对勾，避免额外弹提示。 */
 function CopyButton({ text, images, label }: { text: string; images?: readonly string[]; label: string }) {
-  const [copied, setCopied] = useState(false);
+  const [result, setResult] = useState<'idle' | 'copied' | 'copy-error'>('idle');
+  const hint = result === 'copied' ? '已复制' : result === 'copy-error' ? '复制失败，请重试' : label;
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
   async function copy() {
     const html = images && images.length > 0 ? messageClipboardHtml({ text, images }) : '';
     if (!text.trim() && !html) return;
-    if (!(html ? await writeRichClipboard(text, html) : await writeClipboard(text))) return;
-    setCopied(true);
+    const copied = html ? await writeRichClipboard(text, html) : await writeClipboard(text);
+    setResult(copied ? 'copied' : 'copy-error');
     if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setCopied(false), 1600);
+    timer.current = window.setTimeout(() => setResult('idle'), 1600);
   }
   return <button
     type="button"
-    className={`message-action ${copied ? 'is-copied' : ''}`}
-    aria-label={copied ? '已复制' : label}
-    title={copied ? '已复制' : label}
+    className={result === 'idle' ? 'message-action' : 'message-action is-' + result}
+    aria-label={hint}
+    title={hint}
     onClick={() => void copy()}
-  >{copied ? <Check /> : <Copy />}</button>;
+  >
+    {result === 'copied' ? <Check aria-hidden="true" /> : result === 'copy-error' ? <CopyX aria-hidden="true" /> : <Copy aria-hidden="true" />}
+    <span className="sr-only" role="status">{result !== 'idle' && hint}</span>
+  </button>;
 }
 
-/** 消息下方的悬浮操作行：复制、编辑与时间；没有内容时整行隐藏。 */
+/** 提问与回答共用操作行。没有内容时整行隐藏。 */
 export function MessageActions({ text, images, time, label, children, align = 'start', onEdit, editDisabled = false }: {
   text: string;
   images?: readonly string[];

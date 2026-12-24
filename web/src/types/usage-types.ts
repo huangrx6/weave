@@ -210,6 +210,7 @@ export type RequestEventItem = {
   workspace: string;
   workspaceName: string;
   sourceKind: RequestEventSourceKind;
+  /** Present only on historical illustration requests. */
   boardPhase?: 'sketch' | 'check' | 'compose' | 'final' | 'manual';
   /** One-based execution within a board question that was retried. */
   boardAttempt?: number;
@@ -300,7 +301,6 @@ export type TurnRequestsResponse = {
 
 export type RequestEventRecordedNotice = {
   requestId: string;
-  boardEventId?: string;
   finishedAt: number;
   status: 'done' | 'failed';
   conversationPublicId: string;

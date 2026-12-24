@@ -105,7 +105,48 @@ function createFixture(t, { withGit = true } = {}) {
   return { dir, userData, repo, studio };
 }
 
-test('SQLite schema drops legacy v1 tables, adds board columns and images, and preserves team_bots across upgrade', (t) => {
+test('v61 migration strips legacy readingSnapshots from weave_team_thread_events', (t) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'weave-v61-migration-'));
+  const dbPath = path.join(tempDir, 'studio.sqlite');
+  const { createStudioDatabase } = require('../../electron/main/core/studio-db.cjs');
+  t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+
+  const initial = createStudioDatabase(dbPath);
+  const now = Date.now();
+  initial.db.prepare(
+    'INSERT INTO weave_workspaces (cwd, name, created_at, updated_at) VALUES (?, ?, ?, ?)',
+  ).run(tempDir, 'legacy', now, now);
+  initial.db.prepare(
+    'INSERT INTO weave_team_threads (id, seq_no, workspace, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+  ).run('t1', 1, tempDir, 'legacy', now, now);
+  initial.db.prepare(
+    'INSERT INTO weave_team_thread_events (id, thread_id, turn_no, kind, content, payload_json, resolved, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  ).run(
+    'e1',
+    't1',
+    1,
+    'agent_turn',
+    '回答',
+    JSON.stringify({ model: 'mock/fast', readingSnapshots: [{ at: 1, tools: 6, chars: 0, hash: 'x' }] }),
+    1,
+    now,
+  );
+  initial.db.exec('PRAGMA user_version = 60');
+  initial.close();
+
+  const migrated = createStudioDatabase(dbPath);
+  try {
+    assert.equal(Number(migrated.db.prepare('PRAGMA user_version').get().user_version), SCHEMA_VERSION);
+    const row = migrated.db.prepare('SELECT payload_json FROM weave_team_thread_events WHERE id = ?').get('e1');
+    const parsed = JSON.parse(row.payload_json);
+    assert.equal(Object.hasOwn(parsed, 'readingSnapshots'), false);
+    assert.equal(parsed.model, 'mock/fast');
+  } finally {
+    migrated.close();
+  }
+});
+
+test('SQLite schema preserves legacy data and team_bots across upgrade without restoring removed fields', (t) => {
   const { studio, repo } = createFixture(t, { withGit: false });
   assert.equal(studio.db.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
   assert.ok(studio.db.prepare('PRAGMA table_info(weave_team_bots)').all().some(column =>
@@ -117,13 +158,22 @@ test('SQLite schema drops legacy v1 tables, adds board columns and images, and p
   assert.equal(threadCols.has('board_nodes_json'), true, 'missing board_nodes_json column');
   assert.equal(threadCols.has('board_thumbnail_svg'), true, 'missing board_thumbnail_svg column');
 
-  const boardThread = createThread(repo, { kind: 'standalone', title: '画板持久化测试' });
-  const updatedBoard = updateThread(boardThread.id, {
-    boardNodes: [{ id: 'intent', kind: 'intent', label: '重构架构' }],
-    boardThumbnailSvg: '<svg viewBox="0 0 120 80"></svg>',
-  });
-  assert.deepEqual(updatedBoard.boardNodes, [{ id: 'intent', kind: 'intent', label: '重构架构' }]);
-  assert.equal(updatedBoard.boardThumbnailSvg, '<svg viewBox="0 0 120 80"></svg>');
+  const thread = createThread(repo, { kind: 'standalone', title: '历史会话' });
+  studio.db.prepare('UPDATE weave_team_threads SET board_nodes_json = ?, board_thumbnail_svg = ? WHERE id = ?')
+    .run('[{"id":"legacy"}]', '<svg/>', thread.id);
+  const updated = updateThread(thread.id, { title: '会话', boardNodes: [], boardThumbnailSvg: '' });
+  assert.equal(Object.hasOwn(updated, 'boardNodes'), false);
+  assert.equal(Object.hasOwn(updated, 'boardThumbnailSvg'), false);
+  const original = studio.db.prepare('SELECT board_nodes_json, board_thumbnail_svg FROM weave_team_threads WHERE id = ?').get(thread.id);
+  assert.equal(original.board_nodes_json, '[{"id":"legacy"}]');
+  assert.equal(original.board_thumbnail_svg, '<svg/>');
+
+  studio.setSetting('studio.teamSettings.v1', { boardAutoDraw: true, boardModelRef: 'old/model' });
+  const settings = saveTeamSettings({ boardModelRef: 'ignored/model', defaultIsolation: 'workspace' });
+  assert.equal(settings.defaultIsolation, 'workspace');
+  assert.equal(Object.hasOwn(settings, 'boardModelRef'), false);
+  assert.equal(Object.hasOwn(settings, 'boardAutoDraw'), false);
+  assert.equal(studio.getSetting('studio.teamSettings.v1').boardModelRef, 'old/model');
 
   const tables = studio.db
     .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND (name GLOB 'weave_team_*' OR name GLOB 'team_*') ORDER BY name`)
@@ -286,8 +336,7 @@ test('Shared Blackboard (Section 4.6): Scoped Push projection, artifact path-tra
 test('stopping during a throttled burst retains partial prose, checklist and attempt identity on resume', async t => {
   const { repo } = createFixture(t, { withGit: false });
   const { stopThread } = require('../../electron/main/domains/team/team-thread-orchestrator.cjs');
-  const { readBoardDrawings } = require('../../electron/main/domains/team/board-drawing.cjs');
-  saveTeamSettings({ boardAutoDraw: false, defaultIsolation: 'workspace' });
+  saveTeamSettings({ defaultIsolation: 'workspace' });
   const pending = Promise.withResolvers();
   let n = 0;
   setThreadExecutorForTest(async ({ onTranscriptUpdate, signal, prompt }) => {
@@ -313,19 +362,18 @@ test('stopping during a throttled burst retains partial prose, checklist and att
   assert.equal(before.payload.todos[0].title,'核对');
   dispatchThread(id,{ userEventId:before.payload.userEventId, trigger:'resume' });
   await waitForTeamExecutionsForTest();
-  const turns = readBoardDrawings(listThreadEvents(id)).filter(e=>e.kind==='agent_turn');
+  const turns = listThreadEvents(id).filter(e=>e.kind==='agent_turn');
   assert.equal(turns.length,2);
-  assert.equal(turns[0].payload.readingSnapshots,undefined);
+  assert.equal(turns[0].payload.streaming, false);
   assert.equal(turns[1].payload.userEventId,before.payload.userEventId);
   assert.equal(turns[1].content,'核对完成，只有 3 个文件。');
-  assert.equal(turns[1].payload.readingLog,undefined);
+  assert.equal(turns[1].payload.streaming, false);
 });
 
 test('leader and relay preserve literal card syntax as public text without interpreting it', async t => {
   const { repo, studio } = createFixture(t, { withGit: false });
   const { onTeamStateChanged } = require('../../electron/main/domains/team/team-thread-orchestrator.cjs');
-  const { readBoardDrawings } = require('../../electron/main/domains/team/board-drawing.cjs');
-  saveTeamSettings({ boardAutoDraw: true, boardDefaultMode: 'html', defaultIsolation: 'workspace' });
+  saveTeamSettings({ defaultIsolation: 'workspace' });
   const live = [];
   t.after(onTeamStateChanged(event => {
     if (event.streamEvent) live.push(event.streamEvent);
@@ -346,11 +394,17 @@ test('leader and relay preserve literal card syntax as public text without inter
   const plan = proposeThreadPlan(parent.id, { nodes:[{key:'spec', title:'分析', isolation:'workspace'}] });
   approveThreadPlan(parent.id, plan.id, {autoAdvance:true});
   await waitForTeamExecutionsForTest();
-  const replies = readBoardDrawings(listThreadEvents(parent.id)).filter(e => e.kind === 'agent_turn');
+  const replies = listThreadEvents(parent.id).filter(e => e.kind === 'agent_turn');
   const expected = ['计划', '验收'].map(title => title + '\n:::card title="进度"\n<h2>' + title + '</h2>\n:::endcard');
   assert.deepEqual(replies.map(e => e.content), expected);
-  assert.ok(replies.every(e => e.payload.readingVersion === 2 && !e.payload.boardDrawing));
-  assert.ok(live.some(patch => patch.content === expected[1] && patch.payload.boardSeq > 0));
+  for (const reply of replies) {
+    const patch = live.find(delta => delta.id === reply.id && delta.content === reply.content);
+    assert.ok(patch?.payload.streamSeq > 0);
+    assert.ok(reply.payload.streamSeq > patch.payload.streamSeq);
+    assert.equal(patch.payload.streaming, true);
+    assert.equal(reply.payload.streaming, false);
+    assert.equal(Object.hasOwn(patch.payload, 'boardPresentation'), false);
+  }
   assert.equal(studio.db.prepare("SELECT count(*) AS n FROM weave_team_thread_events WHERE payload_json LIKE '%shellHtml%'").get().n, 0);
 });
 
@@ -558,6 +612,12 @@ test('startup pauses only the pending Durable requests for interrupted team turn
   const thread = createThread(repo, { title: '中断恢复' });
   updateThread(thread.id, { displayState: 'running', internalSubstate: 'working' });
   const event = appendThreadEvent(thread.id, { kind: 'agent_turn', payload: { streaming: true } });
+  const waiting = createThread(repo, { title: '请求已中断' });
+  const owner = appendThreadEvent(waiting.id, { kind: 'agent_turn', payload: { streaming: true } });
+  const permission = appendThreadEvent(waiting.id, {
+    kind: 'permission_request', payload: { answerEventId: owner.id, kind: 'acp_permission' },
+  });
+  updateThread(waiting.id, { displayState: 'needs_you', internalSubstate: 'awaiting_permission' });
   db.exec('CREATE TEMP TABLE weave_durable_submissions (conversation_id INTEGER, request_id TEXT, status TEXT)');
   const add = (id, publicId, requestId, status) => {
     db.prepare(`INSERT INTO weave_conversations(id, public_id, workspace, kind, title, created_at, updated_at)
@@ -584,6 +644,14 @@ test('startup pauses only the pending Durable requests for interrupted team turn
   await pauseInterruptedTeamRuns({ harness, context });
   assert.deepEqual(paused.sort(), [1, 2]);
   assert.equal(getThread(thread.id).internalSubstate, 'interrupted');
+  const [pausedTurn, stale] = listThreadEvents(waiting.id);
+  assert.equal(pausedTurn.payload.interrupted, true);
+  assert.equal(stale.resolved, true);
+  assert.equal(stale.payload.answerEventId, owner.id);
+  assert.equal(stale.payload.allowed, false);
+  assert.equal(getThread(waiting.id).internalSubstate, 'interrupted');
+  assert.throws(() => resolveThreadPermission(waiting.id, permission.id, 'allow_once'), /未找到/);
+  assert.equal(recoverTeamThreadsOnStartup().recoveredEvents, 0);
 });
 
 test('conflict rollback and resolved delivery preserve the main index and unstaged edits', async t => {
@@ -794,7 +862,7 @@ test('Per-thread terminal auto-hibernates oldest detached background PTY when ex
   assert.ok(killedPids.length >= 1);
 });
 
-test('board permission decisions reach the live ACP callback without granting a wider scope', async t => {
+test('thread permission decisions reach the live ACP callback without granting a wider scope', async t => {
   const { repo } = createFixture(t, { withGit: false });
   const results = [];
   const options = [
@@ -1160,22 +1228,30 @@ test('inspectThreadRuntimeLocation reports live HEAD without rebinding, and fina
   assert.equal(afterLoc?.baseBranch, mainBranch);
 });
 
-test('resuming a question carries only its own accepted steering, without reviving an interrupted drawing', t => {
-  const { repo } = createFixture(t, { withGit: false });
+test('interrupted streams keep the original reply and do not project archived rendering data', t => {
+  const { repo, studio } = createFixture(t, { withGit: false });
   const { appendThreadEvent } = require('../../electron/main/domains/team/team-thread-store.cjs');
-  const { executionTurn } = require('../../electron/main/domains/team/team-turn-context.cjs');
-  const thread = createThread(repo, { title: '绘图断线重试', engineId: 'pi-studio' });
-  const add = (kind, content, payload) => appendThreadEvent(thread.id, { kind, content, payload, resolved: true });
-  const question = add('user_message', '核对条件');
-  const sketch = { nodes: [{ id: 'a', text: '条件' }], notes: [] };
-  const before = add('agent_turn', '正在核对', { userEventId: question.id, error: 'network', boardSketch: sketch });
-  add('user_message', '保留条件', { steeredIntoAnswerEventId: before.id });
-  assert.deepEqual(executionTurn(thread).resumeBoard, { steering: '保留条件' });
-  add('agent_turn', '', { userEventId: question.id, interrupted: true, boardSketch: { opening: true } });
-  const sibling = add('user_message', '另一个问题');
-  assert.equal(executionTurn(thread).resumeBoard, undefined);
-  add('agent_turn', '另一张图', { userEventId: sibling.id, stopped: true, boardSketch: { title: '另一个' } });
-  assert.deepEqual(executionTurn(thread, { userEventId: question.id }).resumeBoard, { steering: '保留条件' });
-  add('agent_turn', '核对完毕', { userEventId: question.id, hasAnswer: true });
-  assert.equal(executionTurn(thread, { userEventId: question.id }).resumeBoard, undefined);
+  const thread = createThread(repo, { title: '恢复会话', engineId: 'pi-studio' });
+  const legacy = { boardDrawing: { scene: {} }, liveSketch: { title: '旧草图' }, readingLog: [{}] };
+  const event = appendThreadEvent(thread.id, {
+    kind: 'agent_turn', content: '正在核对',
+    payload: { streaming: true, ...legacy },
+  });
+  appendThreadEvent(thread.id, {
+    kind: 'agent_turn', content: '已完成', resolved: true,
+    payload: { streaming: false, boardDrawing: { streaming: true } },
+  });
+  assert.equal(recoverTeamThreadsOnStartup().recoveredEvents, 1);
+  const [restored, finished] = listThreadEvents(thread.id);
+  assert.equal(finished.payload.interrupted, undefined);
+  assert.equal(restored.content, event.content);
+  assert.equal(restored.resolved, true);
+  assert.equal(restored.payload.interrupted, true);
+  assert.equal(restored.payload.streaming, false);
+  assert.equal(restored.payload.hasAnswer, true);
+  const stored = JSON.parse(studio.db.prepare('SELECT payload_json FROM weave_team_thread_events WHERE id = ?').get(event.id).payload_json);
+  for (const [key, value] of Object.entries(legacy)) {
+    assert.equal(Object.hasOwn(restored.payload, key), false);
+    assert.deepEqual(stored[key], value);
+  }
 });

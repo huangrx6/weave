@@ -126,8 +126,6 @@ function mapThreadRow(row, depMap = null) {
     durableConversationId: row.durable_conversation_id || '',
     inputKeys: parseJson(row.input_keys_json, []),
     resultEnvelope: parseJson(row.result_envelope_json, null),
-    boardNodes: parseJson(row.board_nodes_json, []),
-    boardThumbnailSvg: typeof row.board_thumbnail_svg === 'string' ? row.board_thumbnail_svg : '',
     verifyStatus: VERIFY_STATUSES.has(row.verify_status) ? row.verify_status : 'none',
     verifySummary: parseJson(row.verify_summary_json, {}),
     reviewVerdict: REVIEW_VERDICTS.has(row.review_verdict) ? row.review_verdict : '',
@@ -391,13 +389,6 @@ function updateThread(id, patch = {}) {
     if (patch.durableConversationId !== undefined) assign('durable_conversation_id', String(patch.durableConversationId || ''));
     if (patch.inputKeys !== undefined) assign('input_keys_json', JSON.stringify(cleanInputKeys(patch.inputKeys)));
     if (patch.resultEnvelope !== undefined) assign('result_envelope_json', JSON.stringify(patch.resultEnvelope ?? null));
-    if (patch.boardNodes !== undefined) {
-      const serialized = JSON.stringify(Array.isArray(patch.boardNodes) ? patch.boardNodes.slice(0, 120) : []);
-      assign('board_nodes_json', serialized.slice(0, 256_000));
-    }
-    if (patch.boardThumbnailSvg !== undefined) {
-      assign('board_thumbnail_svg', typeof patch.boardThumbnailSvg === 'string' ? patch.boardThumbnailSvg.slice(0, 16_000) : '');
-    }
     if (patch.verifyStatus !== undefined && VERIFY_STATUSES.has(patch.verifyStatus)) assign('verify_status', patch.verifyStatus);
     if (patch.verifySummary !== undefined) assign('verify_summary_json', JSON.stringify(patch.verifySummary || {}));
     if (patch.reviewVerdict !== undefined && REVIEW_VERDICTS.has(patch.reviewVerdict)) assign('review_verdict', patch.reviewVerdict);
@@ -604,6 +595,13 @@ function deleteThreadRoundEvents(threadId, { roundId, answerEventId } = {}) {
 // Thread Timeline Events (`team_thread_events`)
 // ============================================================================
 
+// Only strip archived rendering data from the displayed transcript. Update
+// operations read the original payload so they preserve historical records.
+const RETIRED_RENDER_FIELDS = [
+  'boardDrawing', 'boardSketch', 'boardDirected', 'boardSeq', 'boardPresentation',
+  'liveSketch', 'readingLog', 'readingSnapshots', 'readingCardState', 'readingVersion', 'attachedFiles',
+];
+
 function listThreadEvents(threadId, { limit } = {}) {
   const studio = getStudioDatabase();
   const capped = limit == null ? -1 : Math.max(1, Math.min(500, Math.floor(Number(limit) || 200)));
@@ -616,6 +614,7 @@ function listThreadEvents(threadId, { limit } = {}) {
   let sessions;
   for (const event of events) {
     if (event.kind !== 'agent_turn') continue;
+    for (const field of RETIRED_RENDER_FIELDS) delete event.payload[field];
     if (!isFinishedAnswer(event)) {
       event.payload.continuation = 'blocked';
       continue;

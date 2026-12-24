@@ -4,7 +4,7 @@ import { localMotionEnabled, onMotionInterrupted } from '../../shared/lib/motion
 
 // The editor and its caret always use the final geometry. Only the decorative
 // surface scales. The project list compensates for one layout change via translate.
-export function useComposerMotion(formRef: RefObject<HTMLFormElement | null>, variant: 'board' | 'launch' | 'chat', expanded: boolean) {
+export function useComposerMotion(formRef: RefObject<HTMLFormElement | null>, variant: 'launch' | 'chat', expanded: boolean) {
   const previous = useRef<{ width: number; height: number; expanded: boolean } | null>(null);
   const active = useRef<() => void>();
   useLayoutEffect(() => {
@@ -24,6 +24,7 @@ export function useComposerMotion(formRef: RefObject<HTMLFormElement | null>, va
 
   useLayoutEffect(() => {
     const form = formRef.current;
+    if (variant !== 'launch') return;
     const shell = form?.querySelector<HTMLElement>('.weave-composer-shell');
     if (!form || !shell) return;
     const old = previous.current;
@@ -38,8 +39,8 @@ export function useComposerMotion(formRef: RefObject<HTMLFormElement | null>, va
     const transform = getComputedStyle(shell).transform;
     const scale = new DOMMatrix(transform === 'none' ? undefined : transform);
     active.current?.();
-    const list = variant === 'launch' ? form.closest('.project-gallery-stage')?.querySelector<HTMLElement>('.gallery-scroll') : null;
-    const controls = form.querySelectorAll<HTMLElement>(expanded ? '.weave-composer-tray, .weave-composer--launch > .weave-composer-footer' : '.weave-composer-collapsed-actions');
+    const list = form.closest('.project-gallery-stage')?.querySelector<HTMLElement>('.gallery-scroll');
+    const controls = expanded && form.querySelector<HTMLElement>('.weave-composer-footer');
     const duration = expanded ? 200 : 160;
     const timeline = createTimeline({ autoplay: false, defaults: { ease: 'outCubic' } });
     timeline.add(shell, {
@@ -48,11 +49,10 @@ export function useComposerMotion(formRef: RefObject<HTMLFormElement | null>, va
       duration,
     }, 0);
     if (list) timeline.add(list, { translateY: [(old.height - 2) * scale.d - (height - 2), 0], duration }, 0);
-    if (controls.length) timeline.add(controls, { opacity: [0, 1], duration: duration - 80 }, 80);
+    if (controls) timeline.add(controls, { opacity: [0, 1], duration: duration - 80 }, 80);
 
     const stop = () => {
       release();
-      delete form.dataset.morphing;
       timeline.revert();
       active.current = undefined;
     };
@@ -61,7 +61,6 @@ export function useComposerMotion(formRef: RefObject<HTMLFormElement | null>, va
     timeline.onComplete = stop;
     // Anime defers the first write until its next tick unless explicitly reset.
     // Paint the inverse transform before React releases this frame.
-    form.dataset.morphing = '';
     timeline.reset().play();
   }, [expanded, formRef, variant]);
 }

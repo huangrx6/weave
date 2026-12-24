@@ -9,7 +9,7 @@ import { preloadSpace } from './spaceLoaders';
 
 const MODULE_META = {
   projects: { label: '项目空间', railLabel: '项目', icon: LayoutDashboard },
-  thread: { label: '项目空间', railLabel: '画板', icon: LayoutDashboard },
+  thread: { label: '项目空间', railLabel: '对话', icon: LayoutDashboard },
   settings: { label: '系统设置', railLabel: '设置', icon: Settings2 },
   capabilities: { label: '能力中心', railLabel: '能力中心', icon: Grid2x2 },
   scratch: { label: '临时对话', railLabel: '历史记录', icon: Zap },

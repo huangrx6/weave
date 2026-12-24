@@ -355,23 +355,18 @@ test('composerAtmosphere defaults to off, validates styles, and syncs to dataset
   assert.equal(root.dataset.composerAtmosphere, 'off');
 });
 
-test('canvasStyle and reducedMotion default cleanly, validate, and sync to dataset', () => {
-  assert.equal(DEFAULT_PREFERENCES.canvasStyle, 'sketch');
+test('reducedMotion defaults cleanly, validates, and syncs to dataset', () => {
   assert.equal(DEFAULT_PREFERENCES.reducedMotion, false);
-  assert.equal(normalizePreferences({ canvasStyle: 'minimal' }).canvasStyle, 'minimal');
-  assert.equal(normalizePreferences({ canvasStyle: 'sketch' }).canvasStyle, 'sketch');
-  assert.equal(normalizePreferences({ canvasStyle: 'invalid' }).canvasStyle, 'sketch');
   assert.equal(normalizePreferences({ reducedMotion: true }).reducedMotion, true);
+  assert.equal(normalizePreferences({ reducedMotion: 'yes' }).reducedMotion, false);
 
   const root = {
     dataset: {},
     style: { setProperty: () => {}, removeProperty: () => {} },
   };
-  applyWindowAppearance(normalizePreferences({ canvasStyle: 'minimal', reducedMotion: true }), root);
-  assert.equal(root.dataset.canvasStyle, 'minimal');
+  applyWindowAppearance(normalizePreferences({ reducedMotion: true }), root);
   assert.equal(root.dataset.reducedMotion, 'true');
   applyWindowAppearance(DEFAULT_PREFERENCES, root);
-  assert.equal(root.dataset.canvasStyle, 'sketch');
   assert.equal(root.dataset.reducedMotion, 'false');
 });
 

@@ -40,12 +40,12 @@ import {
   normalizeComposerText,
 } from '../conversation/composer/references';
 import { useComposerSuggestions } from '../conversation/composer/useComposerSuggestions';
+import { composerKeyAction } from '../conversation/composer/composer-submit';
 import { ConversationImagePreview } from '../conversation/transcript/ConversationImageGallery';
 import { useDictation } from '../speech/DictationProvider';
 import { InlineDictationBar } from '../speech/InlineDictationBar';
 import { useToast } from '../../shared/ui/Toast';
-import { LiveIndicatorGlyph } from '../../shared/ui/LiveIndicatorGlyph';
-import type { BoardFileRef, BoardImageInput } from '../../types/team';
+import type { ThreadFileRef, ThreadImageInput } from '../../types/team';
 import './styles/team-composer.css';
 
 export type PendingComposerImage = {
@@ -56,8 +56,8 @@ export type PendingComposerImage = {
 
 export type TeamComposerSubmitPayload = {
   text: string;
-  referencedFiles: BoardFileRef[];
-  images: BoardImageInput[];
+  referencedFiles: ThreadFileRef[];
+  images: ThreadImageInput[];
 };
 
 export type TeamRichComposerHandle = {
@@ -78,16 +78,12 @@ type TeamRichComposerProps = {
   canSubmit?: boolean;
   submitting?: boolean;
   running?: boolean;
-  runningCount?: number;
-  runningLabel?: string;
   collapsible?: boolean;
   autoFocus?: boolean;
   showDictation?: boolean;
-  submitLabel?: string;
   submitAriaLabel?: string;
-  variant?: 'chat' | 'board' | 'launch';
+  variant?: 'chat' | 'launch';
   className?: string;
-  header?: ReactNode;
   tools?: ReactNode;
   footerExtra?: ReactNode;
   statusRow?: ReactNode;
@@ -108,7 +104,6 @@ const POPOVER_SELECTOR = [
   '.pi-select-menu',
   '.thread-model-menu',
   '.composer-picker',
-  '.board-card-menu',
   '.context-usage-panel',
   '.studio-lightbox',
 ].join(',');
@@ -141,16 +136,12 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
   canSubmit,
   submitting = false,
   running = false,
-  runningCount = 0,
-  runningLabel,
   collapsible = false,
   autoFocus = false,
   showDictation = true,
-  submitLabel,
   submitAriaLabel,
   variant = 'chat',
   className = '',
-  header,
   tools,
   footerExtra,
   statusRow,
@@ -165,7 +156,7 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
   const [focused, setFocused] = useState(false);
   const [menu, setMenu] = useState<ComposerMenuState | null>(null);
   const [menuIndex, setMenuIndex] = useState(0);
-  const [pendingFiles, setPendingFiles] = useState<BoardFileRef[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<ThreadFileRef[]>([]);
   const [pendingImages, setPendingImages] = useState<PendingComposerImage[]>([]);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
 
@@ -180,7 +171,6 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
     ? (dictation?.phase === 'transcribing' || dictation?.phase === 'cleaning' ? 'processing' : 'listening')
     : undefined;
   // Project launch keeps the execution and model selectors accessible when compact.
-  const compactBoard = collapsible && variant !== 'launch';
   const expanded = !collapsible || focused || hasContent || Boolean(menu) || isInlineDictating;
 
   useComposerMotion(formRef, variant, expanded);
@@ -213,7 +203,7 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
     return () => window.cancelAnimationFrame(raf);
   }, [autoFocus]);
 
-  // Close menus / collapse board composer on outside click
+  // Close menus and collapse an empty project launcher on outside click.
   useEffect(() => {
     if (!focused && !menu) return;
     // The launch form sits above the cards. Let a click land before moving its target.
@@ -302,6 +292,15 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
 
   const openTriggerMenu = (sigil: '@' | '$') => {
     if (disabled || submitting) return;
+    if (menu && (menu.kind === 'file' || menu.kind === 'capability') && !menu.query) {
+      const kind = sigil === '@' ? 'file' : 'capability';
+      if (kind !== menu.kind) switchMenuCategory(kind);
+      else {
+        setMenu(null);
+        editorRef.current?.focus();
+      }
+      return;
+    }
     if (collapsible) setFocused(true);
     window.requestAnimationFrame(() => {
       const editor = editorRef.current;
@@ -310,6 +309,12 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
       const curText = editor.value;
       const start = editor.selectionStart;
       const end = editor.selectionEnd;
+      const previous = start === end ? composerMenuAt(curText, start) : null;
+      if (previous && !previous.query && previous.kind === (sigil === '@' ? 'file' : 'capability')) {
+        setMenu(previous);
+        setMenuIndex(0);
+        return;
+      }
       const before = curText.slice(0, start);
       const after = curText.slice(end);
       const prefix = before && !/[\s(（[【]$/u.test(before) ? ' ' : '';
@@ -409,7 +414,7 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
     if (!cleaned || disabled || submitting || canSubmit === false) return;
     setMenu(null);
     const filesSnapshot = pendingFiles.slice();
-    const imagesSnapshot: BoardImageInput[] = pendingImages.map(img => ({ dataUrl: img.dataUrl, alt: img.alt }));
+    const imagesSnapshot: ThreadImageInput[] = pendingImages.map(img => ({ dataUrl: img.dataUrl, alt: img.alt }));
     const ok = await onSubmit({
       text: cleaned,
       referencedFiles: filesSnapshot,
@@ -429,8 +434,15 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (menu) {
-      if (event.key === 'Escape') {
+      const action = composerKeyAction({
+        key: event.key, shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey,
+        altKey: event.altKey, isComposing: false, busy: running, menuOpen: true, optionCount,
+        canOpenMethods: suggestions.mentions[menuIndex]?.type === 'mcp-server',
+        pending: suggestions.loading || Boolean(suggestions.error || menu.capabilityType),
+      });
+      if (action === 'close') {
         event.preventDefault();
+        event.stopPropagation();
         if (menu.kind === 'capability' && (menu.mcpServer || menu.capabilityType)) {
           menuBack();
         } else {
@@ -438,32 +450,25 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
         }
         return;
       }
-      if (event.key === 'ArrowDown' && optionCount > 0) {
+      if (action === 'next' || action === 'previous') {
         event.preventDefault();
-        setMenuIndex(i => (i + 1) % optionCount);
+        setMenuIndex(i => (i + (action === 'next' ? 1 : -1) + optionCount) % optionCount);
         return;
       }
-      if (event.key === 'ArrowUp' && optionCount > 0) {
+      if (action === 'methods') {
         event.preventDefault();
-        setMenuIndex(i => (i - 1 + optionCount) % optionCount);
+        openMcpMethods(menuIndex);
         return;
       }
-      if (event.key === 'ArrowRight' && menu.kind === 'capability' && menu.capabilityType === 'mcp' && !menu.mcpServer) {
-        const current = suggestions.mentions[menuIndex];
-        if (current?.type === 'mcp-server') {
-          event.preventDefault();
-          openMcpMethods(menuIndex);
-          return;
-        }
-      }
-      if (event.key === 'ArrowLeft' && menu.kind === 'capability' && (menu.mcpServer || menu.capabilityType) && !menu.query) {
+      if (event.key === 'ArrowLeft' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+        && menu.kind === 'capability' && (menu.mcpServer || menu.capabilityType) && !menu.query) {
         event.preventDefault();
         menuBack();
         return;
       }
-      if ((event.key === 'Enter' || event.key === 'Tab') && optionCount > 0) {
+      if (action === 'select' || action === 'wait') {
         event.preventDefault();
-        selectMenuOption(menuIndex);
+        if (action === 'select') selectMenuOption(menuIndex);
         return;
       }
     }
@@ -475,7 +480,7 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
       }
       return;
     }
-    if (event.key === 'Enter' && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
       event.preventDefault();
       void triggerSubmit();
     }
@@ -505,10 +510,7 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
   const canDictate = Boolean(showDictation && dictation && !disabled && !submitting);
   const hasTypedText = Boolean(value.trim());
   const effectiveSendLabel = submitAriaLabel || '发送';
-  const showFusedVoice = !submitLabel && canDictate && (dictationBusy || (!hasTypedText && !submitting && (!running || variant === 'board')));
-  const stopTitle = runningLabel
-    ? `暂停当前分支「${runningLabel.slice(0, 32)}」（不影响其他分支）`
-    : '停止当前生成';
+  const showFusedVoice = canDictate && (dictationBusy || (!hasTypedText && !running));
   const effectivePlaceholder = !expanded && collapsedPlaceholder
     ? collapsedPlaceholder
     : placeholder;
@@ -534,6 +536,8 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
             className={`weave-composer-tool-btn${menu?.kind === 'capability' ? ' is-open' : ''}`}
             disabled={disabled || submitting}
             aria-label="引用技能、MCP 或插件"
+            aria-expanded={menu?.kind === 'capability'}
+            aria-haspopup="listbox"
             title="引用技能、MCP、插件（快捷输入 $）"
             onClick={() => openTriggerMenu('$')}
           >
@@ -546,6 +550,8 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
               className={`weave-composer-tool-btn${menu?.kind === 'file' ? ' is-open' : ''}`}
               disabled={disabled || submitting}
               aria-label="引用项目文件"
+              aria-expanded={menu?.kind === 'file'}
+              aria-haspopup="listbox"
               title="在正文内 @ 引用项目文件或文件夹（快捷输入 @，粘贴或拖入图片）"
               onClick={() => openTriggerMenu('@')}
             >
@@ -562,39 +568,15 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
           <button
             type="button"
             className="weave-composer-stop"
-            title={stopTitle}
-            aria-label={stopTitle}
+            title="停止当前生成"
+            aria-label="停止当前生成"
             onClick={() => void onStop()}
           >
             <Square size={12} />
           </button>
         )}
-        {submitLabel ? (
-          <>
-            {canDictate && (!readyToSend || dictationBusy) && (
-              <button
-                type="button"
-                className={`weave-composer-voice-btn${dictationBusy ? ' is-recording' : ''}`}
-                aria-label={dictationBusy ? '停止语音输入' : '语音输入'}
-                title={dictationBusy ? '停止语音输入' : '语音输入'}
-                onClick={triggerDictation}
-              >
-                {dictationBusy ? <MicOff size={15} /> : <Mic size={15} />}
-              </button>
-            )}
-            <button
-              type="submit"
-              className="weave-composer-submit-labeled"
-              disabled={!readyToSend}
-              aria-label={submitLabel}
-              title="Enter 发送 · Shift + Enter 换行"
-            >
-              <span>{submitLabel}</span>
-              <ArrowUp size={15} />
-            </button>
-          </>
-        ) : variant === 'launch' && !expanded ? (
-          <button type="button" className="weave-composer-send" aria-label="新建画板"
+        {variant === 'launch' && !expanded ? (
+          <button type="button" className="weave-composer-send" aria-label="新建对话"
             onClick={() => editorRef.current?.focus()}><ArrowUp size={16} /></button>
         ) : showFusedVoice ? (
           <button
@@ -625,9 +607,7 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
     <form
       ref={formRef}
       className={`weave-composer weave-composer--${variant}${className ? ` ${className}` : ''}`}
-      data-collapsible={collapsible ? 'true' : undefined}
       data-expanded={expanded ? 'true' : 'false'}
-      data-running={running ? 'true' : 'false'}
       data-dictating={dictationMode}
       onDragOver={(e) => {
         if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
@@ -635,7 +615,6 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
       onDrop={handleDrop}
       onFocus={(e) => {
         if (!collapsible) return;
-        if ((e.target as Element)?.closest?.('.weave-composer-collapsed-actions')) return;
         if (variant === 'launch' && !(e.target as Element).closest('.composer-editor')) return;
         setFocused(true);
       }}
@@ -651,7 +630,7 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
       }}
     >
 
-      {variant !== 'chat' && <span className="weave-composer-shell" aria-hidden="true" />}
+      {variant === 'launch' && <span className="weave-composer-shell" aria-hidden="true" />}
       {isInlineDictating && (
         <InlineDictationBar hasExistingText={Boolean(value.trim())} />
       )}
@@ -672,16 +651,6 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
           onOpenMethods={openMcpMethods}
           onRetry={suggestions.retry}
         />
-      )}
-
-      {header && (
-        collapsible ? (
-          <div className="weave-composer-tray" aria-hidden={!expanded}>
-            <div className="weave-composer-header">{header}</div>
-          </div>
-        ) : (
-          <div className="weave-composer-header">{header}</div>
-        )
       )}
 
       {(pendingImages.length > 0 || pendingFiles.length > 0) && (
@@ -729,15 +698,6 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
       )}
 
       <div className="weave-composer-main">
-        {collapsible && !expanded && running && (
-          <span
-            className="weave-composer-live"
-            title={runningCount > 1 ? `${runningCount} 个分支正在生成` : '正在生成'}
-            aria-hidden="true"
-          >
-            <LiveIndicatorGlyph />
-          </span>
-        )}
         <ComposerEditor
           ref={editorRef}
           value={value}
@@ -747,63 +707,18 @@ export const TeamRichComposer = forwardRef<TeamRichComposerHandle, TeamRichCompo
           placeholder={effectivePlaceholder}
           readOnly={disabled || submitting}
           aria-label={ariaLabel}
+          aria-description="Enter 发送，Shift + Enter 换行。输入 @ 引用文件、# 引用智能体、$ 引用技能或工具。"
+          aria-autocomplete="list"
+          aria-controls={menu && !isInlineDictating ? 'composer-suggestions' : undefined}
+          aria-activedescendant={menu && !isInlineDictating && menuIndex < optionCount ? `composer-suggestion-${menuIndex}` : undefined}
           className={`weave-composer-editor${!expanded ? ' is-collapsed' : ''}`}
           onChange={handleEditorChange}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
         />
-        {compactBoard && !expanded && (
-          <div className="weave-composer-actions weave-composer-collapsed-actions">
-            {running && onStop && (
-              <button
-                type="button"
-                className="weave-composer-stop"
-                title={stopTitle}
-                aria-label={stopTitle}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void onStop();
-                }}
-              >
-                <Square size={12} />
-              </button>
-            )}
-            {canDictate && (!readyToSend || dictationBusy) ? (
-              <button
-                type="button"
-                className={`weave-composer-voice-btn${dictationBusy ? ' is-recording' : ''}`}
-                aria-label={dictationBusy ? '停止语音输入' : '语音输入'}
-                title="点击语音输入"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={triggerDictation}
-              >
-                {dictationBusy ? <MicOff size={15} /> : <Mic size={15} />}
-              </button>
-            ) : running && !readyToSend ? null : (
-              <button
-                type="submit"
-                className="weave-composer-send"
-                disabled={!readyToSend}
-                aria-label="发送"
-                title="点击输入或发送"
-                onMouseDown={(e) => e.preventDefault()}
-              >
-                <ArrowUp size={15} />
-              </button>
-            )}
-          </div>
-        )}
       </div>
 
-      {compactBoard ? (
-        <div className="weave-composer-tray weave-composer-tray--footer" aria-hidden={!expanded}>
-          {footerContent}
-        </div>
-      ) : (
-        footerContent
-      )}
-
+      {footerContent}
       {statusRow}
 
       {previewIndex !== null && previewSlides.length > 0 && (

@@ -161,7 +161,7 @@ function ExtensionViewConnection({
     const observer = new MutationObserver(refresh);
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['data-theme', 'data-palette', 'data-canvas-style', 'data-radius', 'style', 'class'],
+      attributeFilter: ['data-theme', 'data-palette', 'data-radius', 'style', 'class'],
     });
     refresh();
     return () => observer.disconnect();

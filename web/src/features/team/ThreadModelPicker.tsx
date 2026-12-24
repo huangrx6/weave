@@ -1,16 +1,27 @@
 import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bot, Check, Sparkles } from 'lucide-react';
+import { Bot, Box, Check, Gauge, RotateCcw, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { CatalogModelDialog } from '../models/CatalogModelDialog';
 import { ModelPickerContext } from '../models/model-picker-context';
 import { ModelPickerDialog, ModelPickerTrigger } from '../models/ModelPickerDialog';
+import { ProviderIcon } from '../models/ProviderIcon';
 import { errorText } from '../../shared/lib/error-text';
-import { displayedThinkingLevel, modelChoice, type EngineModelCatalog, type ModelCatalog, type ThinkingLevel } from '../../types/model-types';
+import { displayedThinkingLevel, modelChoice, roleThinkingLevel, thinkingLabels, type EngineModelCatalog, type ModelCatalog, type RoleThinking, type ThinkingLevel } from '../../types/model-types';
 import type { TeamSettings } from '../../types/team';
-import { TeamEngineIcon } from './TeamEngineBadge';
+import { ENGINE_META, TeamEngineIcon } from './TeamEngineBadge';
 import { TeamBotAvatar } from './TeamBotAvatar';
 
-export type Executor = { value: string; label: string; engineId: string; avatarId?: string; preset?: string; presetReasoning?: ThinkingLevel; remote?: boolean };
+export type Executor = {
+  value: string;
+  label: string;
+  engineId: string;
+  avatarId?: string;
+  description?: string;
+  roleDefaults?: RoleThinking;
+  preset?: string;
+  presetReasoning?: ThinkingLevel;
+  remote?: boolean;
+};
 export type ExecutorChoice = { actor: string; model: string; reasoning?: ThinkingLevel };
 type Props = {
   cwd: string;
@@ -37,20 +48,22 @@ export function ThreadModelPicker(props: Props) {
     ? props.executors.find(e => e.value === props.defaultEngineId)
     : undefined;
   const builtin = actor?.engineId === 'pi-studio' && !actor.remote;
+  const needsDirectory = builtin || (open && !props.locked && props.executors.some(item => item.engineId === 'pi-studio' && !item.remote));
   const [directory, setDirectory] = useState<ModelCatalog>();
   // A project can open before Settings has loaded the model names.
   useEffect(() => {
-    if (!builtin || !props.cwd || models.length) return;
+    if (!needsDirectory || !props.cwd || models.length) return;
     let live = true;
     void window.piApi.models(props.cwd).then(result => { if (live) setDirectory(result); }).catch(() => {});
     return () => { live = false; };
-  }, [builtin, props.cwd, models]);
+  }, [needsDirectory, props.cwd, models]);
   const defaultRef = defaultSelection?.modelRef || directory?.defaultSelection?.modelRef;
   const model = props.value.model || actor?.preset || (builtin && props.locked ? defaultRef : '');
   const known = builtin ? (models.length ? models : directory?.models)?.find(m => m.id === model) : undefined;
   const caption = known?.name || model;
   const requested = requestedLevel(props.value, actor);
-  const effort = known ? displayedThinkingLevel(modelChoice(known, requested)) : requested;
+  const role = builtin ? actor.roleDefaults : undefined;
+  const effort = known ? displayedThinkingLevel(modelChoice(known, requested, role)) : roleThinkingLevel(requested, role);
   const label = builtin && props.locked && caption ? caption
     : configuredDefault ? `默认 · ${configuredDefault.label}`
       : (actor?.label || '默认引擎') + (caption ? ' · ' + caption : '');
@@ -65,22 +78,26 @@ export function ThreadModelPicker(props: Props) {
     <ModelPickerTrigger icon={triggerIcon}
       label={props.label} caption={label} effort={effort} hint={props.deferredNotice}
       open={open} disabled={props.disabled} onOpen={() => setOpen(true)} />
-    {open && <PickerDialog {...props} close={() => setOpen(false)} />}
+    {open && <PickerDialog {...props} directory={directory} close={() => setOpen(false)} />}
   </>;
 }
 
-function PickerDialog({ executors, value, cwd, locked, disabled, deferredNotice, defaultEngineId, onDefaultEngineChange, onChange, close }: Props & { close: () => void }) {
-  const [actorId, setActorId] = useState(value.actor);
+function PickerDialog({ executors, value, cwd, locked, disabled, defaultEngineId, onDefaultEngineChange, onChange, close, directory }: Props & { close: () => void; directory?: ModelCatalog }) {
+  const [draft, setDraft] = useState(value);
+  const actorId = draft.actor;
+  const [adjustingAgent, setAdjustingAgent] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [teamSettings, setTeamSettings] = useState<TeamSettings | null>(null);
   const [selectedDefaultEngine, setSelectedDefaultEngine] = useState(defaultEngineId ?? '');
   const navScrollTopRef = useRef(0);
-  const { models, defaultSelection, onManage } = useContext(ModelPickerContext);
+  const context = useContext(ModelPickerContext);
+  const models = context.models.length ? context.models : directory?.models ?? [];
+  const defaultSelection = context.defaultSelection ?? directory?.defaultSelection;
   const actor = executors.find(e => e.value === actorId);
   const id = actor?.engineId;
   const remote = actor?.remote;
-  const draft = actorId === value.actor ? value : { actor: actorId, model: '' };
+  const isAgent = !locked && actorId.startsWith('bot:');
 
   useEffect(() => {
     if (locked) return;
@@ -109,7 +126,10 @@ function PickerDialog({ executors, value, cwd, locked, disabled, deferredNotice,
     group.items.length > 0 && <section key={group.name}>
       <h3>{group.name}</h3>
       {group.items.map(item => <button type="button" key={item.value} aria-pressed={actorId === item.value}
-        disabled={busy} onClick={() => { setError(''); setActorId(item.value); }}>
+        disabled={busy} onClick={() => {
+          setError('');
+          if (item.value !== actorId) setDraft(item.value === value.actor ? value : { actor: item.value, model: '' });
+        }}>
         {item.avatarId
           ? <TeamBotAvatar id={item.avatarId} className="thread-picker-bot-avatar" />
           : item.engineId ? <TeamEngineIcon engineId={item.engineId} size={16} /> : <Bot size={16} />}
@@ -117,39 +137,38 @@ function PickerDialog({ executors, value, cwd, locked, disabled, deferredNotice,
       </button>)}
     </section>);
 
-  if (actor && id) {
+  if (actor && id && (!isAgent || adjustingAgent)) {
     const external = id !== 'pi-studio' || remote;
-    return <CatalogModelDialog disabled={disabled} deferredNotice={deferredNotice} onClose={close}
-      executor={{ key: actor.value, cwd, label: actor.label, preset: actor.preset, presetReasoning: actor.presetReasoning, navigation,
-        navScrollTop: navScrollTopRef, loadModels: external ? loadEngineModels : undefined, remote }}
+    return <CatalogModelDialog disabled={disabled} onClose={close}
+      executor={{ key: actor.value, cwd, label: actor.label, preset: actor.preset, presetReasoning: actor.presetReasoning,
+        roleDefaults: external ? undefined : actor.roleDefaults,
+        ...(adjustingAgent ? { onBackToAgent: () => setAdjustingAgent(false) } : { navigation, navScrollTop: navScrollTopRef }),
+        loadModels: external ? loadEngineModels : undefined, remote }}
       selection={{ modelRef: draft.model, thinkingLevel: requestedLevel(draft, actor) }}
       onChoose={(model, reasoning) => onChange({ actor: actor.value, model, reasoning })} />;
   }
 
   const engineChoices = executors.filter(e => e.value && !e.value.startsWith('bot:'));
-  const studioDefaultModelName = (() => {
-    const ref = defaultSelection?.modelRef;
-    if (!ref) return '跟随「设置 → 模型」默认模型';
-    return models.find(m => m.id === ref)?.name || ref;
-  })();
-
   const engineModelSubtitle = (engineId: string) => {
-    if (engineId === 'pi-studio') return `默认模型：${studioDefaultModelName}`;
+    if (engineId === 'pi-studio') {
+      const ref = defaultSelection?.modelRef;
+      return ref ? `默认模型 · ${models.find(m => m.id === ref)?.name || ref}` : '跟随 Weave 默认模型';
+    }
     const configured = teamSettings?.engines?.[engineId]?.defaultModel?.trim();
-    return configured ? `默认模型：${configured}` : '跟随该 CLI 自身默认模型（可在「外部 CLI 引擎」配置）';
+    return configured ? `默认模型 · ${configured}` : '跟随 CLI 默认模型';
   };
 
-  const confirmDefaultEngine = async () => {
+  const confirmExecutor = async () => {
     if (!actor || disabled || saving) return;
     setSaving(true);
     setError('');
     try {
       const savedId = teamSettings?.defaultEngineId ?? (defaultEngineId ?? '');
-      if (selectedDefaultEngine !== savedId && window.piApi.teamSaveSettings) {
+      if (!actor.value && selectedDefaultEngine !== savedId && window.piApi.teamSaveSettings) {
         await window.piApi.teamSaveSettings({ defaultEngineId: selectedDefaultEngine });
         onDefaultEngineChange?.(selectedDefaultEngine);
       }
-      await onChange({ actor: actor.value, model: '', reasoning: 'default' });
+      await onChange(isAgent ? draft : { actor: actor.value, model: '', reasoning: 'default' });
       close();
     } catch (err) {
       setError(errorText(err));
@@ -157,11 +176,59 @@ function PickerDialog({ executors, value, cwd, locked, disabled, deferredNotice,
     }
   };
 
+  if (isAgent && actor && id) {
+    const builtin = id === 'pi-studio';
+    const engine = !remote && !builtin ? teamSettings?.engines?.[id] : undefined;
+    const fallback = builtin && !remote ? defaultSelection?.modelRef : engine?.defaultModel;
+    const ref = draft.model || actor.preset || fallback;
+    const model = builtin && !remote && ref ? models.find(item => item.id === ref) : undefined;
+    const requested = requestedLevel(draft, actor);
+    const level = builtin ? roleThinkingLevel(requested, actor.roleDefaults)
+      : requested !== 'default' ? requested : engine?.defaultReasoning;
+    const adjusted = !!draft.model || requested !== (actor.presetReasoning ?? 'default');
+    const engineName = engineChoices.find(item => item.engineId === id)?.label || ENGINE_META[id]?.shortName || id;
+    return <ModelPickerDialog title="选择执行者" navigation={navigation?.(null, saving)} navScrollTop={navScrollTopRef}
+      heading={adjusted ? '本次对话配置' : '智能体配置'} saving={saving} confirmDisabled={disabled} onClose={close} onConfirm={confirmExecutor}
+      feedback={error && <span role="alert">{error}</span>}>
+      <section className="thread-picker-agent" key={actorId} aria-label={actor.label}>
+        <div className="thread-picker-agent-profile">
+          <TeamBotAvatar id={actor.avatarId} />
+          <div>
+            <strong>{actor.label}</strong>
+            {actor.description && actor.description !== actor.label && <p>{actor.description}</p>}
+          </div>
+        </div>
+        <dl>
+          <div><dt>执行引擎</dt><dd><TeamEngineIcon engineId={id} size={18} />{engineName}{remote && ' · 远程'}</dd></div>
+          <div><dt>模型</dt><dd className="thread-picker-agent-model" title={ref}>
+            {model ? <ProviderIcon provider={model.provider} name={model.providerName} size={18} /> : <Box size={18} />}
+            <span>{model ? `${model.providerName} / ${model.name}` : ref || '跟随引擎默认设置'}</span>
+            {!draft.model && !actor.preset && ref && <small>引擎默认</small>}
+          </dd></div>
+          <div><dt>思考强度</dt><dd>
+            <Gauge size={18} />
+            {level && level !== 'default' ? thinkingLabels[level] : builtin ? '跟随模型' : '跟随引擎'}
+            {builtin && actor.roleDefaults?.maxThinking && <small>上限 {thinkingLabels[actor.roleDefaults.maxThinking]}</small>}
+          </dd></div>
+        </dl>
+        <div className="thread-picker-agent-actions">
+          <span role="status">{adjusted ? '调整仅对本次对话生效' : '本次对话沿用智能体配置'}</span>
+          <button type="button" disabled={saving} onClick={() => setAdjustingAgent(true)}>
+            <SlidersHorizontal size={14} />{adjusted ? '重新调整' : '仅为本次对话调整'}
+          </button>
+          {adjusted && <button type="button" disabled={saving} onClick={() => setDraft({ actor: actorId, model: '' })}>
+            <RotateCcw size={14} />恢复智能体配置
+          </button>}
+        </div>
+      </section>
+    </ModelPickerDialog>;
+  }
+
   return <ModelPickerDialog title="选择执行者和模型" navigation={navigation?.(null, saving)} navScrollTop={navScrollTopRef}
     heading="默认引擎设置" feedback={error && <span role="alert">{error}</span>}
-    onManage={onManage}
-    saving={saving} confirmDisabled={disabled || !actor} onClose={close} onConfirm={confirmDefaultEngine}>
-    <p className="thread-picker-default-intro">未手动指定执行者时，将使用下方选定的默认引擎启动画板任务。</p>
+    onManage={context.onManage}
+    saving={saving} confirmDisabled={disabled || !actor} onClose={close} onConfirm={confirmExecutor}>
+    <p className="thread-picker-default-intro">新对话未指定执行者时使用此引擎。</p>
     <ChoiceGroup className="thread-picker-default-list" role="radiogroup" aria-label="默认执行引擎">
       <button
         type="button"
@@ -171,10 +238,10 @@ function PickerDialog({ executors, value, cwd, locked, disabled, deferredNotice,
         className="thread-picker-default-option"
         onClick={() => setSelectedDefaultEngine('')}
       >
-        <Sparkles size={16} />
+        <Sparkles size={20} />
         <span className="thread-picker-default-copy">
           <strong>自动选择</strong>
-          <small>优先使用已启用的本地 CLI，未启用时自动回退至 Weave 内置引擎</small>
+          <small>优先使用已启用的本地 CLI，否则使用 Weave 内置引擎</small>
         </span>
         {selectedDefaultEngine === '' && <Check size={15} className="thread-picker-default-check" />}
       </button>
@@ -188,7 +255,7 @@ function PickerDialog({ executors, value, cwd, locked, disabled, deferredNotice,
           className="thread-picker-default-option"
           onClick={() => setSelectedDefaultEngine(item.engineId)}
         >
-          <TeamEngineIcon engineId={item.engineId} size={16} />
+          <TeamEngineIcon engineId={item.engineId} size={20} />
           <span className="thread-picker-default-copy">
             <strong>{item.engineId === 'pi-studio' ? `${item.label}（内置）` : item.label}</strong>
             <small>{engineModelSubtitle(item.engineId)}</small>

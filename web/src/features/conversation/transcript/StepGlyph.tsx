@@ -1,5 +1,5 @@
 import {
-  Bot, FileText, Globe, Image, Layers2, Pencil, Search, Sparkle, SquareTerminal, Wrench, type LucideIcon,
+  Bot, FileText, Globe, Image, Layers2, ListChecks, Pencil, Search, Sparkle, SquareTerminal, Wrench, type LucideIcon,
 } from 'lucide-react';
 import type { StepIconKind } from './narrative-stream-model.ts';
 
@@ -8,6 +8,7 @@ export type StepGlyphKind = StepIconKind | 'summary';
 const stepIcons = {
   command: SquareTerminal,
   thinking: Sparkle,
+  task: ListChecks,
   search: Search,
   edit: Pencil,
   read: FileText,

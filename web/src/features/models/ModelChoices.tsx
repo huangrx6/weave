@@ -1,7 +1,7 @@
-import { useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import type { ModelOption, ModelSelection, ThinkingLevel } from '../../types/model-types';
-import { ProviderQuotaCompactSection, ProviderQuotaPanel, ProviderQuotaGroupBadge, type QuotaProviderItem } from './ProviderQuotaView';
+import { ProviderQuotaGroupBadge, type QuotaProviderItem } from './ProviderQuotaView';
 import { ThinkingIntensitySlider } from './ThinkingIntensitySlider';
 import './styles/model-picker.css';
 
@@ -11,12 +11,14 @@ export function quotaForSelection(selection: ModelSelection, providers: QuotaPro
     ?? (selection.quotaProvider?.id === provider ? selection.quotaProvider : undefined);
 }
 
-export function ModelOptionList({ options, selectedId, onSelectModel, saving = false, providers }: {
+export function ModelOptionList({ options, selectedId, defaultId, onSelectModel, saving = false, providers = [], inlineSource = false }: {
   options: ModelOption[];
-  selectedId: string;
+  selectedId?: string;
+  defaultId?: string;
   onSelectModel: (id: string) => void;
   saving?: boolean;
-  providers: QuotaProviderItem[];
+  providers?: QuotaProviderItem[];
+  inlineSource?: boolean;
 }) {
   const quotaByProvider = new Set(providers.map(item => item.id));
   const groups = new Map<string, { name: string; models: ModelOption[] }>();
@@ -28,28 +30,33 @@ export function ModelOptionList({ options, selectedId, onSelectModel, saving = f
 
   return <>{[...groups].map(([provider, group]) => (
     <div className="model-group" role="group" aria-label={group.name} key={provider}>
-      <div className="model-group-head">
+      {!inlineSource && <div className="model-group-head">
         <span className="model-group-name" title={provider}>{group.name}</span>
         {group.models.some(item => item.origin === 'reference') && <small>参考目录</small>}
         {quotaByProvider.has(provider) && (
           <ProviderQuotaGroupBadge id={provider} name={group.name} />
         )}
-      </div>
+      </div>}
       {group.models.map((item) => {
         const selected = item.id === selectedId;
+        const isDefault = item.id === defaultId;
         return (
           <button
             type="button"
             role="menuitemradio"
             aria-checked={selected}
+            aria-description={inlineSource ? group.name + (isDefault ? '，默认模型' : '') : isDefault ? '默认模型' : undefined}
             aria-disabled={saving}
             disabled={saving}
             key={item.id}
-            title={item.id}
+            title={inlineSource ? `${item.name} · ${item.id}` : item.id}
             className={`model-option ${selected ? 'is-selected' : ''}`}
             onClick={() => onSelectModel(item.id)}
           >
-            <span>{item.thinkingModelIds ? item.name.replace(/\s*\((?:low|medium|high|xhigh|max)\)$/i, '') : item.name}</span>
+            <span className="model-option-name">
+              {item.thinkingModelIds ? item.name.replace(/\s*\((?:low|medium|high|xhigh|max)\)$/i, '') : item.name}
+            </span>
+            {isDefault && <small className="model-option-default" aria-hidden="true">默认</small>}
             {selected && <Check aria-hidden="true" />}
           </button>
         );
@@ -58,43 +65,21 @@ export function ModelOptionList({ options, selectedId, onSelectModel, saving = f
   ))}</>;
 }
 
-export function ModelTuning({ selection, loading, saving = false, providers, provider, onSelectThinking, onOpenAll,
-  implicitDefault, hint = '当前模型没有可调档位', children }: {
+export function ModelTuning({ selection, loading, saving = false, onSelectThinking,
+  implicitDefault, hint = '当前模型没有可调档位', overview, children }: {
   selection: ModelSelection;
-  providers: QuotaProviderItem[];
-  provider?: string;
   loading?: boolean;
   saving?: boolean;
   onSelectThinking: (level: ThinkingLevel) => void;
-  onOpenAll?: () => void;
   implicitDefault?: boolean;
   hint?: string;
+  overview?: ReactNode;
   children?: ReactNode;
 }) {
-  const [allOpen, setAllOpen] = useState(false);
-  const column = useRef<HTMLDivElement>(null);
-  const back = () => {
-    setAllOpen(false);
-    requestAnimationFrame(() => column.current?.querySelector<HTMLButtonElement>('.model-picker-quota-all')?.focus());
-  };
   const supportsThinking = selection.thinkingLevels.length > 1;
-  const activeQuotaProvider = provider ? providers.find(item => item.id === provider) : quotaForSelection(selection, providers);
-  if (allOpen && activeQuotaProvider) {
-    return <div className="model-picker-right" ref={column} onKeyDown={event => {
-      if (!event.defaultPrevented && !event.nativeEvent.isComposing && event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        back();
-      }
-    }}>
-      <button type="button" autoFocus className="settings-text-button" onClick={back}>
-        ← 返回模型设置
-      </button>
-      <ProviderQuotaPanel {...activeQuotaProvider} providers={providers} />
-    </div>;
-  }
   return (
-    <div className="model-picker-right" ref={column}>
+    <div className="model-picker-right">
+      {overview}
       {supportsThinking ? (
         <ThinkingIntensitySlider
           title="思考强度"
@@ -112,15 +97,6 @@ export function ModelTuning({ selection, loading, saving = false, providers, pro
           <span className="model-thinking-unsupported-title">思考强度</span>
           <span className="model-thinking-unsupported-note">{hint}</span>
         </div>
-      )}
-
-      {activeQuotaProvider && (
-        <ProviderQuotaCompactSection
-          id={activeQuotaProvider.id}
-          name={activeQuotaProvider.name}
-          hasMultipleProviders={providers.length > 1}
-          onOpenAll={onOpenAll ?? (() => setAllOpen(true))}
-        />
       )}
 
       {children}

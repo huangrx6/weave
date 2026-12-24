@@ -20,9 +20,9 @@ try {
   await page.reload();
   await page.locator('.spatial-folder-card').first().waitFor();
   await page.keyboard.press('ControlOrMeta+k');
-  await page.getByRole('combobox', { name: '搜索项目或画板' }).fill('键盘');
+  await page.getByRole('combobox', { name: '搜索项目或对话' }).fill('键盘');
   await page.keyboard.press('Enter');
-  await page.locator('.board-canvas').waitFor();
+  await page.locator('.t2-chat-feed').waitFor();
 
   const style = locator => locator.evaluate(async el => {
     const css = getComputedStyle(el);
@@ -60,7 +60,6 @@ try {
       assert.notEqual(hovered.color, normal.color);
     };
     await checkHover(page.locator('.studio-sidebar-search-btn'));
-    await checkHover(page.getByRole('button', { name: '放大画板', exact: true }));
     const idle = await style(inbox);
     assert.equal(idle.bg, transparent);
     await inbox.hover();
@@ -99,10 +98,6 @@ try {
     assert.notEqual(red.color, normal.color);
     await escape(menu);
 
-    await page.locator('.board-toolbar .pi-select-trigger').click();
-    const select = page.locator('.pi-select-menu:visible');
-    assert.equal((await style(select)).bg, menuFill);
-    await escape(select);
     const toggleIdle = await style(toggle);
     await toggle.click();
     const picker = page.locator('.rw-start');

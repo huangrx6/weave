@@ -1,13 +1,17 @@
 import type { TodoDetails, TodoHistoryPlan, TodoTask } from '../../types/chat-types.ts';
 import type { TeamThreadEvent } from '../../types/team.ts';
 import { summarizeTurnTodo } from '../conversation/tasks/turn-todo.ts';
-import type { ProgressTodo } from './board-progress.ts';
 
 function normalizeStatus(value: unknown): TodoTask['status'] {
   if (value === 'done' || value === 'completed') return 'completed';
   if (value === 'in_progress' || value === 'active' || value === 'running') return 'in_progress';
   if (value === 'deleted') return 'deleted';
   return 'pending';
+}
+
+/** Explicitly closed items can still explain a turn. Deleted and archived rows cannot. */
+export function hasVisibleTodoTasks(tasks?: readonly TodoTask[]): boolean {
+  return Boolean(tasks?.some(task => task.status !== 'deleted' && !task.archivedAt && task.subject.trim()));
 }
 
 /** Convert an agent_turn payload's `todos` snapshot into `TodoDetails` for shared checklist UI. */
@@ -19,6 +23,7 @@ export function todoDetailsFromPayload(rawTodos: unknown): TodoDetails | undefin
     const raw = rawTodos[idx];
     if (!raw || typeof raw !== 'object') continue;
     const item = raw as Record<string, unknown>;
+    if (item.archivedAt) continue;
     const subject = String(item.subject || item.title || item.content || item.text || '').trim();
     if (!subject) continue;
     const parsedId = Number(item.id);
@@ -44,7 +49,7 @@ export function todoDetailsFromPayload(rawTodos: unknown): TodoDetails | undefin
     }
     tasks.push(task);
   }
-  if (tasks.length === 0) return undefined;
+  if (!hasVisibleTodoTasks(tasks)) return undefined;
   return {
     schemaVersion: 2,
     tasks,
@@ -169,72 +174,4 @@ export function summarizeThreadTodoBadge(
   }
 
   return { total, done, hasInProgress, historyCount, badgeText, title };
-}
-
-/** Convert durable `TodoDetails` into board `ProgressTodo[]` items. */
-export function progressTodosFromDetails(details: TodoDetails | null | undefined): ProgressTodo[] | undefined {
-  if (!details || !Array.isArray(details.tasks) || details.tasks.length === 0) return undefined;
-  const items: ProgressTodo[] = [];
-  for (const task of details.tasks) {
-    if (!task || task.status === 'deleted' || task.archivedAt) continue;
-    const title = task.subject.trim();
-    if (!title) continue;
-    items.push({
-      id: task.id,
-      title,
-      status: task.status,
-      ...(task.activeForm ? { activeForm: task.activeForm } : {}),
-    });
-  }
-  return items.length > 0 ? items : undefined;
-}
-
-function progressTodosFromPayload(rawTodos: unknown): ProgressTodo[] | undefined {
-  if (!Array.isArray(rawTodos) || rawTodos.length === 0) return undefined;
-  const items: ProgressTodo[] = [];
-  for (let i = 0; i < rawTodos.length; i += 1) {
-    const raw = rawTodos[i];
-    if (!raw || typeof raw !== 'object') continue;
-    const item = raw as Record<string, unknown>;
-    const status = typeof item.status === 'string' ? item.status : 'pending';
-    if (status === 'deleted') continue;
-    const title = String(item.title || item.subject || item.content || item.text || '').trim();
-    if (!title) continue;
-    const parsedId = Number(item.id);
-    items.push({
-      id: Number.isSafeInteger(parsedId) && parsedId > 0 ? parsedId : i + 1,
-      title,
-      status,
-      ...(typeof item.activeForm === 'string' && item.activeForm.trim() ? { activeForm: item.activeForm.trim() } : {}),
-    });
-  }
-  return items.length > 0 ? items : undefined;
-}
-
-/**
- * Resolve board progress todos for a round:
- * - While live, prefer durable live todos (keeps retried rounds synced with the active session checklist).
- * - Otherwise use the latest attempt's todos, falling back to earlier attempts of the same round
- *   while live or when the latest attempt has not settled as `answered`.
- */
-export function resolveRoundProgressTodos(input: {
-  live: boolean;
-  status: string;
-  attempts?: readonly TeamThreadEvent[];
-  liveTodos?: readonly ProgressTodo[];
-}): ProgressTodo[] | undefined {
-  if (input.live && input.liveTodos && input.liveTodos.length > 0) {
-    return [...input.liveTodos];
-  }
-  const attempts = input.attempts || [];
-  const latest = attempts.at(-1);
-  const latestTodos = progressTodosFromPayload(latest?.payload?.todos);
-  if (latestTodos) return latestTodos;
-  if (input.live || input.status !== 'answered') {
-    for (let i = attempts.length - 2; i >= 0; i -= 1) {
-      const prior = progressTodosFromPayload(attempts[i]?.payload?.todos);
-      if (prior) return prior;
-    }
-  }
-  return undefined;
 }

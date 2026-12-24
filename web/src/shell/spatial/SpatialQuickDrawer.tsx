@@ -27,9 +27,9 @@ type DrawerProps = {
 };
 
 const prompts: Record<SwitchMode, string> = {
-  search: '搜索项目或画板',
+  search: '搜索项目或对话',
   projects: '切换项目',
-  boards: '搜索当前项目的画板',
+  boards: '搜索当前项目的对话',
 };
 
 export function SpatialQuickDrawer(props: DrawerProps) {
@@ -73,7 +73,7 @@ function SearchResults({ mode, route, workspaces, threads, onClose, onNavigate }
     const board = visible[position];
     const project = projects[position - visible.length];
     if (board && route.level === 'board' && route.threadId === board.id) onClose();
-    else if (board) go({ level: 'board', cwd: board.workspace, threadId: board.id, tab: 'board' });
+    else if (board) go({ level: 'board', cwd: board.workspace, threadId: board.id, tab: 'chat' });
     else if (project) go({ level: 'project', cwd: project.cwd });
   };
   useEffect(() => {
@@ -114,8 +114,8 @@ function SearchResults({ mode, route, workspaces, threads, onClose, onNavigate }
         )}
       </div>
       <div id="spatial-results" role="listbox" aria-label="切换目标" className="spatial-drawer-list">
-        {!!visible.length && <div role="group" aria-label="画板">
-          <h3>{searching || mode === 'boards' ? '画板' : '活跃画板'} · {visible.length}</h3>
+        {!!visible.length && <div role="group" aria-label="对话">
+          <h3>{searching || mode === 'boards' ? '对话' : '活跃对话'} · {visible.length}</h3>
           {visible.map((t, i) => {
             const isCurrent = route.level === 'board' && t.id === route.threadId;
             const state = t.internalSubstate === 'answered' ? 'settled' : t.displayState;
@@ -132,7 +132,7 @@ function SearchResults({ mode, route, workspaces, threads, onClose, onNavigate }
                   <span className="spatial-drawer-seq">#{t.seqNo}</span>
                 </span>
                 <span className="spatial-drawer-status" data-state={state}>{statusLabel}</span>
-                {isCurrent && <Check size={14} className="spatial-current" aria-label="当前画板" />}
+                {isCurrent && <Check size={14} className="spatial-current" aria-label="当前对话" />}
               </button>
             );
           })}
@@ -154,7 +154,7 @@ function SearchResults({ mode, route, workspaces, threads, onClose, onNavigate }
             );
           })}
         </div>}
-        {!total && <p role="status">{searching ? '没有匹配的项目或画板' : '还没有可切换的项目或画板'}</p>}
+        {!total && <p role="status">{searching ? '没有匹配的项目或对话' : '还没有可切换的项目或对话'}</p>}
       </div>
       {contextual && (
         <div className="spatial-drawer-footer">

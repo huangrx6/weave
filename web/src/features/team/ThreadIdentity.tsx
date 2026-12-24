@@ -4,7 +4,7 @@ import { ActionMenu, type MenuAction } from '../../shared/ui/ActionMenu';
 import { LiveIndicatorGlyph } from '../../shared/ui/LiveIndicatorGlyph';
 import { useToast } from '../../shared/ui/Toast';
 import type { TeamThread, TeamThreadRuntimeLocation } from '../../types/team';
-import type { ThreadHeaderSummary } from './board';
+import type { ThreadHeaderSummary } from './thread-rounds';
 import { copyTeamText } from './team-display';
 
 export function ThreadIdentity({ thread, location, label, state, onFocus, onRename }: {

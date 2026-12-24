@@ -12,7 +12,7 @@ import { useModalDialog } from '../../shared/ui/useModalDialog';
 import { errorText } from '../../shared/lib/error-text';
 import { attentionChoices, attentionLabels, submitAttentionChoice, type AttentionChoice } from './attention-actions';
 import { formatRelativeTime, workspaceLabel } from './team-display';
-import { summarizeBoardError } from './thread-error';
+import { summarizeThreadError } from './thread-error';
 import './styles/needs-you-modal.css';
 
 type NeedsYouModalProps = {
@@ -29,7 +29,7 @@ const icons = {
 const permissionHints: Record<TeamPermissionDecision, string> = {
   allow_once: '只放行当前操作',
   allow_turn: '本轮结束后重新询问',
-  allow_always: '将此画板切换为全自动模式',
+  allow_always: '将此对话切换为全自动模式',
   deny: '阻止当前操作',
 };
 
@@ -73,7 +73,7 @@ function RequestDetails({ item, draft, disabled, update }: {
   const options = attentionChoices(item);
   const permissions = item.kind === 'permission_request' ? permissionFields(item) : [];
   const steps = item.kind === 'plan_proposal' && Array.isArray(item.payload.nodes) ? item.payload.nodes as TeamPlanNode[] : [];
-  const summary = item.kind === 'failed' ? summarizeBoardError(item.content) : '';
+  const summary = item.kind === 'failed' ? summarizeThreadError(item.content) : '';
 
   useEffect(() => {
     if (item.kind !== 'escalation') return;
@@ -152,7 +152,7 @@ function ReviewDetails({ item }: { item: Review }) {
 function EmptyInbox({ running }: { running: number }) {
   return <div className="ny-empty" role="status">
     <div><h3>暂无待处理事项</h3>
-      {running > 0 && <p>{running} 个画板正在运行</p>}
+      {running > 0 && <p>{running} 个对话正在运行</p>}
     </div>
     <svg viewBox="0 0 188 106" fill="none" aria-hidden="true">
       <path d="M1 72Q38 78 38 53C38 35 12 49 30 62Q43 72 75 54M143 39Q173 43 185 14"
@@ -277,7 +277,7 @@ export function NeedsYouModal({ onClose, onOpenBoard, onChanged }: NeedsYouModal
     if (!active || busy) return;
     void dismiss(() => {
       onClose();
-      onOpenBoard(active.item.workspace, active.item.threadId, !request ? 'diff' : request.kind === 'plan_proposal' ? 'board' : 'chat');
+      onOpenBoard(active.item.workspace, active.item.threadId, !request ? 'diff' : 'chat');
     });
   };
   const back = () => {
@@ -370,7 +370,7 @@ export function NeedsYouModal({ onClose, onOpenBoard, onChanged }: NeedsYouModal
         </div>
         <footer className="needs-you-footer">
           {request && request.kind !== 'plan_proposal' ? <>
-            <button type="button" className="ny-link" disabled={busy} onClick={open}>打开画板<ArrowUpRight size={14} /></button>
+            <button type="button" className="ny-link" disabled={busy} onClick={open}>打开对话<ArrowUpRight size={14} /></button>
             <button type="button" className="spatial-primary-btn" disabled={busy || !selected}
               onClick={() => selected && execute([{ item: request, choice: selected }])}>
               {submitting ? '提交中…' : request.kind === 'escalation' ? '回复并继续' : request.kind === 'permission_request' ? '确认决定' : '确认执行'}

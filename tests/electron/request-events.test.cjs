@@ -11,7 +11,6 @@ const {
   queryRequestEventsPage,
   readConversationMetricsSummary,
   readRequestEventDetail,
-  recordBoardDiagramRequest,
   recalculateModelCosts,
   serializeRequestEventsExport,
 } = require('../../electron/main/domains/usage/request-events.cjs');
@@ -29,22 +28,22 @@ function createTempDb() {
   };
 }
 
-test('late board redraw stays on its answer and branch, bills once and never borrows the next turn trace', () => {
+test('historical board redraw stays on its answer and branch, bills once and never borrows the next turn trace', () => {
   const { db, cleanup } = createTempDb();
   try {
     const options = { database: db, broadcast: false, allCatalogs: [] };
     const workspace = '/tmp/board-requests';
-    const thread = { id: 'draw', title: '测试图解', workspace };
     const conv = db.insertConversation({ id: '42', publicId: 'team-task-draw-branch-old', workspace, kind: 'durable' });
     const at = Date.now();
     const common = { providerId: 'test', modelId: 'm', at, finishedAt: at + 400, durationMs: 400 };
     db.saveRequestTrace(conv.publicId, { id: '2:1', requestId: '2:1', taskId: '2', attempt: 1,
       conversationId: conv.publicId, createdAt: at, messages: [], stats: {}, tools: [] });
     handleCompletedModelRequest({ ...common, requestId: 'next', conversationId: '42', taskId: '2', status: 'done' }, options);
-    const redraw = { ...common, conversationId: conv.publicId, answerId: 'old', thread, redrawId: 'first',
-      outcome: 'applied', usage: { input: 201, output: 90, cacheRead: 10, cacheWrite: 0 } };
-    assert.equal(recordBoardDiagramRequest(redraw, options).inserted, true);
-    assert.equal(recordBoardDiagramRequest(redraw, options).inserted, false);
+    const redraw = { ...common, conversationId: conv.publicId, conversationPublicId: conv.publicId, workspace,
+      sourceKind: 'other', requestId: 'board-diagram:old:first', inputTokens: 201, outputTokens: 90 };
+    db.recordUsageRequest({ ...redraw, input: 201, output: 90 });
+    assert.equal(db.recordRequestEvent(redraw), true);
+    assert.equal(db.recordRequestEvent(redraw), false);
     assert.equal(db.usageTotals({ workspace }).requests, 2);
     const filter = { conversationId: 'thread:draw' };
     assert.equal(queryRequestEventsPage(filter, options).totalCount, 2);
@@ -98,10 +97,15 @@ test('a board answer resolves its own live or finished submission across forks, 
   main('pre-tool', 70);
   main('post-tool', 95_000);
   main('after', 110_001);
-  const diagram = (answerId, phase, offset) => recordBoardDiagramRequest({
-    ...metrics, thread, answerId, phase, redrawId: 'id-' + offset, outcome: 'applied',
-    at: at + offset, finishedAt: at + offset + 1,
-  }, options);
+  const diagram = (answerId, phase, offset) => {
+    const row = {
+      ...metrics, workspace, conversationId: 'team-task-board', conversationPublicId: 'team-task-board',
+      sourceKind: 'other', requestId: 'board-diagram:' + answerId + ':' + phase + ':id-' + offset,
+      at: at + offset, finishedAt: at + offset + 1,
+    };
+    db.recordUsageRequest(row);
+    db.recordRequestEvent(row);
+  };
   diagram('second', 'sketch', 63);
   diagram('second', 'check', 74);
   diagram('second', 'compose', 95001);

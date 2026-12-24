@@ -9,7 +9,7 @@ export type ConcretePaletteScope = Exclude<PaletteScope, 'all'>;
 
 export const PALETTE_SCOPES: ReadonlyArray<{ id: PaletteScope; label: string }> = [
   { id: 'all', label: '全部' },
-  { id: 'boards', label: '画板' },
+  { id: 'boards', label: '对话' },
   { id: 'projects', label: '项目' },
   { id: 'actions', label: '操作' },
   { id: 'spaces', label: '空间与能力' },
@@ -162,7 +162,7 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
     items.push({
       id: `board:${t.id}`,
       scope: 'boards',
-      group: isChild ? '子画板' : isActive ? '活跃画板' : '已完成画板',
+      group: isChild ? '子对话' : isActive ? '活跃对话' : '已完成对话',
       title: t.title,
       subtitle: wsName,
       badge: statusLabel,
@@ -183,7 +183,7 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
         t.branchName || '',
         t.description || '',
         statusLabel,
-        '画板',
+        '对话',
         'board',
         ...(recent ? ['继续', '最近', 'resume', 'recent'] : []),
       ].filter(Boolean),
@@ -205,7 +205,7 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
       badge = `运行中 ${stat.running}`;
       badgeTone = 'running';
     } else if (stat?.total) {
-      badge = `${stat.total} 张画板`;
+      badge = `${stat.total} 个对话`;
     }
     items.push({
       id: `project:${ws.cwd}`,

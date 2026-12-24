@@ -11,7 +11,9 @@ export const STREAMING_MARKDOWN_FREEZE_MIN = 4_000;
 
 /**
  * Split a long streaming answer into a stable prefix and a short live tail.
- * The cut prefers a blank line so finished Markdown blocks stay intact.
+ * A line break by itself can still be part of a table, paragraph or list.
+ * Keep that block live. Even a blank line inside a code fence belongs to the
+ * same <pre>, so never move its remaining lines into a second Markdown root.
  */
 export function splitStreamingMarkdown(
   source: string,
@@ -21,14 +23,20 @@ export function splitStreamingMarkdown(
   if (source.length < freezeMin) return { frozen: '', live: source };
   const liveBudget = Math.max(400, Math.floor(liveChars));
   const liveStartMin = Math.max(0, source.length - liveBudget);
-  let cut = source.lastIndexOf('\n\n', liveStartMin);
-  let gap = 2;
-  if (cut < Math.floor(source.length * 0.3)) {
-    cut = source.lastIndexOf('\n', liveStartMin);
-    gap = 1;
+  let frozenEnd = 0;
+  let fence = '';
+  const boundaries = /^(?:[ \t]*\r?\n|(?:[ \t]{0,3}>[ \t]?)*[ \t]{0,3}(`{3,}|~{3,})([^\r\n]*))/gm;
+  for (const match of source.matchAll(boundaries)) {
+    if (match.index > liveStartMin) break;
+    const marker = match[1];
+    if (marker) {
+      if (!fence) fence = marker;
+      else if (marker.startsWith(fence) && !match[2].trim()) fence = '';
+    } else if (!fence) {
+      frozenEnd = match.index + match[0].length;
+    }
   }
-  if (cut < Math.floor(source.length * 0.2)) return { frozen: '', live: source };
-  const frozenEnd = cut + gap;
+  if (!frozenEnd || frozenEnd < source.length * 0.2) return { frozen: '', live: source };
   return {
     frozen: source.slice(0, frozenEnd),
     live: source.slice(frozenEnd),

@@ -310,7 +310,7 @@ export function RequestEventDetailBody({
           const reason = res?.traceUnavailableReason;
           setTraceUnavailable(
             event.sourceKind === 'diagram'
-              ? '画板图解仅记录模型、耗时、用量和调用状态，不保存发送给模型的正文。'
+              ? '这条历史图解记录仅包含模型、耗时、用量和调用状态，未保存请求正文。'
               : reason === 'not_captured'
               ? '此类请求不保存载荷。'
               : '载荷未记录或已清理。',

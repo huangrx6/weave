@@ -8,6 +8,8 @@ const { createStreamUpdates } = require('../../team-stream-updates.cjs');
 const {
   DETACHED_SPAWN,
   appendThought,
+  completedEditPatch,
+  taskSnapshot,
   transcriptTimeline,
   createTailBuffer,
   killProcessTree,
@@ -258,6 +260,7 @@ function createStreamAccumulator(prompt) {
   const timeline = [];
   const timelineToolById = new Map();
   let thoughtSeq = 0;
+  let plan;
   let textSeq = 0;
 
   function pushTimelineEntry(entry) {
@@ -320,7 +323,7 @@ function createStreamAccumulator(prompt) {
     });
   }
 
-  function pushToolCall(id, name, args, status = 'completed', output = '') {
+  function pushToolCall(id, name, args, status = 'completed', output = '', patch = '') {
     const resultText = typeof output === 'string' ? output.slice(-2000) : '';
     const cleanId = id ? String(id) : '';
     const normalizedArgs = args && typeof args === 'object' && typeof args.command === 'string'
@@ -334,6 +337,7 @@ function createStreamAccumulator(prompt) {
         if (truncated && Object.keys(truncated).length > 0) existing.arguments = truncated;
         if (status) existing.status = status;
         if (resultText) existing.output = resultText;
+        if (patch) existing.patch = patch;
         return;
       }
     }
@@ -346,6 +350,7 @@ function createStreamAccumulator(prompt) {
       arguments: truncated,
       status,
       ...(resultText ? { output: resultText } : {}),
+      ...(patch ? { patch } : {}),
     };
     state.toolCalls.push(item);
     const tail = timeline[timeline.length - 1];
@@ -450,13 +455,18 @@ function createStreamAccumulator(prompt) {
       return;
     }
     if (obj.type === 'tool_use' && obj.part) {
-      pushToolCall(
-        obj.part.callID || obj.part.id,
-        obj.part.tool || obj.part.name,
-        obj.part.state?.input || obj.part.input,
-        obj.part.state?.status === 'error' ? 'failed' : 'completed',
-        obj.part.state?.output || obj.part.state?.error,
-      );
+      const { part } = obj;
+      const id = part.callID || part.id;
+      const name = part.tool || part.name;
+      const input = part.state?.input || part.input;
+      const status = ['failed', 'error'].includes(part.state?.status) ? 'failed'
+        : ['pending', 'running', 'in_progress'].includes(part.state?.status) ? 'running' : 'completed';
+      const metadata = part.state?.metadata;
+      if (status === 'completed' && name === 'todowrite') {
+        plan = taskSnapshot(metadata?.todos ?? input?.todos, id) ?? plan;
+      }
+      pushToolCall(id, name === 'todowrite' ? 'todo' : name, input, status, part.state?.output || part.state?.error,
+        status === 'completed' ? completedEditPatch(name, metadata) : '');
       return;
     }
 
@@ -652,6 +662,7 @@ function createStreamAccumulator(prompt) {
             name: tc.name,
             arguments: tc.arguments,
             status: tc.status || 'completed',
+            ...(tc.patch ? { patch: tc.patch } : {}),
             ...(tc.output ? { output: tc.output } : {}),
           });
         } else if (entry.type === 'text') {
@@ -678,6 +689,7 @@ function createStreamAccumulator(prompt) {
           name: tc.name,
           arguments: tc.arguments,
           status: tc.status || 'completed',
+          ...(tc.patch ? { patch: tc.patch } : {}),
           ...(tc.output ? { output: tc.output } : {}),
         });
       }
@@ -701,6 +713,7 @@ function createStreamAccumulator(prompt) {
         timestamp: Date.now(),
       });
     }
+    if (plan) messages.push(plan);
     return messages;
   }
 

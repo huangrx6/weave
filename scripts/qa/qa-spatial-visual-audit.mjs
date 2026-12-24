@@ -31,6 +31,15 @@ await writeFile(path.join(codexHome, 'config.toml'), 'model = "demo-default"\n')
 await writeFile(path.join(codexHome, 'models_cache.json'), JSON.stringify({
   models: [{slug: 'demo-fast', supported_reasoning_levels: ['low', 'medium', 'high'].map(effort => ({ effort }))}, {slug: 'demo-extended'}, {slug: 'demo-hidden', visibility: 'hide'}],
 }));
+// A locally installed CLI takes priority over the cache. Feed both paths the same fixture.
+const codexFixture = path.join(codexHome, 'codex');
+await writeFile(codexFixture, `#!/bin/sh
+case "$*" in
+  --version) echo 'codex-cli 0.0.1' ;;
+  'debug models') cat "$(dirname "$0")/models_cache.json" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
 const env = {
   ...process.env,
   CODEX_HOME: codexHome,
@@ -69,64 +78,30 @@ try {
     await page.screenshot({ path: path.join(output, name + '.png'), scale: 'css' });
     console.log(name);
   };
-  const theme = (theme, canvasStyle = 'sketch') => page.evaluate(({ theme, canvasStyle }) => {
-    Object.assign(document.documentElement.dataset, { theme, canvasStyle });
-  }, { theme, canvasStyle });
+  const theme = value => page.evaluate(theme => {
+    document.documentElement.dataset.theme = theme;
+  }, value);
   const button = (parent, name) => page.locator(parent).getByRole('button', { name, exact: true });
   const tab = name => page.getByRole('tab', { name, exact: true }).click();
   const escape = () => page.keyboard.press('Escape');
   const toggleRail = async name => {
     const rail = page.locator('.studio-sidebar[data-rail=' + name + ']');
-    const trace = await rail.evaluate(async el => {
-      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.reducedMotion === 'true';
-      const label = el.querySelector('.spatial-subnav button span, .settings-nav-row span, .spatial-scratch-new span, .t2-thread-tabs span');
-      const toggle = el.querySelector('.studio-sidebar-toggle');
-      const groups = [...el.querySelectorAll('.spatial-subnav section, .settings-nav-group')];
-      const frames = [];
-      const start = performance.now();
-      const sample = () => {
-        const search = el.querySelector('.settings-navigation-search > svg')?.getBoundingClientRect();
-        const icon = el.querySelector('.settings-nav-row svg')?.getBoundingClientRect();
-        const divider = groups.some(group => {
-          const rule = getComputedStyle(group, '::before');
-          return rule.content !== 'none' && rule.height === '1px' && rule.display !== 'none';
-        });
-        frames.push({ time: Math.round(performance.now() - start), width: el.getBoundingClientRect().width,
-          divider, searchX: search && search.x + search.width / 2, iconX: icon && icon.x + icon.width / 2,
-          opacity: Number(getComputedStyle(label).opacity) });
-      };
-      sample();
-      toggle.click();
-      do {
-        await new Promise(requestAnimationFrame);
-        sample();
-      } while (!reduced && performance.now() - start < 1200 &&
-        (performance.now() - start < 460 || el.getAnimations().some(a => a.transitionProperty === 'width')));
-      return { reduced, closed: el.dataset.closed === 'true', frames };
-    });
-    await writeFile(path.join(output, name + (trace.closed ? '-collapse' : '-expand') + '.json'), JSON.stringify(trace));
-    assert.ok(trace.frames.every(f => !f.divider), name + ' should group icons without flashing horizontal rules');
-    if (name === 'settings') {
-      assert.ok(trace.frames.every(f => Math.abs(f.searchX - f.iconX) <= 1), 'settings search stays aligned with the navigation icons while toggling');
-    }
-    if (!trace.reduced) {
-      const widths = new Set(trace.frames.map(f => f.width));
-      assert.ok(widths.size >= 4, name + ' should have intermediate widths');
-      assert.ok(trace.frames.some(f => f.opacity > 0 && f.opacity < 1), name + ' text should fade');
-    }
-    const end = trace.frames.at(-1);
-    assert.equal(Math.round(end.width) === 48, trace.closed);
-    if (trace.closed) {
-      const { contentX, button, iconX } = await rail.evaluate(el => {
-        const first = el.querySelector('.spatial-subnav button, .settings-nav-row, .spatial-scratch-new, .t2-thread-tabs button');
-        const icon = first.querySelector('svg').getBoundingClientRect();
-        const content = el.parentElement.querySelector(':scope > :is(.spatial-body, .temporary-main-canvas, .settings-overlay, .spatial-cap-content)');
-        return { contentX: content.getBoundingClientRect().x, button: first.getBoundingClientRect().width, iconX: icon.x + icon.width / 2 };
-      });
-      assert.equal(contentX, 64, name + ' rail and gutters');
-      assert.equal(button, 36, name + ' keeps the button hit area');
-      assert.ok(Math.abs(iconX - contentX / 2) <= 1, name + ' centers icons in the rail');
-    }
+    const toggle = rail.locator('.studio-sidebar-toggle');
+    const closed = await rail.getAttribute('data-closed') !== 'true';
+    const before = await toggle.boundingBox();
+    await toggle.click();
+    await page.locator('.studio-sidebar[data-rail=' + name + '][data-closed=' + closed + ']').waitFor({ state: 'attached' });
+    await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
+    const trace = await rail.evaluate(el => ({
+      width: el.getBoundingClientRect().width,
+      inert: el.querySelector('.studio-sidebar-inner').inert,
+      contentX: el.nextElementSibling.getBoundingClientRect().x,
+    }));
+    await writeFile(path.join(output, name + (closed ? '-collapse' : '-expand') + '.json'), JSON.stringify(trace));
+    assert.equal(trace.width === 0, closed);
+    assert.equal(trace.inert, closed);
+    assert.equal(trace.contentX, trace.width);
+    assert.deepEqual(await toggle.boundingBox(), before, 'window controls remain reachable when the sidebar is hidden');
   };
   const desktop = () => menu('项目空间');
   const menu = async name => {
@@ -134,17 +109,20 @@ try {
     await page.getByRole('menuitemradio', { name, exact: true }).click();
   };
   const checkWorkspace = async (name, selector) => {
-    await page.locator('.spatial-header .spatial-location').filter({hasText:name}).waitFor();
+    const route = { 设置: 'settings', 草稿纸: 'scratchpad', 能力中心: 'capabilities' }[name];
+    await page.locator('.spatial-workspace[data-page=' + route + ']').waitFor();
     const pane = page.locator('.spatial-workspace ' + selector);
     await pane.waitFor();
     const workspace = await page.locator('.spatial-workspace').boundingBox();
     const header = await page.locator('.spatial-header').boundingBox();
-    const footer = await page.locator('.studio-statusbar').boundingBox();
-    assert.deepEqual(await pane.boundingBox(), workspace, name + ' stays inside the workspace');
-    assert.equal(header.height, 48);
+    const stage = await page.locator('.spatial-stage').boundingBox();
     assert.equal(header.y + header.height, workspace.y);
-    assert.equal(workspace.y + workspace.height, footer.y);
-    assert.equal(await page.locator('.spatial-header, .studio-statusbar').evaluateAll(elements =>
+    assert.equal(workspace.y + workspace.height, stage.y + stage.height);
+    // Settings extends its scrolling surface behind the translucent title bar.
+    assert.deepEqual(await pane.boundingBox(), route === 'settings'
+      ? { ...workspace, y: header.y, height: workspace.height + header.height }
+      : workspace, name + ' stays inside the workspace');
+    assert.equal(await page.locator('.spatial-header, .studio-status-bar').evaluateAll(elements =>
       elements.every(el => !el.closest('[inert]') && !el.matches(':modal'))), true);
     await page.locator('dialog:modal').waitFor({state:'hidden'});
   };
@@ -156,13 +134,14 @@ try {
   await page.locator('.launch-screen').waitFor({ state: 'hidden' });
   await shot('00-empty');
   const now = await seedSpatialPages(page, env.PI_STUDIO_DB, ws1, ws2);
+  await page.evaluate(binaryOverride => window.piApi.teamSaveSettings({ engines: { codex: { binaryOverride } } }), codexFixture);
   const finishMotion = process.env.PI_SPATIAL_MOTION === '1' ? await recordSpatialMotion(page, output) : null;
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.spatial-folder-card');
   await page.locator('.launch-screen').waitFor({ state: 'hidden' });
   await theme('light');
   await shot('01-desktop');
-  const anchors = () => page.evaluate(() => ['.spatial-brand-btn'].map(selector => {
+  const anchors = () => page.evaluate(() => ['.studio-sidebar-toggle'].map(selector => {
     const { x,y,width,height } = document.querySelector(selector).getBoundingClientRect();
     return [x,y,width,height];
   }));
@@ -182,108 +161,111 @@ try {
   await page.locator('.thread-picker nav button').filter({ hasText: 'Weave' }).last().click();
   await page.locator('.thread-picker').getByRole('textbox', { name: '搜索模型' }).fill('demo/test');
   await shot('03-actors');
+  await page.locator('.thread-picker nav button').filter({hasText:'项目负责人'}).click();
+  assert.match(await page.locator('.thread-picker-agent').innerText(), /引擎默认/);
   await page.locator('.thread-picker nav button').filter({hasText:'全栈研发工程师'}).click();
+  assert.match(await page.locator('.thread-picker-agent').innerText(), /demo-extended/);
+  assert.equal(await page.locator('.thread-picker .model-list, .thread-picker [role=slider]').count(), 0);
+  await shot('03a-agent-preset');
+  await button('.thread-picker', '仅为本次对话调整').click();
+  await button('.thread-picker', '返回智能体配置').click();
+  await button('.thread-picker', '仅为本次对话调整').click();
   await page.locator('.thread-picker').getByRole('menuitemradio', { name: 'demo-default' }).waitFor();
+  const agentDefault = page.locator('.thread-picker').getByRole('menuitemradio', { name: 'demo-extended', exact: true });
+  assert.equal(await agentDefault.getAttribute('aria-checked'), 'true');
+  assert.equal(await agentDefault.locator('.model-option-default').innerText(), '默认');
+  assert.equal(await page.locator('.thread-picker .model-option-default').count(), 1);
   assert.equal(await page.locator('.thread-picker').getByRole('menuitemradio', { name: 'demo-hidden' }).count(), 0);
   await page.locator('.thread-picker').getByRole('menuitemradio', { name: 'demo-fast' }).click();
   await page.locator('.thread-picker [role=slider]').waitFor();
+  assert.equal(await agentDefault.getAttribute('aria-checked'), 'false');
+  assert.equal(await agentDefault.locator('.model-option-default').innerText(), '默认');
   await shot('03b-cli-models');
   await escape();
   assert.match(await page.getByRole('button', {name:'选择执行者'}).innerText(), /默认引擎/);
+  const actorButton = page.getByRole('button', { name: '选择执行者' });
+  await actorButton.click();
+  await page.locator('.thread-picker nav button').filter({hasText:'全栈研发工程师'}).click();
+  await button('.thread-picker', '确定').click();
+  assert.match(await actorButton.innerText(), /demo-extended/);
+  await actorButton.click();
+  await button('.thread-picker', '仅为本次对话调整').click();
+  await page.locator('.thread-picker').getByRole('menuitemradio', { name: 'demo-fast' }).click();
+  await button('.thread-picker', '确定').click();
+  assert.match(await actorButton.innerText(), /demo-fast/);
+  assert.equal(await page.evaluate(async () => (await window.piApi.teamBotsList()).find(bot => bot.name === '全栈研发工程师').engineModel), 'demo-extended');
+  await actorButton.click();
+  await button('.thread-picker', '恢复智能体配置').click();
+  await button('.thread-picker', '确定').click();
+  assert.match(await actorButton.innerText(), /demo-extended/);
+  await actorButton.click();
+  await button('.thread-picker nav', '默认引擎').click();
+  await button('.thread-picker', '确定').click();
   await page.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
   assert.equal(await page.locator('.studio-sidebar-space-option').count(), 4);
   await shot('04-drawer');
   await escape();
   await page.keyboard.press('ControlOrMeta+k');
-  await page.getByRole('combobox', { name: '搜索项目或画板' }).fill('键盘');
+  await page.getByRole('combobox', { name: '搜索项目或对话' }).fill('键盘');
   await shot('05-search');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.board-canvas');
+  const chat = page.locator('.t2-chat-shell:not(.is-board)');
+  const rounds = page.locator('.t2-chat-shell.is-board .conversation-round');
+  await chat.waitFor();
   await desktop();
   await folder();
   await shot('06-gallery');
   await page.locator('.spatial-board-card').filter({hasText:'了解应用架构'}).click();
-  const turns = page.locator('.board-node[data-kind=turn]');
-  await turns.nth(1).waitFor();
-  assert.equal(await turns.count(), 2);
-  const headings = turns.last().locator('.turn-preview [data-block=heading]');
-  await headings.last().waitFor();
-  assert.deepEqual(await headings.allTextContents(), ['结论', '桌面工作区', '消息桥接', '任务编排', '模型与工具', '变更审阅', '本地存储']);
-  assert.equal(await page.locator('.board-edges .turn-link').count(), 1);
-  await page.getByLabel('适应画布').click();
-  await shot('06e-map');
-  assert.equal(await page.locator('.t2-thread-title span').last().innerText(), '已回复');
-  const viewport = page.locator('.board-viewport');
-  const world = page.locator('.board-world');
-  const transform = () => world.evaluate(el => el.style.transform);
-  const beforePan = await transform();
-  const area = await viewport.boundingBox();
-  await page.mouse.move(area.x + 30, area.y + 50);
-  await page.mouse.down();
-  await page.mouse.move(area.x + 135, area.y + 110, {steps: 5});
-  await page.mouse.up();
-  assert.notEqual(await transform(), beforePan);
-  await page.getByLabel('适应画布').click();
-  assert.equal(await transform(), beforePan);
-  const bounds = await page.locator('.board-node').evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect().bottom));
-  assert.ok(Math.max(...bounds) < (await page.locator('.board-composer').boundingBox()).y);
-  for (const direction of ['横向', '纵向']) {
-    await page.getByRole('button', { name: '画板布局' }).click();
-    await page.getByRole('option', { name: direction }).click();
-  }
-  const zoomValue = () => page.locator('.board-scale').innerText();
-  const initial = await zoomValue();
-  await viewport.hover({ position: { x: 32, y: 100 } });
-  await page.mouse.wheel(0, -140);
-  await page.waitForTimeout(160);
-  assert.notEqual(await zoomValue(), initial);
-  await page.getByLabel('适应画布').click();
-  await page.getByLabel('放大画板').click();
-  assert.notEqual(await zoomValue(), initial);
-  await page.getByLabel('适应画布').click();
-  assert.equal(await zoomValue(), initial);
-  const greeting = turns.first();
-  await greeting.locator('.turn-title').dblclick();
-  await greeting.getByText(/有什么要处理的/).waitFor();
-  assert.equal((await greeting.innerText()).split('我在这个线程里').length, 2);
+  const answers = page.locator('.t2-chat-feed .t2-msg-markdown');
+  await chat.locator('#turn-map-a .t2-msg-markdown').waitFor();
+  const original = await answers.allTextContents();
+  assert.equal(original.length, 2);
+  await tab('画板');
+  await rounds.nth(1).waitFor();
+  assert.equal(await rounds.count(), 2);
+  assert.deepEqual(await rounds.locator('.t2-msg-markdown').allTextContents(), original);
+  assert.equal(await rounds.first().locator('#turn-last-q').count(), 1);
+  assert.equal(await rounds.last().locator('#turn-map-q').count(), 1);
+  assert.equal(await rounds.last().locator('#turn-map-a').count(), 1);
+  assert.equal(await rounds.last().getByRole('heading').count(), 7);
+  assert.equal(await page.getByRole('textbox', { name: '继续对话' }).count(), 1);
+  await shot('06e-rounds');
+  await rounds.first().scrollIntoViewIfNeeded();
+  await rounds.first().getByText(/有什么要处理的/).waitFor();
   await shot('06e-greeting');
-  assert.equal(await greeting.locator('.turn-preview [data-block=heading]').count(), 0);
-  await page.getByLabel('定位当前轮').click();
-  await page.getByLabel('重播图解').click();
-  await page.waitForTimeout(1200);
-  await page.getByLabel('暂停图解').click();
-  await shot('06f-play');
-  await page.getByRole('button', {name:'结束播放'}).click();
-  await page.getByLabel('定位当前轮').click();
-  await page.locator('.board-files button').filter({hasText:'README.md'}).click();
-  await page.getByLabel('返回文件树').waitFor();
-  await escape();
-  await escape();
-  await turns.last().getByRole('button',{name:'查看原文'}).click();
-  await page.locator('.t2-chat-feed').waitFor();
+  const viewSwitch = rounds.last().getByRole('button', { name: '在对话中查看' });
+  await rounds.last().locator('#turn-map-a').hover();
+  await viewSwitch.click();
+  await chat.locator('#turn-map-a').waitFor();
+  assert.deepEqual(await answers.allTextContents(), original);
   await desktop();
   await folder();
   await page.locator('.spatial-board-card').filter({hasText:'比较两种存储方案'}).click();
-  await page.locator('[data-kind=variant]').first().waitFor();
-  assert.equal(await page.locator('[data-kind=variant]').count(), 2);
+  const variants = page.locator('.t2-race-grid .t2-race-option');
+  await variants.nth(1).waitFor();
+  assert.equal(await variants.count(), 2);
   assert.equal(await page.getByLabel('胜出交付方式').count(), 0);
-  const raceInput = page.getByLabel('补充指令');
+  const raceInput = page.getByRole('textbox', { name: '追问所选方案' });
   await raceInput.fill('比较首次访问时间');
-  assert.ok(await page.locator('.board-composer button[type=submit]').isDisabled());
-  await page.getByRole('button', {name:'选择追问方案'}).click();
-  await page.getByRole('option', {name:'按需更新'}).click();
-  assert.ok(await page.locator('.board-composer button[type=submit]').isEnabled());
+  const raceSubmit = page.locator('.t2-race-view button[type=submit]');
+  assert.ok(await raceSubmit.isDisabled());
+  await page.getByRole('button', { name: '选择追问方案' }).click();
+  await page.getByRole('option', { name: '按需更新' }).click();
+  assert.ok(await raceSubmit.isEnabled());
   await shot('06g-variants');
-  await desktop();
-  await folder();
+  // Race groups have a header history control and no thread sidebar.
+  await button('.spatial-header', '后退').click();
   await page.locator('.spatial-board-card').filter({hasText:'选择数据更新策略'}).click();
-  await page.locator('.board-option button').filter({hasText:'后台分批更新'}).click();
-  const decision = page.getByLabel('你的决定');
+  await tab('画板');
+  await rounds.locator('.t2-quick-chips button').filter({hasText:'后台分批更新'}).click();
+  const decision = page.locator('.t2-inbox-reply-row input');
   assert.equal(await decision.inputValue(), '后台分批更新');
-  assert.equal(await page.locator('.board-decision').count(), 2);
+  assert.equal(await rounds.locator('.t2-event-reply-echo').count(), 1);
   await decision.fill('后台分批更新，每次处理 100 条。');
   await shot('06c-decision');
   await tab('对话');
+  await chat.waitFor();
+  assert.equal(await decision.inputValue(), '后台分批更新，每次处理 100 条。');
   await page.locator('.t2-quick-chips button').filter({hasText:'启动时一次重建'}).click();
   assert.equal(await page.locator('.t2-inbox-reply-row input').inputValue(), '启动时一次重建');
   await desktop();
@@ -291,7 +273,8 @@ try {
   // Keep quota readings local to this disposable Electron process.
   await app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler('pi:provider-quota');
-    ipcMain.handle('pi:provider-quota', () => ({ status: 'ready', updatedAt: Date.now(), metrics: [
+    ipcMain.handle('pi:provider-quota', (_, { providerId }) => ({ status: 'ready', updatedAt: Date.now(), metrics: providerId === 'orbit'
+      ? [{ label: '余额', value: '42.50 元', summary: true }] : [
       { label: '5h', value: '32%', percent: 32, summary: true },
       { label: 'weekly', value: '14%', percent: 14, summary: true },
       { label: '本月', value: '8%', percent: 8, summary: false },
@@ -310,17 +293,19 @@ try {
       { id: 'pro', name: 'Pro', reasoning: true, thinkingSource: 'provider', thinkingLevels: ['off','low','medium','high','xhigh'] },
       { id: 'ultra', name: 'Ultra', reasoning: true, thinkingSource: 'provider', thinkingLevels: ['off','minimal','low','medium','high','xhigh','max'] },
     ] });
+    for (const name of ['Orbit', 'Relay', 'Solstice', 'Terra', 'Union', 'Vega', 'West', 'Zenith']) {
+      const providerId = name.toLowerCase();
+      await api.addProvider({ providerId, name, api: 'openai-completions', baseUrl: `https://${providerId}.invalid/v1`,
+        ...(providerId === 'orbit' && { quota: { enabled: true, endpoint: 'https://orbit.invalid/quota', auth: 'none',
+          fields: [{ label: '余额', path: 'balance', format: 'number', summary: true, unit: '元', translations: '' }] } }) });
+      await api.importProviderModels({ providerId, models: [{ id: 'chat', name: name + ' Chat' }] });
+    }
     await api.setDefaultModel('fixture/quick');
   });
   await page.evaluate(() => window.piApi.teamThreadUpdate('b', { model: 'fixture/quick', reasoning: 'high' }));
   await page.locator('.spatial-board-card').filter({hasText:'检查工作区磁盘'}).click();
-  const cacheHeading = page.locator('.turn-preview').getByRole('button', {name:'构建缓存', exact:true});
-  await cacheHeading.waitFor();
-  assert.equal(await page.locator('.decision-gate-card, .t2-split-btn, [aria-label="AI 审查"]').count(), 0);
-  await cacheHeading.click();
-  await page.locator('.turn-fork').click();
-  await page.getByRole('button', {name:'仅引用原文'}).click();
-  assert.match(await page.locator('.turn-origin').innerText(), /构建缓存/);
+  await chat.locator('.t2-msg-markdown').getByText('构建缓存', { exact: true }).waitFor();
+  assert.equal(await chat.locator('.t2-event-card').count(), 0);
   await shot('06a-answered');
   const modelDialog = page.getByRole('dialog', {name:'切换模型'});
   const modelPanel = modelDialog.locator('.thread-picker-body');
@@ -328,26 +313,110 @@ try {
   const activeEffort = modelDialog.locator('.thinking-level-tab[aria-pressed=true]');
   const quickModel = modelDialog.getByRole('menuitemradio', { name:'Quick', exact:true });
   const pro = modelDialog.getByRole('menuitemradio', {name:'Pro', exact:true});
-  const modelColumns = () => modelPanel.evaluate(el => [...el.children].map(child => child.getBoundingClientRect().width));
-  await page.locator('.board-composer .thread-model-trigger').filter({hasText:'High'}).click();
+  // Compare layout widths independently of the dialog's scale-in animation.
+  const modelColumns = () => modelPanel.evaluate(el => [...el.children].map(child => child.offsetWidth));
+  await page.locator('.t2-chat-shell .thread-model-trigger').filter({hasText:'High'}).click();
   await quickModel.waitFor();
   assert.ok(await searchModels.evaluate(el => document.activeElement === el), 'model picker focuses search');
   assert.equal(await searchModels.inputValue(), '');
+  assert.equal(await modelPanel.locator('.model-option-default').count(), 1);
+  assert.equal(await quickModel.locator('.model-option-default').innerText(), '默认');
+  assert.equal(await modelPanel.getByText('跟随引擎默认设置').count(), 0);
+  assert.equal(await quickModel.getAttribute('aria-checked'), 'true');
+  assert.doesNotMatch(await modelDialog.locator('footer').innerText(), /当前回复不受影响/);
   await modelDialog.getByRole('button', {name:'管理常用模型'}).waitFor();
-  await modelDialog.locator('.model-picker-quota .quota-stat-item').first().waitFor();
+  const sourceQuota = modelPanel.locator('.thread-picker-directory').getByRole('region', { name: 'Model Lab 来源额度' });
+  await sourceQuota.locator('.quota-stat-item').first().waitFor();
+  const modelInspector = modelPanel.locator('.model-picker-right');
+  await modelInspector.getByRole('region', {name:'模型信息'}).waitFor();
+  const currentSource = modelPanel.getByRole('button', {name:'Model Lab', exact:true});
+  assert.equal(await currentSource.getAttribute('aria-pressed'), 'true');
+  await currentSource.click();
+  assert.equal(await currentSource.getAttribute('aria-expanded'), 'false');
+  assert.equal(await modelPanel.locator('.model-option').count(), 0);
+  assert.equal(await activeEffort.innerText(), 'High');
+  await currentSource.click();
+  assert.equal(await modelPanel.locator('nav button[aria-expanded=true]').count(), 1);
+  assert.equal(await modelPanel.locator('.model-option').count(), 3);
+  assert.ok(await modelPanel.evaluate(el => {
+    const tools = Array.from(el.querySelectorAll('.thread-picker-search input, .thread-picker-refresh'));
+    const top = tools[0].getBoundingClientRect().top;
+    return tools.length === 2 && tools.every(tool => tool.offsetHeight === 40 &&
+      Math.abs(tool.getBoundingClientRect().top - top) <= 1 && getComputedStyle(tool).borderTopWidth === '1px');
+  }), 'Search and refresh have a common height, border and alignment');
+  assert.ok(await modelPanel.evaluate(el => {
+    const [directory, inspector] = el.children;
+    const rows = [...directory.querySelectorAll('.model-option')];
+    const effort = inspector.querySelector('.thinking-effort');
+    return directory.offsetTop === inspector.offsetTop && directory.offsetLeft + directory.offsetWidth < inspector.offsetLeft
+      && directory.offsetHeight === inspector.offsetHeight && effort.offsetWidth < 440
+      && inspector.querySelector('.thread-model-info').getBoundingClientRect().bottom <= effort.getBoundingClientRect().top
+      && rows.every(row => row.offsetHeight === 36);
+  }), 'Compact rows and a dedicated model inspector share a two-column surface');
+  assert.ok(await modelPanel.evaluate(el => {
+    const nav = el.querySelector('nav');
+    const quotas = el.querySelector('.thread-picker-quotas');
+    const top = quotas.offsetTop;
+    nav.scrollTop = nav.scrollHeight;
+    const stable = nav.scrollTop > 0 && nav.offsetTop + nav.offsetHeight < top && quotas.offsetTop === top
+      && quotas.scrollTop === 0;
+    nav.scrollTop = 0;
+    return stable;
+  }), 'The directory scrolls without moving the quota area');
   const projectColumns = await modelColumns();
-  assert.equal(projectColumns.length, 3);
+  assert.equal(projectColumns.length, 2);
   await quickModel.click();
   assert.equal(await activeEffort.innerText(), 'High', 'selecting the current model keeps the thread effort');
-  await shot('06a-board-models');
+  await shot('06a-conversation-models');
+  const quotaCard = modelPanel.locator('.thread-picker-quotas');
+  const pickerBounds = () => modelDialog.evaluate(dialog =>
+    [dialog, ...dialog.querySelectorAll('header, .thread-picker-directory, .model-picker-right, .thread-picker-search, footer button')]
+      .map(el => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight]));
+  const initialBounds = await pickerBounds();
+  await modelDialog.getByRole('button', {name:'Zenith', exact:true}).click();
+  assert.match(await quotaCard.innerText(), /未启用额度监控/);
+  assert.deepEqual(await pickerBounds(), initialBounds, 'Unmonitored source keeps the main columns in place');
+  await modelDialog.getByRole('button', {name:'Orbit', exact:true}).click();
+  await quotaCard.getByText('42.50 元').waitFor();
+  assert.equal(await sourceQuota.count(), 0);
+  await quotaCard.locator('time[datetime]').waitFor();
+  assert.deepEqual(await pickerBounds(), initialBounds, 'One model and one balance keep the controls in place');
+  const orbit = modelDialog.getByRole('menuitemradio', {name:'Orbit Chat'});
+  await modelPanel.getByRole('region', {name:'模型预览'}).waitFor();
+  assert.equal(await modelInspector.locator('.thread-model-preview').innerText(), '预览');
+  assert.equal(await orbit.getAttribute('aria-checked'), 'false');
+  assert.ok(await modelDialog.getByRole('button', {name:'确定'}).isDisabled());
+  assert.ok(await modelPanel.evaluate(el => {
+    const card = el.querySelector('.thread-picker-quotas');
+    const nav = el.querySelector('nav');
+    return card.scrollHeight <= card.clientHeight && nav.scrollHeight > nav.clientHeight
+      && nav.offsetTop + nav.offsetHeight < card.offsetTop;
+  }), 'Single balance remains visible below a long source list');
+  await quotaCard.getByRole('button', { name: '刷新 Orbit 额度' }).click();
+  await quotaCard.getByRole('button', { name: '刷新 Orbit 额度', disabled: false }).waitFor();
+  assert.deepEqual(await pickerBounds(), initialBounds, 'Quota refresh keeps the same bounds');
+  assert.equal(await orbit.evaluate(el => el.offsetHeight), 36, 'A single model keeps its compact height');
+  await orbit.click();
+  assert.ok(await modelDialog.getByRole('button', {name:'确定'}).isEnabled());
+  await modelPanel.getByRole('region', {name:'模型信息'}).waitFor();
   await modelDialog.getByRole('button', {name:'Model Lab', exact:true}).click();
+  await sourceQuota.locator('.quota-stat-item').first().waitFor();
+  assert.deepEqual(await pickerBounds(), initialBounds, 'Reset times do not expand the dialog');
+  await pro.click();
+  assert.equal(await quickModel.getAttribute('aria-checked'), 'false');
+  assert.equal(await quickModel.locator('.model-option-default').innerText(), '默认');
+  assert.equal(await pro.getAttribute('aria-checked'), 'true');
+  await quickModel.click();
   await searchModels.fill('Pro');
+  assert.deepEqual(await pickerBounds(), initialBounds, 'Search leaves the footer and navigation in place');
+  assert.equal(await modelPanel.locator('.model-option-default').count(), 0);
+  assert.ok(await sourceQuota.isVisible(), 'Filtering out the selected model keeps the source quota visible');
   await pro.click();
   await modelDialog.locator('.thinking-level-tab').nth(4).click();
   await escape();
   assert.equal(await page.evaluate(async () => (await window.piApi.teamThreadGet('b')).thread.reasoning), 'high');
-  await tab('对话');
-  await page.locator('.narrative-group-trigger').click();
+  await tab('画板');
+  await rounds.locator('.narrative-group-trigger').click();
   await page.locator('.narrative-step.is-thinking button').click();
   await page.locator('.narrative-thought-md').waitFor();
   await page.locator('.t2-chat-shell .thread-model-trigger').click();
@@ -360,11 +429,11 @@ try {
   await page.locator('.t2-chat-shell .thread-model-trigger').filter({hasText:'demo/test'}).waitFor();
   await desktop();
   await folder();
-  const draft = page.getByRole('textbox', { name:'新画板任务' });
+  const draft = page.getByRole('textbox', { name:'新对话内容' });
   await draft.fill('待补充的任务');
   await desktop();
   await folder();
-  assert.equal(await draft.inputValue(), '待补充的任务');
+  assert.equal(await draft.innerText(), '待补充的任务');
   await draft.fill('');
   await page.keyboard.press('ControlOrMeta+j');
   await page.locator('.spatial-files').waitFor();
@@ -374,13 +443,15 @@ try {
   await page.getByRole('option').filter({ hasText: '对比两种方案' }).click();
   await shot('07-race');
   await mode('先做计划');
-  await page.getByRole('button', { name: '筛选画板状态' }).click();
+  await page.getByRole('button', { name: '筛选对话状态' }).click();
   await page.getByRole('option', { name: /已完成/ }).click();
   await shot('08-filter');
-  await page.getByRole('button', { name: '筛选画板状态' }).click();
+  await page.getByRole('button', { name: '筛选对话状态' }).click();
   await page.getByRole('option', { name: '全部状态' }).click();
   await page.locator('.spatial-board-card').filter({ hasText:'优化空间' }).click();
-  await page.waitForSelector('.decision-step-row');
+  await chat.locator('.t2-plan-nodes').waitFor();
+  await tab('画板');
+  await rounds.locator('.t2-plan-node').nth(1).waitFor();
   await shot('09-board');
   for (const mode of ['projects','boards']) {
     const trigger = page.locator('.spatial-' + mode + '-switch');
@@ -395,7 +466,8 @@ try {
     await escape();
   }
   await toggleRail('thread');
-  await page.getByRole('separator', { name: '画板侧边栏宽度' }).press('ArrowRight');
+  await toggleRail('thread');
+  await page.getByRole('separator', { name: '对话侧边栏宽度' }).press('ArrowRight');
   const dragPanel = async (panel, selector, delta) => {
     const target = page.locator(panel);
     const grip = target.locator(selector);
@@ -414,22 +486,22 @@ try {
   };
   await dragPanel('.studio-sidebar[data-rail=thread]', '.studio-sidebar-grip', 38);
   await shot('09b-expanded');
-  await toggleRail('thread');
   assert.deepEqual(await anchors(), initialAnchors);
   assert.equal(await page.locator('.spatial-header .spatial-file-trigger').count(), 0);
   assert.equal(await page.locator('.spatial-header-left').evaluate(el =>
-    new Set([...el.querySelectorAll('.spatial-brand-btn,.spatial-crumb')].map(node => getComputedStyle(node).fontSize)).size), 1);
-  assert.ok(await page.locator('.decision-gate-card').evaluate(el => el.getBoundingClientRect().bottom < innerHeight));
-  await page.locator('.decision-step-row').first().locator('button').nth(1).click();
-  await page.locator('.decision-sticky-input').fill('保留原来的快捷键');
-  await page.keyboard.press('Enter');
-  await page.locator('.decision-step-row').last().locator('button').first().click();
-  await shot('10-annotations');
-  await page.locator('.t2-thread-tabs button').nth(1).click();
+    new Set([...el.querySelectorAll('.spatial-crumb')].map(node => getComputedStyle(node).fontSize)).size), 1);
+  const planSteps = page.locator('.t2-chat-feed .t2-plan-node');
+  const planText = await planSteps.allTextContents();
+  assert.equal(planText.length, 2);
+  await rounds.getByRole('button', { name: '批准并派发' }).waitFor();
+  await shot('10-plan');
+  await tab('对话');
+  await chat.waitFor();
+  assert.deepEqual(await planSteps.allTextContents(), planText);
   await shot('11-chat');
   assert.deepEqual(await anchors(), initialAnchors);
   assert.equal(await page.locator('.t2-chat-shell').evaluate(el => getComputedStyle(el).backgroundImage), 'none');
-  await page.locator('.t2-thread-tabs button').nth(1).press('ArrowRight');
+  await page.getByRole('tab', { name: '画板', exact: true }).press('ArrowRight');
   await page.locator('.t2-thread-tabs [aria-selected=true]').filter({hasText:'代码变更'}).waitFor();
   await shot('12-diff');
   await tab('终端');
@@ -465,7 +537,7 @@ try {
   const stageWidth = async () => (await page.locator('.t2-thread-stage').boundingBox()).width;
   const widthBeforeInspector = await stageWidth();
   await page.locator('.spatial-header-right button[title*="检查器"]').click();
-  assert.equal(await page.locator('.decision-sticky-note').count(), 1);
+  assert.equal(await rounds.locator('.t2-plan-node').count(), 2);
   await shot('14-inspector');
   const inspector = page.locator('.pi-side-drawer[aria-label="线程检查器"]');
   await inspector.waitFor();
@@ -516,28 +588,22 @@ try {
   await toggleRail('scratch');
   // Exercise full-screen spacing without moving the user's desktop into another Space.
   const setFullscreen = async fullscreen => {
-    const trace = await page.locator('.spatial-header-left').evaluate(async (nav, value) => {
+    const trace = await page.locator('.studio-sidebar-header').evaluate(async (header, value) => {
       const root = document.documentElement;
-      const motion = root.dataset.platform === 'darwin' && root.dataset.reducedMotion !== 'true'
-        && matchMedia('(prefers-reduced-motion: no-preference)').matches;
-      const brand = nav.querySelector('.spatial-brand-btn');
-      const x = () => brand.getBoundingClientRect().left;
-      const start = x();
+      const toggle = header.querySelector('.studio-sidebar-toggle');
       root.dataset.windowFullscreen = String(value);
-      const slide = nav.getAnimations().find(a => a.transitionProperty === 'transform');
-      if (slide) await slide.finished;
-      return { motion, animated: !!slide, start, end: x() };
+      await new Promise(requestAnimationFrame);
+      await Promise.all(header.getAnimations().map(animation => animation.finished));
+      return { x: toggle.getBoundingClientRect().left, inset: parseFloat(getComputedStyle(header).paddingInlineStart) };
     }, fullscreen);
-    assert.equal(trace.animated, trace.motion, 'macOS title motion follows reduced motion preferences');
-    if (trace.motion) assert.equal(Math.round(trace.end - trace.start), fullscreen ? -72 : 72);
+    assert.ok(Math.abs(trace.x - trace.inset) <= 1, 'window controls respect the traffic light gutter');
+    if (fullscreen) assert.ok(Math.abs(trace.x - 12) <= 1, 'full-screen sidebar control aligns with the window edge');
   };
   await setFullscreen(true);
-  const mark = await page.locator('.spatial-brand-btn .studio-weave').boundingBox();
-  assert.ok(Math.abs(mark.x + mark.width / 2 - 28) <= 1, 'full-screen brand aligns with the collapsed rail');
   await shot('16-scratch-collapsed');
   await setFullscreen(false);
   await theme('light');
-  await page.getByLabel('展开历史记录侧边栏').click();
+  await toggleRail('scratch');
   await shot('16-scratch');
   const draftRow = page.locator('.temp-history-row-shell').filter({hasText:'梳理迭代计划'});
   await draftRow.hover();
@@ -572,7 +638,10 @@ try {
   await searchModels.waitFor();
   assert.deepEqual(await modelColumns(), projectColumns, 'scratch and project use the same model picker layout');
   await modelDialog.getByRole('button', { name: '管理常用模型' }).waitFor();
-  assert.equal(await modelPanel.locator('nav button[aria-pressed="true"]').innerText(), 'Weave');
+  assert.equal(await modelPanel.getByRole('button', { name: '全部来源', exact: true }).count(), 0);
+  assert.equal(await currentSource.getAttribute('aria-pressed'), 'true');
+  assert.equal(await modelPanel.locator('nav button[aria-pressed="true"] small').innerText(), String(await modelPanel.locator('.model-option').count()));
+  assert.equal(await modelPanel.getByRole('button', { name: 'Model Lab', exact: true }).locator('small').innerText(), '3');
   await modelDialog.locator('.thinking-level-tab').nth(2).waitFor();
   assert.equal(await modelDialog.locator('.thinking-level-tab').count(), 3);
   const sliderStyle = await page.evaluate(() => {
@@ -582,13 +651,17 @@ try {
     return previous;
   });
   await modelDialog.getByRole('menuitemradio', {name:'Ultra', exact:true}).click();
+  assert.equal(await modelPanel.locator('.thread-model-id code').innerText(), 'fixture/ultra');
+  assert.equal(await modelPanel.locator('.model-option.is-selected').getAttribute('aria-description'), 'Model Lab');
+  assert.equal(await modelInspector.locator('.thread-model-info').count(), 1);
+  assert.ok(await modelInspector.getByRole('button', { name:'复制模型 ID' }).isVisible());
   await modelDialog.locator('.thinking-level-tab').nth(6).click();
-  await modelDialog.locator('.quota-stat-item dd').nth(2).waitFor();
+  await sourceQuota.locator('.quota-stat-item dd').nth(2).waitFor();
   await shot('16-scratch-models');
   assert.ok(await modelPanel.evaluate(el => {
     const pane = el.querySelector('.model-picker-right');
     const levels = [...pane.querySelectorAll('.thinking-level-tab')];
-    const dates = [...pane.querySelectorAll('.quota-stat-item dd')];
+    const dates = [...el.querySelectorAll('.thread-picker-directory [aria-label="Model Lab 来源额度"] .quota-stat-item dd')];
     return pane.scrollWidth <= pane.clientWidth + 1 && pane.scrollHeight <= pane.clientHeight + 1
       && levels.length === 7 && new Set(levels.map(level => level.offsetTop)).size === 1
       && levels.every(level => level.clientWidth >= 32 && level.scrollWidth <= level.clientWidth + 1)
@@ -627,14 +700,14 @@ try {
   await escape();
   await checkWorkspace('草稿纸', '.spatial-scratch');
   await escape();
-  await page.locator('.spatial-base .t2-thread-tabs').waitFor();
+  await page.locator('.t2-thread-tabs').waitFor();
   await menu('能力中心');
   await checkWorkspace('能力中心', '.spatial-cap-shell');
   await shot('17-bots');
-  await page.locator('.spatial-location').click();
-  assert.equal(await page.locator('.spatial-drawer-main button').count(), 15);
+  const capabilityLinks = page.locator('.spatial-subnav button');
+  assert.ok(await capabilityLinks.count() > 0);
+  assert.equal(await capabilityLinks.locator('svg:visible').count(), await capabilityLinks.count());
   await shot('17a-navigation');
-  await escape();
   await page.locator('.tm-char-action-btn[title="编辑智能体"]').first().click();
   await page.locator('.team-bot-form').waitFor();
   await shot('17b-edit');
@@ -643,13 +716,11 @@ try {
   await shot('17c-advanced');
   await escape();
   await page.locator('.team-bot-form').waitFor({state:'hidden'});
-  await toggleRail('capabilities');
-  assert.equal(await page.locator('.spatial-subnav button svg:visible').count(), 15);
   await button('.spatial-subnav','远程文件').hover();
-  await page.locator('.studio-rail-tip').filter({hasText:'远程文件'}).waitFor();
   await button('.spatial-subnav','远程文件').focus();
   await page.keyboard.press('Tab');
-  await page.locator('.studio-rail-tip').filter({hasText:'端口映射'}).waitFor();
+  assert.ok(await button('.spatial-subnav','端口映射').evaluate(el => el === document.activeElement));
+  await toggleRail('capabilities');
   await shot('17d-rail');
   await toggleRail('capabilities');
   await button('.spatial-subnav','模板库').click();
@@ -703,7 +774,7 @@ try {
   await shot('31a-schedule');
   const calendar = await page.locator('.pcal-stage').boundingBox();
   assert.ok(calendar.height >= 400 && calendar.y + calendar.height <= (await page.locator('.ps-workspace-foot').boundingBox()).y);
-  await button('.spatial-subnav', '计划列表').click();
+  await button('.spatial-subnav', '全部计划').click();
   await shot('31a-plans');
   // The same detail stays mounted across the inbox and both plan editor presentations.
   await page.getByText('整理周报', { exact: true }).first().click();
@@ -740,9 +811,8 @@ try {
   await menu('系统设置');
   await shot('31b-settings');
   await checkWorkspace('设置', '.spatial-settings-page');
-  await toggleRail('settings');
   await page.locator('.settings-nav-row').first().hover();
-  await page.locator('.studio-rail-tip').waitFor();
+  await toggleRail('settings');
   await shot('31c-settings-rail');
   await toggleRail('settings');
   const entries = await page.locator('.spatial-settings-nav [data-settings-page]').evaluateAll(els =>
@@ -757,59 +827,35 @@ try {
   await button('.studio-sidebar', '外观').click();
   await page.locator('.general-thinking-live-preview').waitFor({ state:'attached' });
   await shot('32-appearance');
-  await page.locator('.appearance-visual-style-card.is-minimal').click();
-  await page.waitForSelector('html[data-canvas-style="minimal"]', { state: 'attached' });
   await escape();
   await desktop();
   await folder();
   await page.locator('.spatial-board-card').filter({hasText:'验证账号支持的模型'}).click();
   await tab('对话');
-  await page.locator('.t2-thread-banner summary').filter({hasText:'demo-model'}).waitFor();
+  const modelError = await page.evaluate(async () => (await window.piApi.teamThreadGet('model')).thread.lastError);
+  const failure = chat.locator('.t2-msg-error-card');
+  await failure.locator('.t2-msg-error-summary').filter({hasText:'demo-model'}).waitFor();
   await shot('32b-model');
-  assert.equal(await page.locator('.t2-chat-feed .t2-msg-agent').count(), 0);
-  assert.equal(await page.locator('.t2-thread-banner pre').textContent(), modelError);
+  assert.equal(await failure.count(), 1);
+  assert.equal(await failure.locator('pre').textContent(), modelError);
   await desktop();
   await folder();
   await page.locator('.spatial-board-card').filter({hasText:'梳理工作区文档'}).click();
   await theme('light');
-  await page.waitForSelector('.board-graph[data-live=true]');
+  await chat.locator('#turn-live-a .narrative-live-status').waitFor();
   await shot('32c-running');
-  assert.equal(await page.locator('.turn-preview, .turn-content').count(), 0);
-  assert.doesNotMatch(await page.locator('.board-graph').innerText(), /README\.md/);
+  await tab('画板');
+  const activeRound = rounds.filter({ has: page.locator('#turn-live-a') });
+  await activeRound.getByRole('button', { name: '停止本轮' }).waitFor();
+  assert.equal(await activeRound.locator('.narrative-stream.is-live').count(), 1);
+  assert.equal(await activeRound.locator('.narrative-live-status').count(), 1);
+  await shot('32ca-streaming');
   await tab('对话');
-  await page.locator('.narrative-thought-md').waitFor();
+  await chat.locator('#turn-live-a .narrative-thought-md').waitFor();
   await shot('32cc-thinking');
   await tab('画板');
-  const stream = new DatabaseSync(env.PI_STUDIO_DB);
-  try {
-    const tool = { kind:'tool', id:'bash', name:'bash', summary:'cd workspace && cat entry.ts', status:'running' };
-    const updateLive = async content => {
-      stream.prepare("UPDATE weave_team_thread_events SET content=? WHERE id='live-a'").run(content);
-      await page.evaluate(() => window.piApi.teamThreadUpdate('live', { title:'梳理工作区文档' }));
-    };
-    const setLiveSteps = stream.prepare("UPDATE weave_team_thread_events SET payload_json=? WHERE id='live-a'");
-    for (const status of ['running', 'completed']) {
-      setLiveSteps.run(JSON.stringify({ streaming:true, steps:[{...tool, status}] }));
-      await updateLive('');
-      await page.getByRole('status').filter({hasText:status === 'running' ? '正在执行' : '正在处理'}).waitFor();
-      assert.equal(await page.locator('.board-node').count(), 1);
-      assert.doesNotMatch(await page.locator('.board-graph').innerText(), /bash|workspace|entry\.ts/);
-    }
-    await updateLive('## 项目入口\n先看 README.md。');
-    await page.locator('.board-node').filter({ hasText:'项目入口' }).waitFor();
-    await page.getByLabel('放大画板').click();
-    const currentZoom = await zoomValue();
-    await updateLive('## 项目入口\n先看 README.md。\n## 构建步骤\n检查安装命令。');
-    await page.locator('.board-node').filter({ hasText:'构建步骤' }).waitFor();
-    assert.equal(await zoomValue(), currentZoom);
-    await page.getByLabel('适应画布').click();
-    await shot('32ca-streaming');
-  } finally { stream.close(); }
-  await tab('对话');
-  await page.locator('.t2-chat-feed').getByText('构建步骤').first().waitFor();
-  assert.equal(await page.locator('.narrative-thought-md:visible').count(), 0);
-  await tab('画板');
-  await page.locator('.spatial-brand-btn').click();
+  await activeRound.locator('.narrative-live-status').waitFor();
+  await page.locator('.studio-sidebar-brand-btn').click();
   await shot('32d-board-navigation');
   await escape();
   await menu('系统设置');
@@ -819,11 +865,12 @@ try {
   await desktop();
   if (finishMotion) await finishMotion();
   await page.waitForTimeout(3600);
-  await theme('dark','minimal');
-  await shot('33-dark-minimal');
+  await theme('dark');
+  await shot('33-dark');
   await folder();
   await shot('34-dark-gallery');
   await page.locator('.spatial-board-card').filter({hasText:'补充打包说明'}).click();
+  await tab('画板');
   await shot('35-dark-board');
   await tab('对话');
   await page.locator('.t2-thread-banner summary').click();
@@ -833,7 +880,7 @@ try {
   await page.locator('.spatial-board-card').filter({hasText:'优化空间'}).click();
   await shot('35b-dark-plan');
   await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('index.html')).setContentSize(920,660));
-  await theme('dark','minimal');
+  await theme('dark');
   await shot('36-narrow');
   await menu('系统设置');
   await shot('36b-narrow-settings');
@@ -903,7 +950,9 @@ try {
   await page.locator('.spatial-board-card').last().scrollIntoViewIfNeeded();
   await shot('39-density');
   await page.locator('.spatial-board-card').filter({hasText:'读取项目说明'}).click();
-  await page.locator('.decision-gate-card[data-kind=permission]').waitFor();
+  await tab('画板');
+  await page.locator('.t2-chat-shell.is-board .t2-event-card.is-warning')
+    .getByRole('button', { name: '仅本次允许' }).waitFor();
   await shot('40-permission-board');
   const readBack = new DatabaseSync(env.PI_STUDIO_DB, {readOnly:true});
   assert.equal(readBack.prepare("SELECT resolved FROM weave_team_thread_events WHERE id='req'").get().resolved,0);
@@ -923,8 +972,7 @@ try {
     ipcMain.handle('pi:remote-control-cancel-pairing', () => true);
   });
   await menu('能力中心');
-  await page.locator('.spatial-location').click();
-  await button('.spatial-drawer-main', '手机配对').click();
+  await button('.spatial-subnav', '扫码配对').click();
   await page.locator('.rc-perm-trigger').click();
   const permissions = page.getByRole('dialog', { name:'配对初始权限' });
   await shot('41-permissions');

@@ -10,7 +10,7 @@ import './styles/agents-settings.css';
 
 const EXECUTION_SECTIONS: ReadonlyArray<{ value: AgentConfigSection; label: string }> = [
   { value: 'engines', label: '执行引擎' },
-  { value: 'orchestration', label: '多任务与画板' },
+  { value: 'orchestration', label: '多任务协作' },
 ];
 
 export function AgentsSettings({

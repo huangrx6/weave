@@ -29,12 +29,12 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{ id: ShortcutGroupId; label: string
 
 /** Actions the shell can dispatch. `default` is the shipped binding. */
 export const SHORTCUT_ACTIONS = [
-  { id: 'palette', label: '搜索项目或画板', default: 'Mod+K', group: 'general' as ShortcutGroupId },
+  { id: 'palette', label: '搜索项目或对话', default: 'Mod+K', group: 'general' as ShortcutGroupId },
   { id: 'settings', label: '打开设置', default: 'Mod+,', group: 'general' as ShortcutGroupId },
   { id: 'toggleLeftSidebar', label: '收起 / 展开左侧边栏', default: 'Mod+B', group: 'general' as ShortcutGroupId },
 
   { id: 'scratchpad', label: '打开草稿纸', default: 'Mod+Shift+N', group: 'general' as ShortcutGroupId },
-  { id: 'newChat', label: '新建画板', default: 'Mod+N', group: 'general' as ShortcutGroupId },
+  { id: 'newChat', label: '新建对话', default: 'Mod+N', group: 'general' as ShortcutGroupId },
   { id: 'prevSession', label: '上一个会话', default: 'Mod+Shift+[', group: 'general' as ShortcutGroupId },
   { id: 'nextSession', label: '下一个会话', default: 'Mod+Shift+]', group: 'general' as ShortcutGroupId },
   { id: 'stopGeneration', label: '停止当前生成', default: 'Mod+.', group: 'general' as ShortcutGroupId },

@@ -252,7 +252,7 @@
   font-size: var(--text-caption);
 }
 
-/* 右栏下半区：紧凑来源额度 */
+/* 紧凑来源额度 */
 .model-picker-quota {
   display: flex;
   flex-direction: column;
@@ -269,12 +269,23 @@
 }
 
 .model-picker-quota-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+  white-space: nowrap;
   color: var(--muted);
   font-size: var(--text-label);
   font-weight: var(--weight-medium);
 }
 
+.model-picker-quota-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .model-picker-quota-actions {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;

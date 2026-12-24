@@ -18,7 +18,8 @@ const { RUNTIME_POLICY_DEFAULTS, getRuntimePolicy } = require('./runtime-policy.
 const { DEFAULT_SECTION_CONTENT } = require('./harness-prompts.cjs');
 
 const HARNESS_PROFILE_ID = /^[a-z0-9][a-z0-9._-]{1,63}$/;
-const RESERVED_HARNESS_PROFILE_IDS = new Set(['constructor', 'prototype']);
+// Don't revive a retired built-in from stored settings as a custom profile.
+const RESERVED_HARNESS_PROFILE_IDS = new Set(['constructor', 'prototype', 'studio-openui']);
 const MAX_HARNESS_PROFILES = 16;
 const MAX_HARNESS_INSTRUCTIONS = 64 * 1024;
 const MAX_HARNESS_SECTION_OVERRIDE = 32 * 1024;
@@ -61,11 +62,6 @@ const HARNESS_SECTIONS = Object.freeze([
     description: '告知模型当前主工作目录。',
   },
   {
-    id: 'openui',
-    label: '交互画板',
-    description: '仅用于显式选择交互画板的独立会话。线程画板在本地实时编排。',
-  },
-  {
     id: 'addendum',
     label: '自定义补充',
     description: '注入当前 profile 的自定义 harness 指令。',
@@ -93,7 +89,6 @@ const TEMPORARY_HARNESS_SECTIONS = Object.freeze({
   projectContext: false,
   skills: false,
   cwd: false,
-  openui: false,
   addendum: true,
 });
 const DEFAULT_TEMPORARY_HARNESS_PROFILE = Object.freeze({
@@ -106,20 +101,9 @@ const DEFAULT_TEMPORARY_HARNESS_PROFILE = Object.freeze({
   customInstructions: '',
   toolGuidance: {},
 });
-const DEFAULT_OPENUI_HARNESS_PROFILE = Object.freeze({
-  id: 'studio-openui',
-  name: 'Weave 交互画板',
-  builtin: true,
-  icon: null,
-  sections: DEFAULT_HARNESS_SECTIONS,
-  sectionOverrides: {},
-  customInstructions: '',
-  toolGuidance: {},
-});
 const BUILTIN_HARNESS_PROFILES = Object.freeze({
   [DEFAULT_HARNESS_PROFILE.id]: DEFAULT_HARNESS_PROFILE,
   [DEFAULT_TEMPORARY_HARNESS_PROFILE.id]: DEFAULT_TEMPORARY_HARNESS_PROFILE,
-  [DEFAULT_OPENUI_HARNESS_PROFILE.id]: DEFAULT_OPENUI_HARNESS_PROFILE,
 });
 
 function normalizeHarnessSections(value, fallback = DEFAULT_HARNESS_SECTIONS) {
@@ -194,7 +178,6 @@ function defaultHarnessStore() {
     profiles: {
       [DEFAULT_HARNESS_PROFILE.id]: clone(DEFAULT_HARNESS_PROFILE),
       [DEFAULT_TEMPORARY_HARNESS_PROFILE.id]: clone(DEFAULT_TEMPORARY_HARNESS_PROFILE),
-      [DEFAULT_OPENUI_HARNESS_PROFILE.id]: clone(DEFAULT_OPENUI_HARNESS_PROFILE),
     },
   };
 }
@@ -213,10 +196,6 @@ function normalizeHarnessStore(value) {
   profiles[DEFAULT_TEMPORARY_HARNESS_PROFILE.id] = normalizeHarnessProfile(
     rawProfiles[DEFAULT_TEMPORARY_HARNESS_PROFILE.id],
     DEFAULT_TEMPORARY_HARNESS_PROFILE,
-  );
-  profiles[DEFAULT_OPENUI_HARNESS_PROFILE.id] = normalizeHarnessProfile(
-    rawProfiles[DEFAULT_OPENUI_HARNESS_PROFILE.id],
-    DEFAULT_OPENUI_HARNESS_PROFILE,
   );
   for (const [id, profile] of Object.entries(rawProfiles)) {
     if (Object.keys(profiles).length >= MAX_HARNESS_PROFILES) break;

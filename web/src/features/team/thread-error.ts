@@ -1,4 +1,4 @@
-export function summarizeBoardError(message: string) {
+export function summarizeThreadError(message: string) {
   const unsupported = message.match(/The ['"]([^'"\r\n]+)['"] model is not supported when using Codex with a ChatGPT account/i);
   if (unsupported) return '当前 ChatGPT 账号不支持 ' + unsupported[1] + '。请更换 Codex 模型后重试。';
   if (/\b401\b|unauthorized|authentication failed/i.test(message)) return '引擎认证失败，请检查登录状态或密钥。';

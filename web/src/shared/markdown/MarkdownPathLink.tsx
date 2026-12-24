@@ -83,6 +83,12 @@ export function MarkdownPathLink({ path, children }: { path: string; children: R
         event.preventDefault();
         openTarget();
       }}
+      onKeyDown={(event) => {
+        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+        event.preventDefault();
+        const { left, bottom } = event.currentTarget.getBoundingClientRect();
+        void openMenu(left, bottom);
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
         void openMenu(event.clientX, event.clientY);
@@ -91,7 +97,7 @@ export function MarkdownPathLink({ path, children }: { path: string; children: R
       <span className="md-path-icon" aria-hidden="true">
         {isDirectory ? <FolderKindIcon path={target} expanded={false} /> : <FileKindIcon path={target} />}
       </span>
-      <span className="md-path-label">{children}</span>
+      <span className="md-path-label"><bdi>{children}</bdi></span>
     </a>
     {menu && items.length > 0 && (
       <ActionMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} />

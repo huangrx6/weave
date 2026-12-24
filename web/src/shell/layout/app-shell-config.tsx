@@ -110,7 +110,7 @@ export const settingsPages = [
     group: '智能体与安全',
     label: '执行与协作',
     icon: studioIcons.agents,
-    keywords: ['执行与协作', '执行引擎', '外部引擎', 'CLI', 'Claude', 'Codex', 'OpenCode', 'Gemini', 'Antigravity', 'Cursor', 'Kiro', 'Copilot', 'Qwen', 'Kimi', 'Droid', 'Aider', 'ACP', '连通性', '自检', '多任务', '协作', '编排', '子智能体', '子代理', '并发', '安全阀', 'Team MCP', '自动审查', 'Worktree', '工作树', '预算', '画板图解', 'subagent', 'orchestration'],
+    keywords: ['执行与协作', '执行引擎', '外部引擎', 'CLI', 'Claude', 'Codex', 'OpenCode', 'Gemini', 'Antigravity', 'Cursor', 'Kiro', 'Copilot', 'Qwen', 'Kimi', 'Droid', 'Aider', 'ACP', '连通性', '自检', '多任务', '协作', '编排', '子智能体', '子代理', '并发', '安全阀', 'Team MCP', '自动审查', 'Worktree', '工作树', '预算', 'subagent', 'orchestration'],
   },
   {
     id: 'agent-profiles',

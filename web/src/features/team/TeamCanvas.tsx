@@ -73,7 +73,7 @@ export function TeamCanvas({
           onOpenSettings={onOpenSettings}
           cwd={route.cwd}
           threadId={route.threadId}
-          activeTab={route.tab || 'board'}
+          activeTab={route.tab || 'chat'}
           onNavigate={onNavigate}
         />
       )}

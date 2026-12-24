@@ -18,6 +18,7 @@
 @import '../shared/styles/settings-segments.css';
 @import './app/05-shell-refinements.css';
 @import './app/06-workbench.css';
+@import '../shared/styles/markdown.css';
 @import './app/07-transcript.css';
 @import './app/08-conversation-details.css';
 @import './app/09-theme-surfaces.css';

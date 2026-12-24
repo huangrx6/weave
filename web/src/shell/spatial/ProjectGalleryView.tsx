@@ -14,9 +14,8 @@ import { ENGINE_META } from '../../features/team/TeamEngineBadge';
 import { formatRelativeTime } from '../../features/team/team-display';
 import { indexBoards, reorderBoardIds, sortGalleryBoards, type GallerySortDir, type GallerySortMode } from './boards';
 import { LiveIndicatorGlyph } from '../../shared/ui/LiveIndicatorGlyph';
-import { summarizeBoardError } from '../../features/team/thread-error';
+import { summarizeThreadError } from '../../features/team/thread-error';
 import { ThreadModelPicker, type Executor, type ExecutorChoice } from '../../features/team/ThreadModelPicker';
-import { BoardDrawToggle } from '../../features/team/BoardDrawToggle';
 import { TeamRichComposer, type TeamComposerSubmitPayload } from '../../features/team/TeamRichComposer';
 import { BoardStatus } from './BoardStatus';
 
@@ -72,7 +71,7 @@ function QuickLaunch({
 
   const options: Executor[] = [
     ...bots.map(bot => ({ value: 'bot:' + bot.id, label: bot.name, engineId: bot.engineId || 'pi-studio',
-      avatarId: bot.avatarId,
+      avatarId: bot.avatarId, description: bot.description, roleDefaults: bot.runtimeOverrides,
       remote: !!bot.executionHostId && bot.executionHostId !== 'local', preset: bot.engineModel || '', presetReasoning: bot.engineReasoning })),
     ...engines.map(engine => ({ value: engine.id, engineId: engine.id, label: engine.group === 'builtin' ? 'Weave' : engine.name })),
   ];
@@ -119,7 +118,7 @@ function QuickLaunch({
     }
   };
 
-  const activePlaceholder = (modes.find(item => item.value === mode)?.placeholder || '描述要完成的任务…') + '（# 智能体 · @ 文件 · $ 技能/MCP/插件）';
+  const activePlaceholder = modes.find(item => item.value === mode)?.placeholder || '描述要完成的任务…';
 
   return (
     <TeamRichComposer
@@ -132,9 +131,9 @@ function QuickLaunch({
         else drafts.delete(cwd);
       }}
       collapsible={mode !== 'race' && mode !== 'autonomous' && !error}
-      collapsedPlaceholder="描述任务，新建画板…"
+      collapsedPlaceholder="描述任务，新建对话…"
       placeholder={activePlaceholder}
-      ariaLabel="新画板任务"
+      ariaLabel="新对话内容"
       disabled={creating}
       canSubmit={canSubmit}
       submitting={creating}
@@ -144,17 +143,14 @@ function QuickLaunch({
       className="spatial-quick-launch"
       submitAriaLabel={creating ? '正在创建…' : mode === 'autonomous' ? '开始自动交付' : mode === 'plan' ? '生成计划' : mode === 'race' ? '开始对比' : '开始任务'}
       tools={
-        <>
-          <Select label="执行方式" menuClassName="spatial-picker" value={mode} options={modes}
-            disabled={creating} onChange={value => {
-              setMode(value as TeamThreadLaunchMode);
-              if (value === 'autonomous' && !actor.actor) {
-                const leaders = bots.filter(b => b.roleKind === 'lead' && b.engineId === 'pi-studio' && b.enginePermissionMode === 'full_auto' && (!b.executionHostId || b.executionHostId === 'local'));
-                if (leaders.length === 1) setActor({ actor: 'bot:' + leaders[0].id, model: '' });
-              }
-            }} />
-          <BoardDrawToggle disabled={creating} />
-        </>
+        <Select label="执行方式" menuClassName="spatial-picker" value={mode} options={modes}
+          disabled={creating} onChange={value => {
+            setMode(value as TeamThreadLaunchMode);
+            if (value === 'autonomous' && !actor.actor) {
+              const leaders = bots.filter(b => b.roleKind === 'lead' && b.engineId === 'pi-studio' && b.enginePermissionMode === 'full_auto' && (!b.executionHostId || b.executionHostId === 'local'));
+              if (leaders.length === 1) setActor({ actor: 'bot:' + leaders[0].id, model: '' });
+            }
+          }} />
       }
       footerExtra={
         mode === 'race' ? choices.map((value, i) => (
@@ -280,8 +276,8 @@ export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoa
   const handleDeleteBoard = async (thread: TeamThread) => {
     if (!onDeleteBoard || deletingId) return;
     const ok = await confirmation.confirm({
-      title: `永久删除画板「${thread.title}」？`,
-      description: '将停止运行中的任务并删除该画板的对话记录、子任务与临时代码副本。此操作无法恢复。',
+      title: `永久删除对话「${thread.title}」？`,
+      description: '将停止运行中的任务，并删除本次对话的记录、子任务与临时代码副本。此操作无法恢复。',
       confirmLabel: '确认删除',
       tone: 'danger',
       kind: 'delete',
@@ -290,7 +286,7 @@ export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoa
     setDeletingId(thread.id);
     try {
       await onDeleteBoard(thread);
-      toast.success('已删除画板');
+      toast.success('已删除对话');
     } catch (cause) {
       toast.error(errorText(cause));
     } finally {
@@ -302,7 +298,7 @@ export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoa
     const workers = children.get(thread.id) || [];
     const engine = ENGINE_META[thread.engineId]?.shortName || thread.engineId;
     const executor = launch.bots.find(bot => bot.id === thread.botPresetId)?.name || engine;
-    const summary = (thread.lastError && thread.displayState === 'needs_you' && summarizeBoardError(thread.lastError))
+    const summary = (thread.lastError && thread.displayState === 'needs_you' && summarizeThreadError(thread.lastError))
       || thread.resultEnvelope?.summary || (thread.description !== thread.title && thread.description)
       || thread.branchName || (executor + ' · #' + thread.seqNo);
     const isDragging = dragId === thread.id;
@@ -344,7 +340,7 @@ export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoa
           type="button"
           className="spatial-board-open"
           title={`${thread.title} · #${thread.seqNo} · ${executor}\n${summary}`}
-          aria-label={`打开画板 ${thread.title}`}
+          aria-label={`打开对话 ${thread.title}`}
           onClick={() => { if (!dragId) onOpenBoard(thread.id); }}
         />
         <span className="gallery-actions">
@@ -353,8 +349,8 @@ export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoa
             <button
               type="button"
               className="spatial-card-delete spatial-board-delete"
-              aria-label={`删除画板 ${thread.title}`}
-              title="删除画板"
+              aria-label={`删除对话 ${thread.title}`}
+              title="删除对话"
               draggable={false}
               disabled={deletingId === thread.id}
               onMouseDown={(e) => e.stopPropagation()}
@@ -417,8 +413,8 @@ export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoa
               <div className="gallery-summary-line">
                 {!loadingBoards && <>
                   <span>{search || filter !== 'all'
-                    ? `匹配 ${visible.length} 张，共 ${roots.length} 张`
-                    : `${roots.length} 张画板`}</span>
+                    ? `匹配 ${visible.length} 个，共 ${roots.length} 个`
+                    : `${roots.length} 个对话`}</span>
                   {activeSummary.needsYou > 0 && (
                     <span className="spatial-folder-pill" data-state="needs_you">
                       <i className="spatial-state-dot" data-state="needs_you" />{activeSummary.needsYou} 待处理
@@ -437,13 +433,13 @@ export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoa
             <div className="gallery-list-actions">
               <label className="gallery-search">
                 <Search size={14} aria-hidden="true" />
-                <input type="search" aria-label="搜索画板" placeholder="搜索画板" value={query}
+                <input type="search" aria-label="搜索对话" placeholder="搜索对话" value={query}
                   onChange={event => setQuery(event.target.value)} />
               </label>
               <div className="gallery-controls">
-                <Select label="筛选画板状态" value={filter} options={statusOptions}
+                <Select label="筛选对话状态" value={filter} options={statusOptions}
                   onChange={value => setFilter(value as keyof typeof filters)} />
-                <Select label="画板排序" value={sortKey(sortPref)} options={sortOptions}
+                <Select label="对话排序" value={sortKey(sortPref)} options={sortOptions}
                   onChange={value => {
                     const next = SORT_OPTIONS.find(item => sortKey(item) === value);
                     if (next) updateSortPref({ mode: next.mode, dir: next.dir });
@@ -458,22 +454,22 @@ export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoa
         </div>
 
         <div className="gallery-scroll" ref={viewport}>
-          {loadingBoards ? <PageLoading>正在读取画板…</PageLoading> : visible.length ? (
+          {loadingBoards ? <PageLoading>正在读取对话…</PageLoading> : visible.length ? (
             <div ref={reorder.ref} className="spatial-board-grid">
               {visible.map((t, i) => renderCard(t, true, i))}
             </div>
           ) : roots.length ? (
             <div className="spatial-empty-card spatial-filter-empty">
               <img src={searchArt} alt="" />
-              <strong>没有符合条件的画板</strong>
-              <span>当前筛选条件下暂无画板记录。</span>
+              <strong>没有符合条件的对话</strong>
+              <span>当前筛选条件下暂无对话记录。</span>
               <button type="button" className="spatial-secondary-btn" onClick={() => { setQuery(''); setFilter('all'); }}>显示全部</button>
             </div>
           ) : (
-            <section className="spatial-empty-card spatial-gallery-empty" aria-label="空白画板">
+            <section className="spatial-empty-card spatial-gallery-empty" aria-label="空白对话">
               <img src={boardArt} alt="" />
-              <strong>还没有画板</strong>
-              <span>在上方输入任务，创建第一张画板。</span>
+              <strong>还没有对话</strong>
+              <span>在上方输入任务，创建第一个对话。</span>
             </section>
           )}
         </div>

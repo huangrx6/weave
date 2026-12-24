@@ -1,7 +1,7 @@
 {
   "name": "weave",
   "productName": "Weave",
-  "version": "0.0.27",
+  "version": "0.0.28",
   "private": true,
   "type": "module",
   "description": "Weave — a native desktop workspace built on Pi Durable.",
@@ -96,7 +96,6 @@
     "sherpa-onnx-node": "^2.0.3",
     "ssh2": "^1.17.0",
     "typescript": "5.9.3",
-    "weave-board": "file:vendor/board/weave-board-0.2.0.tgz",
     "yaml": "2.9.0",
     "zod": "^4.6.7"
   },
@@ -139,8 +138,6 @@
     "remark-parse": "^11.0.0",
     "simple-icons": "16.36.0",
     "unified": "^11.0.5",
-    "weave-cast": "file:vendor/board/weave-cast-0.5.1.tgz",
-    "weave-ink": "file:vendor/board/weave-ink-0.3.1.tgz",
     "vite": "^6.0.0",
     "wait-on": "^8.0.1",
     "yet-another-react-lightbox": "^3.32.2",
@@ -174,10 +171,6 @@
       "package.json"
     ],
     "extraResources": [
-      {
-        "from": "node_modules/weave-cast/src/LICENSE.drawcast",
-        "to": "licenses/drawcast/LICENSE"
-      },
       {
         "from": "node_modules/katex/LICENSE",
         "to": "licenses/katex/LICENSE"
