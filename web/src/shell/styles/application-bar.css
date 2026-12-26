@@ -1,39 +1,65 @@
 html[data-application-bar], html[data-application-bar] :is(body, #root) { background: transparent; }
 .app-strip, .app-strip-rail, .app-strip nav, .app-strip nav div, .app-strip button { display: flex; align-items: center; min-width: 0; }
-.app-strip { height: 44px; padding: 0 10px; background: var(--surface); color: var(--muted); user-select: none; -webkit-app-region: drag; box-shadow: inset 0 -1px var(--divider); }
+.app-strip { height: 44px; padding: 0 10px; background: var(--application-frame); color: var(--muted); user-select: none; -webkit-app-region: drag; }
 .app-strip[data-traffic-lights=true] { padding-left: 84px; }
 .app-strip-rail { height: 100%; margin-right: 4px; }
 .app-strip-rail > button { flex: none; }
 .app-strip-rail > button:disabled { opacity: .35; }
-.app-strip nav { height: 100%; padding-block: 5px; overscroll-behavior-x: contain; overflow-x: auto; scrollbar-width: none; -webkit-app-region: no-drag; }
+.app-strip nav { height: 100%; gap: 4px; padding: 6px 2px; scroll-padding-inline: 2px; overscroll-behavior-x: contain; overflow-x: auto; scrollbar-width: none; -webkit-app-region: no-drag; }
 .app-strip nav div {
   position: relative;
   height: 100%;
   flex: none;
-  padding-inline: 10px 3px;
-  border-radius: var(--radius-control);
+  padding-inline: 10px 4px;
+  border-radius: var(--radius-card);
+}
+.app-strip nav div:not([aria-current=true]):hover {
+  background: var(--nav-hover-bg);
+  color: var(--text);
 }
 .app-strip nav div[aria-current=true] {
-  background: var(--nav-selected-bg);
+  background: var(--application-tab);
+  box-shadow: inset 0 0 0 1px var(--border), 0 1px 2px var(--shadow-color);
   color: var(--text);
   font-weight: var(--weight-semibold);
 }
-.app-strip nav div:not([aria-current=true]) + div:not([aria-current=true])::before {
+.app-strip nav div:not(:hover,[aria-current=true]) + div:not(:hover,[aria-current=true])::before {
   content: "";
   position: absolute;
-  left: 0;
+  left: -2px;
   height: 16px;
   border-left: 1px solid var(--border);
 }
 .app-strip nav button:first-child { min-width: 76px; justify-content: flex-start; }
-.app-strip nav button + button { min-width: 24px; }
-.app-strip button { justify-content: center; height: 30px; padding: 0; min-width: 28px; gap: 7px; color: inherit; font-size: var(--text-item); -webkit-app-region: no-drag; }
+.app-strip nav button + button { min-width: 24px; height: 24px; color: var(--muted); }
+.app-strip button { justify-content: center; height: 30px; padding: 0; min-width: 28px; gap: 7px; color: inherit; font-size: var(--text-item); border-radius: var(--radius-inner); -webkit-app-region: no-drag; }
 .app-strip button:hover:enabled { color: var(--text); }
+.app-strip button:focus-visible { outline: 2px solid var(--focus-color); outline-offset: -2px; }
+.app-strip > button:is(:hover, [aria-expanded=true], [aria-pressed=true]),
+.app-strip-rail > button:enabled:hover,
+.app-strip nav button + button:hover { background: var(--nav-hover-bg); color: var(--text); }
 .app-strip :is(svg,img) { width: 16px; height: 16px; }
 .app-strip img { object-fit: contain; width: 22px; height: 22px; }
 html[data-application-bar] .action-menu img { width: 22px; height: 22px; object-fit: contain; }
+html[data-application-bar] .action-menu > button.is-danger:enabled:not(:hover, :focus-visible) { color: var(--text); }
 .app-strip span { max-width: 150px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .app-strip nav button + button svg { width: 13px; }
 .app-strip nav div:not(:hover,:focus-within,[aria-current=true]) button + button { opacity: 0; }
-.app-strip > button:last-child { margin-left: auto; }
+.app-strip .strip-sidebar { margin-right: 10px; }
+.strip-actions, .strip-actions [role=group] { display: flex; flex: none; align-items: center; gap: 3px; }
+.strip-actions { margin-left: auto; }
+.strip-actions i { height: 17px; margin: 0 7px; border-left: 1px solid var(--border); }
+.strip-actions .strip-category { max-width: 16vw; color: var(--text); font-weight: var(--weight-semibold); }
+.strip-actions small { margin: 0 10px 0 3px; font-size: var(--text-description); font-variant-numeric: tabular-nums; }
+.strip-actions button { gap: 5px; padding: 0 6px; font-size: var(--text-label); border-radius: var(--radius-control); }
+.strip-actions button:is(:hover,[aria-pressed=true],[aria-expanded=true]) { color: var(--text); background: var(--nav-hover-bg); }
+.strip-actions [role=group] { margin-inline: 4px; gap: 0; }
+.strip-actions [role=group] button[aria-pressed=true] { background: var(--application-tab); box-shadow: 0 1px 2px var(--shadow-color); }
+.strip-actions .strip-import { background: var(--text); color: var(--surface-canvas); padding-inline: 10px; }
+.strip-actions .strip-import:enabled:hover { background: var(--text); color: var(--surface-canvas); opacity: .85; }
+.strip-actions .strip-chevron { width: 11px; }
+@media (max-width: 960px) {
+  .strip-actions button span, .strip-actions .strip-chevron { display: none; }
+  .strip-actions .strip-category { max-width: 9vw; }
+}
 .app-strip > button[aria-label="新建标签页"] { margin-right: 22px; }

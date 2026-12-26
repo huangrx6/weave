@@ -63,6 +63,8 @@
 
   /* 亮色表面阶梯（参考 Notion：暖石白壳层 < 纯白纸面画布 / 微暖检查器 < 卡片 / 凹槽输入 < 纯白浮层）。 */
   --surface-chrome: #f7f7f5;
+  --application-frame: #e9ebee;
+  --application-tab: #ffffff;
   --surface-canvas: #ffffff;
   --surface-inspector: #fbfbfa;
   --surface-raised: #f7f7f5;
@@ -346,6 +348,8 @@
 
   /* 暗色表面阶梯（画布/右侧栏/弹框统一深黑底，卡片与弹框分组块统一中性石墨，侧栏独立锚定）。 */
   --surface-chrome: #1e1e1e;
+  --application-frame: #141517;
+  --application-tab: #313235;
   --surface-canvas: #181818;
   --surface-inspector: #181818;
   --surface-raised: #1f1f1f;

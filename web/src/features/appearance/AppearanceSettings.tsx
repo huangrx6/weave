@@ -193,9 +193,10 @@ export function AppearanceSettings({
             <SegmentedOptions
               label="圆角风格"
               className="general-radius-options"
-              value={preferences.radiusStyle === 'square' ? 'compact' : preferences.radiusStyle}
+              value={preferences.radiusStyle}
               onChange={(value) => onChange('radiusStyle', value)}
               options={[
+                { value: 'square', label: '直角' },
                 { value: 'compact', label: '紧凑' },
                 { value: 'standard', label: '标准' },
                 { value: 'soft', label: '柔和' },

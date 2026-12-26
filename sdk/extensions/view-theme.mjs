@@ -1,5 +1,6 @@
 /** Public CSS roles sent to sandboxed views in pi-studio:ext-view:v1 host:context. */
 export const studioViewTokens = Object.freeze([
+  '--application-frame',
   '--studio-chrome', '--studio-background', '--studio-surface', '--studio-line', '--studio-muted',
   '--surface-canvas', '--surface-chrome', '--surface-raised', '--surface-floating', '--surface-subtle', '--surface-active',
   '--bg', '--surface', '--surface-hover', '--sidebar-bg', '--composer-surface', '--control-bg', '--control-hover-bg',

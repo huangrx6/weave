@@ -112,6 +112,12 @@ function ExtensionViewConnection({
   }, []);
 
   const invocable = !error && owned?.snapshot.viewInvocable === true;
+  useLayoutEffect(() => {
+    const host = window.applicationHost;
+    if (!host) return;
+    const off = host.onToolbar(event => postToView({ type: 'host:toolbar', ...event }));
+    return () => { off(); void host.toolbar(null).catch(() => {}); };
+  }, [postToView]);
   const contextPayload = useMemo<Omit<PiStudioViewHostContext, 'protocol'>>(() => ({
     type: 'host:context',
     ...appearance,
@@ -209,6 +215,7 @@ function ExtensionViewConnection({
       if (!payload || typeof payload !== 'object' || payload.protocol !== PROTOCOL) return;
 
       if (payload.type === 'view:ready') {
+        void window.applicationHost?.toolbar(null).catch(() => {});
         setFrameReady(true);
         callbacksRef.current.pushContext(true);
         callbacksRef.current.pushSnapshot(true);
@@ -217,6 +224,11 @@ function ExtensionViewConnection({
 
       if (payload.type === 'view:retry') {
         callbacksRef.current.retry();
+        return;
+      }
+
+      if (payload.type === 'view:toolbar') {
+        void window.applicationHost?.toolbar(payload.state).catch(() => {});
         return;
       }
 

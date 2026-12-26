@@ -1844,6 +1844,7 @@ declare global {
       applicationCommand(action: 'sync' | 'window' | 'tab' | 'close', id?: string, options?: { itemId?: string; title?: string; newTab?: boolean }): Promise<ApplicationState>;
       applicationCommand(action: 'anchor', id: string, rect?: { x: number; y: number; width: number; height: number }): Promise<void>;
       onApplications(listener: (state: ApplicationState) => void): () => void;
+      onApplicationAppearance(listener: (key: 'theme' | 'radiusStyle', value: string) => void): () => void;
       onApplicationReference(listener: (reference: { id: string; text: string }) => void): () => void;
       extensionsUi(cwd?: string): Promise<ExtensionUiSnapshot>;
       /** 打开一个有引用计数和生命周期清理保证的实时扩展数据视图。 */
