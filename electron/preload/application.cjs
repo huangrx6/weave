@@ -5,12 +5,6 @@ contextBridge.exposeInMainWorld('applicationHost', {
   read: () => ipcRenderer.invoke('pi:application-view', 'read'),
   close: () => ipcRenderer.invoke('pi:application-view', 'close'),
   reference: text => ipcRenderer.invoke('pi:application-view', 'reference', text),
-  toolbar: state => ipcRenderer.invoke('pi:application-view', 'toolbar', state),
-  onToolbar: listener => {
-    const receive = (_, value) => listener(value);
-    ipcRenderer.on('pi:library-toolbar', receive);
-    return () => ipcRenderer.removeListener('pi:library-toolbar', receive);
-  },
 });
 contextBridge.exposeInMainWorld('piApi', {
   openExtensionDataView: ({ sourceId, viewParams }) => ipcRenderer.invoke('pi:extension-data-view-open', { sourceId, viewParams }),

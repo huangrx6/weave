@@ -10,7 +10,6 @@ const { installRendererSecurity, showMainWindow, watchWindowFullscreen, trackCom
 const { installCloseToHide, hideWindow, cancelWindowHide } = require('../window/close-to-hide.cjs');
 
 const { applicationBounds, embeddedToolBounds } = require('./bounds.cjs');
-const { libraryToolbar, acceptsTool } = require('./library-toolbar.cjs');
 const { createIndependentTool, isWorkbenchToggle } = require('./index.cjs');
 
 const sessions = new Map();
@@ -40,18 +39,13 @@ function state() {
 }
 
 function barState() {
-  return { overlay, fullscreen, active: active?.tabId, toolbar: active?.toolbar, pinned: floating?.isAlwaysOnTop(), tabs: windowTabs().map(s => ({
+  return { overlay, fullscreen, active: active?.tabId, pinned: floating?.isAlwaysOnTop(), tabs: windowTabs().map(s => ({
     key: s.tabId, id: s.item.id, icon: s.item.iconDataUrl, title: s.title || s.item.title,
   })) };
 }
 function publishBar() {
   const contents = bar?.webContents;
   if (contents && !contents.isDestroyed()) contents.send('pi:application-tabs', barState());
-}
-function syncToolbar(s, action) {
-  if (!s.contents.isDestroyed()) s.contents.send('pi:library-toolbar', {
-    attached: !!s.toolbar && s.mode === 'window', action,
-  });
 }
 function publish() {
   publishBar();
@@ -181,7 +175,6 @@ function show(s, focus = true) {
     active = s;
     previous?.refresh?.();
     s.mode = 'window';
-    if (s.toolbar) syncToolbar(s);
     s.parent = floating;
     floating.contentView.addChildView(s.view);
     layout();
@@ -209,7 +202,6 @@ function launch(id, mode = 'window', options = {}) {
   if (mode === 'tab') {
     if (s.mode !== 'tab') {
       s.mode = 'tab';
-      if (s.toolbar) syncToolbar(s);
       leaveWindow(s);
       detach(s);
     }
@@ -259,20 +251,6 @@ function registerApplicationIpc() {
     const tabs = windowTabs();
     const s = tabs.find(tab => tab.tabId === key);
     if (action === 'dismiss' || action === 'read') setOverlay(null);
-    else if (action === 'appearance') return setOverlay({ type: 'appearance' });
-    else if (action === 'preference' && overlay?.type === 'appearance') {
-      const field = ['square', 'compact', 'standard', 'soft', 'rounded'].includes(key) ? 'radiusStyle'
-        : ['light', 'dark', 'system'].includes(key) ? 'theme' : null;
-      if (field) getWindow()?.webContents.send('pi:application-appearance', field, key);
-      return setOverlay(null);
-    } else if (typeof action === 'string' && action.startsWith('library:')) {
-      const tool = action.slice(8);
-      if (!overlay && acceptsTool(active, key, tool)) {
-        active.contents.focus();
-        syncToolbar(active, tool);
-      }
-      return;
-    }
     else if (action === 'confirm' && overlay?.type === 'confirm' && overlay.token === key) {
       closeTabs(tabs.filter(tab => overlay.targets.includes(tab.tabId)));
     } else if (action === 'pin') floating.setAlwaysOnTop(!floating.isAlwaysOnTop());
@@ -325,12 +303,6 @@ function registerApplicationIpc() {
       return { title: s.item.title, view };
     }
     if (action === 'close') park(s);
-    if (action === 'toolbar') {
-      s.toolbar = libraryToolbar(s.item, text);
-      syncToolbar(s);
-      if (active === s) publishBar();
-      return;
-    }
     if (action === 'reference' && s.parent && typeof text === 'string') {
       showMainWindow().webContents.send('pi:application-reference', { id: s.item.id, text: text.trim().slice(0, 32000) });
     }

@@ -12,8 +12,6 @@ declare global {
       read(): Promise<{ title: string; view: ExtensionViewUiDescriptor }>;
       close(): void;
       reference(text: string): void;
-      toolbar(state: unknown): Promise<void>;
-      onToolbar(listener: (event: { attached: boolean; action?: string }) => void): () => void;
     };
   }
 }

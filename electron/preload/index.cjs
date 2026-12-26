@@ -588,11 +588,6 @@ contextBridge.exposeInMainWorld('piApi', {
     ipcRenderer.on('pi:applications', handler);
     return () => ipcRenderer.removeListener('pi:applications', handler);
   },
-  onApplicationAppearance: listener => {
-    const receive = (_, key, value) => listener(key, value);
-    ipcRenderer.on('pi:application-appearance', receive);
-    return () => ipcRenderer.removeListener('pi:application-appearance', receive);
-  },
   onApplicationReference: (listener) => {
     const handler = (_event, reference) => listener(reference);
     ipcRenderer.on('pi:application-reference', handler);

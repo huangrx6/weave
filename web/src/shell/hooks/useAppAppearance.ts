@@ -6,7 +6,6 @@ import {
   applyWindowAppearance,
   loadPreferences,
   PREFERENCE_PATCH_EVENT,
-  normalizePreferences,
   savePreferences,
   setActivePreferences,
   type Preferences,
@@ -26,9 +25,6 @@ export function useAppAppearance() {
   });
   const [menuBarBusy, setMenuBarBusy] = useState(false);
   const nativeAppearanceKeyRef = useRef('');
-  useEffect(() => window.piApi.onApplicationAppearance?.((key, value) => {
-    setPreferences(current => ({ ...current, [key]: normalizePreferences({ [key]: value })[key] }));
-  }), []);
 
   useLayoutEffect(() => {
     applyWindowAppearance(preferences);
