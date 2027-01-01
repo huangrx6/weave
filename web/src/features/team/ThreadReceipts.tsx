@@ -38,8 +38,9 @@ export function revealReports(header: HTMLElement) {
   });
 }
 
-function MemberReport({ event, onOpen, historical, people, result }: {
+function MemberReport({ event, onOpen, historical, people, result, inBatch }: {
   event: TeamThreadEvent; onOpen: OpenReport; historical: boolean; people?: TeamParticipants;
+  inBatch?: boolean;
   result?: '待验收' | '未通过';
 }) {
   const target = receiptTarget(event, historical, people);
@@ -51,9 +52,11 @@ function MemberReport({ event, onOpen, historical, people, result }: {
   const status = result || (failed ? '受阻' : historical ? '已替换' : '已完成');
   const contribution = !historical && !failed && event.payload.collaborationMode;
   const summary = contribution || (!result && (failed || !target)) ? receiptSummary(event) : undefined;
+  // The batch already lists task titles. Identify each revision by its actual reply.
+  const preview = inBatch && target && !summary && !failed ? receiptSummary(event).text.trim() : '';
   const label = <span className="thread-report-content">
     <Status className="reply-card-row-icon" aria-hidden data-failed={failed || result === '未通过'} data-review={result} />
-    <span className="thread-report-name">{title}</span>
+    <span className="thread-report-name">{preview || title}</span>
     {historical && <span className="thread-report-history">历史</span>}
     {owner && <span className="thread-report-owner">{owner}</span>}
     {target ? <ChevronRight aria-hidden /> : <span className="sr-only">{status}</span>}
@@ -61,8 +64,8 @@ function MemberReport({ event, onOpen, historical, people, result }: {
   return <li id={'turn-' + event.id}>
     {target ? <button type="button" className="thread-report-row" data-history={historical || undefined}
       aria-label={'查看成员对话 · ' + title}
-      aria-description={[owner, historical && '历史', status, summary?.text].filter(Boolean).join('，')}
-      title={[title, owner, status].filter(Boolean).join(' · ')}
+      aria-description={[owner, historical && '历史', status, preview || summary?.text].filter(Boolean).join('，')}
+      title={[title, owner, status, preview].filter(Boolean).join(' · ')}
       onClick={() => onOpen(target.memberId, target.answerId, target.taskId)}>
       {label}
       {summary?.text && <span className="thread-report-note" title={summary.text}>{summary.text}</span>}
@@ -98,10 +101,10 @@ function ReportCount({ count, state }: { count: number; state: 'completed' | 'fa
   </span>;
 }
 
-export function ReportRows({ activity, onOpen, people }: {
-  activity: ThreadActivity; onOpen: OpenReport; people?: TeamParticipants;
+export function ReportRows({ activity, onOpen, people, inBatch }: {
+  activity: ThreadActivity; onOpen: OpenReport; people?: TeamParticipants; inBatch?: boolean;
 }) {
-  return <ul>{activity.reports.map(report => <MemberReport key={report.id} event={report}
+  return <ul>{activity.reports.map(report => <MemberReport key={report.id} event={report} inBatch={inBatch}
     historical={activity.superseded.has(report.id)} result={activity.results?.get(report.id)} onOpen={onOpen} people={people} />)}</ul>;
 }
 

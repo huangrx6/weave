@@ -123,6 +123,9 @@ export async function checkBatchReview({ page, room, participants }) {
   const toggle = card.locator('.thread-reports > summary');
   for (const receipt of receipts) {
     if (!await card.locator('.thread-reports[open]').count()) await toggle.click();
+    for (const closed of await card.locator('details:not([open]):is(.thread-batch-review-log, .thread-batch-proposal) > summary').all()) {
+      await closed.click();
+    }
     const row = card.locator('#turn-' + receipt.id + ' .thread-report-row');
     const answer = receipt.payload.childAnswerId;
     assert.equal(await row.getAttribute('data-history'), answer === dev.answerId ? 'true' : null);

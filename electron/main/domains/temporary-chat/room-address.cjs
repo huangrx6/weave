@@ -27,6 +27,18 @@ function invitation(text) {
   if (each && /^(?:说说看?|说一下|说一句(?:话)?|说两句|聊聊|发言|回答(?:一下)?|回复(?:一下)?|发表(?:一下)?(?:意见|看法)|谈谈(?:自己的)?(?:看法|想法))$/u.test(action)) return 'everyone';
 }
 
+// Only the two people the user has already invited have a guaranteed turn.
+// Named casting, quoted examples and mixed requests need the regular selector.
+function invitesDuet(text, members) {
+  if (members?.length !== 2 || typeof text !== 'string' || text.length > 160) return false;
+  const line = text.normalize('NFKC').replace(/[ \t]/gu, '');
+  if (!/^(?:换个话题,?)?(?:请|麻烦)?(?:你俩|你们俩|你们两个|二位|两位)[,、]?/u.test(line) ||
+      /[\n@<>`“”「」『』"‘’]|不要|不用|无需|别|禁止|只有|只让|只要|仅|独自|分工|任务|执行|提交|修改|然后再/u.test(line) ||
+      members.some(member => line.toLowerCase().includes(member.name.toLowerCase()))) return false;
+  return /即兴|演一下|演个|扮演|对戏|接龙|接梗|说相声/u.test(line) &&
+    /(?:先(?:开口|说|来|讲|起).{0,36}接(?:一句|着说|上)|(?:一人|每人|各说|轮流各)一句)话?(?:就好|就行|吧|啊)?[。.!~]*$/u.test(line);
+}
+
 // Even a confident selector shouldn't summon the whole room on the basis
 // of a greeting embedded in a narrower question.
 function allowEveryone(text) {
@@ -51,4 +63,4 @@ function invitesCollaboration(text) {
   return allowEveryone(text.replace(/(?:不要|不用|无需|禁止)(?:调用|使用)?工具/gu, ''));
 }
 
-module.exports = { MAX_MEMBERS, invitation, allowEveryone, invitesCollaboration };
+module.exports = { MAX_MEMBERS, invitation, invitesDuet, allowEveryone, invitesCollaboration };

@@ -1,6 +1,16 @@
+.thread-batch-card {
+  --reply-bar-height: var(--space-10);
+  --reply-icon-size: var(--icon-lg);
+  --reply-control-size: var(--icon-lg);
+  --reply-icon-pad: 0px;
+  --reply-icon-gap: var(--space-2-5);
+  --batch-row-height: var(--space-10);
+  --batch-marker: var(--icon-lg);
+  border-radius: var(--radius-bubble);
+}
 .thread-batch-card > .reply-card-header {
   flex-wrap: wrap;
-  background: var(--surface-subtle);
+  padding-block: var(--space-3);
   border-block-end: 1px solid var(--divider);
 }
 .thread-batch-card > .reply-card-header .reply-card-title { flex: 0 1 auto; }
@@ -9,25 +19,40 @@
   color: var(--reply-tone);
   overflow-wrap: anywhere;
 }
-.thread-batch-card > .reply-card-header .reply-card-meta svg {
+.thread-batch-card > .reply-card-header .reply-card-meta svg,
+.thread-batch-marker svg {
   width: var(--icon-md);
   height: var(--icon-md);
   flex: none;
 }
+.thread-batch-merge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  white-space: nowrap;
+}
+.thread-batch-merge bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .thread-batch-tasks {
   display: grid;
-  grid-template-columns: var(--reply-control-size) fit-content(25%) minmax(0, 1fr) fit-content(28%) var(--icon-md);
+  grid-template-columns: var(--batch-marker) minmax(0, 1fr) fit-content(24%) fit-content(26%) var(--icon-sm);
   column-gap: var(--reply-icon-gap);
   padding: var(--space-1) var(--reply-inset);
 }
 .thread-batch-task {
-  --team-bot-avatar-size: var(--reply-control-size);
+  position: relative;
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
   align-items: center;
   min-width: 0;
-  padding: var(--space-2) 0;
+  min-height: var(--batch-row-height);
+  padding-block: var(--space-1-5);
+  padding-inline: 0;
   border-radius: var(--radius-control);
   color: var(--text-1);
   font: inherit;
@@ -39,49 +64,103 @@
   outline: 2px solid var(--focus-color);
   outline-offset: 1px;
 }
+.thread-batch-marker {
+  display: grid;
+  place-items: center;
+  width: var(--batch-marker);
+  height: var(--batch-marker);
+  border-radius: var(--radius-round);
+  color: var(--muted);
+}
+.thread-batch-task[data-state=done] .thread-batch-marker {
+  color: var(--success);
+  background: var(--success-soft);
+}
+.thread-batch-task[data-state=done] .thread-batch-marker svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  stroke-width: 2.5;
+}
+.thread-batch-task[data-state=blocked] :is(.thread-batch-marker, .thread-batch-state) { color: var(--error); }
+.thread-batch-task[data-state=approval] :is(.thread-batch-marker, .thread-batch-state) { color: var(--warning); }
+.thread-batch-task[data-state=running] :is(.thread-batch-marker, .thread-batch-state) { color: var(--accent); }
+.thread-batch-task[data-linked]::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(var(--batch-marker) / 2);
+  bottom: calc(50% + var(--batch-marker) / 2 + var(--space-half));
+  height: calc(var(--batch-row-height) - var(--batch-marker) - var(--space-1));
+  border-inline-start: 1px solid var(--border-strong);
+}
 .thread-batch-owner, .thread-batch-title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.thread-batch-owner { font-weight: var(--weight-semibold); }
-.thread-batch-title { padding-inline-start: var(--space-2); color: var(--text-2); }
-.thread-batch-state {
-  min-width: 0;
-  color: var(--text-2);
-  justify-self: end;
-  overflow-wrap: anywhere;
+.thread-batch-title {
+  grid-column: 2;
+  font-size: var(--chat-font-size);
+  font-weight: var(--weight-medium);
 }
-.thread-batch-state[data-blocked=true] { color: var(--error); }
+.thread-batch-assignee {
+  --team-bot-avatar-size: var(--icon-lg);
+  grid-column: 4;
+  display: flex;
+  min-width: 0;
+  gap: var(--space-1-5);
+  align-items: center;
+  color: var(--text-2);
+}
+.thread-batch-state { color: var(--text-2); overflow-wrap: anywhere; }
 .thread-batch-task > svg {
-  width: var(--icon-md);
-  height: var(--icon-md);
+  justify-self: end;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
   color: var(--muted);
 }
-
-.thread-batch-records {
-  border-block-start: 1px solid var(--divider);
-  --reply-bar-height: var(--control);
-}
+.thread-batch-records { border-block-start: 1px solid var(--divider); }
 .thread-batch-records .thread-reports > summary {
-  min-height: var(--control);
+  min-height: var(--space-10);
   padding-inline: var(--reply-inset);
+  color: var(--text-2);
 }
-.thread-batch-records .thread-reports > summary:focus-visible { outline-offset: -2px; }
+.thread-batch-records .thread-reports > summary > svg:first-child { width: var(--batch-marker); }
+.thread-batch-records .thread-reports > summary > span + span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.thread-batch-records .thread-reports > summary > svg:last-child { margin-inline-start: auto; }
+.thread-batch-records .thread-reports > summary:is(:hover, :focus-visible) {
+  outline-offset: -2px;
+  background: var(--surface-hover);
+  color: var(--text-1);
+}
 .thread-batch-records .thread-disclosure-body > strong { font-weight: var(--weight-semibold); }
 .thread-batch-records .thread-decision-detail { border: none; padding: 0; }
-.thread-batch-review-log { display: grid; gap: var(--space-1); }
+.thread-batch-records :is(.thread-batch-proposal, .thread-batch-review-log) {
+  border-block-start: 1px solid var(--divider);
+  padding-block-start: var(--space-2);
+}
+.thread-batch-records :is(.thread-batch-proposal, .thread-batch-review-log) > summary {
+  display: flex;
+  justify-content: space-between;
+}
+.thread-batch-delivery { color: var(--text-2); overflow-wrap: anywhere; }
 .thread-batch-card > .thread-review { border-block-start: 1px solid var(--divider); }
 
 @container reply (width < 480px) {
   .thread-batch-tasks {
-    grid-template-columns: var(--reply-control-size) minmax(0, 1fr) fit-content(40%) var(--icon-md);
+    grid-template-columns: var(--batch-marker) minmax(0, 1fr) fit-content(38%) var(--icon-sm);
   }
-  .thread-batch-title {
-    grid-area: 2 / 2 / 3 / -1;
-    padding: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
+  .thread-batch-task {
+    row-gap: var(--space-1);
+    padding-block: var(--space-2);
   }
+  .thread-batch-marker { align-self: start; }
+  .thread-batch-task[data-linked]::before { display: none; }
+  .thread-batch-title { grid-column: 2 / 4; white-space: normal; overflow-wrap: anywhere; }
+  .thread-batch-assignee { grid-area: 2 / 2; }
+  .thread-batch-state:not(.sr-only) { grid-area: 2 / 3; }
+  .thread-batch-task > svg { grid-area: 1 / 4; }
 }

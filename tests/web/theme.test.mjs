@@ -687,7 +687,6 @@ test('all floating popovers, dropdowns, menus, and dialogs share the single --di
     ['web/src/shell/styles/spatial.css', '.pi-select-menu.spatial-picker'],
     ['web/src/shell/styles/spatial.css', '.spatial-drawer'],
     ['web/src/shell/styles/spatial.css', '.studio-sidebar-space-menu'],
-    ['web/src/features/team/styles/team-threads.css', '.t2-popover'],
     ['web/src/features/team/styles/team-merge-conflict.css', 'dialog.tmc-modal'],
     ['web/src/features/mobile/styles/mobile-canvas.css', '.rc-perm-popover'],
   ];

@@ -2,6 +2,7 @@ import { ActivityStageSlot } from '../../shared/ui/ActivityStageSlot';
 import { isComposingKey } from '../../shared/lib/keyboard-navigation';
 import { ReplyCard, ReplyCardHeader } from '../../shared/ui/ReplyCard';
 import { ConversationReply } from '../conversation/transcript/ConversationReply';
+import { MessageDisclosure } from '../conversation/transcript/MessageDisclosure';
 import { revealConfirmation, useConversationConfirmation } from '../permissions/ConversationConfirmations';
 import { ReplyMarkdown } from '../conversation/transcript/ReplyMarkdown';
 import { answerParts, contextNumbers, roundTitle } from './round-index';
@@ -175,6 +176,29 @@ const childReturnTabByThread = new Map<string, TeamThreadTab>();
 type RootDraft = { input: PaneDraft; branch: string; picked: string[] | null; planning: boolean };
 const rootDrafts = new Map<string, RootDraft>();
 
+function DeliveryMenu({ member, disabled, title, busy, deliver }: {
+  member: boolean; disabled: boolean; title: string; busy: boolean; deliver: (mode: TeamDeliveryMode) => void;
+}) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement>();
+  const items: MenuAction[] = member
+    ? [{ label: '合回工作空间', icon: FileDiff, run: () => deliver('apply') }]
+    : [
+      { label: DELIVERY_LABEL.merge, icon: GitMerge, run: () => deliver('merge') },
+      { label: DELIVERY_LABEL.apply, icon: FileDiff, run: () => deliver('apply') },
+      { label: DELIVERY_LABEL.pr, icon: GitPullRequest, run: () => deliver('pr') },
+    ];
+  useEffect(() => { if (disabled) setAnchor(undefined); }, [disabled]);
+  return <>
+    <button type="button" className="icon-button t2-corner-btn" aria-label="交付变更" aria-haspopup="menu"
+      aria-expanded={!!anchor} title={title} disabled={disabled}
+      onClick={event => setAnchor(anchor ? undefined : event.currentTarget)}>
+      {busy ? <LoadingIndicator size={14} /> : <GitMerge size={14} />}
+    </button>
+    {anchor && !disabled && <ActionMenu anchor={anchor} placement="below" align="end" label="交付方式"
+      items={items} onClose={() => setAnchor(undefined)} />}
+  </>;
+}
+
 export function TeamThreadCanvas({
   cwd,
   threadId,
@@ -223,7 +247,6 @@ export function TeamThreadCanvas({
     if (artifactsOpen) activatePanelTab('共享产物');
     else setArtifactsOpen(true);
   };
-  const [deliveryMenuOpen, setDeliveryMenuOpen] = useState(false);
   const [deliveryError, setDeliveryError] = useState<{ threadId: string; message: string }>();
   useEffect(() => setDeliveryError(undefined), [activeTab, threadId]);
   const [moreAnchor, setMoreAnchor] = useState<HTMLButtonElement | null>(null);
@@ -319,7 +342,6 @@ export function TeamThreadCanvas({
     });
     if (rootDrafts.size > 32) rootDrafts.delete(rootDrafts.keys().next().value!);
   }, [draftKey, input, chatBranchTargetId, pickedTurns, planningIn, threadId]);
-  const deliveryRef = useRef<HTMLDivElement | null>(null);
   const diffTimerRef = useRef<number | null>(null);
 
   const previousTab = useRef(activeTab);
@@ -494,30 +516,6 @@ export function TeamThreadCanvas({
     return () => window.removeEventListener(gitChangedEvent, onGitChanged);
   }, [loadDetail]);
 
-  // Close menus on outside click
-  useEffect(() => {
-    if (!deliveryMenuOpen) return;
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || isComposingKey(event) || document.querySelector('dialog[open]')) return;
-      if (event.defaultPrevented) return;
-      event.preventDefault();
-      deliveryRef.current?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus();
-      setDeliveryMenuOpen(false);
-    };
-    const onDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (deliveryMenuOpen && deliveryRef.current && !deliveryRef.current.contains(target)) {
-        setDeliveryMenuOpen(false);
-      }
-    };
-    window.addEventListener('pointerdown', onDown);
-    document.addEventListener('keydown', onEscape);
-    return () => {
-      window.removeEventListener('pointerdown', onDown);
-      document.removeEventListener('keydown', onEscape);
-    };
-  }, [deliveryMenuOpen]);
-
   const thread = detail?.thread || null;
   const location = views.remoteThread ? { kind: 'remote' as const } : thread && thread.id === threadId
     ? threadStudioLocation(thread, cwd, detail?.runtimeLocation)
@@ -660,18 +658,26 @@ export function TeamThreadCanvas({
     return revealInFeed(container, focusText, section);
   }
 
-  function revealInFeed(container: HTMLElement | null, focusText?: string, section?: string) {
+  function revealInFeed(container: HTMLElement | null, focusText?: string, section?: string, expandText = true) {
     const feed = feedRef.current;
     if (!feed || !container || !feed.contains(container)) return false;
     // A planning turn can be nested under the final report and its original
     // assignment. Open both when navigating from history or the canvas.
     for (let node: HTMLElement | null = container; node && node !== feed; node = node.parentElement) {
-      if (node instanceof HTMLDetailsElement && node.matches('.thread-reports, .thread-attempts')) node.open = true;
+      if (node instanceof HTMLDetailsElement && node.matches(
+        '.thread-reports, .thread-attempts, .thread-batch-proposal, .thread-batch-review-log')) node.open = true;
     }
     let target = container.querySelector<HTMLElement>('.t2-msg-user-bubble') ?? container;
     if (section) target = container.querySelector<HTMLElement>(section) ?? target;
     const needle = focusText?.trim().toLowerCase();
     if (needle) {
+      const expand = expandText && container.querySelector<HTMLButtonElement>(
+        '.t2-msg-markdown > .user-text-disclosure > .user-text-toggle[aria-expanded=false]');
+      if (expand) {
+        expand.click();
+        requestAnimationFrame(() => revealInFeed(container, focusText, section, false));
+        return true;
+      }
       const candidates = Array.from((container.querySelector('.t2-msg-markdown') ?? container).querySelectorAll<HTMLElement>('p, li, h1, h2, h3, h4, td, th, blockquote, pre'));
       const parts = needle.split(/\s*[·•|/]\s*/).map(s => s.trim()).filter(s => s.length >= 2);
       const exact = candidates.find(el => (el.textContent || '').toLowerCase().includes(needle));
@@ -1089,7 +1095,6 @@ export function TeamThreadCanvas({
   async function handleDeliver(mode: TeamDeliveryMode) {
     if (!thread || busyAction || thread.groupReview) return;
     setDeliveryError(undefined);
-    setDeliveryMenuOpen(false);
     const guard = roomMember || (roomRoot && mode === 'merge');
     if (guard && (!diff?.revision || diff.threadId !== thread.id || diff.worktreeId !== thread.worktreeId)) {
       toast.info('变更正在刷新，请重新检查后再合入。');
@@ -1572,6 +1577,7 @@ export function TeamThreadCanvas({
       <MarkdownImageRenderer.Provider value={ConversationMarkdownImage}>
         <ThreadBatchCard batch={batch} board={detail.roomBoard} people={people} disabled={reviewDisabled}
           recovery={activityRecovery(batch.recoveryId)} onRefresh={() => loadDetail(true)} onOpen={openReport}
+          renderProposal={renderEntry}
           renderReturnedSummary={id => {
             const original = timeline.returnedSummaries.get(id);
             return original && renderEntry(original);
@@ -1671,7 +1677,9 @@ export function TeamThreadCanvas({
       const report = roomRoot && (planId || payload.trigger === 'room_summary');
       const grouped = timeline.summaries.has(ev.id);
       const review = report && !grouped && roomReviewForTurn(ev, detail?.roomBoard);
-      const heading = (batch?.number ? '第 ' + batch.number + ' 批汇总' : '本轮汇总')
+      const delivered = timeline.cards.get(planId)?.merge?.payload.roomMergeReviewEventId === ev.id;
+      const heading = (batch?.number ? '第 ' + batch.number + ' 批' : delivered ? '' : '本轮')
+        + (delivered ? '合并前汇总' : '汇总')
         + (timeline.returnedSummaries.has(ev.id) ? '（已退回）' : '');
       const round = transcript.byId.get(ev.id);
       const canControl = !executionRecord && !groupMerged && !waiting && isRunning &&
@@ -1708,6 +1716,11 @@ export function TeamThreadCanvas({
         </div>
       );
       const inlineHistory = hasTrace && complete && !streaming && !!answer.trim();
+      const markdown = <MarkdownActions.Provider value={threadMarkdown}>
+        <MarkdownImageRenderer.Provider value={ConversationMarkdownImage}>
+          <ReplyMarkdown streaming={streaming} deliveryRecord={executionRecord}>{answer}</ReplyMarkdown>
+        </MarkdownImageRenderer.Provider>
+      </MarkdownActions.Provider>;
 
       return (
         <ConversationReply key={ev.id} id={'turn-' + ev.id} className="t2-msg t2-msg-agent" bodyClassName="t2-msg-agent-body"
@@ -1742,15 +1755,11 @@ export function TeamThreadCanvas({
             )}
             {showNotice && <ThreadCompaction manual status={notice.status} detail={notice.detail} />}
           </>}>
-          {(!showFailureCard || partialAnswer) && answer.trim() && (
-            <div className="t2-msg-markdown">
-              <MarkdownActions.Provider value={threadMarkdown}>
-                <MarkdownImageRenderer.Provider value={ConversationMarkdownImage}>
-                  <ReplyMarkdown streaming={streaming} deliveryRecord={executionRecord}>{answer}</ReplyMarkdown>
-                </MarkdownImageRenderer.Provider>
-              </MarkdownActions.Provider>
-            </div>
-          )}
+          {(!showFailureCard || partialAnswer) && answer.trim() && <div className="t2-msg-markdown">
+            {delivered && complete
+              ? <MessageDisclosure text={answer} contentClass="thread-merge-summary" previewFirstParagraph>{markdown}</MessageDisclosure>
+              : markdown}
+          </div>}
           {showFailureCard && (
             <ThreadErrorNotice
               role={turnStop === 'stopped' ? 'status' : 'alert'}
@@ -2112,43 +2121,9 @@ export function TeamThreadCanvas({
 
           {!thread.groupReview && thread.displayState !== 'settled' &&
             (!roomMember || (parent && parent.thread.id === thread.parentThreadId && !parent.parallelCandidate)) && (
-            <div className="t2-delivery-wrap" ref={deliveryRef}>
-              <button
-                type="button"
-                className="icon-button t2-corner-btn"
-                aria-label="交付变更"
-                aria-expanded={deliveryMenuOpen}
-                title={waitingForPatch ? '正在读取完整变更…' : busyAction === 'deliver' ? '正在交付变更…' : '交付变更'}
-                disabled={Boolean(busyAction) || isRunning || waitingForPatch}
-                onClick={() => setDeliveryMenuOpen((v) => !v)}
-              >
-                {busyAction === 'deliver' || waitingForPatch ? (
-                  <LoadingIndicator size={14} />
-                ) : (
-                  <GitMerge size={14} />
-                )}
-              </button>
-              {deliveryMenuOpen && (
-                <div className="t2-popover t2-delivery-popover" role="menu" aria-label="交付方式">
-                  {([
-                    { mode: 'merge', Icon: GitMerge },
-                    { mode: 'apply', Icon: FileDiff },
-                    { mode: 'pr', Icon: GitPullRequest },
-                  ] as const).filter(({ mode }) => !roomMember || mode === 'apply').map(({ mode, Icon }) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      role="menuitem"
-                      className="t2-pop-item"
-                      onClick={() => void handleDeliver(mode)}
-                    >
-                      <Icon size={13} aria-hidden="true" />
-                      <span>{roomMember ? '合回工作空间' : DELIVERY_LABEL[mode]}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <DeliveryMenu key={thread.id} member={roomMember} busy={busyAction === 'deliver'}
+              title={waitingForPatch ? '正在读取完整变更…' : busyAction === 'deliver' ? '正在交付变更…' : '交付变更'}
+              disabled={Boolean(busyAction) || isRunning || waitingForPatch} deliver={handleDeliver} />
           )}
         </>
       )}

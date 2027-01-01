@@ -88,7 +88,7 @@
 
 **聊天回复。** 普通聊天、Bot 私聊、房间、项目对话和团队成员对话共用 [实时状态与计时](src/features/conversation/transcript/NarrativeWorkstream.tsx)。普通聊天、Bot 私聊和房间共用[回复组件](src/features/temporary-chat/ChatReply.tsx)和[状态判断](src/features/temporary-chat/chat-reply-progress.ts)。实时进度固定在输入框正上方，左侧与输入框对齐，一轮使用同一计时起点。思考详情保留在对应回复中。房间进度可向上展开查看发言次序，点已完成的发言可跳回原文并保留草稿，按 Esc 收起后焦点回到进度按钮。项目和团队成员通过[项目进度](src/features/team/ThreadReplyProgress.tsx)显示可见轮次的状态，等待审批时保留原地审批卡。改动后运行 [qa-chat-bubbles](../scripts/qa/qa-chat-bubbles.mjs)、[qa-conversation-typography](../scripts/qa/qa-conversation-typography.mjs) 和 [qa-thread-process](../scripts/qa/qa-thread-process.mjs) 对照五处。
 
-**项目对话。** 项目经理和成员沿用聊天空间的[共享气泡](src/features/conversation/styles/conversation-reply.css)。派发后，可核验的同一批任务用一张[团队协作卡](src/features/team/ThreadBatchCard.tsx)呈现分工、回报和验收。按批准顺序列出成员、任务和状态，保留每次回报的原始定位。最新汇总独立成气泡，已退回的汇总随卡片历史收起。改动后用 [qa-reply-cards](../scripts/qa/qa-reply-cards.mjs) 对照宽窄栏、待验收和已验收。
+**项目对话。** 项目经理和成员沿用聊天空间的[共享气泡](src/features/conversation/styles/conversation-reply.css)。派发后，用一张[团队协作卡](src/features/team/ThreadBatchCard.tsx)呈现同一批任务。任务按批准顺序排列，等待授权时能定位成员请求。协作记录按实际回报顺序展示各次摘要，保留原始定位，收起原始分工与已退回的汇总。当前经理汇总独立成气泡。只有核对计划、验收版本和实际合并结果后才能在卡头显示已合入，合并前的长汇总可展开。改动后用 [qa-reply-cards](../scripts/qa/qa-reply-cards.mjs) 对照宽窄栏、待验收、依赖重做和已合入。
 
 **路径与侧栏。** [顶栏](src/shell/spatial/SpatialHeader.tsx)的项目名和线程名沿用同一套路径按钮尺寸、字重与交互，和右侧按钮垂直对齐。项目对话和聊天空间的右上角依次固定收件箱与右栏开关，右栏展开、收起时保持位置。待处理数用图标右上角标，数量变化不挤动其他按钮。聊天顶栏只放当前聊天和关联记录，Bot 管理放在左侧 Bot 菜单，影响下一次发送的设置放在输入框。分支用独立、轻量的圆角包裹。项目线程切换器只列项目根线程，团队成员会话留在团队入口。团队列表的运行指示用中性灰、固定占位，重要错误仍应可辨识。
 

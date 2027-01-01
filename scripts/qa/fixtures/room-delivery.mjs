@@ -252,6 +252,14 @@ export async function runDelivery(ctx) {
   await button('交付变更').waitFor();
   await capture('changes');
   await button('交付变更').click();
+  const delivery = page.getByRole('menu', { name: '交付方式', exact: true });
+  await delivery.waitFor();
+  // Hit-test every choice with the real diff header and editor beneath it.
+  for (const item of await delivery.getByRole('menuitem').all()) await item.click({ trial: true });
+  await page.keyboard.press('Escape');
+  await delivery.waitFor({ state: 'hidden' });
+  assert.ok(await button('交付变更').evaluate(el => el === document.activeElement));
+  await button('交付变更').click();
   await page.getByRole('menuitem', { name: '合并到分支', exact: true }).click();
   const merge = button('合并到分支');
   await merge.waitFor();

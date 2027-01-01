@@ -8,8 +8,10 @@ const path = require('node:path');
 const test = require('node:test');
 const { closeStudioDatabase } = require('../../electron/main/core/studio-db.cjs');
 const { backgroundProcesses } = require('../../electron/main/domains/terminal/index.cjs');
+const { roomBoard } = require('../../electron/main/domains/team/team-room-board.cjs');
+const { updateThreadEvent } = require('../../electron/main/domains/team/team-thread-store.cjs');
 const {
-  appendThreadEvent, approveThreadPlan, createThread, deliverThreadWorktree, discardThreadWorktree, finalizeThreadWorktree,
+  appendThreadEvent, approveThreadPlan, createThread, decideRoomReview, deliverThreadWorktree, discardThreadWorktree, finalizeThreadWorktree,
   getThread, groupWorktreePolicy, inspectThreadDiff, inspectThreadMergeConflicts, inspectThreadRuntimeLocation, listThreadEvents,
   prepareThreadWorktree, recoverTeamThreadsOnStartup, refreshRoomWorktreeStats, resolveThreadExecutionCwd, runThreadVerification, triggerThreadAutoReview,
   saveTeamBot, saveTeamSettings, sendThreadMessage, setThreadExecutorForTest, updateThread, waitForTeamExecutionsForTest,
@@ -91,6 +93,96 @@ test('a room owns one checkout across planning, concurrent borrowers, restart an
   assert.equal(read(next.cwd, 'tracked'), 'room\n');
   assert.equal((await inspectThreadDiff(root.id)).changedFiles, 0);
 });
+
+async function mergeRoom(t, { extra = false, unknown = false } = {}) {
+  const { root, repo } = createRoom({ nested: true });
+  const bot = saveTeamBot({ name: '合入验收 ' + root.id.slice(0, 8), engineId: 'pi-studio' });
+  let version = 0;
+  setThreadExecutorForTest(async ({ thread, worktreeInfo: { cwd }, task }) => {
+    if (thread.id === root.id) return { status: 'completed', summary: '复核完成\n```pi-review\n{"verdict":"pass","items":[]}\n```' };
+    if (task.displayText.includes('编码')) {
+      write(cwd, 'tracked', 'version ' + ++version);
+      if (extra) write(cwd, 'extra', 'unclaimed');
+    } else write(cwd, 'test', read(cwd, 'tracked'));
+    return { status: 'completed', summary: '完成' };
+  });
+  t.after(() => setThreadExecutorForTest(null));
+  const run = async () => {
+    const event = appendThreadEvent(root.id, { kind: 'plan_proposal', payload: { roomPlan: true, nodes: [
+      { key: 'code', title: '编码', botPresetId: bot.id, writePaths: unknown ? undefined : ['tracked'] },
+      { key: 'test', title: '测试', botPresetId: bot.id, writePaths: ['test'], dependsOnKeys: ['code'] },
+    ] } });
+    approveThreadPlan(root.id, event.id);
+    await waitForTeamExecutionsForTest();
+    assert.equal(roomBoard(root.id).review?.state, 'pending', getThread(root.id).lastError);
+    return event;
+  };
+  const accept = () => decideRoomReview(root.id, roomBoard(root.id).review.eventId, { action: 'accept' });
+  const merge = async () => {
+    const { revision: expectedRevision } = await inspectThreadDiff(root.id);
+    assert.ok(expectedRevision);
+    await deliverThreadWorktree(root.id, { expectedRevision });
+    const notice = listThreadEvents(root.id).at(-1);
+    assert.equal(notice.kind, 'system_notice');
+    assert.equal(notice.payload.deliveryMode, 'merge');
+    assert.equal(notice.payload.targetBranch, 'main');
+    return notice.payload;
+  };
+  return { root, repo, run, accept, merge };
+}
+
+test('a guarded room merge belongs to the accepted rework and survives restart', async t => {
+  const { root, run, accept, merge } = await mergeRoom(t);
+  const plan = await run();
+  const previous = roomBoard(root.id);
+  decideRoomReview(root.id, previous.review.eventId, {
+    action: 'return', taskIds: [previous.tasks[0].id], feedback: '修正后重新验证',
+  });
+  await waitForTeamExecutionsForTest();
+  const { review } = roomBoard(root.id);
+  assert.notEqual(review.eventId, previous.review.eventId);
+  accept();
+  closeStudioDatabase();
+  const receipt = await merge();
+  assert.equal(receipt.roomMergePlanId, plan.id);
+  assert.equal(receipt.roomMergeReviewEventId, review.eventId);
+  assert.equal(read(root.workspace, 'test'), 'version 2');
+});
+
+for (const scenario of ['pending', 'undeclared paths', 'extra file', 'new content', 'new checkout', 'mixed batches',
+  'non-room plan', 'automatic delivery', 'modified commit']) {
+  test('a room merge remains independent without exact attribution: ' + scenario, async t => {
+    const { root, repo, run, accept, merge } = await mergeRoom(t, {
+      extra: scenario === 'extra file', unknown: scenario === 'undeclared paths',
+    });
+    const plan = await run();
+    if (scenario !== 'pending') accept();
+    if (scenario === 'new content') write(resolveThreadExecutionCwd(getThread(root.id)).cwd, 'tracked', 'later edit');
+    if (scenario === 'new checkout') {
+      await discardThreadWorktree(root.id, { force: true });
+      const tree = await prepareThreadWorktree(getThread(root.id));
+      write(tree.cwd, 'tracked', 'version 1');
+      write(tree.cwd, 'test', 'version 1');
+    }
+    if (scenario === 'mixed batches') {
+      await run();
+      accept();
+    }
+    if (scenario === 'non-room plan') updateThreadEvent(plan.id, { payload: { roomPlan: false } });
+    if (scenario === 'automatic delivery') updateThreadEvent(plan.id, { payload: { autoDelivery: true } });
+    if (scenario === 'modified commit') {
+      const hooks = path.join(repo, '.git', 'hooks');
+      fs.mkdirSync(hooks, { recursive: true });
+      git(repo, 'config', 'core.hooksPath', hooks);
+      write(hooks, 'pre-commit', '#!/bin/sh\nif [ "$(git branch --show-current)" = main ]; then echo hook > hook && git add hook; fi\n');
+      fs.chmodSync(path.join(hooks, 'pre-commit'), 0o755);
+    }
+    const receipt = await merge();
+    if (scenario === 'modified commit') assert.equal(git(repo, 'show', 'HEAD:hook'), 'hook');
+    assert.equal(receipt.roomMergePlanId, undefined);
+    assert.equal(receipt.roomMergeReviewEventId, undefined);
+  });
+}
 
 test('room reviews use the inspected checkout read-only and a must-fix finding blocks approval', async t => {
   const { root, member } = createRoom({ nested: true });
@@ -512,7 +604,6 @@ test('an approved dependency waits for a reviewed handoff, rejects discard and r
 
 test('an independent member gets new upstream files and a later checkout does not block earlier deliveries', async t => {
   const { root, repo } = createRoom();
-  const { roomBoard } = require('../../electron/main/domains/team/team-room-board.cjs');
   const writer = saveTeamBot({ name: '账单输出', engineId: 'codex' });
   const reviewer = saveTeamBot({ name: '复验账单', engineId: 'codex' });
   const extra = { botPresetId: writer.id, isolation: 'worktree' };

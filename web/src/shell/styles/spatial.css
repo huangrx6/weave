@@ -361,20 +361,6 @@ html[data-window-fullscreen='true'] .app {
   border: 1px solid var(--border);
   background: var(--surface-subtle);
 }
-.spatial-header-slot .t2-pop-item {
-  justify-content: flex-start;
-  width: 100%;
-  height: auto;
-  min-height: 30px;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-inner);
-  color: var(--text);
-  font-weight: var(--weight-regular);
-}
-.spatial-header-slot .t2-pop-item.is-active {
-  background: var(--selected-bg);
-  color: var(--accent);
-}
 /* Use the reading margin when there is room. On smaller stages the actions
  * share the title bar, leaving the first row of page controls unobstructed. */
 @container studio-detail (min-width: 1100px) {
@@ -459,7 +445,7 @@ html[data-window-fullscreen='true'] .app {
   gap: var(--window-nav-gap);
   -webkit-app-region: no-drag;
 }
-.spatial-header-right button:where(:not(.window-nav-btn, .icon-button, .t2-pop-item)):enabled:hover, .spatial-pill-btn:hover {
+.spatial-header-right button:where(:not(.window-nav-btn, .icon-button)):enabled:hover, .spatial-pill-btn:hover {
   color: var(--text);
   background: var(--surface-hover);
 }

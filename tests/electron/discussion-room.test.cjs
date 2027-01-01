@@ -1,7 +1,7 @@
 'use strict';
 
 const { chatDurable } = require('./helpers/chat-durable.cjs');
-const { invitation } = require('../../electron/main/domains/temporary-chat/room-address.cjs');
+const { invitation, invitesDuet } = require('../../electron/main/domains/temporary-chat/room-address.cjs');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const test = require('node:test');
@@ -46,6 +46,30 @@ test('collective room invitations keep ordinary Durable attribution, stop and us
       return fauxAssistantMessage([fauxText(text)]);
     }));
   }
+
+  await t.test('two invited improvisers keep the story and speak once each without a further decision', async () => {
+    const members = names.slice(0, 2).map(name => ({ name }));
+    const text = '换个话题，你俩即兴演一下刚才那杯咖啡和冰块，咖啡先开口，冰块接一句就好。';
+    assert.equal(invitesDuet(text, [...members, { name: '观众' }]), false);
+    for (const other of ['你俩不要对戏，每人一句', '你俩即兴演个故事，核对先说，编辑接一句',
+      '你俩核对需求，每人一句', '你俩看看这句「即兴对戏，一人一句」', text + '然后提交报告。']) {
+      assert.equal(invitesDuet(other, members), false, other);
+    }
+    const pairIds = memberIds.slice(0, 2);
+    const room = await chatGroupCreate({ memberIds: pairIds, settings: { roomReadOnly: false } });
+    const say = text => send(ask(text, { id: room.id, groupRevision: room.group.revision }));
+    responses('CHAT 2', '这家店的字好难认。', '你怎么画歪了？', '我正在融化。');
+    await say('今天喝了杯咖啡。');
+    await say(text);
+    assert.equal(contexts.length, 4);
+    assert.match(contexts[2], /这家店的字好难认/);
+    assert.match(contexts[3], /你怎么画歪了/);
+    assert.doesNotMatch(contexts[3], /编辑私有要求/);
+    const pair = (await service.temporaryRead(room.id)).messages.slice(-2).map(row => row.chatSpeaker);
+    assert.deepEqual(pair.map(bot => bot.id), pairIds);
+    assert.equal(pair[1].replyToIndex, 0);
+    assert.ok(pair.every(bot => !bot.work));
+  });
 
   const greeting = ask('你们好啊');
   const answers = names.map(name => name + '向大家问好');

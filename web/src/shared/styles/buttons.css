@@ -149,8 +149,7 @@ button.tab-close {
   &:enabled:is(:hover, :focus-visible) { background-color: var(--tab-close-hover-bg); }
 }
 
-button:is(.t2-pop-item,
-  .action-menu > button):is(
+.action-menu > button:is(
   .is-danger, .is-danger-hover, [data-destructive], [data-action="delete"],
   .resource-delete, .browser-icon-danger, .browser-library-delete, .desktop-app-remove, .harness-note-remove
 ):not(.primary-button, .danger-button, [aria-disabled="true"]):enabled {

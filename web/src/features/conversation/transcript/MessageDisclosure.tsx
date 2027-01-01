@@ -5,16 +5,18 @@ import { afterDisclosureResize } from '../../../shared/ui/useDisclosure';
 import '../styles/message-disclosure.css';
 
 /** Only the text folds. Files, images and actions stay reachable and keep their state. */
-export function MessageDisclosure({ text, contentClass, children }: {
+export function MessageDisclosure({ text, contentClass, children, previewFirstParagraph }: {
   text: string;
   contentClass: string;
   children: ReactNode;
+  previewFirstParagraph?: boolean;
 }) {
   const id = useId();
   const inner = useRef<HTMLDivElement>(null);
   // null is an idle clamp. Only an explicit close animates back to six lines.
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const [overflow, setOverflow] = useState(false);
+  const [previewHeight, setPreviewHeight] = useState<number>();
 
   useLayoutEffect(() => {
     setExpanded(null);
@@ -28,11 +30,17 @@ export function MessageDisclosure({ text, contentClass, children }: {
       const { height } = entry.contentRect;
       if (!height) return;
       const line = Number.parseFloat(getComputedStyle(node).lineHeight);
-      setOverflow(height > line * 6.5);
+      const long = height > line * 6.5;
+      setOverflow(long);
+      // A short opening paragraph can stand on its own. Keep the next
+      // section's heading out of the preview without splitting Markdown.
+      const lead = long && previewFirstParagraph && node.querySelector(':scope > .markdown > p:first-child:not(:last-child)');
+      const size = lead ? lead.getBoundingClientRect().bottom - node.getBoundingClientRect().top : 0;
+      setPreviewHeight(size > 0 && size <= line * 6 ? Math.ceil(size) : undefined);
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [text]);
+  }, [text, previewFirstParagraph]);
 
   useLayoutEffect(() => {
     const viewport = inner.current?.parentElement;
@@ -63,6 +71,7 @@ export function MessageDisclosure({ text, contentClass, children }: {
 
   return <div className="user-text-disclosure">
     <div id={id} data-disclosure-content="" className={collapsed ? 'user-text-viewport is-collapsed' : 'user-text-viewport'}
+      style={collapsed && previewHeight ? { blockSize: previewHeight, maskImage: 'none' } : undefined}
       data-toggled={(overflow && expanded !== null) || undefined}
       onClick={collapsed ? expandText : undefined}
       onFocusCapture={collapsed ? () => setExpanded(true) : undefined}>

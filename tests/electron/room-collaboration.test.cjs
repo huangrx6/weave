@@ -103,6 +103,36 @@ test('room members address each other, resolve work and keep each contribution a
     assert.doesNotMatch(context, /独立复算|准确点名方式|主动 @ 一到两位|合计5|@读者，早！/);
   }
 
+  responses('CHAT 2', '啊？就差一个人！');
+  const casual = input('最后一盒被前面的人买走了……');
+  await send(casual);
+  assert.equal(contexts.length, 2);
+  assert.match(contexts[1], /核对私有要求/);
+  assert.doesNotMatch(contexts[1], /独立复算|最小反例|主动 @ 一到两位|作者私有要求/);
+  assert.equal((await history(casual))[1].chatSpeaker.name, '核对');
+
+  responses('PLAY 2', '@作者 你猜是谁？', 'REPLY', '该不会是你哥吧？');
+  const callback = input('他一转身我才认出来。');
+  await send(callback);
+  assert.equal(contexts.length, 4);
+  assert.ok(!contexts[0].includes(memberIds[1]));
+  assert.match(contexts[1], /就差一个人/);
+  assert.match(contexts[1], /上一句是你说的/);
+  assert.match(contexts[1], /跟对方一起玩/);
+  assert.match(contexts[3], /跟对方一起玩/);
+  assert.match(contexts[3], /你猜是谁/);
+  assert.doesNotMatch(contexts[3], /核对私有要求|独立复算|上一句是你说的/);
+  const spoken = (await history(callback)).slice(1).map(row => row.chatSpeaker);
+  assert.deepEqual(spoken.map(row => row.name), ['核对', '作者']);
+  assert.equal(spoken[1].replyToIndex, 0);
+  assert.ok(spoken.every(row => !row.work));
+
+  responses('CHAT 2', '等了这么久，确实挺失落的。');
+  await send(input('说真的，今天其实挺难受的。'));
+  assert.equal(contexts.length, 2);
+  assert.doesNotMatch(contexts[1], /跟对方一起玩|上一句是你说的/);
+  assert.match(contexts[1], /别为了活跃气氛硬开玩笑/);
+
   for (const decision of ['2', 'WORK 2 评审', 'OPEN']) {
     responses(decision, '不建议上线。@读者 请补充');
     const final = input(review);

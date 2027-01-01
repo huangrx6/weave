@@ -37,7 +37,8 @@ test('migration projects metadata only, deduplicates, preserves MCP syntax and i
   const db = fixture(t);
   const before = db.credentialMigrationSource();
   const plan = await previewCredentialMigration(db);
-  assert.doesNotMatch(JSON.stringify(plan), /private|3000|REPO_TOKEN|Bearer/);
+  // Match the port as a value. The revision digest can also contain the digits 3000.
+  assert.doesNotMatch(JSON.stringify(plan), /private|\b3000\b|REPO_TOKEN|Bearer/);
   assert.deepEqual(db.credentialMigrationSource(), before);
   assert.equal(plan.items.find(item => item.field === 'API Key').name, 'MODEL_A_API_KEY_2');
   assert.equal(plan.items.find(item => item.field === 'CLIENT_SECRET').reuse, true);

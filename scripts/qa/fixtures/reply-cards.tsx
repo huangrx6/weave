@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { AssistantTurnView } from '../../../web/src/features/conversation/transcript/AssistantTurn';
 import { ConversationReply } from '../../../web/src/features/conversation/transcript/ConversationReply';
+import { MessageDisclosure } from '../../../web/src/features/conversation/transcript/MessageDisclosure';
 import { defaultPorcelain, porcelainId } from '../../../web/src/features/subagents/porcelain-avatars';
 import { ReplyMarkdown } from '../../../web/src/features/conversation/transcript/ReplyMarkdown';
 import { ThreadBatchCard } from '../../../web/src/features/team/ThreadBatchCard';
@@ -148,63 +149,84 @@ function ProjectBatch() {
     id: name, name, engineId: 'pi-studio', state: 'ready',
   }));
   const people = new Map(members.map(member => [member.id, { ...member, avatarId: porcelainId(defaultPorcelain(member.name)) }]));
+  const state = new URLSearchParams(location.search).get('batch');
+  const merged = state === 'merged';
+  const rework = merged || state === 'rework';
   const planId = 'dispatch';
+  const titles = merged ? ['修复运费误计入优惠门槛', '复核门槛与运费的边界测试']
+    : ['独立构造误减反例（限一行）', '独立构造漏减反例（限一行）'];
   const tasks: TeamRoomBoard['tasks'] = members.map(({ id }, index) => ({
     id: 'task-' + id, memberId: id, key: id, planId, answerId: 'answer-' + id, status: 'done',
-    title: index ? '独立构造漏减反例（限一行）' : '独立构造误减反例（限一行）',
-    isolation: 'workspace', dependsOnKeys: [], summary: index ? '满一百元未减。' : '运费被计入门槛。',
+    title: titles[index], isolation: 'workspace', dependsOnKeys: index && merged ? [members[0].id] : [],
+    summary: (merged ? ['已排除运费。', '边界测试通过。'] : ['运费被计入门槛。', '满一百元未减。'])[index],
   }));
-  const rework = location.search === '?batch=rework';
   const review: TeamRoomReview = {
-    eventId: 'summary', planId, state: location.search === '?batch=accepted' ? 'accepted' : 'pending',
+    eventId: 'summary', planId, state: merged || state === 'accepted' ? 'accepted' : 'pending',
     verdict: 'pass', items: [], disagreement: false,
   };
   const board: TeamRoomBoard = {
     members, review, tasks: [{ ...tasks[0], id: 'old', planId: 'old', title: '历史任务' }, ...tasks],
   };
   const turn = { threadId: 'room', turnNo: 1, resolved: true };
-  function receipt(task: TeamRoomBoard['tasks'][number], createdAt: number): TeamThreadEvent {
-    return { ...turn, id: 'receipt-' + task.key, createdAt, kind: 'child_receipt', content: task.summary,
+  function receipt(task: TeamRoomBoard['tasks'][number], createdAt: number, prior?: string): TeamThreadEvent {
+    return { ...turn, id: 'receipt-' + (prior ? 'old-' : '') + task.key, createdAt, kind: 'child_receipt', content: prior || task.summary,
       payload: { answerEventId: 'proposal', roomTaskId: task.id, childThreadId: task.memberId,
-        childTitle: task.title, childAnswerId: task.answerId, failed: false } };
+        childTitle: task.title, childAnswerId: prior ? 'old-' + task.memberId : task.answerId, failed: false } };
   }
-  const returned: TeamRoomReview = {
-    eventId: 'first-summary', planId, state: 'returned', verdict: 'rework', feedback: '请在一行内列出明细。',
-    items: [{ taskId: tasks[0].id, memberId: tasks[0].memberId, title: tasks[0].title, reason: '缺少运费金额。' }],
-  };
   const events: TeamThreadEvent[] = [
     { ...turn, id: 'proposal', kind: 'agent_turn', createdAt: 1000, content: '分工计划已提交审批，等你批准后再派发。', payload: {} },
     { ...turn, id: planId, kind: 'plan_proposal', content: '', createdAt: 1100, payload: {
-      roomPlan: true, approvedAt: 1500, answerEventId: 'proposal',
+      roomPlan: true, approvedAt: 1500, answerEventId: 'proposal', reviewEventId: review.eventId,
       nodes: tasks.map((task, index) => ({
-        key: task.key, title: task.title, isolation: task.isolation,
+        key: task.key, title: task.title, isolation: task.isolation, dependsOnKeys: task.dependsOnKeys,
         ...(index ? { botPresetId: 'opaque-preset-id' } : { assigneeName: task.memberId }),
       })),
       taskIds: tasks.map(task => task.id), createdThreadIds: members.map(member => member.id),
     } },
-    // Reports arrive out of plan order. Only DevCheck is asked to redo its task.
-    receipt(tasks[1], 2000),
-    ...(rework ? [
-      receipt({ ...tasks[0], key: 'initial', answerId: 'original', summary: '商品实付不足一百元。' }, 2100),
-      { ...turn, id: returned.eventId, kind: 'agent_turn' as const, createdAt: 2500, content: '误减案例还需要补充明细。',
-        payload: { roomSummaryPlanId: planId, roomReview: returned, trigger: 'room_summary' } },
-    ] : []),
-    receipt(tasks[0], 3000),
-    { ...turn, id: review.eventId, kind: 'agent_turn', createdAt: 4000, content: '两份反例均成立，需要修复后再上线。',
-      payload: { roomSummaryPlanId: planId, roomReview: review, trigger: 'room_summary' } },
   ];
+  // Independent tasks can finish in reverse order. Returning the upstream
+  // task also invalidates its dependent's original report in the merge case.
+  if (!merged) events.push(receipt(tasks[1], 2000));
+  if (rework) {
+    const returned: TeamRoomReview = {
+      eventId: 'first-summary', planId, state: 'returned', verdict: 'rework', feedback: '请在一行内列出明细。',
+      items: tasks.slice(0, merged ? 2 : 1).map((task, i) => ({
+        taskId: task.id, memberId: task.memberId, title: task.title,
+        reason: i ? '请重新验证上游修改。' : '缺少运费金额。',
+      })),
+    };
+    events.push(receipt(tasks[0], 2100, '商品实付不足一百元。'));
+    if (merged) events.push(receipt(tasks[1], 2200, '已复核第一版。'));
+    events.push({ ...turn, id: returned.eventId, kind: 'agent_turn', createdAt: 2500, content: '误减案例还需要补充明细。',
+      payload: { roomSummaryPlanId: planId, roomReview: returned, trigger: 'room_summary' } });
+  }
+  events.push(receipt(tasks[0], 3000));
+  if (merged) events.push(receipt(tasks[1], 3100));
+  events.push({ ...turn, id: review.eventId, kind: 'agent_turn', createdAt: 4000,
+    content: merged ? ['运费已从优惠门槛中排除，边界测试通过。', '### 测试范围', '覆盖三个场景。',
+      '- 商品小计不足门槛，含运费后达到门槛。\n- 商品小计刚好达到门槛。\n- 商品小计高于门槛。'].join('\n\n')
+      : '两份反例均成立，需要修复后再上线。',
+    payload: { roomSummaryPlanId: planId, roomReview: review, trigger: 'room_summary' } });
+  if (merged) events.push({ ...turn, id: 'merge', kind: 'system_notice', createdAt: 5000,
+    content: '已合入 release/checkout-shipping-discount, 变更 2 个文件',
+    payload: { deliveryMode: 'merge', targetBranch: 'release/checkout-shipping-discount', changedFiles: 2,
+      roomMergePlanId: planId, roomMergeReviewEventId: review.eventId } });
   const activity = projectThreadActivity(events, projectRounds(events).byId, undefined, board);
   const timeline = threadBatchTimeline(events, activity, board, endedReviewPlans(events));
   function managerReply(entry: TeamThreadEvent) {
     if (entry.kind !== 'agent_turn') throw new Error('Unexpected standalone entry ' + entry.id);
+    const delivered = timeline.cards.get(planId)?.merge?.payload.roomMergeReviewEventId === entry.id;
     const name = timeline.returnedSummaries.has(entry.id) ? '项目经理 · 第 2 批汇总（已退回）'
-      : timeline.summaries.has(entry.id) ? '项目经理 · 第 2 批汇总' : '项目经理';
+      : delivered ? '项目经理 · 第 2 批合并前汇总' : timeline.summaries.has(entry.id) ? '项目经理 · 第 2 批汇总' : '项目经理';
     const author = <ThreadTurnHeader steering={false} disabled={false}>
       <ThreadMessageAuthor avatarId={porcelainId(defaultPorcelain('项目经理'))} name={name} />
     </ThreadTurnHeader>;
     return <ConversationReply key={entry.id} id={'turn-' + entry.id} className="t2-msg t2-msg-agent"
       bodyClassName="t2-msg-agent-body" author={author} live={false}>
-      <div className="t2-msg-markdown"><ReplyMarkdown>{entry.content}</ReplyMarkdown></div>
+      <div className="t2-msg-markdown">{delivered ?
+        <MessageDisclosure text={entry.content} contentClass="thread-merge-summary" previewFirstParagraph>
+          <ReplyMarkdown>{entry.content}</ReplyMarkdown>
+        </MessageDisclosure> : <ReplyMarkdown>{entry.content}</ReplyMarkdown>}</div>
     </ConversationReply>;
   }
   return <div className="t2-chat-shell"><div className="t2-chat-feed-wrap"><div className="t2-chat-feed">
@@ -213,7 +235,7 @@ function ProjectBatch() {
         const batch = timeline.cards.get(entry.id);
         if (!batch) return managerReply(entry);
         return <ThreadBatchCard key={entry.id} batch={batch} people={people} board={board}
-          renderReturnedSummary={id => managerReply(timeline.returnedSummaries.get(id)!)}
+          renderProposal={managerReply} renderReturnedSummary={id => managerReply(timeline.returnedSummaries.get(id)!)}
           onInspect={task => probe.reviews.push(task.id)}
           onOpen={(id, answer) => probe.reviews.push(id + '/' + answer)} disabled={false} onRefresh={async () => {}} />;
       })}

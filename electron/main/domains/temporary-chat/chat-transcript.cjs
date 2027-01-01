@@ -72,6 +72,9 @@ function recentExchanges(rounds) {
     if (!question || !answer) continue;
     recent.unshift(...[question, answer].map(message => ({
       role: message.role, name: message.chatSpeaker?.name || '用户',
+      // Match the previous speaker locally across renames and duplicate
+      // display names. The selector receives only the public name and text.
+      ...(message.chatSpeaker?.id && { speakerId: message.chatSpeaker.id }),
       text: message.content.filter(block => block.type === 'text').map(block => block.text).join(''),
     })));
     if (recent.length === 4) break;

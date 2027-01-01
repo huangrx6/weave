@@ -40,6 +40,21 @@ function ledger({ chatId }) {
     .all('temp:' + chatId);
 }
 
+test('casual selection is confined to the first ordinary text turn', async () => {
+  const input = { ...options(), question: '今天排了半小时的队……', attachments: [], quote: undefined };
+  for (const [token, chat] of [['CHAT', 'casual'], ['PLAY', 'playful']]) {
+    const models = { completeSimple: async () => answer(token + ' 2') };
+    assert.deepEqual(await chooseNext({ ...input, models }), { id: 'b', chat });
+    for (const change of [{ finalAnswer: 'sentence' }, { attachments: ['报告.txt'] },
+      { replies: [{ name: '编辑', text: '啊？' }] }, { peer: 'mention' }, { question: '你们每人分别说一句' }]) {
+      await assert.rejects(chooseNext({ ...input, models, ...change }), /无法自动选择/);
+    }
+  }
+  for (const invalid of ['CHAT 3', 'CHAT 1 WORK', 'CHAT 1\n2', 'PLAY 3', 'PLAY 1 CHAT 2']) {
+    await assert.rejects(chooseNext({ ...input, models: { completeSimple: async () => answer(invalid) } }), /无法自动选择/);
+  }
+});
+
 test('each selection owns only its redacted input, even alongside old and pruned calls', async () => {
   const { readRequestEventDetail, queryRequestEventsPage } = require('../../electron/main/domains/usage/request-events.cjs');
   const db = getStudioDatabase();

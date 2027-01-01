@@ -86,7 +86,6 @@ body { background: var(--bg); color: var(--text); }
   .popover-surface, .pi-select-menu, .composer-picker,
   .studio-sidebar-space-menu, .spatial-drawer[data-switch],
   .studio-status-details.is-top-layer, .browser-popover, .rc-perm-popover,
-  .t2-popover,
   .spatial-drawer.command-palette
 ) {
   --dialog-surface: var(--surface-popover);

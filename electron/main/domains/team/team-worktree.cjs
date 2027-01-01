@@ -8,7 +8,8 @@ const { promisify } = require('node:util');
 const { runCheckCommand } = require('./team-check-command.cjs');
 const { backgroundProcesses } = require('../terminal/index.cjs');
 const { isManualPlan, assertActiveMember, assertGroupEditable, groupBusy, runGroupJob } = require('./team-group-state.cjs');
-const { hasOpenTasks, parallelPlanId } = require('./team-room-board.cjs');
+const { currentTask, hasOpenTasks, latestPlanId, parallelPlanId, roomBoard } = require('./team-room-board.cjs');
+const roomReview = require('./team-room-review.cjs');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { projectDataDirectoryName } = require('../../core/studio-paths.cjs');
 const {
@@ -22,7 +23,10 @@ const {
   safeWorktreePath,
 } = require('../subagents/index.cjs');
 const { getTeamSettings, setProjectDefaultDelivery } = require('./team-store.cjs');
-const { appendThreadEvent, getThread, hasUsableThreadResult, latestTurnEvent, listChildThreads, updateThread } = require('./team-thread-store.cjs');
+const {
+  appendThreadEvent, getThread, getThreadEvent, hasUsableThreadResult, latestTurnEvent,
+  listChildThreads, updateThread, updateThreadEvent,
+} = require('./team-thread-store.cjs');
 
 const execFileAsync = promisify(execFile);
 const { git, commitWorktreeChanges, GIT_TIMEOUT } = require('./team-git.cjs');
@@ -308,6 +312,10 @@ async function prepareThreadWorktree(thread, options = {}) {
   const root = roomRoot(thread);
   assertGroupEditable(thread);
   const info = await prepareRoomOwner(root, options);
+  if (info.worktreeId) {
+    // Attribution is optional. A missing snapshot must not block execution.
+    await captureRoomMergeSource(thread, info, options).catch(() => {});
+  }
   if (thread.id === root.id) return { ...info, roomId: root.id };
   if (sharesRoomTree(thread)) {
     if (thread.worktreeId) throw new Error('请先处理成员独立工作树的改动，再切换到工作空间的工作树');
@@ -521,6 +529,77 @@ async function manualRevision(thread, record, patch, previousTargetHead) {
     .update(JSON.stringify(identity))
     .update(patch)
     .digest('hex');
+}
+
+// A receipt belongs to a proposal only when its shared checkout started clean
+// and the exact same patch and task answers were presented for acceptance.
+function mergePlan(roomId, planId) {
+  if (!planId || latestPlanId(roomId) !== planId) return;
+  const plan = getThreadEvent(planId);
+  if (plan?.kind !== 'plan_proposal' || plan.threadId !== roomId || !plan.resolved) return;
+  const p = plan.payload;
+  if (p.roomPlan !== true || !p.approvedAt || p.cancelled || p.autoDelivery || p.automation || p.parallelOptions
+      || p.handoffId || !p.nodes?.length || p.nodes.length !== p.taskIds?.length || p.nodes.length !== p.createdThreadIds?.length
+      || p.nodes.some(n => n.remoteText || n.isolation !== 'workspace' || !Array.isArray(n.writePaths))
+      || !p.nodes.some(n => n.writePaths.length)) return;
+  return plan;
+}
+
+function mergeDigest(...values) {
+  return createHash('sha256').update(JSON.stringify(values)).digest('hex');
+}
+
+function reviewDigest(plan, tasks, eventId, revision) {
+  const { nodes, taskIds, createdThreadIds } = plan.payload;
+  if (tasks.length !== nodes.length || tasks.some((t, i) => t.id !== taskIds[i] || t.memberId !== createdThreadIds[i]
+    || t.status !== 'done' || t.invalidToolOutput || !t.answerId)) return;
+  return mergeDigest(plan.id, eventId, revision, nodes, taskIds, createdThreadIds, tasks.map(t => t.answerId));
+}
+
+async function captureRoomMergeSource(thread, info, options) {
+  const turn = latestTurnEvent(thread.id, 'agent_turn');
+  if (!turn?.payload.streaming) return;
+  if (thread.parentThreadId) {
+    if (!turn.payload.roomTaskId) return;
+    const task = currentTask(thread);
+    if (task?.id !== turn.payload.roomTaskId || task.status !== 'assigned') return;
+    const plan = mergePlan(thread.roomId, task.planId);
+    if (!plan || Object.hasOwn(plan.payload, 'roomMergeBase')) return;
+    const snapshot = await inspectManagedWorktree(info.worktreeId, { ...options, includePatch: false, includeSize: false });
+    // Concurrent first assignments share the first observation. A later task
+    // or a rework must never certify an initially dirty checkout as clean.
+    if (!Object.hasOwn(getThreadEvent(plan.id).payload, 'roomMergeBase')) {
+      const clean = !snapshot.inspectionError && snapshot.changed === false;
+      updateThreadEvent(plan.id, { payload: { roomMergeBase: clean ? mergeDigest(plan.id, info.worktreeId) : null } });
+    }
+    return;
+  }
+  const plan = mergePlan(thread.id, turn.payload.roomSummaryPlanId);
+  if (!plan || plan.payload.roomMergeBase !== mergeDigest(plan.id, info.worktreeId)) return;
+  const diff = await inspectThreadDiff(thread.id, options);
+  if (!diff.revision || diff.worktreeId !== info.worktreeId) return;
+  const digest = reviewDigest(plan, roomBoard(thread.id, false, plan.id).tasks, turn.id, diff.revision);
+  if (digest) updateThreadEvent(turn.id, { payload: { roomMergeDigest: digest } });
+}
+
+async function roomMergeReceipt(thread, record, files, revision, candidate) {
+  const turn = latestTurnEvent(thread.id, 'agent_turn');
+  if (!turn?.payload.roomMergeDigest) return;
+  const plan = mergePlan(thread.id, turn.payload.roomSummaryPlanId);
+  if (!plan || plan.payload.roomMergeBase !== mergeDigest(plan.id, record.id)) return;
+  const { tasks } = roomBoard(thread.id, false, plan.id);
+  const review = roomReview.current(plan, tasks);
+  if (review?.state !== 'accepted' || review.eventId !== turn.id ||
+      reviewDigest(plan, tasks, turn.id, revision) !== turn.payload.roomMergeDigest) return;
+  const prefix = path.relative(record.repositoryRoot, fs.realpathSync(thread.workspace)).split(path.sep).join('/');
+  const paths = new Set(plan.payload.nodes.flatMap(n => n.writePaths.map(file => prefix ? prefix + '/' + file : file)));
+  if (!files.length || files.length !== paths.size || files.some(file => !paths.has(file))) return;
+  // Squash, hooks or changes in the target can change the committed content.
+  // Only claim a commit whose parent and resulting tree match exactly.
+  const [parent, actual, reviewed] = (await git(record.repositoryRoot,
+    ['rev-parse', 'HEAD^', 'HEAD^{tree}', candidate + '^{tree}'])).trim().split('\n');
+  if (parent !== record.baseCommit || !actual || actual !== reviewed) return;
+  return { roomMergePlanId: plan.id, roomMergeReviewEventId: review.eventId };
 }
 
 // A group publishes the reviewed tree without committing or resetting any
@@ -1088,6 +1167,7 @@ async function runDelivery(
   }
   const guarded = expectedRevision !== undefined;
   const resolvingRoom = task.roomId === task.id && mode === 'merge';
+  let roomReceipt;
   if (guarded && ((!toRoom && mode !== 'merge') || conflictStrategy !== 'abort' || (resolvedFiles && !resolvingRoom) || options.validate)) {
     throw new Error('已验收版本仅支持手动合入，冲突需重新处理并验收');
   }
@@ -1109,7 +1189,7 @@ async function runDelivery(
       kind: 'system_notice',
       content: details.targetBranch ? `已合入 ${details.targetBranch}，变更 ${changedFiles} 个文件`
         : `已完成交付（${modeLabel}，变更 ${changedFiles} 个文件）${details.branchName ? ` · ${details.branchName}` : ''}`,
-      payload: { deliveryMode: mode, changedFiles, ...details },
+      payload: { deliveryMode: mode, changedFiles, ...details, ...roomReceipt },
       resolved: true,
     });
     if (!details.prTitle) releaseWorktreePort(task.id);
@@ -1239,6 +1319,9 @@ async function runDelivery(
           ]);
         }
         squashStarted = false;
+        if (resolvingRoom && guarded && stagedAfterSquash && !resolvedFiles) {
+          roomReceipt = await roomMergeReceipt(task, record, taskFiles, expectedRevision, candidate).catch(() => undefined);
+        }
         try {
           autoCleanupWorktree = getTeamSettings().autoCleanupWorktreeOnDelivery !== false;
         } catch {
