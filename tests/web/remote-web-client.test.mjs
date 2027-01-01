@@ -95,8 +95,11 @@ test('WebCrypto non-extractable AES-GCM wrapping protects secrets and rejects ta
   const unwrapped = await unwrapSecretWithKey(key, wrapped);
   assert.deepEqual(unwrapped, secret);
 
-  // Tampered ciphertext must fail AES-GCM authentication
-  const tampered = { ...wrapped, ctB64: `${wrapped.ctB64.slice(0, -2)}AA` };
+  // Always change the fixture, even when the random encoding already ends in AA.
+  const changed = Buffer.from(wrapped.ctB64, 'base64url');
+  changed[0] ^= 1;
+  const tampered = { ...wrapped, ctB64: changed.toString('base64url') };
+  assert.notEqual(tampered.ctB64, wrapped.ctB64);
   await assert.rejects(() => unwrapSecretWithKey(key, tampered));
 });
 

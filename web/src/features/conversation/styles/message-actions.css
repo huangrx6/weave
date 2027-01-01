@@ -64,7 +64,8 @@ button.reply-metrics:is(:hover, :focus-visible) { color: var(--text-1); }
   .message-actions, .t2-msg-time { transition: opacity var(--transition-fast); }
   .t2-msg-agent:not(:hover, :has(:focus-visible)) .t2-msg-time,
   .t2-msg-agent:not(:hover, :has(:focus-visible)) .message-actions.is-start:not(:has([aria-expanded="true"], .is-copied, .is-copy-error)),
-  .assistant-turn:not(:hover, :has(:focus-visible)) .message-actions.is-start:not(:has(> .reply-metrics, .is-copied, .is-copy-error, [aria-expanded="true"])),
+  /* Closing the workbench can leave its sources tab mounted. Only inline menus pin the toolbar. */
+  .assistant-turn:not(:hover, :has(:focus-visible)) .message-actions.is-start:not(:has(> .reply-metrics, .is-copied, .is-copy-error, [aria-expanded="true"]:not(.web-sources-trigger))),
   .assistant-turn:not(:hover) .message-actions.is-start:has(> .reply-metrics):not(:has(:focus-visible)) > :not(.reply-metrics) {
     opacity: 0;
     pointer-events: none;

@@ -9,11 +9,11 @@ import { TeamBotAvatar } from './TeamBotAvatar';
 import type { TeamParticipants } from './member-identity';
 import { receiptFailed, receiptSummary, receiptTarget, type ThreadActivity } from './thread-receipts';
 
-type OpenReport = (memberId: string, answerId?: string, taskId?: string) => void;
+export type OpenReport = (memberId: string, answerId?: string, taskId?: string) => void;
 
 // Only a reader opening the group should move the feed. A programmatic
 // reveal (e.g. a canvas link) already has a more specific scroll target.
-function revealReports(header: HTMLElement) {
+export function revealReports(header: HTMLElement) {
   const group = header.closest('details');
   const feed = header.closest<HTMLElement>('.t2-chat-feed');
   const surface = group?.closest('.thread-activity');
@@ -98,6 +98,13 @@ function ReportCount({ count, state }: { count: number; state: 'completed' | 'fa
   </span>;
 }
 
+export function ReportRows({ activity, onOpen, people }: {
+  activity: ThreadActivity; onOpen: OpenReport; people?: TeamParticipants;
+}) {
+  return <ul>{activity.reports.map(report => <MemberReport key={report.id} event={report}
+    historical={activity.superseded.has(report.id)} result={activity.results?.get(report.id)} onOpen={onOpen} people={people} />)}</ul>;
+}
+
 export function ThreadReceipts({ activity, onOpen, recovery, people }: {
   activity: ThreadActivity;
   onOpen: OpenReport;
@@ -128,8 +135,7 @@ export function ThreadReceipts({ activity, onOpen, recovery, people }: {
         onClick={event => revealReports(event.currentTarget)} />
       <div className="reply-card-body thread-disclosure-body">
         {recovery && <div className="thread-report-reason">{recovery.message}</div>}
-        <ul>{reports.map(report => <MemberReport key={report.id} event={report}
-          historical={superseded.has(report.id)} result={results?.get(report.id)} onOpen={onOpen} people={people} />)}</ul>
+        <ReportRows activity={activity} onOpen={onOpen} people={people} />
       </div>
     </details>
     {recovery?.action}

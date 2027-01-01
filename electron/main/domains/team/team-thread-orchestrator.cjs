@@ -26,6 +26,7 @@ const {
 } = require('../subagents/index.cjs');
 const { resolveRoleCapabilities } = require('./agent-resolver.cjs');
 const collaboration = require('./team-collaboration.cjs');
+const { conversationInstruction, deliveryInstruction } = require('../../runtime/collaboration.cjs');
 const { reviewInstructions, reviewCountWarnings } = require('./read-only-turn.cjs');
 const { METRICS_EXTENSION_ID, readTeamTurnMetrics } = require('../usage/index.cjs');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
@@ -759,6 +760,10 @@ function boardPromptLines(thread, current, summaryPlanId, planningHistory, appro
     if (approved?.description && approved.description !== t.title) lines.push('  获批范围：' + approved.description);
     if (approved?.acceptanceCriteria) lines.push('  获批验收要求：' + approved.acceptanceCriteria);
     if (approved?.returnReason) lines.push('  本次退回要求：' + approved.returnReason);
+    if (summaryPlanId && approved && !thread.parentThreadId) {
+      const note = roomReview.answerFormatNote(t);
+      if (note) lines.push('  ' + note);
+    }
   }
   return lines;
 }
@@ -817,6 +822,9 @@ function buildThreadExecutionPrompt(thread, bot, { extraNote = '', directive = '
     lines.push('请勿修改已分给其他成员的文件。', JSON.stringify(plan.payload.nodes.flatMap(other => other.writePaths || [])));
   }
   if (directive) lines.push(directive);
+  if (thread.roomId && !roomTask && !summaryPlanId && (roomChat || memberChat || roomPlanning && turn?.question)) {
+    lines.push(conversationInstruction);
+  }
   if (turn?.delivery && roomPlanning) lines.push(collaboration.managerGuidance(turn.delivery));
   if (roomTask?.delivery?.mode) lines.push(collaboration.memberGuidance(roomTask));
   else if (roomTask?.node.dependsOnKeys.length) {
@@ -835,9 +843,6 @@ function buildThreadExecutionPrompt(thread, bot, { extraNote = '', directive = '
   if (thread.roomId && (!isolate || roomTask || summaryPlanId)) {
     const summary = boardPromptLines(thread, roomTask, summaryPlanId, roomPlanning && !isolate ? { events, recent } : undefined, turn?.approvedNodes);
     if (summary.length) lines.push('', ...summary);
-    if (summaryPlanId) {
-      lines.push(roomReview.instructions);
-    }
     if (summaryPlanId && turn.planBrief) {
       lines.push('本批计划说明（仅供区分沿用项与重做项，以实际派发和回报为准，不能作为验收证据）', turn.planBrief);
     }
@@ -924,10 +929,11 @@ function buildThreadExecutionPrompt(thread, bot, { extraNote = '', directive = '
       const fields = board.requiredOutputFields(roomTask);
       if (fields.length) lines.push('下游任务需要交接包 data 中的以下字段（点号表示嵌套路径），请逐项提供。缺少依据时报告受阻，不要猜测。', JSON.stringify(fields));
       if (memberReadOnly) lines.push(
-        '按验收要求选取代表性证据，先定位关键入口，按需读相关片段。已有依据足以回答时立即交付，不重复查找或穷举目录。',
-        '围绕用户问题直接成稿。结论与依据放在一起，源码引用给出相对路径和关键符号。一般控制在 2000 字以内，用户指定深度或交付格式时以要求为准。省略检索过程、重复摘要和未要求的改造方案。',
+        '先看本项要求。仅凭题面能回答时直接给出结果，不扩大问题范围。需要查证源码且获准时才定位关键入口、按需读相关片段，引用给出相对路径和关键符号。已有依据足以回答时立即交付，不重复查找或穷举目录。',
+        '结论与依据放在一起，省略检索过程、重复摘要和未要求的改造方案。',
         '项目经理只收到交接包。summary 给出直接答案，data.findings 按验收要求将关键判断与实际观察到的证据配对，包含关键例外。源码证据首次引用写完整的仓库相对路径和符号或行号，不能只给文件名。data.unverified 单列未核实项。勿重复全文。codeRef 如有则用对象 {branch, contractFiles}，contractFiles 是路径数组。',
-        '交付前核实声明与实际行为、先后顺序与依赖关系。除非用户要求或结论依赖统计，不做数量盘点。确需报数时用工具实测并注明统计对象，同一级别去重后再汇总，不能拿不同层级相减。若有互斥且完整的分项，用 data.counts 数组列出 {unit, total, parts, source}，parts 是分组名到非负整数的对象。');
+        '交付前核实声明与实际行为、先后顺序与依赖关系。除非用户要求或结论依赖统计，不做数量盘点。项目统计须在授权范围内实测并注明统计对象，同一级别去重后再汇总，不能拿不同层级相减。若有互斥且完整的分项，用 data.counts 数组列出 {unit, total, parts, source}，parts 是分组名到非负整数的对象。');
+      lines.push('给用户的正文和给经理的交接包分开。' + deliveryInstruction + '不要把交接包的字段逐项写进正文。正文只有一行短答时，summary 逐字使用该行，核验说明留在 data。');
       lines.push('若本项任务受阻（例如要求写入但未能保存），请在交接包中设置 data.status 为 "blocked"，summary 写明原因。只读检查得出不通过的结论也算已完成检查。');
     }
   }
@@ -945,7 +951,10 @@ function buildThreadExecutionPrompt(thread, bot, { extraNote = '', directive = '
       }
     }
   }
-  if (summaryPlanId && turn.delivery) lines.push(collaboration.summaryGuidance(turn.delivery, projection?.entries));
+  if (summaryPlanId) {
+    if (turn.delivery) lines.push(collaboration.summaryGuidance(turn.delivery, projection?.entries));
+    lines.push(roomReview.instructions);
+  }
 
   // Only current input may activate a role reference. Board entries, history
   // and generated instructions remain inert, including on external engines.
@@ -1046,7 +1055,7 @@ async function managerChatPrompt(bot, thread, members, readOnly) {
   }
   return [
     ...instructions,
-    '需要分工时只读了解必要背景。目标和负责人清楚就直接提案，把具体查证留给负责人。每项只写本轮必要范围和可检查的交付标准，不预设未核实的结论。不提前修改文件、启动子智能体、派发或合入。',
+    '需要分工时只读了解必要背景。目标和负责人清楚就直接提案，把具体查证留给负责人。每项只写本轮必要范围和可检查的交付标准，保留用户对该项的篇幅和格式要求，不额外要求分析报告或假设清单，不预设未核实的结论。不提前修改文件、启动子智能体、派发或合入。',
     '先在已加入成员中选择。仅当缺少必要专长时才从可邀请角色中推荐新人并说明缺口。角色设定中举例的协作流程不要求增加人手。',
     // A non-interactive CLI may expose MCP tools but deny their execution.
     // Use the same declarative proposal as a read-only CLI planning turn.

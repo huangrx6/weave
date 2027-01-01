@@ -1,8 +1,8 @@
-import type { ChatGroup, ChatGroupMember, ChatMessage, ContentBlock } from '../../types/chat-types';
+import type { ChatGroup, ChatGroupMember, ChatMessage, ChatQuote, ContentBlock } from '../../types/chat-types';
 import { activeTodoLabel, extractTurnTodo, liveToolPhrase } from '../conversation/tasks/turn-todo.ts';
 import { partitionAssistantAttempts } from '../conversation/transcript/turn-content.ts';
 import { completedReply, contributionKey, memberLabel } from './group-recipients.ts';
-import { addressedReply } from './group-quote.ts';
+import { addressedReply, canQuote } from './group-quote.ts';
 import type { TemporaryState } from './temporary-chat-store';
 
 export type ReplyProgressInput = Pick<TemporaryState, 'messages' | 'group' | 'speaking' | 'choosing' | 'considering' | 'reviewing' | 'waitingIds'> & {
@@ -20,6 +20,7 @@ export type RoomProgressInfo = {
   waiting: ChatGroupMember[];
   speaking: TemporaryState['speaking'];
   stage: (member: ChatGroupMember) => string;
+  source: (member: ChatGroupMember) => ChatQuote | undefined;
 };
 
 // All chat bubbles share a short label. Reasoning text stays behind its disclosure.
@@ -72,6 +73,14 @@ export function chatReplyProgress(input: ReplyProgressInput, expanded: boolean):
   }
   const deciding = active ? [] : roster(input.considering);
   const waiting = roster(input.waitingIds).filter(row => !deciding.includes(row));
+  const source = (member: ChatGroupMember): ChatQuote | undefined => {
+    const row = answers.get(contributionKey(member));
+    if (!row?.chatRequestId || !row.chatSpeaker || !canQuote(row) ||
+      !row.content?.some(block => block.type === 'text' && block.text.trim())) return;
+    // Navigate to a contribution, without quoting its text into the draft.
+    return { requestId: row.chatRequestId, speakerId: row.chatSpeaker.id, speakerName: row.chatSpeaker.name,
+      replyIndex: row.chatSpeaker.replyIndex, text: '' };
+  };
   const stage = (member: ChatGroupMember) => {
     const answer = answers.get(contributionKey(member));
     if (answer && !answer.streaming && answer.stopReason !== 'toolUse') {
@@ -98,6 +107,6 @@ export function chatReplyProgress(input: ReplyProgressInput, expanded: boolean):
     subject: active && !expanded && !stopping ? memberLabel(active, group.members)
       : deciding.length > 2 ? memberLabel(deciding[0], group.members) + ' 等 ' + deciding.length + ' 位成员'
       : deciding.length ? deciding.map(bot => memberLabel(bot, group.members)).join('、') : undefined,
-    room: { members, stage, speaking, group, deciding, waiting, reviewing: input.reviewing },
+    room: { members, stage, source, speaking, group, deciding, waiting, reviewing: input.reviewing },
   };
 }

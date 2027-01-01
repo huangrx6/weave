@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ChatQuote } from '../../types/chat-types';
 import { NarrativeLiveStatus } from '../conversation/transcript/NarrativeWorkstream';
 import { SubagentAvatar } from '../subagents/SubagentAvatar';
 import { RoomProgress } from './GroupReply';
@@ -17,11 +18,11 @@ export function ChatSpeaker({ speaker, onSelect }: { speaker: Speaker; onSelect?
 
 // One status per request, independent of the number of assistant messages.
 // Keep the timer and the room disclosure mounted when speakers change.
-export function ChatReplyProgress(props: ReplyProgressInput & { startedAt?: number }) {
+export function ChatReplyProgress(props: ReplyProgressInput & { startedAt?: number; onLocate?: (quote: ChatQuote) => void }) {
   const [expanded, setExpanded] = useState(false);
   const { subject, label, room } = chatReplyProgress(props, expanded);
   const status = <NarrativeLiveStatus subject={subject} label={label} startedAt={props.startedAt} />;
   return <div className="composer-reply-progress">
-    {room ? <RoomProgress {...room} open={expanded} setOpen={setExpanded}>{status}</RoomProgress> : status}
+    {room ? <RoomProgress {...room} open={expanded} setOpen={setExpanded} onLocate={props.onLocate}>{status}</RoomProgress> : status}
   </div>;
 }

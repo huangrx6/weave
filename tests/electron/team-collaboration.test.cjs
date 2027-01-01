@@ -30,11 +30,14 @@ test('a manager-only sentence constrains the summary without overriding explicit
   const intent = content => request({ includeInput: true, question: { content, payload: {} }, payload: {} });
   const prefix = '请提交两人分工计划。甲给出两个反例，乙列出三条边界用例。';
   for (const end of ['两人完成后由项目经理汇总一句上线结论。只用对话文字，禁止读写文件、执行命令、联网或调用外部工具。',
-    '最后由经理用一句话总结。', '完成后，项目经理只给我一句结论。']) {
+    '最后由经理用一句话总结。', '完成后，项目经理只给我一句结论。',
+    '两人都交付后，项目经理用一句话判断旧实现能否上线。全程只看题面，不读写文件、不联网、不执行命令或调用外部工具。',
+    '由项目经理用一句话说明风险。仅根据对话文字，不联网。']) {
     assert.deepEqual(intent(prefix + end), { format: 'sentence' }, end);
   }
   for (const end of ['每人一句话。', '示例「项目经理汇总一句结论」。', '项目经理汇总一句结论，然后再写报告。',
-    '项目经理不要只写一句话。', '每位经理用一句话总结。']) assert.equal(intent(prefix + end), undefined, end);
+    '项目经理不要只写一句话。', '每位经理用一句话总结。', '经理用一句话判断能否上线并说明详细理由。',
+    '项目经理用一句话判断能否上线。只看题面，再附三条依据。']) assert.equal(intent(prefix + end), undefined, end);
 });
 
 test('only the current project request can select a collective delivery', () => {

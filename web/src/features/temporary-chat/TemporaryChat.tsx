@@ -785,7 +785,7 @@ export function TemporaryChat({ id, savedScroll, layoutReady, onScrollPosition, 
         {hasUsableModel && state.images.length > 0 && state.selection.supportsImages === false &&
           <p className="chat-space-notice" role="alert">当前模型不支持图片。请更换模型或移除图片。</p>}
         {busy && !waiting && !approval.card && <ChatReplyProgress
-          key={run} startedAt={state.runStartedAt ?? rows.at(-1)?.timestamp} stopping={stopping}
+          key={run} startedAt={state.runStartedAt ?? rows.at(-1)?.timestamp} stopping={stopping} onLocate={showQuote}
           replies={activeReply?.messages} results={toolResults} name={botSpeaker?.name}
           group={group} messages={messages} speaking={speaking} choosing={choosing} considering={state.considering} reviewing={state.reviewing} waitingIds={state.waitingIds} />}
         <div ref={composerRef} className={`composer temporary-composer${state.busy ? ' is-working' : ''}`} data-dictating={dictationMode}>

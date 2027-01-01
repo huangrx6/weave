@@ -2,6 +2,11 @@ import { createRoot } from 'react-dom/client';
 import { AssistantTurnView } from '../../../web/src/features/conversation/transcript/AssistantTurn';
 import { ConversationReply } from '../../../web/src/features/conversation/transcript/ConversationReply';
 import { defaultPorcelain, porcelainId } from '../../../web/src/features/subagents/porcelain-avatars';
+import { ReplyMarkdown } from '../../../web/src/features/conversation/transcript/ReplyMarkdown';
+import { ThreadBatchCard } from '../../../web/src/features/team/ThreadBatchCard';
+import { ThreadMessageAuthor, ThreadTurnHeader } from '../../../web/src/features/team/ThreadMessages';
+import { threadBatchTimeline } from '../../../web/src/features/team/thread-batches';
+import { endedReviewPlans } from '../../../web/src/features/team/room-review';
 import { RoomReviewCard } from '../../../web/src/features/team/RoomReviewCard';
 import { ThreadPlanDecision } from '../../../web/src/features/team/ThreadDecisions';
 import { ThreadReceipts } from '../../../web/src/features/team/ThreadReceipts';
@@ -138,6 +143,86 @@ function RoomCards() {
   </div></div></div>;
 }
 
-if (location.search.startsWith('?room')) {
+function ProjectBatch() {
+  const members: TeamRoomBoard['members'] = ['DevCheck', 'SpecCheck'].map(name => ({
+    id: name, name, engineId: 'pi-studio', state: 'ready',
+  }));
+  const people = new Map(members.map(member => [member.id, { ...member, avatarId: porcelainId(defaultPorcelain(member.name)) }]));
+  const planId = 'dispatch';
+  const tasks: TeamRoomBoard['tasks'] = members.map(({ id }, index) => ({
+    id: 'task-' + id, memberId: id, key: id, planId, answerId: 'answer-' + id, status: 'done',
+    title: index ? '独立构造漏减反例（限一行）' : '独立构造误减反例（限一行）',
+    isolation: 'workspace', dependsOnKeys: [], summary: index ? '满一百元未减。' : '运费被计入门槛。',
+  }));
+  const rework = location.search === '?batch=rework';
+  const review: TeamRoomReview = {
+    eventId: 'summary', planId, state: location.search === '?batch=accepted' ? 'accepted' : 'pending',
+    verdict: 'pass', items: [], disagreement: false,
+  };
+  const board: TeamRoomBoard = {
+    members, review, tasks: [{ ...tasks[0], id: 'old', planId: 'old', title: '历史任务' }, ...tasks],
+  };
+  const turn = { threadId: 'room', turnNo: 1, resolved: true };
+  function receipt(task: TeamRoomBoard['tasks'][number], createdAt: number): TeamThreadEvent {
+    return { ...turn, id: 'receipt-' + task.key, createdAt, kind: 'child_receipt', content: task.summary,
+      payload: { answerEventId: 'proposal', roomTaskId: task.id, childThreadId: task.memberId,
+        childTitle: task.title, childAnswerId: task.answerId, failed: false } };
+  }
+  const returned: TeamRoomReview = {
+    eventId: 'first-summary', planId, state: 'returned', verdict: 'rework', feedback: '请在一行内列出明细。',
+    items: [{ taskId: tasks[0].id, memberId: tasks[0].memberId, title: tasks[0].title, reason: '缺少运费金额。' }],
+  };
+  const events: TeamThreadEvent[] = [
+    { ...turn, id: 'proposal', kind: 'agent_turn', createdAt: 1000, content: '分工计划已提交审批，等你批准后再派发。', payload: {} },
+    { ...turn, id: planId, kind: 'plan_proposal', content: '', createdAt: 1100, payload: {
+      roomPlan: true, approvedAt: 1500, answerEventId: 'proposal',
+      nodes: tasks.map((task, index) => ({
+        key: task.key, title: task.title, isolation: task.isolation,
+        ...(index ? { botPresetId: 'opaque-preset-id' } : { assigneeName: task.memberId }),
+      })),
+      taskIds: tasks.map(task => task.id), createdThreadIds: members.map(member => member.id),
+    } },
+    // Reports arrive out of plan order. Only DevCheck is asked to redo its task.
+    receipt(tasks[1], 2000),
+    ...(rework ? [
+      receipt({ ...tasks[0], key: 'initial', answerId: 'original', summary: '商品实付不足一百元。' }, 2100),
+      { ...turn, id: returned.eventId, kind: 'agent_turn' as const, createdAt: 2500, content: '误减案例还需要补充明细。',
+        payload: { roomSummaryPlanId: planId, roomReview: returned, trigger: 'room_summary' } },
+    ] : []),
+    receipt(tasks[0], 3000),
+    { ...turn, id: review.eventId, kind: 'agent_turn', createdAt: 4000, content: '两份反例均成立，需要修复后再上线。',
+      payload: { roomSummaryPlanId: planId, roomReview: review, trigger: 'room_summary' } },
+  ];
+  const activity = projectThreadActivity(events, projectRounds(events).byId, undefined, board);
+  const timeline = threadBatchTimeline(events, activity, board, endedReviewPlans(events));
+  function managerReply(entry: TeamThreadEvent) {
+    if (entry.kind !== 'agent_turn') throw new Error('Unexpected standalone entry ' + entry.id);
+    const name = timeline.returnedSummaries.has(entry.id) ? '项目经理 · 第 2 批汇总（已退回）'
+      : timeline.summaries.has(entry.id) ? '项目经理 · 第 2 批汇总' : '项目经理';
+    const author = <ThreadTurnHeader steering={false} disabled={false}>
+      <ThreadMessageAuthor avatarId={porcelainId(defaultPorcelain('项目经理'))} name={name} />
+    </ThreadTurnHeader>;
+    return <ConversationReply key={entry.id} id={'turn-' + entry.id} className="t2-msg t2-msg-agent"
+      bodyClassName="t2-msg-agent-body" author={author} live={false}>
+      <div className="t2-msg-markdown"><ReplyMarkdown>{entry.content}</ReplyMarkdown></div>
+    </ConversationReply>;
+  }
+  return <div className="t2-chat-shell"><div className="t2-chat-feed-wrap"><div className="t2-chat-feed">
+    <div className="t2-chat-feed-inner">
+      {timeline.entries.map(entry => {
+        const batch = timeline.cards.get(entry.id);
+        if (!batch) return managerReply(entry);
+        return <ThreadBatchCard key={entry.id} batch={batch} people={people} board={board}
+          renderReturnedSummary={id => managerReply(timeline.returnedSummaries.get(id)!)}
+          onInspect={task => probe.reviews.push(task.id)}
+          onOpen={(id, answer) => probe.reviews.push(id + '/' + answer)} disabled={false} onRefresh={async () => {}} />;
+      })}
+    </div>
+  </div></div></div>;
+}
+
+if (location.search.startsWith('?batch')) {
+  root.render(<ToastProvider><main className="app t2-page" style={{ display: 'flex' }}><ProjectBatch /></main></ToastProvider>);
+} else if (location.search.startsWith('?room')) {
   root.render(<ToastProvider><main className="app t2-page" style={{ display: 'flex' }}><RoomCards /></main></ToastProvider>);
 } else renderCards();

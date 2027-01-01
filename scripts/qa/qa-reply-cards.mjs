@@ -64,6 +64,75 @@ async function capture(page, images, name, first, last = first) {
     clip: { x: top.x - 16, y: top.y - 8, width: top.width + 32, height: bottom.y + bottom.height - top.y + 16 } }));
 }
 
+async function checkProjectBatch(page, images, mode, state) {
+  const pending = state !== 'accepted';
+  const rework = state === 'rework';
+  const card = page.locator('.thread-batch-card');
+  await card.waitFor();
+  const entries = page.locator('.t2-chat-feed-inner > *');
+  assert.deepEqual(await entries.evaluateAll(nodes => nodes.map(node => node.id)),
+    ['turn-proposal', 'turn-dispatch', 'turn-summary'], mode + ' one card before final summary');
+  const gaps = await entries.evaluateAll(nodes => nodes.slice(1).map((node, i) =>
+    node.getBoundingClientRect().top - nodes[i].getBoundingClientRect().bottom));
+  assert.ok(gaps.every(gap => gap > 0 && gap <= 36), mode + ' unexpected gaps ' + gaps);
+  const authors = page.locator('.t2-msg-agent-head:visible strong');
+  const current = ['项目经理', '项目经理 · 第 2 批汇总'];
+  assert.deepEqual(await authors.allInnerTexts(), current);
+  assert.equal(await page.locator('#turn-summary .t2-msg-markdown').innerText(), '两份反例均成立，需要修复后再上线。');
+  assert.equal(await card.locator('.reply-card').count(), 0);
+  const content = await card.innerText();
+  assert.match(content, /团队协作 · 第 2 批/);
+  assert.equal(content.split(pending ? '待验收' : '已验收通过').length, 2, mode + ' one batch status');
+  assert.doesNotMatch(content, /历史任务|分工计划已提交|两份反例/);
+  assert.deepEqual(await card.locator('.thread-batch-owner').allInnerTexts(), ['DevCheck', 'SpecCheck']);
+  assert.deepEqual(await card.locator('.thread-batch-title').allInnerTexts(), ['独立构造误减反例（限一行）', '独立构造漏减反例（限一行）']);
+  const review = card.locator('.thread-review[data-review-state="pending"]');
+  assert.equal(await page.locator('.thread-review').count(), pending ? 1 : 0);
+  if (pending) {
+    assert.equal(await review.getAttribute('data-review-event'), 'summary');
+    assert.deepEqual(await review.locator('button').allInnerTexts(), ['结束任务', '退回修改', '验收通过']);
+  }
+  const reports = card.locator('.thread-report-row');
+  assert.equal(await reports.first().isVisible(), false);
+  const name = 'batch-' + state + '-' + mode;
+  await capture(page, images, name, '#turn-proposal', '#turn-summary');
+  await card.locator('.thread-batch-task').first().click();
+  const toggle = card.locator('.thread-reports > summary');
+  await toggle.press('Enter');
+  await reports.first().waitFor();
+  assert.equal(await card.locator('.thread-report-row:not([data-history])').count(), 2);
+  assert.equal(await card.locator('.thread-report-row[data-history=true]').count(), rework ? 1 : 0);
+  const assignments = card.locator('.t2-plan-nodes');
+  assert.equal(await assignments.locator(':scope > li').count(), 2);
+  assert.match(await assignments.innerText(), /DevCheck[\s\S]*SpecCheck/);
+  assert.doesNotMatch(await assignments.textContent(), /opaque-preset-id/);
+  assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1), mode + ' batch overflow');
+  await capture(page, images, name + '-expanded', '#turn-proposal', '#turn-summary');
+  await card.locator('#turn-receipt-SpecCheck .thread-report-row').click();
+  const opened = ['task-DevCheck', 'SpecCheck/answer-SpecCheck'];
+  if (rework) {
+    assert.deepEqual(await authors.allInnerTexts(), ['项目经理', '项目经理 · 第 2 批汇总（已退回）', '项目经理 · 第 2 批汇总']);
+    const returned = card.locator('.thread-batch-review-log');
+    assert.equal(await returned.locator('#turn-first-summary .t2-msg-markdown').innerText(), '误减案例还需要补充明细。');
+    const history = await returned.innerText();
+    assert.match(history, /已退回修改/);
+    assert.match(history, /缺少运费金额。/);
+    assert.match(history, /请在一行内列出明细。/);
+    await card.locator('#turn-receipt-initial .thread-report-row[data-history=true]').click();
+    await card.locator('#turn-receipt-DevCheck .thread-report-row').click();
+    opened.push('DevCheck/original', 'DevCheck/answer-DevCheck');
+  }
+  assert.deepEqual(await page.evaluate(() => window.probe.reviews), opened);
+  await toggle.press('Enter');
+  await reports.first().waitFor({ state: 'hidden' });
+  assert.deepEqual(await authors.allInnerTexts(), current);
+  if (pending) {
+    await review.getByRole('button', { name: '退回修改' }).click();
+    await review.getByRole('button', { name: '取消' }).click();
+    assert.ok(await review.getByRole('button', { name: '验收通过' }).isEnabled());
+  }
+}
+
 async function checkRoomCards(page, images, mode) {
   const plan = '.thread-decision';
   const review = '.thread-review[data-review-state="pending"]';
@@ -237,12 +306,13 @@ async function checkActions(page, mode) {
 }
 
 await withConversationRenderer('reply-cards', async (page, origin, images) => {
+  page.setDefaultNavigationTimeout(60000);
   for (const width of [960, 360]) {
     await page.setViewportSize({ width, height: 1240 });
     let light;
     for (const theme of ['light', 'dark']) {
       const mode = theme + '-' + width;
-      await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await page.goto(origin, { waitUntil: 'domcontentloaded' });
       await page.locator('.thread-turn-changes').waitFor({ timeout: 30000 });
       await page.locator('#handoff .markdown-code.reply-card').waitFor({ timeout: 30000 });
       await page.evaluate(async theme => { document.documentElement.dataset.theme = theme; await document.fonts.ready; }, theme);
@@ -257,6 +327,11 @@ await withConversationRenderer('reply-cards', async (page, origin, images) => {
       await page.locator('.thread-review').waitFor();
       await page.evaluate(async theme => { document.documentElement.dataset.theme = theme; await document.fonts.ready; }, theme);
       await checkRoomCards(page, images, mode);
+      for (const state of ['accepted', 'pending', 'rework']) {
+        await page.goto(origin + '?batch=' + state, { waitUntil: 'domcontentloaded' });
+        await page.evaluate(async theme => { document.documentElement.dataset.theme = theme; await document.fonts.ready; }, theme);
+        await checkProjectBatch(page, images, mode, state);
+      }
       await page.goto(origin + '?room=disputed', { waitUntil: 'domcontentloaded' });
       await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
       const disputed = page.locator('.thread-review');
@@ -274,4 +349,4 @@ await withConversationRenderer('reply-cards', async (page, origin, images) => {
     }
   }
 });
-console.log('PASS · 亮暗主题与宽窄布局、派发和回报及验收的任务标题、验收卡底色与操作、反向展开与减少动效、交接复制、任务清单、重试与文件变更');
+console.log('PASS · 亮暗主题与宽窄布局、团队协作单卡、分工与回报回看、退回后的新旧答复和验收入口、验收和任务标题、验收卡底色与操作、反向展开与减少动效、交接复制、任务清单、重试与文件变更');

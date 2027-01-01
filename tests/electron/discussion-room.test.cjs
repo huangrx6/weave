@@ -10,6 +10,9 @@ test('the local shortcut only handles stand-alone collective invitations', () =>
   for (const text of ['你们好啊', '大家早！', '你们好呀 👋', '哈喽，各位！', 'Hello, everyone!', '请全员打个招呼']) {
     assert.equal(invitation(text), 'greeting', text);
   }
+  for (const text of ['互相打个招呼', '你们相互问好', '大家互相打声招呼吧']) {
+    assert.equal(invitation(text), 'peerGreeting', text);
+  }
   for (const text of ['请全员自我介绍', '你们互相认识一下', '你们互相认识一下，了解一下各自的职责。', '大家各自用一句话介绍自己吧']) {
     assert.equal(invitation(text), 'introductions', text);
   }

@@ -101,7 +101,10 @@ try {
   const theme = value => page.evaluate(value => { document.documentElement.dataset.theme = value; }, value);
   const size = (w, h) => app.evaluate(({ BrowserWindow }, [w,h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), [w,h]);
   async function checkActions(actions, opacity) {
-    await actions.evaluate(el => Promise.allSettled(el.getAnimations().map(a => a.finished)));
+    await actions.evaluate(async el => {
+      await new Promise(requestAnimationFrame);
+      await Promise.allSettled(el.getAnimations().map(animation => animation.finished));
+    });
     assert.equal(await actions.evaluate(el => getComputedStyle(el).opacity), opacity);
     assert.equal(await actions.evaluate(el => getComputedStyle(el).pointerEvents === 'none'), opacity === '0');
   }
@@ -156,6 +159,13 @@ try {
     });
     assert.ok(bubbleStyle.fill !== 'rgba(0, 0, 0, 0)' && bubbleStyle.padding >= 12 && bubbleStyle.radius > 0,
       name + ' ' + JSON.stringify(bubbleStyle));
+    for (const prompt of [short, long]) {
+      const shell = await prompt.locator('.t2-msg-user-bubble').evaluate(el => {
+        const css = getComputedStyle(el);
+        return [css.padding, css.backgroundColor, css.borderWidth];
+      });
+      assert.deepEqual(shell, ['0px', 'rgba(0, 0, 0, 0)', '0px'], name + ' only the prompt paints a bubble');
+    }
     assert.equal(await long.locator('.ref-chip').count(), 2);
     assert.equal(await chat.locator('.thread-turn-number').count(), 0);
     await short.evaluate(el => el.closest('.t2-msg-user').scrollIntoView({ block: 'start' }));
@@ -187,8 +197,18 @@ try {
     const beforeReply = gapAfter(actionBox, await followup.boundingBox());
     const beforePrompt = gapAfter(await followup.locator('.message-actions').boundingBox(), next);
     console.log(name, { questionGap, beforeActions, beforeReply, beforePrompt });
-    assert.equal(beforeActions, 4, 'The actions belong to the preceding answer');
-    assert.equal(beforeReply, 0, 'The toolbar should use the existing gap between replies');
+    const inline = row.width >= 640;
+    if (inline) {
+      assert.ok(actionBox.x >= answer.x + answer.width && beforeActions === -actionBox.height,
+        'The actions sit beside a short reply and align with its bottom edge');
+      const author = await reply.locator('.t2-msg-agent-head > strong').boundingBox();
+      assert.equal(answer.x, author.x, 'The answer bubble starts under its author');
+    } else {
+      assert.equal(beforeActions, 4, 'Narrow replies keep the toolbar below the bubble');
+      assert.equal(answer.x, header.x, 'Narrow replies reclaim the speaker gutter');
+    }
+    assert.equal(beforeReply, inline ? questionGap : questionGap - actionBox.height,
+      'The toolbar should use the existing gap between replies');
     assert.equal(beforePrompt, beforeReply, 'Use the same clearance before a new prompt');
     assert.equal(await chat.locator('#turn-map-a').evaluate(el => getComputedStyle(el).marginBlockEnd), '0px',
       'The last answer uses the existing space above the composer');
@@ -233,11 +253,15 @@ try {
       const following = await reply.boundingBox();
       const right = row.x + row.width;
       assert.ok(Math.abs(bubble.x + bubble.width - right) < 1, 'Questions align to the right');
-      assert.ok(bar.y >= bubble.y + bubble.height && Math.abs(bar.x + bar.width - right) < 1, 'Toolbar below the bubble');
+      if (inline) {
+        assert.ok(bar.x + bar.width <= bubble.x && bar.y + bar.height === bubble.y + bubble.height, 'Toolbar beside the bubble');
+      } else {
+        assert.ok(bar.y >= bubble.y + bubble.height && Math.abs(bar.x + bar.width - right) < 1, 'Toolbar below the bubble');
+      }
       if (prompt === short) {
         assert.ok(bubble.width < row.width * .6 && bar.y + bar.height <= following.y);
       } else {
-        assert.ok(bubble.x - row.x >= 20 && bubble.width >= row.width * .8, 'Long messages keep a left gutter');
+        assert.ok(bubble.x - row.x >= 20 && bubble.width >= row.width * (inline ? .75 : .8), 'Long messages keep a left gutter');
         assert.ok(before.width >= bubble.width - 34, 'No side columns within the bubble');
       }
       await page.mouse.move(row.x + 4, bubble.y + 10);

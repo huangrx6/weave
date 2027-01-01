@@ -51,6 +51,24 @@ function inspect(text, streaming = false) {
   return { text: body + tail, invalid: offset > 0 && !text.slice(offset).trim() };
 }
 
+// A room worker can append a machine-readable handoff to the public answer.
+// Keep ordinary code samples in chat. Only the final receipt for the assigned
+// task is private, and a receipt-only answer contributes its summary.
+function publicTaskAnswer(answer, key) {
+  if (!key) return answer;
+  const start = answer.lastIndexOf('```pi-result');
+  if (start < 0 || (start > 0 && !/\n[ \t]*$/.test(answer.slice(0, start)))) return answer;
+  const receipt = answer.slice(start).match(/^```pi-result[ \t]*\r?\n([\s\S]*?)\n[ \t]*```\s*$/);
+  if (!receipt) return answer;
+  try {
+    const value = JSON.parse(receipt[1]);
+    if (value?.key !== key || typeof value.summary !== 'string') return answer;
+    return answer.slice(0, start).trimEnd() || value.summary.trim();
+  } catch {
+    return answer;
+  }
+}
+
 function isToolOnly(text) { return inspect(text).invalid; }
 function cleanTeamText(text) { return inspect(text).text; }
 function invalidToolError() { return Object.assign(new Error(INVALID_TOOL_MESSAGE), { code: 'INVALID_TOOL_OUTPUT' }); }
@@ -147,5 +165,5 @@ function projectTeamOutput(event) {
   return event;
 }
 
-module.exports = { INVALID_TOOL_MESSAGE, cleanTeamText, isToolOnly, invalidToolError, invalidToolAnswer, cleanAssistant,
+module.exports = { INVALID_TOOL_MESSAGE, publicTaskAnswer, cleanTeamText, isToolOnly, invalidToolError, invalidToolAnswer, cleanAssistant,
   guardTeamRun, projectTeamOutput };

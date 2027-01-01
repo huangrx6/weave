@@ -164,7 +164,7 @@
 .room-progress-trigger > svg { width: var(--icon-xs); height: var(--icon-xs); }
 .room-progress-trigger[aria-expanded="false"] > svg { transform: rotate(180deg); }
 .room-progress-trigger:is(:hover, :focus-visible, [aria-expanded="true"]) { background: var(--nav-hover-bg); border-color: var(--border); color: var(--text); }
-:is(.room-progress-trigger, .temporary-messages .markdown button.is-mention):focus-visible {
+:is(.room-progress-trigger, .room-progress-details button, .temporary-messages .markdown button.is-mention):focus-visible {
   outline: 2px solid var(--focus-color);
   outline-offset: 1px;
 }
@@ -180,13 +180,24 @@
   border-radius: var(--radius-card);
 }
 .room-progress-details p { margin: 0; }
-.room-progress-details > div > div {
+.room-progress-details > div > :is(div, button) {
   display: flex;
+  width: 100%;
+  padding-inline: var(--space-1);
   gap: var(--space-2);
   align-items: center;
   min-height: var(--icon-button-compact);
   --subagent-avatar-size: var(--icon-md);
 }
+.room-progress-details button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius-control);
+}
+.room-progress-details button:is(:hover, :focus-visible) { background: var(--nav-hover-bg); color: var(--text); }
+.room-progress-details button > span:last-child svg { width: var(--icon-xs); height: var(--icon-xs); }
 .room-progress-details [data-active] { color: var(--text); font-weight: var(--weight-medium); }
 .room-progress-name {
   min-width: 0;
@@ -199,7 +210,13 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.room-progress-details > div > div > span:last-child { margin-inline-start: auto; flex: none; }
+.room-progress-details > div > :is(div, button) > span:last-child {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
 
 .room-work { font: var(--font-description); white-space: nowrap; }
 .room-work > svg { width: var(--icon-sm); height: var(--icon-sm); }

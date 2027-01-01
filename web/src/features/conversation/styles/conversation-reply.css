@@ -24,3 +24,92 @@
 .conversation-reply-body .narrative-stream.is-live,
 .conversation-reply-body > [id^="turn-trace-"] > .narrative-stream { margin-block: 0; }
 .conversation-reply-body > .narrative-live-status:first-child { padding-top: 0; border-top: 0; }
+
+/* Chat, project and member transcripts use the same speaker and bubble geometry.
+   Scope project prose to the direct response, excluding reports and the board reader. */
+.temporary-messages, .t2-msg {
+  --bubble-width: calc(100% - var(--space-6));
+  --speaker-indent: calc(var(--icon-lg) + var(--space-2));
+}
+.temporary-messages .assistant-turn, .conversation-reply.t2-msg-agent { gap: var(--space-1); }
+.temporary-messages :is(.chat-bot-speaker, .assistant-orb),
+.t2-msg-agent-head > .team-bot-avatar {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+  flex: none;
+}
+.temporary-messages .assistant-turn-name, .t2-msg-agent-head > strong {
+  font: var(--font-label);
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.temporary-messages .is-live .chat-reply-author .assistant-turn-name,
+.t2-msg-agent[data-live] .t2-msg-agent-head > strong { color: var(--text); }
+
+.temporary-messages .user-bubble, .t2-msg-user-bubble > .conversation-prompt {
+  padding: var(--space-2) var(--space-3-5);
+  border-radius: var(--radius-bubble);
+  border-end-end-radius: var(--radius-control);
+}
+.temporary-messages .assistant-response:not(.is-narration),
+.t2-msg-agent-body > .t2-msg-markdown:not(:has(.reply-card)) {
+  width: fit-content;
+  max-width: var(--bubble-width);
+  padding: var(--space-2) var(--space-3-5);
+  background: var(--surface-raised);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-bubble);
+  border-end-start-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+  transition: border-color var(--transition-fast);
+
+  &:is(:hover, :focus-within) { border-color: var(--border); }
+  &:has(.markdown-code, .markdown-table-scroll, pre) { max-width: 100%; }
+  & :is(.markdown-code, .markdown-table-scroll) { max-width: 100%; }
+}
+:is(.temporary-messages, .t2-msg) .message-actions {
+  gap: var(--space-half);
+  min-height: var(--icon-button-compact);
+}
+:is(.temporary-messages, .t2-msg) .message-action {
+  width: var(--icon-button-compact);
+  height: var(--icon-button-compact);
+  padding: 0;
+}
+:is(.temporary-messages, .t2-msg) .message-action > svg {
+  width: var(--icon-xs);
+  height: var(--icon-xs);
+}
+:is(.temporary-messages, .t2-msg) .message-action-time { order: -1; }
+.t2-msg-agent-body > .message-actions .reply-metrics { min-height: var(--icon-button-compact); }
+@container (width >= 480px) {
+  .temporary-messages :is(.assistant-turn-main, .chat-reply-thought),
+  .t2-msg-agent-body:not(:has(> .reply-card, > .t2-msg-markdown .reply-card)),
+  .thread-reply-heading .room-workstream {
+    padding-inline-start: var(--speaker-indent);
+  }
+}
+
+/* Reserve room while streaming so completing a reply never reflows the text.
+   Rich blocks and narrow panes keep actions underneath the full reading width. */
+@container (width >= 640px) {
+  .temporary-messages, .t2-msg {
+    --bubble-width: min(76%, calc(100% - 5 * var(--icon-button-compact) - var(--space-4)));
+  }
+  :is(.temporary-messages .assistant-turn-main, .t2-msg-agent-body):has(
+    > :is(.assistant-response:not(.is-narration), .t2-msg-markdown) + .message-actions:last-child
+  ):not(:has(> :is(.assistant-response, .t2-msg-markdown) :is(.markdown-code, .markdown-table-scroll, pre))) {
+    flex-flow: row wrap;
+    align-items: flex-end;
+    column-gap: var(--space-1-5);
+
+    & > :not(:has(+ .message-actions), .message-actions) { flex-basis: 100%; }
+    & > .message-actions {
+      align-self: flex-end;
+      margin: 0;
+    }
+    & > .message-actions:has(> .reply-metrics) { flex: 1 0 calc(5 * var(--icon-button-compact)); }
+  }
+}

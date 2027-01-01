@@ -80,6 +80,28 @@ test('room members address each other, resolve work and keep each contribution a
   assert.deepEqual(greetings.map(item => item.replyToIndex), [undefined, 0, 0]);
   assert.ok(greetings.every(item => !item.work));
   assert.equal(contexts.length, 3);
+  assert.match(contexts[0], /同伴的准确点名方式/);
+  assert.match(contexts[1], /接住前一位/);
+  for (const context of contexts) assert.doesNotMatch(context, /独立复算|最小反例|主动 @ 一到两位/);
+
+  responses('@读者，早！', '@作者 早！', '早呀！');
+  const mutual = input('互相打个招呼');
+  await send(mutual);
+  assert.equal(contexts.length, 3);
+  assert.match(contexts[0], /直接用 @名字/);
+  assert.match(contexts[1], /这次回应/);
+  assert.match(contexts[1], /@读者，早！/);
+  assert.doesNotMatch(contexts[1], /合计5|@核对 你做什么/);
+  assert.ok((await history(mutual))[0].chatRecipients.every(member => !member.work));
+
+  responses('早！', '早呀！', '早上好！');
+  await send(input('大家早上好'));
+  assert.equal(contexts.length, 3);
+  for (const context of contexts) {
+    assert.match(context, /简短回应一句/);
+    assert.match(context, /大家早上好/);
+    assert.doesNotMatch(context, /独立复算|准确点名方式|主动 @ 一到两位|合计5|@读者，早！/);
+  }
 
   for (const decision of ['2', 'WORK 2 评审', 'OPEN']) {
     responses(decision, '不建议上线。@读者 请补充');
@@ -92,6 +114,7 @@ test('room members address each other, resolve work and keep each contribution a
     assert.equal(rows[1].chatSpeaker.work, undefined);
     assert.equal(contexts.length, 2);
     assert.match(contexts[1], /全文只写一句话/);
+    assert.match(contexts[1], /合计5/);
     assert.deepEqual(progress.filter(event => event.type === 'speaker').map(event => event.total), [1]);
     assert.equal(progress.filter(event => event.type === 'choosing').length, 1);
   }

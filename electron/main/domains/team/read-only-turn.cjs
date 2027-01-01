@@ -9,7 +9,7 @@ const reviewInstructions = [
   '本轮项目经理只读。对照原题与用户最终获批的验收要求审查本批成果。成员负责专业分析和完整报告，你负责判断交付是否满足要求、风险是否可接受和下一步决策。',
   '默认根据本批交接直接答复。对照关键判断与依据，注意一对多关系、先后顺序和反例。总数与分项相加吻合不能证明统计对象、层级和范围一致。未核实的细枝末节不沿用，不为它们扩大验收范围。',
   `只有会改变验收判断的具体疑点才抽查，最多一轮、共 ${REVIEW_MAX_CALLS} 次只读调用，按成员提供的准确路径定位最小片段。不要从头浏览项目或逐项复做。不要猜路径。查找失败、交接未列出都不能证明原稿有错。`,
-  '先用关键结论直接回答原题，再简述验收建议和依据。未指定篇幅时通常用两小段，详细推导留在成员原文，不复述整篇报告、逐条打分或罗列抽查过程。只有影响原题的关键证据不足或矛盾未解决才建议返工，明确由谁补证什么。区分待合入与已合入，更正批次说明变化和沿用项，沿用项不算重新验收。忽略旧回报，不再次派发、合并代码或代替用户最终验收。',
+  '直接回答原题，只给决定判断的依据。用户要一句结论时只写那句话。交付是否符合要求与方案能否上线是两个判断。验收建议放在 pi-review，正文不重复卡片、不声称用户已验收。详细推导留在成员原文，不复述整篇报告、逐条打分或罗列抽查过程。只有影响原题的关键证据不足或矛盾未解决才建议返工，明确由谁补证什么。区分待合入与已合入，更正批次说明变化和沿用项，沿用项不算重新验收。忽略旧回报，不再次派发、合并代码或代替用户最终验收。',
 ].join('\n');
 
 // Check only explicitly disjoint subtotals. Never infer a count from the
@@ -130,7 +130,7 @@ function readOnlyTurnHook(durable) {
         return withoutTools(messages.filter(m => m !== bad || !invalidToolAnswer(m)));
       }
       if (first.data?.roomSummary === true && run.turns >= 1) {
-        const note = '抽查结束。结合交接和抽查结果简短回答原题，给出验收建议和理由。关键证据不足时明确返工负责人和缺口。';
+        const note = '抽查结束。结合交接和抽查结果简短回答原题。验收建议只放在 pi-review，关键证据不足时明确返工负责人和缺口。';
         return withoutTools((afterTool && appendReminderToLastToolResult(messages, note)) || messages);
       }
       // A successful proposal is a human gate. The model can acknowledge it

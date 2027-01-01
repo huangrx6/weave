@@ -103,14 +103,14 @@ export type ThreadActivity = {
 // draft or a decision from a filtered branch still needs its own entry.
 export function groupReplyPlans(events: readonly TeamThreadEvent[], timeline?: {
   hidden: ReadonlySet<string>;
-}) {
+}, standalone?: ReadonlyMap<string, unknown>) {
   const answers = new Map<string, TeamThreadEvent>();
   const plansByAnswer = new Map<string, TeamThreadEvent[]>();
   const entries: TeamThreadEvent[] = [];
   for (const event of events) {
     if (timeline?.hidden.has(event.id)) continue;
     if (event.kind === 'agent_turn') answers.set(event.id, event);
-    if (event.kind === 'plan_proposal' && !event.payload.manualAssignment) {
+    if (event.kind === 'plan_proposal' && !event.payload.manualAssignment && !standalone?.has(event.id)) {
       const id = event.payload.answerEventId;
       const answer = typeof id === 'string' && answers.get(id);
       if (answer && answer.threadId === event.threadId) {

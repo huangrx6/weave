@@ -44,10 +44,28 @@ async function room(t, answers, dependencies = false, worker) {
   return { id, prompts, reviews, plan, db: db.db };
 }
 
+test('manager verifies line count without mistaking a handoff for the private member answer', async t => {
+  const summary = '反例：商品金额100元，运费0元，漏减10元';
+  const { reviews } = await room(t, [pass], false, () => ({
+    status: 'completed',
+    summary: ['仅成员可见的正文', '```pi-result', JSON.stringify({ key: 'report', summary, data: {} }), '```'].join('\n'),
+  }));
+  assert.match(reviews[0], /成员正文共 1 行，不能用交接摘要推断正文措辞/);
+  assert.ok(reviews[0].includes(summary));
+  assert.doesNotMatch(reviews[0], /仅成员可见的正文/);
+});
+
 test('ordinary rejection waits for a decision, reruns only affected tasks and requires a fresh acceptance', async t => {
   const { id, prompts, reviews } = await room(t, [rejected, pass], true);
   const { tasks, review } = board.roomBoard(id);
   assert.equal(prompts.length, 3);
+  assert.match(prompts[0], /给用户的正文和给经理的交接包分开/);
+  assert.match(prompts[0], /用户指定了行数、字段或格式/);
+  assert.doesNotMatch(prompts[0], /一般控制在 2000 字/);
+  assert.match(reviews[0], /不声称用户已验收/);
+  assert.match(reviews[0], /成员正文共 1 行，与交接摘要逐字一致/);
+  assert.doesNotMatch(prompts.join(''), /成员正文共/);
+  assert.match(reviews[0], /本批交付结果[\s\S]*先判断当前实现[\s\S]*验收建议只写进末尾的 pi-review/);
   assert.equal(review.verdict, 'rework');
   assert.equal(review.state, 'pending');
   assert.equal(review.items[0].taskId, tasks[0].id);

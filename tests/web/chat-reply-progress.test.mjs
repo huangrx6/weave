@@ -93,3 +93,17 @@ test('progress, work and retry use the latest attempt of this request only', () 
     assert.equal(!unfinishedGroupTurn(messages), done);
   }
 });
+
+test('room progress locates only public, finished replies of the current request, including a second turn by one member', () => {
+  const again = { ...speaker, replyIndex: 2 };
+  const prompt = { ...question, chatRecipients: [speaker, other, again] };
+  const answer = { role: 'assistant', chatRequestId: 'current', chatSpeaker: again, content: [{ type: 'text', text: '补充这一点' }] };
+  const view = (...rows) => chatReplyProgress({ ...base, group, messages: [prompt, ...rows] }, true).room;
+  assert.deepEqual(view(answer).source(again), { requestId: 'current', speakerId: 'a', speakerName: speaker.name, replyIndex: 2, text: '' });
+  assert.equal(view(answer).source(speaker), undefined);
+  for (const patch of [{ streaming: true }, { stopReason: 'toolUse' }, { stopReason: 'aborted' },
+    { errorMessage: 'error' }, { content: [{ type: 'thinking', thinking: 'private' }] }]) {
+    assert.equal(view(answer, { ...answer, ...patch }).source(again), undefined);
+  }
+  assert.equal(view({ ...answer, chatRequestId: 'other' }).source(again), undefined);
+});

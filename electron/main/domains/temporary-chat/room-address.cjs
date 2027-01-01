@@ -19,8 +19,9 @@ function invitation(text) {
   const audience = command.match(/^(你们|大家|各位|我们|所有人|全体成员|全员|房间成员|每个人|每人|每位成员|每位)((?:都|各自|各|分别|依次|轮流|一起|来|先|每人)*)(.*)$/u);
   const action = audience ? audience[3].replace(/^用一句话/u, '') : command;
   if (/^(?:互相|相互)(?:认识|介绍)(?:一下|下)?(?:自己)?(?:,?了解(?:一下|下)?(?:各自|彼此|互相|你们)?的?(?:职责|分工|工作|角色))?$/u.test(action)) return 'introductions';
+  if (/^(?:互相|相互)(?:打(?:个|声)?招呼|问(?:个)?好)$/u.test(action)) return 'peerGreeting';
   if (!audience) return;
-  if (/^(?:互相|相互)?(?:打(?:个|声)?招呼|问(?:个)?好)$/u.test(action)) return 'greeting';
+  if (/^(?:打(?:个|声)?招呼|问(?:个)?好)$/u.test(action)) return 'greeting';
   if (/^(?:做(?:个|一下)?自我介绍|自我介绍(?:一下|下)?|介绍(?:一下|下)?(?:自己|各自的职责))$/u.test(action)) return 'introductions';
   const each = /^(?:每|全|所有人)/u.test(audience[1]) || /都|各|分别|依次|轮流|每人/u.test(audience[2]);
   if (each && /^(?:说说看?|说一下|说一句(?:话)?|说两句|聊聊|发言|回答(?:一下)?|回复(?:一下)?|发表(?:一下)?(?:意见|看法)|谈谈(?:自己的)?(?:看法|想法))$/u.test(action)) return 'everyone';

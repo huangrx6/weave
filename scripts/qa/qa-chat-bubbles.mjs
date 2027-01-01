@@ -201,6 +201,14 @@ await withConversationRenderer('temporary-chat', async (page, origin, images) =>
       await progress.click();
       const steps = dock.locator('.room-progress-details');
       assert.deepEqual(await steps.locator('.room-progress-name + span').allTextContents(), ['已回复', '正在回复', '等待发言']);
+      const source = steps.getByRole('button', { name: /^查看第 1 条回复/ });
+      assert.equal(await steps.getByRole('button').count(), 1);
+      await progress.press('Tab');
+      assert.ok(await source.evaluate(node => document.activeElement === node));
+      await source.press('Escape');
+      assert.ok(await progress.evaluate(node => document.activeElement === node && node.ariaExpanded === 'false'));
+      await progress.press('Enter');
+      await source.hover();
       await page.mouse.move(0, 0);
       for (const theme of ['light', 'dark']) {
         await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
@@ -210,6 +218,10 @@ await withConversationRenderer('temporary-chat', async (page, origin, images) =>
       }
       assert.equal(await feed.locator('.markdown button.is-mention').count(), 2);
       await editor.fill('你好');
+      await source.click();
+      await feed.locator('.guide-highlight').filter({ hasText: '本周收到' }).waitFor();
+      assert.equal(await editor.innerText(), '你好');
+      assert.equal(await progress.getAttribute('aria-expanded'), 'false');
       await feed.locator('.markdown button.is-mention').first().press('Enter');
       await composer.getByRole('button', { name: '取消点名 资料研究' }).waitFor();
       assert.equal(await editor.innerText(), '你好');

@@ -14,14 +14,28 @@
     transform: none;
   }
 }
-:is(.t2-chat-shell, .collab-pane, .ws-round-body) .t2-msg-user { gap: var(--space-2); }
-:is(.t2-chat-shell, .collab-pane, .ws-round-body) .t2-msg-user-bubble {
+/* The wrapper groups attachments and actions. Only ConversationPrompt paints the bubble. */
+.t2-msg-request > .t2-msg-user-bubble {
+  padding: 0;
+  background: transparent;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  max-width: 88%;
-  padding: 0;
-  background: transparent;
+  min-width: 0;
+  max-width: var(--bubble-width);
+  scroll-margin-block: var(--space-4);
+}
+.t2-msg-user-bubble:has(.user-attachments) { max-width: 100%; }
+@container (width >= 640px) {
+  .t2-msg-user-bubble:not(:has(.user-attachments)) {
+    position: relative;
+    & > .message-actions {
+      position: absolute;
+      inset-inline-end: 100%;
+      bottom: 0;
+      padding-inline-end: var(--space-1-5);
+    }
+  }
 }
 .t2-msg-sender {
   display: inline-flex;
@@ -79,7 +93,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .thread-reply-heading:has(> div > details.thread-work-history) {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, max-content) minmax(max-content, 1fr);
   align-items: start;
   & > .thread-turn-header {
     grid-area: 1 / 1;
@@ -119,15 +133,17 @@
 .t2-chat-shell .t2-msg-source { max-width: 100%; }
 .t2-chat-shell .t2-msg-source strong { color: var(--muted); font-weight: var(--weight-regular); }
 .t2-chat-shell .t2-msg-source:hover strong { color: var(--accent); }
-/* Count the question's reserved action row once, whether a reply, a
-   confirmation or an error follows. A trailing excerpt needs its own gap. */
-:is(.t2-chat-shell, .collab-pane, .ws-round-body) .t2-msg-user:not(:last-child):has(> .t2-msg-request:last-child > .t2-msg-user-bubble > .message-actions.is-end) {
-  margin-block-end: calc(-1 * var(--icon-button));
-}
-/* Leave separation even while the last action row is visible. */
-@media (hover: hover) and (pointer: fine) {
-  :is(.t2-chat-feed-inner, .collab-pane-feed) > .t2-msg-agent:has(+ .t2-msg):has(> .conversation-reply-body > .message-actions.is-start:last-child) {
-    margin-block-end: min(0px, var(--space-4) - var(--chat-message-gap));
+/* When the toolbar sits below its bubble, count it towards the message gap. */
+:is(.t2-chat-feed-inner, .collab-pane-feed) > .t2-msg:has(+ .t2-msg):has(
+  > .t2-msg-request:last-child > .t2-msg-user-bubble > .message-actions.is-end,
+  > .conversation-reply-body > .message-actions.is-start:last-child
+) {
+  margin-block-end: calc(-1 * var(--icon-button-compact));
+  @container (width >= 640px) {
+    &.t2-msg-user:not(:has(.user-attachments)),
+    &.t2-msg-agent:has(> .t2-msg-agent-body > .t2-msg-markdown + .message-actions):not(:has(> .t2-msg-agent-body > .t2-msg-markdown :is(.markdown-code, .markdown-table-scroll, pre))) {
+      margin-block-end: 0;
+    }
   }
 }
 :is(.t2-chat-shell, .collab-pane) .t2-msg-markdown :is(h1,h2,h3,h4) { scroll-margin-block: var(--space-4); }
@@ -138,10 +154,6 @@
   border-color: var(--board-border-strong);
 }
 :is(.t2-chat-shell, .collab-pane) .weave-composer--chat:not(:focus-within):hover { border-color: var(--border-hover); }
-
-@container (width < 640px) {
-  :is(.t2-chat-shell, .collab-pane, .ws-round-body) .t2-msg-user-bubble { max-width: calc(100% - var(--space-6)); }
-}
 
 /* Brief, activity and reports all sit below the message text in the hierarchy. */
 .thread-disclosure {

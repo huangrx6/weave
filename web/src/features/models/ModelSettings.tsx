@@ -1,6 +1,6 @@
 import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { SegmentedControl } from '../../shared/settings/SegmentedControl';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Ellipsis,
@@ -238,12 +238,12 @@ function EnabledModelsPanel({
           </div>
         )}
 
-        <div className="model-stage-list" role="list" aria-label="已启用模型列表">
+        <div className={`model-stage-list${view === 'all' ? ' has-source' : ''}`} role="list" aria-label="已启用模型列表">
           {matches.map((item, index) => {
             const isDefault = item.id === defaultModelRef;
             const showGroupHeader = view === 'provider' && matches[index - 1]?.providerId !== item.providerId;
             return (
-              <div key={item.id}>
+              <Fragment key={item.id}>
                 {showGroupHeader && (
                   <div className="model-enabled-group-head">
                     <button
@@ -257,19 +257,17 @@ function EnabledModelsPanel({
                   </div>
                 )}
                 <div className="model-stage-row is-enabled" data-enabled-model-id={item.id} role="listitem">
-                  <div className="model-stage-row-copy">
-                    <div className="model-stage-row-title">
-                      {view === 'all' && (
-                        <ProviderIcon provider={item.providerId} name={item.providerName} icon={item.providerIcon} size={18} />
-                      )}
-                      <strong title={modelDetails(item.name, item.id, item.model)}>{item.name}</strong>
-                      {isDefault && <span className="model-default-badge"><Check aria-hidden="true" />默认</span>}
-                      {view === 'all' && item.providerName !== item.name && (
-                        <span className="model-row-source" title={item.providerName}>{item.providerName}</span>
-                      )}
-                    </div>
-                    <span className="model-capability-meta">{item.capabilities}</span>
+                  {view === 'all' && (
+                    <ProviderIcon provider={item.providerId} name={item.providerName} icon={item.providerIcon} size={18} />
+                  )}
+                  <div className="model-stage-row-title">
+                    <strong title={modelDetails(item.name, item.id, item.model)}>{item.name}</strong>
+                    {isDefault && <span className="model-default-badge"><Check aria-hidden="true" />默认</span>}
                   </div>
+                  {view === 'all' && item.providerName !== item.name && (
+                    <span className="model-row-source" title={item.providerName}>{item.providerName}</span>
+                  )}
+                  <span className="model-capability-meta">{item.capabilities}</span>
                   <div className="model-stage-row-actions">
                     <div className="model-row-hover-actions">
                       <button
@@ -310,7 +308,7 @@ function EnabledModelsPanel({
                     </button>
                   </div>
                 </div>
-              </div>
+              </Fragment>
             );
           })}
         </div>
@@ -607,15 +605,13 @@ function ProviderWorkbenchStage({
                 const priceGlance = formatCompactRateGlance(item.effectivePricing, displayCurrency, fxRate);
                 return (
                   <div className={`model-stage-row${isEnabled ? ' is-enabled' : ''}`} data-model-id={item.id} role="listitem" key={item.id}>
-                    <div className="model-stage-row-copy">
-                      <div className="model-stage-row-title">
-                        <strong title={modelDetails(item.name, item.id, item)}>{item.name}</strong>
-                        {showCode && <code title={item.model}>{item.model}</code>}
-                        {isDefault && <span className="model-default-badge"><Check aria-hidden="true" />默认</span>}
-                        {item.origin === 'override' && <span className="model-override-badge">已覆盖</span>}
-                      </div>
-                      <span className="model-capability-meta">{capabilityLabel(item.capabilities)}</span>
+                    <div className="model-stage-row-title">
+                      <strong title={modelDetails(item.name, item.id, item)}>{item.name}</strong>
+                      {showCode && <code title={item.model}>{item.model}</code>}
+                      {isDefault && <span className="model-default-badge"><Check aria-hidden="true" />默认</span>}
+                      {item.origin === 'override' && <span className="model-override-badge">已覆盖</span>}
                     </div>
+                    <span className="model-capability-meta">{capabilityLabel(item.capabilities)}</span>
 
                     <div className="model-stage-row-actions">
                       <div className="model-row-hover-actions">

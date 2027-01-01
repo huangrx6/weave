@@ -1,7 +1,7 @@
 {
   "name": "weave",
   "productName": "Weave",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "private": true,
   "type": "module",
   "description": "Weave — a native desktop workspace built on Pi Durable.",
@@ -50,7 +50,7 @@
     "qa:experience": "node scripts/qa/qa-experience-refresh.mjs",
     "qa:conversation": "node scripts/qa/qa-conversation-refinement.mjs",
     "qa:attachment-gc": "node scripts/qa/qa-attachment-gc.mjs",
-    "qa:settings": "node scripts/qa/qa-settings-refinement.mjs && node scripts/qa/qa-settings-load-failure.mjs",
+    "qa:settings": "node scripts/qa/qa-model-columns.mjs && node scripts/qa/qa-settings-refinement.mjs && node scripts/qa/qa-settings-load-failure.mjs",
     "qa:startup": "node scripts/qa/qa-packaged-startup.mjs",
     "start": "node scripts/dev/launch.mjs",
     "test": "node --require ./tests/electron/helpers/isolated-studio-data.cjs --test tests/electron/*.test.cjs tests/web/*.test.mjs tests/integration/*.test.cjs tests/integration/*.test.mjs",

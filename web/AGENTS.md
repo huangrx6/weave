@@ -78,7 +78,7 @@
 
 **加载提示。** 同一请求只显示一处加载反馈。使用 `LoadingState` 时，同行文字旁用 `inline`，独占一行用 `row`，内容区用 `section`，填满面板用 `panel`。图标与文字同行时垂直居中，独立提示整体在可用区域居中，单侧操作按钮不能挤偏提示。
 
-**层级和对齐。** 普通工具栏图标常态透明，悬停再反馈。选中标签和当前导航行用克制的中性底色。标题、正文、空状态、日志首列共享可见的左边线。删除装饰图标后一起收回空列。拖拽分隔线可以有较大的命中区，视觉上保持细、浅，避免整条亮线和常驻像素读数。
+**层级和对齐。** 普通工具栏图标常态透明，悬停再反馈。选中标签和当前导航行用克制的中性底色。标题、正文、空状态、日志首列共享可见的左边线。删除装饰图标后一起收回空列。多列列表由列表统一定义列宽，行通过 subgrid 等方式共享列线。用含默认项、不同操作数量和长文本的混合数据检查文字起点与开关位置。拖拽分隔线可以有较大的命中区，视觉上保持细、浅，避免整条亮线和常驻像素读数。
 
 **动效与中断。** 弹框淡入时保留文字原尺寸，按 Esc 从当前进度退出。折叠箭头、留白和正文同步展开与收起。跳到远处直接定位，短距离只滚动目标面板。主动开启减少动效或跟随系统时都要能操作，在最窄容器里也要能看到加载失败的重试入口。
 
@@ -86,7 +86,9 @@
 
 **流式对话。** 上翻阅读时暂停跟随，滚动工具输出只影响内层。切换成员保留各自的阅读位置，隐藏期间跳过高度测量。追加调用时保留已展开的详情和键盘焦点。长回复收尾时核对段间距、代码换行、交接卡开合和整段复制。
 
-**聊天回复。** 普通聊天、Bot 私聊、房间、项目对话和团队成员对话共用 [实时状态与计时](src/features/conversation/transcript/NarrativeWorkstream.tsx)。普通聊天、Bot 私聊和房间共用[回复组件](src/features/temporary-chat/ChatReply.tsx)和[状态判断](src/features/temporary-chat/chat-reply-progress.ts)。实时进度固定在输入框正上方，左侧与输入框对齐，一轮使用同一计时起点。思考详情保留在对应回复中。房间只补充选人、发言次序和向上展开的成员详情。项目和团队成员通过[项目进度](src/features/team/ThreadReplyProgress.tsx)显示可见轮次的状态，等待审批时保留原地审批卡。改动后运行 [qa-chat-bubbles](../scripts/qa/qa-chat-bubbles.mjs)、[qa-conversation-typography](../scripts/qa/qa-conversation-typography.mjs) 和 [qa-thread-process](../scripts/qa/qa-thread-process.mjs) 对照五处。
+**聊天回复。** 普通聊天、Bot 私聊、房间、项目对话和团队成员对话共用 [实时状态与计时](src/features/conversation/transcript/NarrativeWorkstream.tsx)。普通聊天、Bot 私聊和房间共用[回复组件](src/features/temporary-chat/ChatReply.tsx)和[状态判断](src/features/temporary-chat/chat-reply-progress.ts)。实时进度固定在输入框正上方，左侧与输入框对齐，一轮使用同一计时起点。思考详情保留在对应回复中。房间进度可向上展开查看发言次序，点已完成的发言可跳回原文并保留草稿，按 Esc 收起后焦点回到进度按钮。项目和团队成员通过[项目进度](src/features/team/ThreadReplyProgress.tsx)显示可见轮次的状态，等待审批时保留原地审批卡。改动后运行 [qa-chat-bubbles](../scripts/qa/qa-chat-bubbles.mjs)、[qa-conversation-typography](../scripts/qa/qa-conversation-typography.mjs) 和 [qa-thread-process](../scripts/qa/qa-thread-process.mjs) 对照五处。
+
+**项目对话。** 项目经理和成员沿用聊天空间的[共享气泡](src/features/conversation/styles/conversation-reply.css)。派发后，可核验的同一批任务用一张[团队协作卡](src/features/team/ThreadBatchCard.tsx)呈现分工、回报和验收。按批准顺序列出成员、任务和状态，保留每次回报的原始定位。最新汇总独立成气泡，已退回的汇总随卡片历史收起。改动后用 [qa-reply-cards](../scripts/qa/qa-reply-cards.mjs) 对照宽窄栏、待验收和已验收。
 
 **路径与侧栏。** [顶栏](src/shell/spatial/SpatialHeader.tsx)的项目名和线程名沿用同一套路径按钮尺寸、字重与交互，和右侧按钮垂直对齐。项目对话和聊天空间的右上角依次固定收件箱与右栏开关，右栏展开、收起时保持位置。待处理数用图标右上角标，数量变化不挤动其他按钮。聊天顶栏只放当前聊天和关联记录，Bot 管理放在左侧 Bot 菜单，影响下一次发送的设置放在输入框。分支用独立、轻量的圆角包裹。项目线程切换器只列项目根线程，团队成员会话留在团队入口。团队列表的运行指示用中性灰、固定占位，重要错误仍应可辨识。
 
@@ -115,6 +117,7 @@
 | --- | --- |
 | 弹框中断、侧栏伸缩、加载与重试 | [qa-shared-interactions](../scripts/qa/qa-shared-interactions.mjs) · [qa-desktop-motion](../scripts/qa/qa-desktop-motion.mjs) · [qa-page-transitions](../scripts/qa/qa-page-transitions.mjs) |
 | 表单、选择器、步进器、键盘焦点 | [qa-field-surfaces](../scripts/qa/qa-field-surfaces.mjs) · [qa-settings-surfaces](../scripts/qa/qa-settings-surfaces.mjs) |
+| 模型列表列对齐、响应式换行 | [qa-model-columns](../scripts/qa/qa-model-columns.mjs) |
 | 角色编辑、模型入口、头像与材质 | [qa-role-editor](../scripts/qa/qa-role-editor.mjs) |
 | 任务分配、对话卡片、团队列表 | [qa-reply-cards](../scripts/qa/qa-reply-cards.mjs) · [工作空间开发环境验收](../scripts/qa/qa-workspace-unified.mjs) |
 | 长回复、工具详情、成员切换 | [qa-streaming-markdown](../scripts/qa/qa-streaming-markdown.mjs) · [qa-thread-process](../scripts/qa/qa-thread-process.mjs) · [工作空间开发环境验收](../scripts/qa/qa-workspace-unified.mjs) 会使用实际配置的模型额度 |

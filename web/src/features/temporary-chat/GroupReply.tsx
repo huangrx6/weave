@@ -1,9 +1,9 @@
-import { type ReactNode, useCallback, useContext, useId, useState, useSyncExternalStore } from 'react';
-import { AtSign, ChevronDown, ListChecks, Users, X } from 'lucide-react';
+import { type ReactNode, useCallback, useContext, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { ArrowUpRight, AtSign, ChevronDown, ListChecks, Users, X } from 'lucide-react';
 import { ActionMenu } from '../../shared/ui/ActionMenu';
 import { Disclosure } from '../../shared/ui/useDisclosure';
 import type { RoomProgressInfo } from './chat-reply-progress';
-import type { ChatGroup } from '../../types/chat-types';
+import type { ChatGroup, ChatQuote } from '../../types/chat-types';
 import { groupAvatars } from './chat-group-members';
 import { peekTemporary, subscribeTemporary } from './temporary-chat-store';
 import { SubagentAvatar } from '../subagents/SubagentAvatar';
@@ -130,19 +130,25 @@ export function RecipientChips({ group, ids, onChange }: RecipientProps) {
   </div>;
 }
 
-export function RoomProgress({ group, members, stage, speaking, deciding, reviewing, waiting, open, setOpen, children }: RoomProgressInfo & {
+export function RoomProgress({ group, members, stage, source, speaking, deciding, reviewing, waiting, open, setOpen, onLocate, children }: RoomProgressInfo & {
   open: boolean;
   setOpen: (open: boolean) => void;
+  onLocate?: (quote: ChatQuote) => void;
   children: ReactNode;
 }) {
   const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  function close() {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  }
   const active = speaking?.speaker;
   const faces = active ? [group.members.find(item => item.id === active.id) ?? active] : deciding.slice(0, 3);
   const pending = [...deciding, ...waiting];
   return <div className="chat-room-progress" onKeyDown={event => {
-    if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false); }
+    if (event.key === 'Escape' && open) { event.stopPropagation(); close(); }
   }}>
-    <button type="button" className="room-progress-trigger" aria-expanded={open} aria-controls={id}
+    <button ref={trigger} type="button" className="room-progress-trigger" aria-expanded={open} aria-controls={id}
       title="本轮发言进度" onClick={() => setOpen(!open)}>
       {!!faces.length && <span className="room-progress-faces" aria-hidden="true">
         {faces.map(bot => <SubagentAvatar key={bot.id} id={bot.avatarId} name={bot.name} still />)}
@@ -155,16 +161,23 @@ export function RoomProgress({ group, members, stage, speaking, deciding, review
     <Disclosure id={id} open={open} className="room-progress-details">
       {() => <div>
         {!members.length && !pending.length && <p>根据这条消息和最近的讨论，选择合适的成员发言。</p>}
-        {members.map(member => {
+        {members.map((member, index) => {
           const face = group.members.find(item => item.id === member.id) ?? member;
-          return <div key={contributionKey(member)} data-active={active && contributionKey(member) === contributionKey(active) || undefined}>
+          const name = memberLabel(member, members);
+          const target = onLocate && source(member);
+          const current = active && contributionKey(member) === contributionKey(active);
+          const content = <>
             <SubagentAvatar name={member.name} id={face.avatarId} still />
             <span className="room-progress-name" data-overflow-hint="fields">
-              <span data-hint-text="">{memberLabel(member, members)}</span>
+              <span data-hint-text="">{name}</span>
               {member.work && member.work.title !== '协作任务' && <span data-hint-text="">{member.work.title}</span>}
             </span>
-            <span role={active && contributionKey(member) === contributionKey(active) ? 'status' : undefined}>{stage(member)}</span>
-          </div>;
+            <span role={current ? 'status' : undefined}>{stage(member)}{target && <ArrowUpRight aria-hidden />}</span>
+          </>;
+          return target ? <button key={contributionKey(member)} type="button" title="查看这条回复"
+            aria-label={`查看第 ${index + 1} 条回复 · ${name}`}
+            onClick={() => { close(); onLocate?.(target); }}>{content}</button>
+            : <div key={contributionKey(member)} data-active={current || undefined}>{content}</div>;
         })}
         {pending.map(member => <div key={'pending:' + member.id} data-active={deciding.includes(member) || undefined}>
           <SubagentAvatar name={member.name} id={member.avatarId} still />

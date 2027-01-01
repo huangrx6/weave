@@ -74,10 +74,17 @@ function sentenceInstruction(last) {
 function managerSummaryFormat(text) {
   if (typeof text !== 'string') return;
   const clauses = instructions(text).prose.split(',');
-  const scope = /^(?:只用(?:对话)?文字|仅限文字|(?:禁止|不|不要|无需)(?:读写文件|执行命令|联网|调用外部工具)(?:[、或和](?:读写文件|执行命令|联网|调用外部工具))*)$/u;
-  while (scope.test(clauses.at(-1))) clauses.pop();
+  // Trailing scope limits can repeat the negation on each item. Ignore
+  // only complete restrictions here, never later output or action requests.
+  const scope = /^(?:全程|本轮)?(?:只用(?:对话)?文字|仅限文字|(?:只|仅)(?:看|依据|根据)(?:题面|对话文字))$/u;
+  const restriction = /^(?:全程|本轮)?(?:禁止|不|不要|无需)(?:读写文件|执行命令|联网|调用外部工具)(?:[、或和](?:禁止|不|不要|无需)?(?:读写文件|执行命令|联网|调用外部工具))*$/u;
+  while (scope.test(clauses.at(-1)) || restriction.test(clauses.at(-1))) clauses.pop();
   const match = clauses.at(-1)?.match(/^(?:(?:两人|双方|成员|大家|全部|两位成员)?(?:都)?(?:完成|回报|交付|结束)后|最后|最终|然后)?(?:再)?(?:请|由|让)?(?:项目)?经理(?:负责)?(?:汇总|总结)?(.+)$/u);
-  if (match && sentenceInstruction(match[1])) return 'sentence';
+  if (!match) return;
+  const summary = match[1];
+  if (sentenceInstruction(summary)) return 'sentence';
+  if (/^(?:只|仅)?用[一1]句(?:话)?(?:判断|说明|说清楚?).{1,36}$/u.test(summary) &&
+      !/然后|再|并|另|接着|还要|以及|之后/u.test(summary)) return 'sentence';
 }
 
 function answerFormat(text) {
@@ -167,8 +174,10 @@ function conflictingAnswers(answers) {
   return false;
 }
 
-const verificationInstruction = '按最新原始条件独立复算，检查每步前后的数量、单位和比较时点。涉及门槛时写清是否含等号，按题面通常含义理解，不为明确的边界虚构歧义。要求最小反例时，删去多余步骤并确认仍能触发。若同伴的例子不成立，明确纠正影响结论的那一步，不沿用错误前提。';
+const conversationInstruction = '按自己的性格接话，先回应对方刚说的具体内容。简单问答一两句就够，用户要细节时再展开。角色介绍只作背景，不必在每次回答里介绍职责、罗列服务或以追问收尾。';
+const deliveryInstruction = '用户指定了行数、字段或格式，就直接给成稿，不加开场白、假设清单和总结。把必要依据放在对应条目里。只有会改变答案或妨碍执行的缺口才单独指出，不省略实际风险或失败。';
+const verificationInstruction = '需要核对时，按最新原始条件独立复算，检查每步前后的数量、单位和比较时点。涉及门槛时写清是否含等号，按题面通常含义理解，不为明确的边界虚构歧义。要求最小反例时，删去多余步骤并确认仍能触发。若同伴的例子不成立，明确纠正影响结论的那一步，不沿用错误前提。';
 const conflictInstruction = '独立核对出现分歧。先核实大家回答的是同一个问题、同一单位，再按用户最新条件复核。用决定性的条件或反例说明取舍，不能按多数表决。无法判断时明确说出缺少的条件，不假定一致。';
 
 module.exports = { managerSummaryFormat, allowFinal, answerFormat, noAssignment, noTools, amendDelivery, jointDelivery, deliveryRequest, conclusionInstruction,
-  verificationInstruction, checkFormat, conflictingAnswers, conflictInstruction };
+  conversationInstruction, deliveryInstruction, verificationInstruction, checkFormat, conflictingAnswers, conflictInstruction };

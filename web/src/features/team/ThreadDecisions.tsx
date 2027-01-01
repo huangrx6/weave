@@ -134,6 +134,27 @@ function PlanNode({ node, index, nodes, bots, groupReview, roomPlan, compact, pr
   </li>;
 }
 
+export function PlanDetails({ nodes, bots, groupReview, roomPlan, closed, progress, onInspectTask, children }: {
+  nodes: TeamPlanNode[];
+  bots?: TeamBot[];
+  groupReview: boolean;
+  roomPlan: boolean;
+  closed: boolean;
+  progress?: ReturnType<typeof planActivity>;
+  onInspectTask?: InspectTask;
+  children?: ReactNode;
+}) {
+  return <div className="reply-card-body thread-decision-detail">
+    {children}
+    <ol className="t2-plan-nodes">
+      {nodes.map((node, index) => <PlanNode key={node.key || index}
+        node={node} index={index} nodes={nodes} bots={bots} groupReview={groupReview}
+        roomPlan={roomPlan} compact={closed && nodes.length > 1}
+        progress={progress?.tasks[index]} onInspectTask={onInspectTask} />)}
+    </ol>
+  </div>;
+}
+
 export function ThreadPlanDecision({ onApprove, onCancel, bots, engines, leadName, leader, members, draft, parallel, readOnlyPlan, onDraftChange, batch, roomBoard, ended, onInspectTask, ...props }: DecisionProps & {
   batch?: number;
   roomBoard?: TeamRoomBoard;
@@ -178,15 +199,8 @@ export function ThreadPlanDecision({ onApprove, onCancel, bots, engines, leadNam
         manualAssignment={manualAssignment} parallel={parallel} onCancel={roomPlan ? onCancel : undefined}
         onReset={nodes === proposed && !parallel?.value ? undefined : () => update(undefined)}
         onApprove={(overrides, consent) => onApprove(event.id, overrides, consent)}>{summary}</TeamPlanEditor> :
-        <div className="reply-card-body thread-decision-detail">
-          {summary}
-          <ol className="t2-plan-nodes">
-            {nodes.map((node, index) => <PlanNode key={node.key || index}
-              node={node} index={index} nodes={nodes} bots={bots} groupReview={payload.groupReview === true}
-              roomPlan={roomPlan} compact={closed && nodes.length > 1}
-              progress={progress?.tasks[index]} onInspectTask={onInspectTask} />)}
-          </ol>
-        </div>}
+        <PlanDetails nodes={nodes} bots={bots} groupReview={payload.groupReview === true} roomPlan={roomPlan}
+          closed={closed} progress={progress} onInspectTask={onInspectTask}>{summary}</PlanDetails>}
       {!closed && !locked && !editable && (
         <div className="reply-card-footer">
           <button type="button" className="reply-card-action is-primary" disabled={!!busyAction || !nodes.length}

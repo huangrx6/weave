@@ -7,11 +7,6 @@
   mask-image: none;
 }
 .temporary-chat:not(.is-empty) .chat-space-welcome { margin: auto; }
-.temporary-messages {
-  --bubble-width: calc(100% - var(--space-6));
-  --speaker-indent: calc(var(--icon-lg) + var(--space-2));
-}
-.temporary-messages .assistant-turn { gap: var(--space-1); }
 .chat-reply-heading .assistant-turn-head { gap: var(--space-3); }
 .chat-reply-author {
   display: flex;
@@ -45,47 +40,10 @@
 }
 .chat-reply-thought .narrative-thought-md + .narrative-thought-md { margin-block-start: var(--space-2); }
 .temporary-messages .assistant-turn-head time { flex: none; }
-.temporary-messages :is(.chat-bot-speaker, .assistant-orb) {
-  width: var(--icon-lg);
-  height: var(--icon-lg);
-  flex: none;
-}
-.temporary-messages .assistant-turn-name {
-  font: var(--font-label);
-  color: var(--muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
 .temporary-messages .assistant-turn-head .reply-metrics {
   margin-inline-start: 0;
   min-height: 0;
 }
-.temporary-messages :is(.user-bubble, .assistant-response:not(.is-narration)) {
-  padding: var(--space-2) var(--space-3-5);
-  border-radius: var(--radius-bubble);
-}
-.temporary-messages .user-bubble {
-  border-end-end-radius: var(--radius-control);
-}
-.temporary-messages .assistant-response:not(.is-narration) {
-  width: fit-content;
-  max-width: var(--bubble-width);
-  background: var(--surface-raised);
-  border: 1px solid var(--divider);
-  border-end-start-radius: var(--radius-control);
-  overflow-wrap: anywhere;
-  transition: border-color var(--transition-fast);
-}
-.temporary-messages .assistant-response:not(.is-narration):is(:hover, :focus-within) {
-  border-color: var(--border);
-}
-/* Rich blocks can use the reading column without losing their speaker's bubble. */
-.temporary-messages .assistant-response:not(.is-narration):has(.markdown-code, .markdown-table-scroll, pre) {
-  max-width: 100%;
-}
-.temporary-messages .assistant-response .markdown-code { max-width: 100%; }
-.temporary-messages .assistant-response .markdown-table-scroll { max-width: 100%; }
 .temporary-messages .chat-reply-note[aria-expanded] {
   padding-inline: var(--space-1-5);
 }
@@ -97,25 +55,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.temporary-messages .is-live .chat-reply-author .assistant-turn-name { color: var(--text); }
-.temporary-messages .message-actions {
-  gap: var(--space-half);
-  min-height: var(--icon-button-compact);
-}
-.temporary-messages .message-action {
-  width: var(--icon-button-compact);
-  height: var(--icon-button-compact);
-  padding: 0;
-}
-.temporary-messages .message-action > svg {
-  width: var(--icon-xs);
-  height: var(--icon-xs);
-}
 .temporary-messages .web-sources-trigger > span { display: none; }
-.temporary-messages .message-action-time { order: -1; }
-@container (width >= 480px) {
-  .temporary-messages :is(.assistant-turn-main, .chat-reply-thought) { padding-inline-start: var(--speaker-indent); }
-}
 @container (width < 480px) {
   .chat-reply-heading .assistant-turn-head { gap: var(--space-1-5); }
   .chat-reply-note .chat-note-unit { display: none; }
@@ -128,27 +68,11 @@
   }
 }
 
-/* Reserve room while streaming so completing a reply never reflows the text.
-   Rich blocks and narrow panes keep actions underneath the full reading width. */
 @container (width >= 640px) {
-  .temporary-messages {
-    --bubble-width: min(76%, calc(100% - 5 * var(--icon-button-compact) - var(--space-4)));
-  }
   .temporary-messages .message.user:not(.is-editing, :has(.user-attachments)) {
     flex-direction: row-reverse;
     gap: var(--space-1-5);
     & > .user-message { max-width: var(--bubble-width); }
-  }
-  .temporary-messages .assistant-turn-main:has(> .assistant-response:not(.is-narration) + .message-actions:last-child):not(:has(.markdown-code, .markdown-table-scroll, pre)) {
-    flex-flow: row wrap;
-    align-items: flex-end;
-    column-gap: var(--space-1-5);
-
-    & > :not(.assistant-response:has(+ .message-actions), .message-actions) { flex-basis: 100%; }
-    & > .message-actions {
-      align-self: flex-end;
-      margin: 0;
-    }
   }
 }
 /* Mixed attachments need the full column, with actions underneath. */

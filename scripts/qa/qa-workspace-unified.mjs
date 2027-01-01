@@ -1,6 +1,8 @@
 // Runs the visible development desktop against the existing Weave profile.
 // Requires the repository's Vite server and configured local Weave roles.
 // Uses real model quota. The room, answers, board and tasks stay in the app.
+// --batch-review <project> creates a fresh, real DeepSeek collaboration with DevCheck and SpecCheck.
+// Add --dispatch to approve a verified read-only plan, return one task, accept and reopen the new room.
 // --send sends a real ordered follow-up. --diagram checks in-place IUI. --explain-pause also pauses a new diagram.
 // --solo verifies consecutive turns with just the workspace manager. Add --send for a board follow-up.
 // --solo --wire checks the selected card's follow-up button without sending a message.
@@ -34,9 +36,13 @@ const populated = summary && process.argv.includes('--populated');
 const memory = process.argv.includes('--memory');
 assert.ok(!memory || populated, '内存检查只读已有工作空间，请用 pnpm run qa:memory');
 assert.ok(!summary || (!solo && !group && !(remove && populated)), '摘要验收使用独立工作空间');
-const room = summary && !populated ? '成员与摘要 · 工作空间验收' + (remove ? ' ' + Date.now() : '') : group ? '两种讲法 · 画板协作验收' : solo ? '单智能体 · 画板链路验收' : '余弦怎么理解 · 工作空间验收';
-const project = 'weave';
-const participants = solo ? [] : ['产品经理', '界面设计师'];
+const batch = process.argv.includes('--batch-review');
+assert.ok(!batch || (!summary && !solo && !group && !diagram), '单卡验收使用独立工作空间');
+const room = batch ? '协作单卡验收 · ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }).replaceAll(':', '')
+  : summary && !populated ? '成员与摘要 · 工作空间验收' + (remove ? ' ' + Date.now() : '') : group ? '两种讲法 · 画板协作验收' : solo ? '单智能体 · 画板链路验收' : '余弦怎么理解 · 工作空间验收';
+const project = batch ? process.argv[process.argv.indexOf('--batch-review') + 1] : 'weave';
+assert.ok(project && !project.startsWith('--'), '请传入验收项目名称');
+const participants = batch ? ['DevCheck', 'SpecCheck'] : solo ? [] : ['产品经理', '界面设计师'];
 const questions = [
   '不调用工具，用两句话向小学生解释余弦 cos，举一个生活里的例子。只回答，不做项目操作。',
   '不调用工具，用两句话描述如何画图理解余弦 cos。只回答，不做项目操作。',
@@ -63,16 +69,21 @@ try {
   }
   await folders.filter({ has: page.getByText(project, { exact: true }) }).click();
   await button('新建工作空间').waitFor();
-  await page.locator('.spatial-board-card').first().waitFor();
+  if (!batch) await page.locator('.spatial-board-card').first().waitFor();
   assert.equal(await button('更多启动方式').count(), 0);
   const record = page.locator('.spatial-board-card').filter({ has: page.getByText(room, { exact: true }) });
   if (await record.count()) {
+    assert.ok(!batch, '单卡验收不能复用同名工作空间');
     assert.ok(!remove, '移除验收只能使用本次创建的工作空间');
     await record.locator('.spatial-board-open').click();
   } else {
     assert.ok(!populated, '请先运行常规工作空间验收生成真实对话');
     await button('新建工作空间').click();
     await page.getByLabel('工作空间名称', { exact: true }).fill(room);
+    if (batch) {
+      await page.locator('.room-create-lead .pi-select-trigger:enabled').click();
+      await page.locator('.room-leaders [role=option]').filter({ has: page.getByText('项目经理', { exact: true }) }).click();
+    }
     for (const name of participants) {
       const choice = page.getByRole('checkbox', { name, exact: true });
       await choice.click();
@@ -82,7 +93,10 @@ try {
   await page.locator('.collab-nav').waitFor({ timeout: 90000 });
   assert.equal(await page.locator('.t2-thread-tabs [aria-label="对话"]').count(), 0);
   console.log('已进入', room);
-  if (memory) await checkMemory(member);
+  if (batch) {
+    const { checkBatchReview } = await import('./fixtures/batch-review.mjs');
+    await checkBatchReview({ page, room, participants });
+  } else if (memory) await checkMemory(member);
   else if (summary) await checkSummary({ button, tab, member });
   else if (group) await checkDispatch({ button, tab, member });
   else if (solo) await checkSingle({ button, tab, member });

@@ -3,9 +3,30 @@
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { reviewDisagrees } = require('./team-collaboration.cjs');
 const { getThreadEvent, updateThreadEvent } = require('./team-thread-store.cjs');
+const { publicTaskAnswer, cleanTeamText, isToolOnly } = require('./team-output.cjs');
+
+// Check the approved answer locally. Never forward private member text or
+// infer its formatting from a handoff, a previous attempt or a tool trace.
+function answerFormatNote(task) {
+  if (task.remoteText || task.status !== 'done' || !task.answerId || task.invalidToolOutput) return;
+  const event = getThreadEvent(task.answerId);
+  if (event?.kind !== 'agent_turn' || event.threadId !== task.memberId || !event.resolved ||
+      event.payload.roomTaskId !== task.id || event.payload.error || event.payload.stopped || event.payload.invalidToolOutput) return;
+  const answer = event.payload.finalContent ?? event.content;
+  if (typeof answer !== 'string') return;
+  const body = cleanTeamText(publicTaskAnswer(answer, task.key)).trim();
+  if (!body || isToolOnly(body)) return;
+  const lines = body.split(/\r\n?|\n/).length;
+  // The board preview can be truncated. Only certify exact short matches.
+  const exact = task.summary.length < 240 && body === task.summary;
+  return '成员正文共 ' + lines + ' 行' + (exact ? '，与交接摘要逐字一致。' : '，不能用交接摘要推断正文措辞。');
+}
 
 const instructions = [
-  '请在复核正文之后另起一行，以唯一的 pi-review JSON 围栏结束。验收卡由应用展示，最终由用户决定，不要调用工具派发或请求确认。',
+  '交接摘要和 data 是内部材料。只有明确标注逐字一致时才能把摘要当作原文。核对格式时以正文行数等实测信息为准，不能因交接包多出的标签、解释或字段退回成员。',
+  '正文直接给用户所问的结论，主语是用户要判断的对象。问能否上线时先判断当前实现，有反例就说明阻断原因和修正条件，不能用目标规则可行代替现状判断。',
+  '成员交付的验收建议只写进末尾的 pi-review，正文不写“验收通过”等审批结论。发现实现有问题也可以是合格的交付。验收卡由应用展示，最终由用户决定，不要调用工具派发或请求确认。',
+  '请在复核正文之后另起一行，以唯一的 pi-review JSON 围栏结束。',
   '全部满足时使用 {"verdict":"pass","items":[]}。未通过时使用下列格式，逐项填入本批方括号内的任务键、未通过的原因及具体补交要求。',
   '```pi-review', '{"verdict":"rework","items":[{"key":"任务键","reason":"缺项和补交要求"}]}', '```',
 ].join('\n');
@@ -142,4 +163,4 @@ function decide(plan, tasks, eventId, input) {
   return affected;
 }
 
-module.exports = { instructions, record, current, decide, visibleText };
+module.exports = { instructions, answerFormatNote, record, current, decide, visibleText };

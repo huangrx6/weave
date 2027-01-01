@@ -1,5 +1,5 @@
 import { CircleCheck, ClipboardCheck, CornerDownLeft, OctagonX } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { guardDecisionClick } from '../../shared/lib/decision-click';
 import { errorText } from '../../shared/lib/error-text';
 import { isComposingKey } from '../../shared/lib/keyboard-navigation';
@@ -16,6 +16,7 @@ type Props = {
   roomId: string;
   review: TeamRoomReview;
   pending: boolean;
+  embedded?: boolean;
   board?: TeamRoomBoard;
   batch?: { number?: number; title: string };
   people: TeamParticipants;
@@ -23,19 +24,20 @@ type Props = {
   onRefresh: () => void | Promise<unknown>;
 };
 
-const history = {
+export const reviewHistory = {
   accepted: ['已验收通过', CircleCheck],
   returned: ['已退回修改', CornerDownLeft],
   ended: ['未通过 · 已结束', OctagonX],
   pending: ['验收已过期', ClipboardCheck],
 } as const;
 
-function ReviewReasons({ review, people }: Pick<Props, 'review' | 'people'>) {
+export function ReviewReasons({ review, people }: Pick<Props, 'review' | 'people'>) {
+  const shared = review.feedback && review.items.length > 1 && review.items.every(item => item.reason === review.feedback);
   return <>{review.items.map(item => <div key={item.taskId}>
     <strong>{item.title}</strong> {people.get(item.memberId)?.name}
-    {item.reason && <div>{item.reason}</div>}
+    {!shared && item.reason && <div>{item.reason}</div>}
   </div>)}
-    {review.feedback && !review.items.some(item => item.reason === review.feedback) &&
+    {review.feedback && (shared || !review.items.some(item => item.reason === review.feedback)) &&
       <div className="thread-review-feedback">{review.feedback}</div>}
   </>;
 }
@@ -43,7 +45,7 @@ function ReviewReasons({ review, people }: Pick<Props, 'review' | 'people'>) {
 export function RoomReviewCard(props: Props) {
   const { board, review, pending, people, batch } = props;
   if (board && pending) return <PendingReview key={review.eventId} {...props} board={board} />;
-  const [label, Icon] = history[review.state];
+  const [label, Icon] = reviewHistory[review.state];
   const subject = review.state === 'returned' ? taskSubject(review.items) : batch?.title;
   const details = !!(review.items.length || review.feedback);
   return <ReplyCard as={details ? 'details' : 'section'} className="thread-review thread-task-record" data-review-event={review.eventId}
@@ -54,7 +56,7 @@ export function RoomReviewCard(props: Props) {
   </ReplyCard>;
 }
 
-function PendingReview({ roomId, review, board, people, disabled, onRefresh, batch }: Props & { board: TeamRoomBoard }) {
+function PendingReview({ roomId, review, board, people, disabled, onRefresh, batch, embedded }: Props & { board: TeamRoomBoard }) {
   const options = reviewOptions(review, board);
   const { choices, initial, canAccept, direct } = options;
   const [selected, setSelected] = useState(initial);
@@ -71,7 +73,7 @@ function PendingReview({ roomId, review, board, people, disabled, onRefresh, bat
     !choices.some(({ task, unavailable }) => task.invalidToolOutput && unavailable);
   const title = review.verdict === 'rework' ? '项目经理建议退回修改' : review.verdict === 'pass' ? '项目经理建议通过' : '请确认本批交付';
 
-  const simple = !!batch?.title && !editing && !review.disagreement && !review.items.length && review.verdict === 'pass'
+  const simple = (embedded || !!batch?.title) && !editing && !review.disagreement && !review.items.length && review.verdict === 'pass'
     && canAccept && canReturn && !disabled && !error;
 
   function closeEditor() {
@@ -100,17 +102,19 @@ function PendingReview({ roomId, review, board, people, disabled, onRefresh, bat
     }
   }
 
-  return <ReplyCard as="section" className="thread-review" aria-label="任务验收" tabIndex={-1}
-    tone={review.verdict === 'pass' && canAccept && !review.disagreement ? 'info' : 'warning'} data-review-event={review.eventId}
-    data-review-state="pending" aria-busy={!!submitting}
-    onKeyDown={event => {
+  const attrs = {
+    className: 'thread-review', 'aria-label': '任务验收', tabIndex: -1,
+    'data-review-event': review.eventId, 'data-review-state': 'pending', 'aria-busy': !!submitting,
+    onKeyDown(event: KeyboardEvent<HTMLElement>) {
       if (editing && event.key === 'Escape' && !isComposingKey(event.nativeEvent)) {
         event.stopPropagation();
         if (!submitting) closeEditor();
       }
-    }}>
+    },
+  };
+  const content = <>
     <div className="thread-review-layout" data-compact={simple}>
-      <ReplyCardHeader icon={<ClipboardCheck />} meta={!editing && !simple ? '待验收' : undefined} data-overflow-hint="fields">
+      <ReplyCardHeader icon={<ClipboardCheck />} meta={!editing && !simple && !embedded ? '待验收' : undefined} data-overflow-hint="fields">
         <span data-hint-text="">{editing ? '退回修改' : batch?.title || title}</span>
       </ReplyCardHeader>
       <div className="reply-card-body">
@@ -132,7 +136,7 @@ function PendingReview({ roomId, review, board, people, disabled, onRefresh, bat
           {review.disagreement && <span>成员的独立判断有分歧，请核对项目经理的取舍依据。</span>}
           {review.items.length ? <ReviewReasons review={review} people={people} />
             : review.verdict !== 'pass' ? <span>项目经理未给出明确结论，请核对成员回报。</span>
-              : !batch?.title && !review.disagreement && <span>请核对成员回报，确认是否通过验收。</span>}
+              : !embedded && !batch?.title && !review.disagreement && <span>请核对成员回报，确认是否通过验收。</span>}
           {canAccept && <span>通过仅确认本批结果，不会提交或合入代码。</span>}
         </>}
         {!canAccept && <span>成员未提交有效结果，暂时无法通过验收。</span>}
@@ -168,5 +172,7 @@ function PendingReview({ roomId, review, board, people, disabled, onRefresh, bat
       </footer>
     </div>
     {confirmation.dialog}
-  </ReplyCard>;
+  </>;
+  return embedded ? <section {...attrs}>{content}</section> : <ReplyCard as="section" {...attrs}
+    tone={review.verdict === 'pass' && canAccept && !review.disagreement ? 'info' : 'warning'}>{content}</ReplyCard>;
 }

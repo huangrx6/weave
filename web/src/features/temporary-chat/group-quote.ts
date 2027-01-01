@@ -58,6 +58,8 @@ export function quoteTarget(scopeKey: string, quote: ChatQuote, messages: ChatMe
     else continue;
     if (message.chatRequestId !== quote.requestId || message.chatSpeaker?.id !== quote.speakerId ||
       message.chatSpeaker?.replyIndex !== quote.replyIndex) continue;
+    // Tool steps and interrupted attempts can share the final speaker's identity.
+    if (quote.speakerId && !completedReply(message)) continue;
     const row = rows[question];
     const field = row?.fields[answer];
     if (!field || field.kind !== (quote.speakerId ? 'answer' : 'question')) return;

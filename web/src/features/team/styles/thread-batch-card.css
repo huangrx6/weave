@@ -1,0 +1,87 @@
+.thread-batch-card > .reply-card-header {
+  flex-wrap: wrap;
+  background: var(--surface-subtle);
+  border-block-end: 1px solid var(--divider);
+}
+.thread-batch-card > .reply-card-header .reply-card-title { flex: 0 1 auto; }
+.thread-batch-card > .reply-card-header .reply-card-meta {
+  margin-inline-start: auto;
+  color: var(--reply-tone);
+  overflow-wrap: anywhere;
+}
+.thread-batch-card > .reply-card-header .reply-card-meta svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  flex: none;
+}
+.thread-batch-tasks {
+  display: grid;
+  grid-template-columns: var(--reply-control-size) fit-content(25%) minmax(0, 1fr) fit-content(28%) var(--icon-md);
+  column-gap: var(--reply-icon-gap);
+  padding: var(--space-1) var(--reply-inset);
+}
+.thread-batch-task {
+  --team-bot-avatar-size: var(--reply-control-size);
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-width: 0;
+  padding: var(--space-2) 0;
+  border-radius: var(--radius-control);
+  color: var(--text-1);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.thread-batch-task:hover { background: var(--surface-hover); }
+.thread-batch-task:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 1px;
+}
+.thread-batch-owner, .thread-batch-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-batch-owner { font-weight: var(--weight-semibold); }
+.thread-batch-title { padding-inline-start: var(--space-2); color: var(--text-2); }
+.thread-batch-state {
+  min-width: 0;
+  color: var(--text-2);
+  justify-self: end;
+  overflow-wrap: anywhere;
+}
+.thread-batch-state[data-blocked=true] { color: var(--error); }
+.thread-batch-task > svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  color: var(--muted);
+}
+
+.thread-batch-records {
+  border-block-start: 1px solid var(--divider);
+  --reply-bar-height: var(--control);
+}
+.thread-batch-records .thread-reports > summary {
+  min-height: var(--control);
+  padding-inline: var(--reply-inset);
+}
+.thread-batch-records .thread-reports > summary:focus-visible { outline-offset: -2px; }
+.thread-batch-records .thread-disclosure-body > strong { font-weight: var(--weight-semibold); }
+.thread-batch-records .thread-decision-detail { border: none; padding: 0; }
+.thread-batch-review-log { display: grid; gap: var(--space-1); }
+.thread-batch-card > .thread-review { border-block-start: 1px solid var(--divider); }
+
+@container reply (width < 480px) {
+  .thread-batch-tasks {
+    grid-template-columns: var(--reply-control-size) minmax(0, 1fr) fit-content(40%) var(--icon-md);
+  }
+  .thread-batch-title {
+    grid-area: 2 / 2 / 3 / -1;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

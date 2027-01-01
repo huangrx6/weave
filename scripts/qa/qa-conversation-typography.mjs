@@ -57,13 +57,20 @@ async function measure(page, live = true) {
       const [first, second] = lane.querySelectorAll(selectors.answer);
       const [one, two] = lane.querySelectorAll(selectors.tool);
       const top = node => node.getBoundingClientRect().top;
-      const question = lane.querySelector('.conversation-prompt').getBoundingClientRect();
+      const prompt = lane.querySelector('.conversation-prompt');
+      const question = prompt.getBoundingClientRect();
+      const bubbleStyle = node => {
+        const style = getComputedStyle(node);
+        return { fill: style.backgroundColor, border: style.border, radius: style.borderRadius,
+          padding: style.padding, maxWidth: style.maxWidth };
+      };
       // Compare the outer reading edges. Text inside a reply bubble has padding and a border.
-      const bubble = first.closest('.assistant-response.is-final-answer');
+      const bubble = first.closest('.assistant-response.is-final-answer, .t2-msg-markdown');
       const style = bubble && getComputedStyle(bubble);
       const inset = style ? parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth) : 0;
       return { lane: lane.dataset.chat, ...Object.fromEntries(Object.entries(selectors)
         .map(([role, selector]) => [role, inspect(lane.querySelector(selector))])),
+        answerBubble: bubbleStyle(bubble), promptBubble: bubbleStyle(prompt),
         authorGap: top(lane.querySelector('.conversation-reply')) - question.bottom,
         progressInset: live ? lane.querySelector(selectors.progress).getBoundingClientRect().left
           - (first.getBoundingClientRect().left - inset) : undefined,
@@ -99,6 +106,9 @@ function verify(rows, theme, size) {
   }
   const { answer, tool, strong, list, paragraphGap, toolStride } = reference;
   for (const row of rows) {
+    for (const key of ['answerBubble', 'promptBubble']) {
+      assert.deepEqual(row[key], reference[key], reason + ' ' + row.lane + ' ' + key);
+    }
     assert.ok(Math.abs(row.authorGap - reference.authorGap) < 0.5, reason + ' author gap ' + row.lane);
     assert.ok(Math.abs(row.progressInset) < 0.5, reason + ' progress indent ' + row.lane);
     assert.ok(Math.abs(row.paragraphGap - paragraphGap) < 0.5, reason + ' paragraph gap ' + row.lane);
@@ -210,7 +220,7 @@ await withConversationRenderer('conversation-typography', async (page, origin, i
     await setAppearance(page, theme, null);
     const settled = await measure(page, false);
     for (const [index, row] of settled.entries()) {
-      for (const role of ['prompt', 'answer', 'strong', 'list', 'title', 'code', 'paragraphGap']) {
+      for (const role of ['prompt', 'answer', 'strong', 'list', 'title', 'code', 'paragraphGap', 'answerBubble', 'promptBubble']) {
         assert.deepEqual(row[role], active[index][role], row.lane + ' settled ' + role);
       }
     }

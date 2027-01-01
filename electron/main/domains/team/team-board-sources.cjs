@@ -1,25 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
-const { cleanTeamText, isToolOnly, INVALID_TOOL_MESSAGE } = require('./team-output.cjs');
-
-// A room worker can append a machine-readable handoff to the public answer.
-// Keep ordinary code samples in chat. Only the final receipt for the assigned
-// task is private, and a receipt-only answer contributes its summary.
-function publicTaskAnswer(row) {
-  if (!row.task_id || !row.task_key) return row.answer;
-  const start = row.answer.lastIndexOf('```pi-result');
-  if (start < 0 || (start > 0 && !/\n[ \t]*$/.test(row.answer.slice(0, start)))) return row.answer;
-  const receipt = row.answer.slice(start).match(/^```pi-result[ \t]*\r?\n([\s\S]*?)\n[ \t]*```\s*$/);
-  if (!receipt) return row.answer;
-  try {
-    const value = JSON.parse(receipt[1]);
-    if (value?.key !== row.task_key || typeof value.summary !== 'string') return row.answer;
-    return row.answer.slice(0, start).trimEnd() || value.summary.trim();
-  } catch {
-    return row.answer;
-  }
-}
+const { publicTaskAnswer, cleanTeamText, isToolOnly, INVALID_TOOL_MESSAGE } = require('./team-output.cjs');
 
 // This is an owner-side projection. Never send raw journal payloads, plans,
 // process traces or a model's hidden reasoning to the shared canvas.
@@ -109,7 +91,7 @@ function createBoardSourcePort(db) {
   function fromRow(roomId, row) {
     if (!row) return null;
     const live = row.kind === 'agent_turn' && (row.streaming || !row.resolved);
-    const text = typeof row.answer === 'string' ? publicTaskAnswer(row) : '';
+    const text = typeof row.answer === 'string' ? publicTaskAnswer(row.answer, row.task_id && row.task_key) : '';
     const invalid = !live && isToolOnly(text);
     const status = row.stopped || row.task_status === 'cancelled' ? 'stopped' :
       row.error || invalid ? 'failed' : row.kind !== 'agent_turn' ? 'queued' : live ? 'running' :

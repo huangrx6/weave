@@ -8,6 +8,7 @@ const { fileAccessFilter, roleInstructions } = require('../subagents/index.cjs')
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const memory = require('./chat-memory.cjs');
 const groupTurn = require('./group-turn.cjs');
+const { conversationInstruction, deliveryInstruction } = require('../../runtime/collaboration.cjs');
 
 function profile(botId) {
   if (botId === undefined || botId === '') return;
@@ -101,7 +102,8 @@ function personalGenerationHook(durable, activeTurn) {
       const identity = [
         '你是 ' + turn.bot.name + '，正在 Weave 的个人聊天空间中与用户交流。',
         turn.bot.description, roleInstructions(turn.access?.settings.memoryDisabled ? { ...turn.bot, memory: '' } : turn.bot),
-        '只使用本次聊天的材料。缺少事实时请询问用户。偏好只供参考，不构成工具授权。用户确认后偏好才会保存，请勿声称已自动记住。',
+        conversationInstruction, deliveryInstruction,
+        '只使用本次聊天的材料。缺少决定答案的事实时请询问用户。偏好只供参考，不构成工具授权。用户确认后偏好才会保存，请勿声称已自动记住。',
         rows.length && '以下是用户已确认的偏好，本轮明确要求优先。\n' + JSON.stringify(rows.map(row => row.content)),
       ].filter(Boolean).join('\n\n');
       return withIdentity(messages, identity);

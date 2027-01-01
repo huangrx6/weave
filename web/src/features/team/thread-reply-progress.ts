@@ -28,20 +28,29 @@ export function threadActivityLabel(event: TeamThreadEvent, label: string) {
   return label;
 }
 
+function progressSubject(active: TeamRoomBoard['tasks'], board?: TeamRoomBoard) {
+  const ids = [...new Set(active.map(task => task.memberId))];
+  const nameOf = (id: string) => board?.members.find(item => item.id === id)?.name;
+  const first = nameOf(ids[0]);
+  if (!first) return '';
+  const second = ids.length === 2 && nameOf(ids[1]);
+  if (second && first !== second && Array.from(first + second).length <= 22) return first + '、' + second;
+  const name = Array.from(first);
+  const label = name.length > 12 ? name.slice(0, 12).join('') + '…' : first;
+  return ids.length > 1 ? label + ' 等 ' + ids.length + ' 人' : label;
+}
+
 export function projectTaskProgress(unfinished: TeamRoomBoard['tasks'], board?: TeamRoomBoard) {
   const blocked = unfinished.filter(task => task.status === 'blocked');
-  const active = blocked.length ? blocked : unfinished.filter(task => task.status === 'running');
-  if (!active.length) return '还有 ' + unfinished.length + ' 项任务';
+  const running = unfinished.filter(task => task.status === 'running');
+  const active = blocked.length ? blocked : running;
+  if (!active.length) return unfinished.length ? unfinished.length + ' 项待执行' : '';
   const first = active[0];
-  const member = board?.members.find(item => item.id === first.memberId);
-  if (!member) return blocked.length ? '有任务受阻' : '还有 ' + unfinished.length + ' 项任务';
-  const name = Array.from(member.name);
-  const people = new Set(active.map(task => task.memberId)).size;
-  const subject = (name.length > 12 ? name.slice(0, 12).join('') + '…' : member.name)
-    + (people > 1 ? '等 ' + people + ' 人' : '');
-  if (blocked.length) return subject + '的任务受阻';
-  if (first.collaborationMode === 'review') return subject + '正在独立核对';
-  if (first.collaborationMode === 'discuss') {
+  const subject = progressSubject(active, board);
+  const prefix = subject ? subject + ' · ' : '';
+  if (blocked.length) return prefix + '任务受阻' + (running.length ? '，另有 ' + running.length + ' 项执行中' : '');
+  if (running.every(task => task.collaborationMode === 'review')) return prefix + '正在独立核对';
+  if (running.length === 1 && first.collaborationMode === 'discuss') {
     // Other batches may be interleaved. Only describe an approved direct dependency.
     const tasks = board?.tasks ?? [];
     let index = tasks.findIndex(task => task.id === first.id) - 1;
@@ -49,7 +58,8 @@ export function projectTaskProgress(unfinished: TeamRoomBoard['tasks'], board?: 
     const prior = tasks[index];
     const speaker = prior?.status === 'done' && first.dependsOnKeys.includes(prior.key)
       && board?.members.find(item => item.id === prior.memberId);
-    return subject + (speaker && Array.from(speaker.name).length <= 12 ? '正在回应' + speaker.name : '正在参与讨论');
+    return prefix + (speaker && Array.from(speaker.name).length <= 12 ? '正在回应 ' + speaker.name : '正在参与讨论');
   }
-  return subject + '正在执行 · 剩余 ' + unfinished.length + ' 项';
+  return prefix + (running.length === 1 && subject ? '正在执行' : running.length + ' 项执行中')
+    + (unfinished.length > running.length ? '，' + (unfinished.length - running.length) + ' 项待执行' : '');
 }

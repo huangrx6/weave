@@ -128,7 +128,9 @@ import { turnRequestTarget } from './TeamTurnRequestsDialog';
 import { ThreadCalls } from './ThreadCalls';
 import { isDisclosureResizing } from '../../shared/ui/useDisclosure';
 import { BoardContinuation, ThreadInput, handleThreadDisclosure, ThreadMessageAuthor, ThreadTurnHeader, useThreadMarkdown } from './ThreadMessages';
-import { groupReplyPlans, projectThreadActivity, type ThreadActivity } from './thread-receipts';
+import { projectThreadActivity, type ThreadActivity } from './thread-receipts';
+import { threadBatchTimeline, type ThreadBatch } from './thread-batches';
+import { ThreadBatchCard } from './ThreadBatchCard';
 import { ThreadReceipts } from './ThreadReceipts';
 import { RoomReviewCard } from './RoomReviewCard';
 import { currentRoomReview, endedReviewPlans, roomReviewForTurn } from './room-review';
@@ -650,6 +652,10 @@ export function TeamThreadCanvas({
   }
 
   function revealChatTurn(id: string, focusText?: string, section?: string) {
+    if (section === '.thread-review[data-review-state="pending"]') {
+      const review = feedRef.current?.querySelector<HTMLElement>(section + '[data-review-event="' + CSS.escape(id) + '"]');
+      if (review) return revealInFeed(review);
+    }
     const container = document.getElementById('turn-error-' + id) || document.getElementById('turn-' + id);
     return revealInFeed(container, focusText, section);
   }
@@ -1400,8 +1406,8 @@ export function TeamThreadCanvas({
       ? { answerId: lastTurn.id, lastEventId: events.at(-1)?.id || '', message: thread.lastError }
       : undefined;
     const activity = projectThreadActivity(visibleEvents, transcript.byId, recovery, detail?.roomBoard);
-    return { ...activity, ...groupReplyPlans(visibleEvents, activity) };
-  }, [visibleEvents, transcript, lastTurn, inlineFailureTurnId, thread?.internalSubstate, thread?.lastError, events, detail?.roomBoard]);
+    return { ...activity, ...threadBatchTimeline(visibleEvents, activity, roomRoot ? detail?.roomBoard : undefined, endedPlans) };
+  }, [visibleEvents, transcript, lastTurn, inlineFailureTurnId, thread?.internalSubstate, thread?.lastError, events, detail?.roomBoard, roomRoot, endedPlans]);
 
   const approvalTurn = approval.request?.owner?.answerEventId;
   const attachedApproval = approvalTurn && eventsById.get(approvalTurn)?.kind === 'agent_turn'
@@ -1530,8 +1536,10 @@ export function TeamThreadCanvas({
       onReply={handleReplyEscalation} />;
   }
 
-  function renderActivity(id: string, group: ThreadActivity) {
-    const recovery = timeline.retryAt === id && lastTurn && thread?.lastError ? {
+  const reviewDisabled = !!planBusyAction || !!manualPlan.pending || batchBusy || groupMerged || thread?.displayState === 'settled';
+
+  function activityRecovery(id?: string) {
+    return id && timeline.retryAt === id && lastTurn && thread?.lastError ? {
       id: 'turn-error-' + lastTurn.id,
       message: thread.lastError,
       action: !executionRecord && <button type="button" className="thread-activity-retry reply-card-action" disabled={!!busyAction || sending || !!memberAccess.reason || batchBusy || editingTasks}
@@ -1539,19 +1547,38 @@ export function TeamThreadCanvas({
         {busyAction === 'retry' ? retryBusyLabel : retryActionLabel}
       </button>,
     } : undefined;
+  }
+
+  function openReport(childId: string, answerId?: string, taskId?: string) {
+    if (taskId && detail?.roomBoard?.tasks.some(task => task.id === taskId && task.memberId === childId)) {
+      panels.inspect(panelOwner, { kind: 'task', taskId, memberId: childId });
+    } else if (children.some(child => child.id === childId)) openMemberTask(childId, answerId, taskId);
+    else if (deliveryOrigin) openChildThread(childId);
+  }
+
+  function renderActivity(id: string, group: ThreadActivity) {
     return (
       <MarkdownActions.Provider key={id} value={threadMarkdown}>
         <MarkdownImageRenderer.Provider value={ConversationMarkdownImage}>
-          <ThreadReceipts activity={group} recovery={recovery} people={roomRoot ? people : undefined}
-            onOpen={(childId, answerId, taskId) => {
-              if (taskId && detail?.roomBoard?.tasks.some(task => task.id === taskId && task.memberId === childId)) {
-                panels.inspect(panelOwner, { kind: 'task', taskId, memberId: childId });
-              } else if (children.some(child => child.id === childId)) openMemberTask(childId, answerId, taskId);
-              else if (deliveryOrigin) openChildThread(childId);
-            }} />
+          <ThreadReceipts activity={group} recovery={activityRecovery(id)} people={roomRoot ? people : undefined} onOpen={openReport} />
         </MarkdownImageRenderer.Provider>
       </MarkdownActions.Provider>
     );
+  }
+
+  function renderBatch(batch: ThreadBatch) {
+    if (!detail?.roomBoard) return renderEntry(batch.plan);
+    return <MarkdownActions.Provider key={batch.plan.id} value={threadMarkdown}>
+      <MarkdownImageRenderer.Provider value={ConversationMarkdownImage}>
+        <ThreadBatchCard batch={batch} board={detail.roomBoard} people={people} disabled={reviewDisabled}
+          recovery={activityRecovery(batch.recoveryId)} onRefresh={() => loadDetail(true)} onOpen={openReport}
+          renderReturnedSummary={id => {
+            const original = timeline.returnedSummaries.get(id);
+            return original && renderEntry(original);
+          }}
+          onInspect={task => panels.inspect(panelOwner, { kind: 'task', taskId: task.id, memberId: task.memberId })} />
+      </MarkdownImageRenderer.Provider>
+    </MarkdownActions.Provider>;
   }
 
   function renderEntry(ev: TeamThreadEvent): ReactNode {
@@ -1642,8 +1669,10 @@ export function TeamThreadCanvas({
       const planId = roomRoot && typeof payload.roomSummaryPlanId === 'string' ? payload.roomSummaryPlanId : '';
       const batch = planId ? timeline.batches.get(planId) : undefined;
       const report = roomRoot && (planId || payload.trigger === 'room_summary');
-      const review = report && roomReviewForTurn(ev, detail?.roomBoard);
-      const heading = batch?.number ? '第 ' + batch.number + ' 批汇总' : '本轮汇总';
+      const grouped = timeline.summaries.has(ev.id);
+      const review = report && !grouped && roomReviewForTurn(ev, detail?.roomBoard);
+      const heading = (batch?.number ? '第 ' + batch.number + ' 批汇总' : '本轮汇总')
+        + (timeline.returnedSummaries.has(ev.id) ? '（已退回）' : '');
       const round = transcript.byId.get(ev.id);
       const canControl = !executionRecord && !groupMerged && !waiting && isRunning &&
         round?.turnId === ev.id && round.status === 'running';
@@ -1651,7 +1680,7 @@ export function TeamThreadCanvas({
         onSteer={canControl && !lockContext ? () => pickBranch(ev.id) : undefined}
         onStop={canControl ? () => void handleStop(ev.id) : undefined}>
         <ThreadMessageAuthor engineId={thread.engineId}
-          name={report ? '项目经理 · ' + heading : authorName} subject={timeline.summariesAfterReports.has(ev.id) ? undefined : batch?.title} avatarId={roomFace ?? author?.avatarId}
+          name={report ? '项目经理 · ' + heading : authorName} subject={grouped || timeline.summariesAfterReports.has(ev.id) ? undefined : batch?.title} avatarId={roomFace ?? author?.avatarId}
           time={streaming ? undefined : ev.createdAt} attempts={timeline.attempts.get(ev.id)} />
       </ThreadTurnHeader>;
       const trace = hasTrace && (
@@ -1698,7 +1727,7 @@ export function TeamThreadCanvas({
             {attachedApproval === ev.id && <TranscriptApproval.Consumer>{card => card}</TranscriptApproval.Consumer>}
             {timeline.plansByAnswer.get(ev.id)?.map(plan => renderEntry(plan))}
             {review && <RoomReviewCard {...review} batch={batch} roomId={thread.id} board={detail?.roomBoard} people={people}
-              disabled={!!planBusyAction || !!manualPlan.pending || batchBusy || groupMerged || thread.displayState === 'settled'}
+              disabled={reviewDisabled}
               onRefresh={() => loadDetail(true)} />}
             {ev.resolved && !streaming && !waiting && thread && (
               <ThreadAnswerActions event={ev} running={isRunning}
@@ -2320,7 +2349,10 @@ export function TeamThreadCanvas({
                   ) : (
                     <TranscriptApproval.Provider value={transcriptVisible ? approval.card : null}>
                     <ThreadPanelContent active={transcriptVisible}>
-                      {() => timeline.entries.map(event => renderEntry(event))}
+                      {() => timeline.entries.map(event => {
+                        const batch = timeline.cards.get(event.id);
+                        return batch ? renderBatch(batch) : renderEntry(event);
+                      })}
                     </ThreadPanelContent>
                     </TranscriptApproval.Provider>
                   )}
@@ -2366,7 +2398,7 @@ export function TeamThreadCanvas({
                   : singleTarget ? `合回「${singleTarget.name}」的改动后，任务会自动继续`
                   : mergeTargets.length ? `还有 ${mergeTargets.length} 位成员的改动待合回`
                   : hasOpenTasks ? projectTaskProgress(views.unfinished, detail?.roomBoard) : '本轮对话仍在进行'}
-                  {roomChat && !sendPaused && ' · 可继续提问，本轮只读'}</span>
+                  {roomChat && !sendPaused && ' · 可继续提问（只读）'}</span>
                 {batchBusy && <button type="button" className="text-button"
                   onClick={singleTarget ? () => openChildThread(singleTarget.id, 'diff') : openRoomTasks}>
                   {singleTarget ? '查看变更' : mergeTargets.length ? '查看任务看板' : '查看进度'}
