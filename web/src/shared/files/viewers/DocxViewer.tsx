@@ -125,12 +125,12 @@ export function DocxViewer({ file }: { file: FilePreviewResult }) {
         <div className="fv-bar-group">
           <button
             type="button"
-            className="fv-bar-btn"
+            className="text-button"
             aria-pressed={breakPages}
             onClick={() => setBreakPages((prev) => !prev)}
             title={breakPages ? '切换为连续流式阅读' : '切换为分页纸张视图'}
           >
-            <FileSpreadsheet />
+            <FileSpreadsheet aria-hidden="true" />
             <span>{breakPages ? '分页视图' : '连续视图'}</span>
           </button>
         </div>
@@ -138,17 +138,17 @@ export function DocxViewer({ file }: { file: FilePreviewResult }) {
         <div className="fv-bar-group">
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-label="缩小"
             title="缩小"
             disabled={effectiveZoom <= 0.5}
             onClick={() => stepZoom(-0.15)}
           >
-            <ZoomOut />
+            <ZoomOut aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="fv-bar-btn fv-zoom-label"
+            className="text-button fv-zoom-label"
             aria-label="适应宽度"
             title="点击适应宽度"
             onClick={() => setZoomMode('fit')}
@@ -157,34 +157,34 @@ export function DocxViewer({ file }: { file: FilePreviewResult }) {
           </button>
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-label="放大"
             title="放大"
             disabled={effectiveZoom >= 2}
             onClick={() => stepZoom(0.15)}
           >
-            <ZoomIn />
+            <ZoomIn aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-pressed={zoomMode === 'fit'}
             aria-label="适应窗口宽度"
             title="适应窗口宽度"
             onClick={() => setZoomMode('fit')}
           >
-            <Maximize2 />
+            <Maximize2 aria-hidden="true" />
           </button>
           <span className="fv-bar-divider" aria-hidden="true" />
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-pressed={darkPaper}
             aria-label={darkPaper ? '恢复原纸背景' : '切换护眼暗色纸面'}
             title={darkPaper ? '恢复原纸背景' : '护眼暗色纸面'}
             onClick={() => setDarkPaper((prev) => !prev)}
           >
-            {darkPaper ? <Sun /> : <Moon />}
+            {darkPaper ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
           </button>
         </div>
       </div>

@@ -27,7 +27,7 @@ function registerSecretsIpc() {
   });
   ipcMain.handle('pi:secret-remove', async (_event, name) => {
     const uses = await configuredSecretUses(getStudioDatabase());
-    if (uses.has(name)) throw new Error('该密钥仍关联模型或 MCP，请先在相应配置中移除引用。');
+    if (uses.has(name)) throw new Error('该密钥仍关联模型、引擎或 MCP，请先在相应配置中移除引用。');
     removeSecret(name);
     return { ok: true };
   });

@@ -4,8 +4,8 @@
  * Multi-Agent Workbench v2.0 — Unified Thread Store, Shared Blackboard,
  * Scoped Push Projection, Pull-on-Demand Artifacts, and 2-Bucket Attention Inbox.
  *
- * Single first-class entity: `team_threads` (2-level tree max:
- * `standalone`, `orchestrator -> worker`, `race_group -> worker`).
+ * Room membership follows the two-level thread tree. Removed workers keep
+ * their parent and immutable history but no longer belong to the roster.
  */
 
 const { randomUUID } = require('node:crypto');
@@ -14,6 +14,8 @@ const path = require('node:path');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { projectDataDirectory, projectDataDirectoryName } = require('../../core/studio-paths.cjs');
 const { collectRoundSubtree } = require('./team-round-graph.cjs');
+const { cleanTeamText, isToolOnly, invalidToolError, projectTeamOutput } = require('./team-output.cjs');
+const { assertActiveMember } = require('./team-group-state.cjs');
 const {
   ENGINE_PERMISSION_MODES,
   ENGINE_REASONING_LEVELS,
@@ -22,7 +24,7 @@ const {
 const { resolveThreadExecution } = require('./agent-resolver.cjs');
 const { ensureTeamBotBindingRow, getTeamBot, listTeamBots, getTeamSettings } = require('./team-store.cjs');
 
-const THREAD_KINDS = new Set(['standalone', 'orchestrator', 'worker', 'race_group']);
+const THREAD_KINDS = new Set(['standalone', 'orchestrator', 'worker']);
 const DISPLAY_STATES = new Set(['pending', 'running', 'needs_you', 'ready', 'settled']);
 const ISOLATION_MODES = new Set(['worktree', 'workspace']);
 const VERIFY_STATUSES = new Set(['none', 'running', 'passed', 'failed']);
@@ -97,12 +99,40 @@ function requireRegisteredWorkspace(studio, cwd) {
   return resolved;
 }
 
+// Classify the whole group from its root in the same read as the thread.
+// A text-only member ends as "accepted", so its own substate is insufficient.
+const THREAD_PROJECTION = `SELECT t.*,
+  room.root_thread_id AS room_id,
+  CASE WHEN room.root_thread_id = t.parent_thread_id AND t.execution_host_id = 'local'
+    AND t.display_state = 'ready' AND t.internal_substate = 'waiting_task'
+    AND COALESCE(t.engine_session_id, '') = '' AND COALESCE(t.durable_conversation_id, '') = ''
+    THEN NOT EXISTS (SELECT 1 FROM weave_team_thread_events ev WHERE ev.thread_id = t.id)
+     AND NOT EXISTS (SELECT 1 FROM weave_team_room_tasks task
+                     WHERE task.root_thread_id = t.parent_thread_id AND task.member_thread_id = t.id)
+  END AS unused_invitation,
+  CASE WHEN room.root_thread_id IS NULL AND t.kind IN ('orchestrator', 'worker') THEN (
+    SELECT CASE WHEN root.internal_substate = 'merged' AND root.display_state = 'settled' THEN 2 ELSE 1 END
+    FROM weave_team_threads root
+    WHERE root.id = COALESCE(t.parent_thread_id, t.id) AND EXISTS (
+      SELECT 1 FROM weave_team_thread_events ev WHERE ev.thread_id = root.id
+        AND ev.kind = 'user_message' AND json_valid(ev.payload_json)
+        AND json_extract(ev.payload_json, '$.launchMode') = 'plan'
+    )
+  ) END AS group_status FROM weave_team_threads t
+  LEFT JOIN weave_team_collaboration_rooms room ON room.root_thread_id = COALESCE(t.parent_thread_id, t.id)`;
+
 function mapThreadRow(row, depMap = null) {
   if (!row) return null;
   const dependsOnIds = depMap ? (depMap.get(row.id) || []) : [];
+  const resultEnvelope = parseJson(row.result_envelope_json, null);
+  const invalid = isToolOnly(resultEnvelope?.summary);
+  if (!invalid && resultEnvelope?.summary) resultEnvelope.summary = cleanTeamText(resultEnvelope.summary);
   return {
     id: row.id,
+    ...(row.room_id && { roomId: row.room_id }),
+    ...(row.unused_invitation && { unusedInvitation: true }),
     seqNo: Number(row.seq_no || 0),
+    ...(row.group_status && { groupReview: true, groupMerged: row.group_status === 2 }),
     workspace: row.workspace,
     kind: THREAD_KINDS.has(row.kind) ? row.kind : 'standalone',
     parentThreadId: row.parent_thread_id || '',
@@ -110,13 +140,15 @@ function mapThreadRow(row, depMap = null) {
     description: row.description || '',
     acceptanceCriteria: row.acceptance_criteria || '',
     displayState: DISPLAY_STATES.has(row.display_state) ? row.display_state : 'pending',
-    internalSubstate: row.display_state === 'ready' && row.kind !== 'race_group'
+    internalSubstate: row.display_state === 'ready'
+      && !(row.room_id && ['draft', 'waiting_task'].includes(row.internal_substate))
       ? (row.changed_files > 0 ? 'in_review' : 'answered') : row.internal_substate || 'draft',
     botPresetId: row.bot_preset_id || '',
-    engineId: isValidEngineId(row.engine_id) ? row.engine_id : 'pi-studio',
+    engineId: row.engine_id || 'pi-studio',
     model: row.model || '',
     reasoning: REASONING_SET.has(row.reasoning) ? row.reasoning : 'default',
-    permissionMode: PERMISSION_SET.has(row.permission_mode) ? row.permission_mode : 'cli_default',
+    permissionMode: row.bot_preset_id && row.engine_id !== 'pi-studio' ? 'cli_default'
+      : PERMISSION_SET.has(row.permission_mode) ? row.permission_mode : 'cli_default',
     isolation: ISOLATION_MODES.has(row.isolation) ? row.isolation : 'worktree',
     worktreeId: row.worktree_id || '',
     branchName: row.branch_name || '',
@@ -125,7 +157,7 @@ function mapThreadRow(row, depMap = null) {
     engineSessionId: row.engine_session_id || '',
     durableConversationId: row.durable_conversation_id || '',
     inputKeys: parseJson(row.input_keys_json, []),
-    resultEnvelope: parseJson(row.result_envelope_json, null),
+    resultEnvelope: invalid ? null : resultEnvelope,
     verifyStatus: VERIFY_STATUSES.has(row.verify_status) ? row.verify_status : 'none',
     verifySummary: parseJson(row.verify_summary_json, {}),
     reviewVerdict: REVIEW_VERDICTS.has(row.review_verdict) ? row.review_verdict : '',
@@ -136,7 +168,6 @@ function mapThreadRow(row, depMap = null) {
     totalCostUsd: Number(row.total_cost_usd || 0),
     autoRelayCount: Number(row.auto_relay_count || 0),
     autoAdvance: row.auto_advance !== 0,
-    winnerThreadId: row.winner_thread_id || '',
     lastError: row.last_error || '',
     createdAt: Number(row.created_at || 0),
     updatedAt: Number(row.updated_at || 0),
@@ -161,6 +192,10 @@ function isReferenceableAnswer(event) {
 const legacyNotices = new Set(['执行已手动停止', '已停止执行', '已完成本轮执行']);
 
 function mapEventRow(row) {
+  return projectTeamOutput(rawEvent(row));
+}
+
+function rawEvent(row) {
   if (!row) return null;
   const payload = parseJson(row.payload_json, {});
   if (row.kind === 'agent_turn' && payload.hasAnswer === undefined && legacyNotices.has(row.content?.trim())) {
@@ -179,12 +214,12 @@ function mapEventRow(row) {
 }
 
 function mapBlackboardRow(row) {
-  if (!row) return null;
+  if (!row || isToolOnly(row.summary)) return null;
   return {
     rootThreadId: row.root_thread_id,
     key: row.entry_key,
     producerThreadId: row.producer_thread_id || '',
-    summary: row.summary || '',
+    summary: cleanTeamText(row.summary || ''),
     data: parseJson(row.data_json, {}),
     artifacts: parseJson(row.artifacts_json, []),
     codeRef: parseJson(row.code_ref_json, {}),
@@ -216,7 +251,7 @@ function loadDependencyMap(studio, threadIds = null) {
 
 function listThreads(workspace, { includeSettled = true, parentThreadId } = {}) {
   const studio = getStudioDatabase();
-  const clauses = [];
+  const clauses = ["internal_substate <> 'removed'"];
   const params = [];
   if (typeof workspace === 'string' && workspace.trim()) {
     clauses.push('workspace = ?');
@@ -235,7 +270,7 @@ function listThreads(workspace, { includeSettled = true, parentThreadId } = {}) 
   }
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
   const rows = studio.db.prepare(
-    `SELECT * FROM weave_team_threads ${where} ORDER BY updated_at DESC, seq_no DESC`,
+    `${THREAD_PROJECTION} ${where} ORDER BY updated_at DESC, seq_no DESC`,
   ).all(...params);
   const depMap = loadDependencyMap(studio, rows.map((r) => r.id));
   return rows.map((row) => mapThreadRow(row, depMap));
@@ -244,17 +279,18 @@ function listThreads(workspace, { includeSettled = true, parentThreadId } = {}) 
 function getThread(id) {
   if (typeof id !== 'string' || !id.trim()) return null;
   const studio = getStudioDatabase();
-  const row = studio.db.prepare('SELECT * FROM weave_team_threads WHERE id = ?').get(id.trim());
+  const row = studio.db.prepare(`${THREAD_PROJECTION} WHERE id = ?`).get(id.trim());
   if (!row) return null;
   const depMap = loadDependencyMap(studio, [row.id]);
   return mapThreadRow(row, depMap);
 }
 
-function listChildThreads(parentThreadId) {
+function listChildThreads(parentThreadId, { includeRemoved = false } = {}) {
   if (typeof parentThreadId !== 'string' || !parentThreadId.trim()) return [];
   const studio = getStudioDatabase();
   const rows = studio.db.prepare(
-    'SELECT * FROM weave_team_threads WHERE parent_thread_id = ? ORDER BY seq_no ASC, created_at ASC',
+    `${THREAD_PROJECTION} WHERE parent_thread_id = ?
+      ${includeRemoved ? '' : "AND internal_substate <> 'removed'"} ORDER BY seq_no ASC, t.created_at ASC`,
   ).all(parentThreadId.trim());
   const depMap = loadDependencyMap(studio, rows.map((r) => r.id));
   return rows.map((row) => mapThreadRow(row, depMap));
@@ -267,10 +303,10 @@ function nextWorkspaceSeqNo(studio, workspace) {
   return Number(row?.max_seq || 0) + 1;
 }
 
-function executionForPreset(input) {
+function executionForPreset(input, cwd) {
   if (input.engineId && !isValidEngineId(input.engineId)) throw new Error('无效的执行引擎');
-  const botPreset = input.botPresetId ? getTeamBot(input.botPresetId) : null;
-  if (input.botPresetId && !botPreset) throw new Error('该智能体已不存在，请重新选择');
+  const botPreset = input.botPresetId ? getTeamBot(input.botPresetId, cwd) : null;
+  if (input.botPresetId && !botPreset) throw new Error('该 Bot 已不存在，请重新选择');
   if (botPreset) ensureTeamBotBindingRow(botPreset.id);
   const execution = resolveThreadExecution({
     engineId: isValidEngineId(input.engineId) ? input.engineId : undefined,
@@ -283,9 +319,14 @@ function executionForPreset(input) {
   return { botPresetId: botPreset?.id || null, ...execution };
 }
 
+// Plan approval creates workers and their dependency edges in one transaction.
+function threadWrite(studio, write) {
+  return studio.db.isTransaction ? write() : studio.transaction(write);
+}
+
 function createThread(workspace, input = {}) {
   const studio = getStudioDatabase();
-  return studio.transaction(() => {
+  return threadWrite(studio, () => {
     const resolvedWorkspace = requireRegisteredWorkspace(studio, workspace);
     const kind = THREAD_KINDS.has(input.kind) ? input.kind : 'standalone';
     let parentThreadId = null;
@@ -301,7 +342,7 @@ function createThread(workspace, input = {}) {
       parentThreadId = parent.id;
     }
 
-    const { botPresetId, engineId, model, reasoning, permissionMode, isolation, executionHostId } = executionForPreset(input);
+    const { botPresetId, engineId, model, reasoning, permissionMode, isolation, executionHostId } = executionForPreset(input, resolvedWorkspace);
     const title = cleanSingleLine(input.title, '新建智能体线程', 160);
     const description = cleanMultiline(input.description, 32_000);
     const acceptanceCriteria = cleanMultiline(input.acceptanceCriteria, 8_000);
@@ -328,6 +369,9 @@ function createThread(workspace, input = {}) {
       now, now,
     );
 
+    if (input.room && !parentThreadId) {
+      studio.db.prepare('INSERT INTO weave_team_collaboration_rooms(root_thread_id, created_at) VALUES (?, ?)').run(id, now);
+    }
     if (Array.isArray(input.dependsOnIds) && input.dependsOnIds.length > 0) {
       setThreadDependenciesInTx(studio, id, input.dependsOnIds);
     }
@@ -338,9 +382,11 @@ function createThread(workspace, input = {}) {
 
 function updateThread(id, patch = {}) {
   const studio = getStudioDatabase();
-  return studio.transaction(() => {
+  return threadWrite(studio, () => {
     const existing = studio.db.prepare('SELECT * FROM weave_team_threads WHERE id = ?').get(id);
     if (!existing) throw new Error('线程不存在');
+    // Late completions must never put a removed conversation back on the roster.
+    assertActiveMember(existing);
     const sets = [];
     const params = [];
     const assign = (col, val) => {
@@ -363,14 +409,20 @@ function updateThread(id, patch = {}) {
     const roleChanged = patch.botPresetId !== undefined && (patch.botPresetId || null) !== existing.bot_preset_id;
     const engineChanged = patch.engineId !== undefined && patch.engineId !== existing.engine_id;
     const hostChanged = patch.executionHostId !== undefined && (patch.executionHostId || 'local') !== existing.execution_host_id;
+    if (existing.engine_id !== 'pi-studio' && existing.display_state !== 'running' &&
+        ((patch.model !== undefined && patch.model !== existing.model)
+          || (patch.reasoning !== undefined && patch.reasoning !== existing.reasoning)
+          || (patch.permissionMode !== undefined && patch.permissionMode !== existing.permission_mode))) {
+      patch = { ...patch, engineSessionId: '' };
+    }
     if (roleChanged || engineChanged || hostChanged) {
       if (existing.display_state === 'running' || existing.internal_substate === 'awaiting_permission') {
-        throw new Error('请在本轮执行结束后切换智能体、引擎或主机');
+        throw new Error('请在本轮执行结束后切换 Bot、引擎或主机');
       }
       if (roleChanged || engineChanged) {
         const next = executionForPreset(roleChanged ? patch : {
           ...patch, botPresetId: existing.bot_preset_id, isolation: patch.isolation ?? existing.isolation,
-        });
+        }, existing.workspace);
         patch = { ...patch, ...next };
         if (roleChanged) assign('bot_preset_id', next.botPresetId);
       }
@@ -399,7 +451,6 @@ function updateThread(id, patch = {}) {
     if (patch.totalCostUsd !== undefined) assign('total_cost_usd', Math.max(0, Number(patch.totalCostUsd) || 0));
     if (patch.autoRelayCount !== undefined) assign('auto_relay_count', Math.max(0, Math.floor(Number(patch.autoRelayCount) || 0)));
     if (patch.autoAdvance !== undefined) assign('auto_advance', patch.autoAdvance ? 1 : 0);
-    if (patch.winnerThreadId !== undefined) assign('winner_thread_id', String(patch.winnerThreadId || ''));
     if (patch.lastError !== undefined) assign('last_error', String(patch.lastError || '').slice(0, 2_000));
     if (patch.settledAt !== undefined) assign('settled_at', patch.settledAt === null ? null : Number(patch.settledAt));
 
@@ -413,8 +464,9 @@ function updateThread(id, patch = {}) {
 }
 
 function setThreadDependenciesInTx(studio, threadId, dependsOnIds) {
-  const thread = studio.db.prepare('SELECT id, workspace FROM weave_team_threads WHERE id = ?').get(threadId);
+  const thread = studio.db.prepare('SELECT id, workspace, internal_substate FROM weave_team_threads WHERE id = ?').get(threadId);
   if (!thread) throw new Error('线程不存在');
+  assertActiveMember(thread);
   const rawList = Array.isArray(dependsOnIds) ? dependsOnIds : [];
   for (const item of rawList) {
     if (String(item || '').trim() === threadId) {
@@ -428,10 +480,11 @@ function setThreadDependenciesInTx(studio, threadId, dependsOnIds) {
   )];
 
   for (const depId of unique) {
-    const dep = studio.db.prepare('SELECT id, workspace FROM weave_team_threads WHERE id = ?').get(depId);
+    const dep = studio.db.prepare('SELECT id, workspace, internal_substate FROM weave_team_threads WHERE id = ?').get(depId);
     if (!dep || dep.workspace !== thread.workspace) {
       throw new Error('前置依赖线程不存在或不属于同一项目');
     }
+    assertActiveMember(dep);
   }
 
   // DFS cycle validation over workspace dependency graph.
@@ -467,29 +520,31 @@ function setThreadDependenciesInTx(studio, threadId, dependsOnIds) {
 
 function setThreadDependencies(threadId, dependsOnIds) {
   const studio = getStudioDatabase();
-  return studio.transaction(() => {
+  return threadWrite(studio, () => {
     setThreadDependenciesInTx(studio, threadId, dependsOnIds);
     return getThread(threadId);
   });
 }
 
+function hasUsableThreadResult(thread) {
+  if (!thread || thread.verifyStatus === 'failed' || thread.verifyStatus === 'running' || thread.reviewVerdict === 'changes_requested') return false;
+  if (thread.displayState === 'settled') {
+    if (!['accepted', 'merged', 'applied', 'pr_opened'].includes(thread.internalSubstate)) return false;
+  } else if (thread.displayState !== 'ready') return false;
+  const state = latestTurnEvent(thread.id, 'agent_turn')?.payload;
+  return !(state?.streaming || state?.error || state?.stopped || state?.interrupted);
+}
+
 function areThreadDependenciesSatisfied(thread) {
-  if (!thread || !Array.isArray(thread.dependsOnIds) || thread.dependsOnIds.length === 0) return true;
-  for (const depId of thread.dependsOnIds) {
-    const dep = getThread(depId);
-    if (!dep) continue;
-    if (dep.displayState !== 'ready' && dep.displayState !== 'settled') {
-      return false;
-    }
-  }
-  return true;
+  return !Array.isArray(thread?.dependsOnIds) || thread.dependsOnIds.every(id => hasUsableThreadResult(getThread(id)));
 }
 
 function deleteThreadRows(id) {
   const studio = getStudioDatabase();
-  return studio.transaction(() => {
-    const existing = studio.db.prepare('SELECT id, workspace FROM weave_team_threads WHERE id = ?').get(id);
+  return threadWrite(studio, () => {
+    const existing = studio.db.prepare('SELECT id, workspace, internal_substate FROM weave_team_threads WHERE id = ?').get(id);
     if (!existing) return { ok: false, id, workspace: '' };
+    assertActiveMember(existing);
     // Clean up associated review annotations for parent + children.
     const childIds = studio.db.prepare('SELECT id FROM weave_team_threads WHERE parent_thread_id = ?').all(id).map((r) => r.id);
     const allIds = [id, ...childIds];
@@ -497,6 +552,14 @@ function deleteThreadRows(id) {
     studio.db.prepare(
       `DELETE FROM weave_review_annotations WHERE scope_kind = 'team_thread' AND scope_id IN (${placeholders})`,
     ).run(...allIds);
+    // ON DELETE CASCADE erases dependency edges. A queued worker must not
+    // interpret disappearance of an unfinished prerequisite as a success.
+    studio.db.prepare(`
+      UPDATE weave_team_threads SET display_state = 'needs_you', internal_substate = 'failed',
+        last_error = '前置线程已删除，请检查分工后再继续。', updated_at = ?
+      WHERE display_state = 'pending' AND internal_substate IN ('waiting_deps', 'queued')
+        AND id IN (SELECT thread_id FROM weave_team_thread_dependencies WHERE depends_on_thread_id IN (${placeholders}))
+    `).run(Date.now(), ...allIds);
     studio.db.prepare('DELETE FROM weave_team_threads WHERE id = ?').run(id);
     return { ok: true, id, workspace: existing.workspace, deletedIds: allIds };
   });
@@ -511,6 +574,7 @@ function deleteThreadRows(id) {
 function deleteThreadRoundEvents(threadId, { roundId, answerEventId } = {}) {
   const studio = getStudioDatabase();
   return studio.transaction(() => {
+    assertActiveMember(threadId);
     const rows = studio.db.prepare(
       'SELECT * FROM weave_team_thread_events WHERE thread_id = ? ORDER BY turn_no ASC, rowid ASC',
     ).all(threadId);
@@ -614,6 +678,8 @@ function listThreadEvents(threadId, { limit } = {}) {
   let sessions;
   for (const event of events) {
     if (event.kind !== 'agent_turn') continue;
+    // Resume bookkeeping belongs only to the next local invocation.
+    delete event.payload.codexUsageBaseline;
     for (const field of RETIRED_RENDER_FIELDS) delete event.payload[field];
     if (!isFinishedAnswer(event)) {
       event.payload.continuation = 'blocked';
@@ -630,6 +696,55 @@ function getThreadEvent(eventId) {
   if (typeof eventId !== 'string' || !eventId.trim()) return null;
   const studio = getStudioDatabase();
   return mapEventRow(studio.db.prepare('SELECT * FROM weave_team_thread_events WHERE id = ?').get(eventId.trim()));
+}
+
+// A revision replaces a pending draft, not the user's original request.
+// Follow explicit links only. A turn number can include other branches, and
+// a recent-history window can drop the first question or a late amendment.
+function roomPlanQuestions(threadId, planId) {
+  return getStudioDatabase().db.prepare(`
+    WITH RECURSIVE drafts(id, answer) AS (
+      SELECT id, json_extract(payload_json, '$.answerEventId') FROM weave_team_thread_events
+        WHERE thread_id = $threadId AND kind = 'plan_proposal' AND id = $planId
+      UNION
+      SELECT p.id, json_extract(p.payload_json, '$.answerEventId')
+        FROM weave_team_thread_events p JOIN drafts d ON json_extract(p.payload_json, '$.supersededByEventId') = d.id
+        WHERE p.thread_id = $threadId AND p.kind = 'plan_proposal'
+    ), owners(id, payload_json) AS (
+      SELECT id, payload_json FROM weave_team_thread_events
+        WHERE thread_id = $threadId AND kind = 'agent_turn' AND id IN (SELECT answer FROM drafts)
+      UNION
+      SELECT a.id, a.payload_json FROM owners o
+        JOIN json_each(coalesce(json_extract(o.payload_json, '$.userEventIds'),
+          json_array(json_extract(o.payload_json, '$.userEventId')))) j
+        JOIN weave_team_thread_events u ON u.id = j.value AND u.kind = 'user_message'
+        JOIN weave_team_thread_events q ON q.id = json_extract(u.payload_json, '$.replyToEscalationId') AND q.kind = 'escalation'
+        JOIN weave_team_thread_events a ON a.id = json_extract(q.payload_json, '$.answerEventId') AND a.kind = 'agent_turn'
+        WHERE u.thread_id = $threadId AND q.thread_id = u.thread_id AND a.thread_id = u.thread_id
+    ), reviews(id) AS (
+      SELECT id FROM weave_team_thread_events
+        WHERE thread_id = $threadId AND kind = 'agent_turn' AND json_extract(payload_json, '$.roomSummaryPlanId') = $planId
+    ), inputs(id) AS (
+      SELECT json_extract(payload_json, '$.userEventId') FROM owners
+      UNION SELECT j.value FROM owners o, json_each(o.payload_json, '$.userEventIds') j
+      UNION SELECT u.id FROM weave_team_thread_events u
+        JOIN weave_team_thread_events q ON q.id = json_extract(u.payload_json, '$.replyToEscalationId')
+        WHERE u.thread_id = $threadId AND u.kind = 'user_message' AND q.thread_id = $threadId AND q.kind = 'escalation'
+          AND json_extract(q.payload_json, '$.answerEventId') IN (SELECT id FROM reviews)
+      UNION SELECT u.id FROM weave_team_thread_events u
+        WHERE u.thread_id = $threadId AND u.kind = 'user_message' AND json_extract(u.payload_json, '$.steeredIntoAnswerEventId') IN (
+          SELECT id FROM owners UNION SELECT id FROM reviews
+        )
+    )
+    SELECT * FROM weave_team_thread_events
+      WHERE thread_id = $threadId AND (
+        (kind = 'user_message' AND id IN (SELECT id FROM inputs)) OR
+        (kind = 'escalation' AND id IN (
+          SELECT json_extract(payload_json, '$.replyToEscalationId') FROM weave_team_thread_events WHERE id IN (SELECT id FROM inputs)
+        ))
+      )
+      ORDER BY rowid
+  `).all({ $threadId: threadId, $planId: planId }).map(mapEventRow);
 }
 
 function nativeAnswerSessions(threadId, answerEventId) {
@@ -659,6 +774,7 @@ function messageByRequest(threadId, requestId) {
 
 function appendThreadEvent(threadId, { kind = 'system_notice', content = '', payload = {}, resolved = false, turnNo } = {}) {
   if (!EVENT_KINDS.has(kind)) throw new Error(`无效的线程事件类型：${kind}`);
+  assertActiveMember(threadId);
   const studio = getStudioDatabase();
   const id = randomUUID();
   const now = Date.now();
@@ -685,15 +801,52 @@ function appendThreadEvent(threadId, { kind = 'system_notice', content = '', pay
   return getThreadEvent(id);
 }
 
+// Both native and MCP callers bind the origin to the running conversation.
+// The model can choose the recipient and question, never the sender or turn.
+function appendPeerQuestion(thread, answerEventId, { targetThreadId, question }) {
+  assertActiveMember(thread.id);
+  const target = getThread(targetThreadId);
+  if (!thread.roomId || !target || target.workspace !== thread.workspace || target.id === thread.id ||
+      target.roomId !== thread.roomId || target.displayState === 'settled') {
+    throw new Error('请选择当前工作空间中可接收问题的其他成员');
+  }
+  const answer = getThreadEvent(answerEventId);
+  if (answerEventId && (answer?.kind !== 'agent_turn' || answer.threadId !== thread.id)) {
+    throw new Error('提问来源与当前会话不一致');
+  }
+  if (typeof question !== 'string' || !question.trim() || question.length > 2_000) {
+    throw new Error('请输入不超过 2000 字的问题');
+  }
+  const event = appendThreadEvent(target.id, {
+    kind: 'system_notice',
+    content: `[来自线程 #${thread.seqNo}「${thread.title}」的窄问答] ${question.trim()}`,
+    payload: { fromThreadId: thread.id, kind: 'peer_question', ...(answer && { fromAnswerEventId: answer.id }) },
+    resolved: false,
+  });
+  return { event, target };
+}
+
 function updateThreadEvent(eventId, { content, payload, resolved } = {}) {
   const studio = getStudioDatabase();
-  const current = getThreadEvent(eventId);
-  if (!current) return null;
+  if (typeof eventId !== 'string' || !eventId.trim()) return null;
+  const row = studio.db.prepare(`SELECT e.*, t.internal_substate FROM weave_team_thread_events e
+    JOIN weave_team_threads t ON t.id = e.thread_id WHERE e.id = ?`).get(eventId.trim());
+  if (!row) return null;
+  assertActiveMember(row);
+  const current = rawEvent(row);
   const nextContent = content !== undefined ? String(content) : current.content;
   const nextPayload = payload !== undefined
     ? { ...(current.payload || {}), ...(payload && typeof payload === 'object' ? payload : {}) }
     : current.payload;
   const nextResolved = resolved !== undefined ? (resolved ? 1 : 0) : (current.resolved ? 1 : 0);
+  // Cancellation, interrupted streams and restart recovery can resolve a
+  // turn without a compaction receipt. Do not leave a permanent live badge.
+  if (resolved && current.kind === 'agent_turn' && Array.isArray(nextPayload.steps)
+      && nextPayload.steps.some(step => step?.kind === 'compaction' && step.status === 'running')) {
+    nextPayload.steps = nextPayload.steps.map(step => step?.kind === 'compaction' && step.status === 'running'
+      ? { ...step, status: nextPayload.stopped ? 'cancelled' : 'pending' }
+      : step);
+  }
   studio.db.prepare(
     'UPDATE weave_team_thread_events SET content = ?, payload_json = ?, resolved = ? WHERE id = ?',
   ).run(nextContent, JSON.stringify(nextPayload || {}), nextResolved, eventId);
@@ -719,13 +872,21 @@ function threadArtifactsDir(workspace, rootThreadId) {
 function writeThreadArtifact(workspace, rootThreadId, filename, content) {
   const dir = threadArtifactsDir(workspace, rootThreadId);
   const safeName = sanitizeArtifactFilename(filename);
-  const absPath = path.join(dir, safeName);
+  let absPath = path.join(dir, safeName);
   const buf = Buffer.isBuffer(content) ? content : Buffer.from(String(content ?? ''), 'utf8');
   if (buf.length > MAX_ARTIFACT_BYTES) {
     throw new Error(`产物文件大小不能超过 ${Math.round(MAX_ARTIFACT_BYTES / (1024 * 1024))} MB`);
   }
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(absPath, buf);
+  // A sealed task stores a reference, not a copy of the bytes. Keep legacy
+  // refs intact and never replace an earlier delivery, even across processes.
+  try {
+    fs.writeFileSync(absPath, buf, { flag: 'wx' });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    absPath = path.join(dir, randomUUID() + '-' + safeName);
+    fs.writeFileSync(absPath, buf, { flag: 'wx' });
+  }
   const relRef = path.relative(path.resolve(workspace), absPath).replace(/\\/g, '/');
   return { ref: relRef, absPath, bytes: buf.length };
 }
@@ -770,14 +931,11 @@ function cleanupThreadArtifacts(workspace, rootThreadId) {
   }
 }
 
-function upsertBlackboardEntry(rootThreadId, input = {}) {
-  const studio = getStudioDatabase();
-  const root = studio.db.prepare('SELECT id, parent_thread_id FROM weave_team_threads WHERE id = ?').get(rootThreadId);
-  if (!root) throw new Error('统筹线程不存在');
-  const effectiveRootId = root.parent_thread_id || root.id;
+function prepareBlackboardEntry(rootThreadId, input = {}) {
   const entryKey = sanitizeBlackboardKey(input.key);
   const producerThreadId = typeof input.producerThreadId === 'string' ? input.producerThreadId.trim() : '';
-  const summary = cleanMultiline(input.summary, 1_000);
+  if (isToolOnly(input.summary)) throw invalidToolError();
+  const summary = cleanMultiline(cleanTeamText(input.summary), 1_000);
   const data = input.data && typeof input.data === 'object' ? input.data : {};
   const dataJson = JSON.stringify(data);
   if (Buffer.byteLength(dataJson, 'utf8') > MAX_BLACKBOARD_DATA_BYTES) {
@@ -803,7 +961,18 @@ function upsertBlackboardEntry(rootThreadId, input = {}) {
       }
     : {};
 
-  const now = Date.now();
+  return { rootThreadId, key: entryKey, producerThreadId, summary, data, artifacts, codeRef, updatedAt: Date.now() };
+}
+
+function upsertBlackboardEntry(rootThreadId, input = {}) {
+  const studio = getStudioDatabase();
+  const root = studio.db.prepare('SELECT id, parent_thread_id, internal_substate FROM weave_team_threads WHERE id = ?').get(rootThreadId);
+  if (!root) throw new Error('统筹线程不存在');
+  assertActiveMember(root);
+  const effectiveRootId = root.parent_thread_id || root.id;
+  const { key: entryKey, producerThreadId, summary, data, artifacts, codeRef, updatedAt: now } =
+    prepareBlackboardEntry(effectiveRootId, input);
+  if (producerThreadId) assertActiveMember(producerThreadId);
   studio.db.prepare(`
     INSERT INTO weave_team_thread_blackboard(
       root_thread_id, entry_key, producer_thread_id, summary, data_json, artifacts_json, code_ref_json, updated_at
@@ -820,7 +989,7 @@ function upsertBlackboardEntry(rootThreadId, input = {}) {
     entryKey,
     producerThreadId,
     summary,
-    dataJson,
+    JSON.stringify(data),
     JSON.stringify(artifacts),
     JSON.stringify(codeRef),
     now,
@@ -842,7 +1011,7 @@ function listBlackboardEntries(rootThreadId) {
   const rows = studio.db.prepare(
     'SELECT * FROM weave_team_thread_blackboard WHERE root_thread_id = ? ORDER BY updated_at DESC, entry_key ASC',
   ).all(rootThreadId);
-  return rows.map(mapBlackboardRow);
+  return rows.map(mapBlackboardRow).filter(Boolean);
 }
 
 function getBlackboardEntry(rootThreadId, entryKey) {
@@ -866,7 +1035,7 @@ function pickDotPath(obj, dotPath) {
   const parts = dotPath.split('.').filter(Boolean);
   let cur = obj;
   for (const part of parts) {
-    if (cur === null || cur === undefined || typeof cur !== 'object') return undefined;
+    if (cur === null || typeof cur !== 'object' || !Object.hasOwn(cur, part)) return undefined;
     cur = cur[part];
   }
   return cur;
@@ -878,10 +1047,10 @@ function pickDotPath(obj, dotPath) {
  * (or directly produced by `thread.dependsOnIds`), NEVER broadcasting raw history
  * or unrelated sibling entries.
  */
-function projectBlackboardForThread(thread) {
+function projectBlackboardForThread(thread, snapshots) {
   if (!thread) return { rootThreadId: '', entries: [], artifactIndex: [] };
   const rootThreadId = thread.parentThreadId || thread.id;
-  const allEntries = listBlackboardEntries(rootThreadId);
+  const allEntries = snapshots ?? listBlackboardEntries(rootThreadId);
   if (allEntries.length === 0) return { rootThreadId, entries: [], artifactIndex: [] };
 
   const byKey = new Map(allEntries.map((e) => [e.key, e]));
@@ -890,7 +1059,8 @@ function projectBlackboardForThread(thread) {
 
   if (Array.isArray(thread.inputKeys) && thread.inputKeys.length > 0) {
     const grouped = new Map();
-    for (const rawKey of thread.inputKeys) {
+    const requested = new Set(thread.inputKeys);
+    for (const rawKey of requested) {
       const dotIdx = rawKey.indexOf('.');
       const rootKey = dotIdx === -1 ? rawKey : rawKey.slice(0, dotIdx);
       const subPath = dotIdx === -1 ? '' : rawKey.slice(dotIdx + 1);
@@ -900,16 +1070,16 @@ function projectBlackboardForThread(thread) {
         grouped.set(rootKey, {
           key: entry.key,
           summary: entry.summary,
-          data: subPath ? {} : entry.data,
+          data: requested.has(rootKey) ? entry.data : {},
           artifacts: entry.artifacts,
           codeRef: entry.codeRef,
         });
         for (const art of entry.artifacts || []) artifactIndex.push({ key: entry.key, ...art });
       }
-      if (subPath) {
+      if (subPath && !requested.has(rootKey)) {
         const val = pickDotPath(entry.data, subPath);
         if (val !== undefined) {
-          grouped.get(rootKey).data[subPath] = val;
+          Object.defineProperty(grouped.get(rootKey).data, subPath, { value: val, enumerable: true });
         }
       }
     }
@@ -948,11 +1118,35 @@ function projectBlackboardForThread(thread) {
 // Pure 2-Bucket Attention Inbox Projection (Section 4.2)
 // ============================================================================
 
+const OPEN_ATTENTION_EVENT = "resolved = 0 AND kind IN ('permission_request', 'plan_proposal', 'escalation')";
+
+function attentionCounts(needsYou, ready, running) {
+  return { total: needsYou + ready, needsYou, ready, running };
+}
+
+// Badges need no event bodies, agent profiles, dependencies or result envelopes.
+// A needs_you thread contributes one fallback only when it has no open requests.
+// SQLite's two-argument MAX applies that lower bound separately to each thread.
+function getThreadAttentionCounts(cwd) {
+  const scope = typeof cwd === 'string' && cwd.trim() ? [path.resolve(cwd)] : [];
+  const { needsYou, ready, running } = getStudioDatabase().db.prepare(`
+    SELECT COALESCE(SUM(MAX(t.display_state = 'needs_you', (
+             SELECT COUNT(*) FROM weave_team_thread_events
+             WHERE thread_id = t.id AND ${OPEN_ATTENTION_EVENT}
+           ))), 0) AS needsYou,
+           COUNT(*) FILTER (WHERE t.display_state = 'ready' AND t.changed_files > 0) AS ready,
+           COUNT(*) FILTER (WHERE t.display_state = 'running') AS running
+    FROM weave_team_threads t
+    WHERE t.display_state <> 'settled' ${scope.length ? 'AND t.workspace = ?' : ''}
+  `).get(...scope);
+  return attentionCounts(needsYou, ready, running);
+}
+
 function getThreadAttentionSnapshot(cwd) {
   const studio = getStudioDatabase();
   const threads = listThreads(cwd, { includeSettled: false });
   const threadById = new Map(threads.map((t) => [t.id, t]));
-  const bots = listTeamBots();
+  const bots = listTeamBots(cwd);
   const botById = new Map(bots.map((b) => [b.id, b]));
 
   const needsYou = [];
@@ -964,8 +1158,7 @@ function getThreadAttentionSnapshot(cwd) {
     const openEvents = studio.db.prepare(`
       SELECT * FROM weave_team_thread_events
       WHERE thread_id IN (${placeholders})
-        AND resolved = 0
-        AND kind IN ('permission_request', 'plan_proposal', 'escalation')
+        AND ${OPEN_ATTENTION_EVENT}
       ORDER BY created_at DESC
     `).all(...ids).map(mapEventRow);
 
@@ -991,34 +1184,45 @@ function getThreadAttentionSnapshot(cwd) {
     }
   }
 
-  for (const thread of threads) {
-    if (thread.displayState === 'needs_you' && !coveredThreadIds.has(thread.id)) {
-      const bot = thread.botPresetId ? botById.get(thread.botPresetId) : null;
-      needsYou.push({
-        id: `thread:${thread.id}`,
-        kind: thread.internalSubstate === 'relay_cap'
-          ? 'relay_cap'
-          : thread.internalSubstate === 'interrupted'
-            ? 'interrupted'
-            : 'failed',
-        threadId: thread.id,
-        threadSeqNo: thread.seqNo,
-        threadTitle: thread.title,
-        workspace: thread.workspace,
-        engineId: thread.engineId,
-        botName: bot?.name || '',
-        avatarId: bot?.avatarId || '',
-        content: thread.lastError || (
-          thread.internalSubstate === 'interrupted'
-            ? '上次应用关闭时该线程正在运行，点击一键继续即可恢复。'
-            : thread.internalSubstate === 'relay_cap'
-              ? '统筹线程已达到连续自动推进轮次上限，请确认后一键继续。'
-              : '线程需要你确认后继续。'
-        ),
-        payload: { internalSubstate: thread.internalSubstate },
-        createdAt: thread.updatedAt,
-      });
-    }
+  const fallback = threads.filter(t => t.displayState === 'needs_you' && !coveredThreadIds.has(t.id));
+  const members = fallback.filter(t => t.roomId && t.parentThreadId);
+  const targets = new Map();
+  if (members.length) {
+    const rows = studio.db.prepare(`SELECT member_thread_id, id FROM weave_team_room_tasks
+      WHERE member_thread_id IN (${members.map(() => '?').join(',')}) AND status IN ('assigned', 'blocked')`)
+      .all(...members.map(t => t.id));
+    for (const row of rows) targets.set(row.member_thread_id, row.id);
+  }
+  for (const thread of fallback) {
+    const bot = thread.botPresetId ? botById.get(thread.botPresetId) : null;
+    needsYou.push({
+      id: `thread:${thread.id}`,
+      kind: thread.internalSubstate === 'relay_cap'
+        ? 'relay_cap'
+        : thread.internalSubstate === 'interrupted'
+          ? 'interrupted'
+          : 'failed',
+      threadId: thread.id,
+      threadSeqNo: thread.seqNo,
+      threadTitle: thread.title,
+      workspace: thread.workspace,
+      engineId: thread.engineId,
+      botName: bot?.name || '',
+      avatarId: bot?.avatarId || '',
+      content: thread.lastError || (
+        thread.internalSubstate === 'interrupted'
+          ? '上次应用关闭时该线程正在运行，点击一键继续即可恢复。'
+          : thread.internalSubstate === 'relay_cap'
+            ? '统筹线程已达到连续自动推进轮次上限，请确认后一键继续。'
+            : '线程需要你确认后继续。'
+      ),
+      payload: {
+        internalSubstate: thread.internalSubstate,
+        ...(thread.roomId && thread.parentThreadId && thread.executionHostId !== 'local' && { remoteMember: true }),
+        ...(thread.roomId && thread.parentThreadId && { expectedRoomTaskId: targets.get(thread.id) ?? null }),
+      },
+      createdAt: thread.updatedAt,
+    });
   }
 
   needsYou.sort((a, b) => b.createdAt - a.createdAt);
@@ -1059,12 +1263,7 @@ function getThreadAttentionSnapshot(cwd) {
     runningThreadIds,
     needsYouThreadIds,
     readyThreadIds,
-    counts: {
-      total: needsYou.length + readyForReview.length,
-      needsYou: needsYou.length,
-      ready: readyForReview.length,
-      running: runningThreadIds.length,
-    },
+    counts: attentionCounts(needsYou.length, readyForReview.length, runningThreadIds.length),
   };
 }
 
@@ -1073,7 +1272,9 @@ module.exports = {
   EVENT_KINDS,
   THREAD_KINDS,
   appendThreadEvent,
+  appendPeerQuestion,
   areThreadDependenciesSatisfied,
+  hasUsableThreadResult,
   cleanupThreadArtifacts,
   createThread,
   deleteBlackboardEntry,
@@ -1081,6 +1282,7 @@ module.exports = {
   deleteThreadRows,
   getBlackboardEntry,
   getThread,
+  getThreadAttentionCounts,
   getThreadAttentionSnapshot,
   getThreadEvent,
   isFinishedAnswer,
@@ -1093,8 +1295,10 @@ module.exports = {
   messageByRequest,
   nativeAnswerSession,
   pickDotPath,
+  prepareBlackboardEntry,
   projectBlackboardForThread,
   readThreadArtifact,
+  roomPlanQuestions,
   resolveRootThreadId,
   setThreadDependencies,
   threadArtifactsDir,

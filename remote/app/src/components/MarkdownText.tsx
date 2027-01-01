@@ -26,7 +26,7 @@ type Block =
  * Smoothly paces incoming network bursts at 60fps so streaming over cellular / public relay
  * glides cleanly like native typewriter rendering without lagging behind fast outputs.
  */
-export function useSmoothStreamingText(target: string, active: boolean): string {
+function useSmoothStreamingText(target: string, active: boolean): string {
   const reduced = useReducedMotion(active);
   const [displayed, setDisplayed] = useState(target);
   const targetRef = useRef(target);

@@ -1,3 +1,20 @@
+/** Per-answer measurements, present only for values supplied by the engine. */
+export type TurnMetrics = {
+  requestCount?: number;
+  totalTokens?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  /** Subset of outputTokens, never added to the token total. */
+  reasoningOutputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  avgTps?: number;
+  avgTtftMs?: number;
+  modelDurationMs?: number;
+  costUsd?: number;
+  referenceCostUsd?: number;
+};
+
 /** JSON-safe aggregate and request-event DTOs returned by Studio SQLite. */
 
 import type { RequestTrace } from './chat-types';
@@ -61,6 +78,45 @@ export type EffectiveModelPricing = {
 
 export type UsageProject = { workspace: string; name: string; removed: boolean };
 export type UsageProjectScope = { workspace?: string; includeRemoved?: boolean };
+
+export type UsageCounters = {
+  requests: number;
+  internalRequests: number;
+  detailRequests: number;
+  historicalRequests: number;
+  nativeUsd: number;
+  nativeCny: number;
+  pricedRequests: number;
+  plans: number;
+  free: number;
+  missingTokens: number;
+  cost: number;
+  totalTokens: number;
+  input: number | null;
+  output: number | null;
+  cacheRead: number | null;
+  cacheWrite: number | null;
+  eligibleInput: number;
+  eligibleRead: number;
+  cacheHitRatio: number | null;
+};
+
+export type UsageDimension = 'model' | 'provider' | 'project' | 'engine' | 'agent';
+export type UsageGroup = UsageCounters & {
+  daily?: Array<UsageCounters & { day: string }>;
+  key: string; label: string; subtitle?: string; providerId?: string; modelId?: string; workspace?: string;
+};
+export type UsageDashboard = {
+  generatedAt: number;
+  sinceDay: string;
+  untilDay: string;
+  collection: { enabled: boolean };
+  projects: UsageProject[];
+  currency: UsageCurrencySettings;
+  range: UsageCounters;
+  daily: Array<UsageCounters & { day: string }>;
+  groups: Record<UsageDimension, UsageGroup[]>;
+};
 
 export type UsageTotals = {
   input: number;
@@ -172,7 +228,10 @@ export type RequestEventCostBreakdown = {
 };
 
 export type RequestEventItem = {
+  chatReceipt?: { speaker: string; skills: string[]; approvals: { tool: string; decision: string }[] };
   requestId: string;
+  /** Owning thread when querying a team and its members together. */
+  threadId?: string;
   startedAt: number;
   finishedAt: number;
   day: string;
@@ -243,7 +302,11 @@ export type RequestEventsQuery = {
   providerId?: string;
   modelId?: string;
   conversationId?: string;
+  /** Only applies to a thread:<id> scope. */
+  includeThreadMembers?: boolean;
+  includeExternalTurns?: boolean;
   workspace?: string;
+  includeRemoved?: boolean;
   sourceKind?: RequestEventSourceKind | 'all';
   outcome?: RequestEventOutcome | 'all';
   pricingGroup?: 'all' | 'billed' | 'plan' | 'free' | 'unpriced';
@@ -257,8 +320,32 @@ export type RequestEventsQuery = {
   limit?: number;
 };
 
+export type ExternalTurnUsage = {
+  eventId: string;
+  threadId: string;
+  engineId: string;
+  model?: string;
+  at: number;
+  durationMs?: number;
+  outcome: RequestEventOutcome;
+  metrics: TurnMetrics;
+  scope?: 'turn' | 'unavailable';
+  /** Historical usage rows may predate CLI-only execution. */
+  protocol?: 'stream-json' | 'acp';
+  errorMessage?: string;
+  tools?: Array<{
+    name: string;
+    summary: string;
+    status: 'completed' | 'failed' | 'unknown';
+    exitCode?: number;
+    durationMs?: number;
+  }>;
+};
+
 export type RequestEventsPage = {
   items: RequestEventItem[];
+  externalTurns?: ExternalTurnUsage[];
+  externalTotalCount?: number;
   nextCursor: string | null;
   totalCount: number;
   summary: RequestEventsSummary;
@@ -295,6 +382,7 @@ export type RequestEventFilterOptions = {
 
 export type TurnRequestsResponse = {
   items: RequestEventItem[];
+  externalTurn?: ExternalTurnUsage;
   displayCurrency: UsageCurrency;
   usdToCnyRate: number;
 };
@@ -317,6 +405,9 @@ export type ConversationTpsPoint = {
 export type ConversationMetricsSummary = {
   conversationId: string;
   hasData: boolean;
+  usageIncomplete?: boolean;
+  costIncomplete?: boolean;
+  externalUsage?: { turns: number; totalTokens: number | null };
   steps: number;
   compactionCount: number;
   inputTokens: number;

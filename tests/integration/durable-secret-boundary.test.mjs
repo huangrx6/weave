@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as durable from '@earendil-works/pi-durable';
-import { CodingTools } from '@earendil-works/pi-durable/tools';
+import { CodingTools, createBashTool, createPowerShellTool } from '@earendil-works/pi-durable/tools';
 import { createToolSearchExtension } from '@earendil-works/pi-durable/tool-search';
 import * as piAi from '@earendil-works/pi-ai';
 import * as chordContext from '@earendil-works/chord/context';
@@ -21,6 +21,53 @@ const { setPermissionMode } = require('../../electron/main/core/app-settings.cjs
 const { createStudioBuiltins } = require('../../electron/main/runtime/builtin-registry.cjs');
 const { createSecretAwareRegistry } = require('../../electron/main/domains/secrets/secret-tool-runtime.cjs');
 after(() => { closeStudioDatabase(); fs.rmSync(temporary, { recursive: true, force: true }); });
+
+test('an empty vault preserves native output windows and still rejects missing references', async () => {
+  let probe;
+  const registry = createSecretAwareRegistry({
+    install(extension) { [probe] = extension.tools; },
+  }, () => ({}));
+  registry.install({ name: 'probe', tools: [{ execute: (_args, api) => api.outputWindow }] });
+  const api = { outputWindow: { maxBytes: 80, maxLines: 10 } };
+  assert.deepEqual(await probe.execute({}, api), api.outputWindow);
+  await assert.rejects(probe.execute({ token: '{{secret:MISSING}}' }, api), /未找到密钥/);
+});
+
+test('nested shell calls keep the redacted tail and never reread raw spill files', async () => {
+  const secret = 'split-credential';
+  const window = { maxBytes: 80, maxLines: 10 };
+  let tools;
+  const registry = createSecretAwareRegistry({
+    install(extension) { tools = extension.tools; },
+  }, () => ({ TOKEN: secret }));
+  registry.install({ name: 'shell', tools: [createBashTool(), createPowerShellTool()] });
+  for (const tool of tools) {
+    let output = '';
+    const result = await tool.execute({ command: 'probe' }, {
+      caller: 'tools',
+      outputWindow: window,
+      output(chunk) { output += chunk; },
+      retainedOutput: () => ({ text: output.slice(-window.maxBytes), truncated: output.length > window.maxBytes }),
+      diagnostic() {},
+      env: {
+        cwd: temporary,
+        async exec(_command, options, context) {
+          assert.equal(options.window, undefined);
+          options.onOutput('x'.repeat(120) + 'split-', context, {});
+          const rest = Buffer.from('credential 结束');
+          options.onOutput(rest.subarray(0, -1), context, {});
+          options.onOutput(rest.subarray(-1), context, {});
+          return { ok: true, value: { exitCode: 0, spillPath: 'synthetic-spill' } };
+        },
+        openBinaryReader() { assert.fail('The spill file contains unfiltered output'); },
+      },
+    }, chordContext.BACKGROUND_CONTEXT);
+    assert.equal(result.structuredOutput.truncated, true);
+    assert.equal(result.structuredOutput.output, output.slice(-window.maxBytes));
+    assert.match(output, /\{\{secret:TOKEN\}\} 结束$/);
+    assert.equal(output.includes(secret), false);
+  }
+});
 
 test('credentials never enter Durable intent, progress, nested calls or transcript', { timeout: 10_000 }, async () => {
   const secret = 'credential-value-for-integration';

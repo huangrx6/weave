@@ -12,14 +12,14 @@
  * creates mid-turn start linking on a later render.
  */
 import { useCallback, useSyncExternalStore } from 'react';
+import type { PathInspectRequest, PathInspectResult } from '../../types/workspace';
 
 export type PathExistence =
   | { state: 'unknown' }
   | { state: 'missing' }
-  | { state: 'exists'; kind: 'file' | 'directory' };
+  | { state: 'exists'; kind: 'file' | 'directory'; matchedPath?: string };
 
-export type PathInspectResult = { exists: boolean; kind?: 'file' | 'directory' };
-export type PathInspectTransport = (payload: { cwd?: string; paths: string[] }) => Promise<PathInspectResult[]>;
+export type PathInspectTransport = (payload: PathInspectRequest) => Promise<PathInspectResult[]>;
 
 /** Mirrors PATH_INSPECT_LIMIT in electron/main/domains/workspace/ipc.cjs. */
 export const PATH_INSPECT_BATCH = 64;
@@ -36,15 +36,16 @@ const EXISTS_DIRECTORY: PathExistence = { state: 'exists', kind: 'directory' };
 type Entry = { expiresAt: number; value: PathExistence };
 const cache = new Map<string, Entry>();
 const subscribers = new Map<string, Set<() => void>>();
-const pending = new Map<string, { cwd?: string; target: string }>();
+const pending = new Map<string, { cwd?: string; target: string; matchSuffix: boolean }>();
 const inflight = new Set<string>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let transport: PathInspectTransport = (payload) => window.piApi.pathInspect(payload);
 
-const keyFor = (cwd: string | undefined, target: string) => `${cwd ?? ''}\0${target}`;
+// Composer references require an exact match even when Markdown has resolved the same name.
+const keyFor = (cwd: string | undefined, target: string, matchSuffix: boolean) => `${matchSuffix}\0${cwd ?? ''}\0${target}`;
 
 function ttlFor(value: PathExistence) {
-  if (value.state === 'exists') return EXISTS_TTL_MS;
+  if (value.state === 'exists') return value.matchedPath ? MISSING_TTL_MS : EXISTS_TTL_MS;
   if (value.state === 'missing') return MISSING_TTL_MS;
   return FAILED_TTL_MS;
 }
@@ -56,6 +57,7 @@ function isStale(key: string) {
 
 function valueFor(result: PathInspectResult | undefined): PathExistence {
   if (!result?.exists) return MISSING;
+  if (result.matchedPath && result.kind) return { state: 'exists', kind: result.kind, matchedPath: result.matchedPath };
   return result.kind === 'directory' ? EXISTS_DIRECTORY : EXISTS_FILE;
 }
 
@@ -78,29 +80,28 @@ function schedule() {
 }
 
 async function flush() {
-  const groups = new Map<string, { cwd?: string; targets: string[] }>();
-  for (const { cwd, target } of pending.values()) {
-    const id = cwd ?? '';
-    const group = groups.get(id) ?? { cwd, targets: [] };
-    group.targets.push(target);
+  const groups = new Map<string, PathInspectRequest>();
+  for (const { cwd, target, matchSuffix } of pending.values()) {
+    const id = keyFor(cwd, '', matchSuffix);
+    const group = groups.get(id) ?? { cwd, paths: [], ...(matchSuffix && { matchSuffix }) };
+    group.paths.push(target);
     groups.set(id, group);
   }
   pending.clear();
   await Promise.all([...groups.values()].flatMap(group => {
     const chunks: string[][] = [];
-    for (let index = 0; index < group.targets.length; index += PATH_INSPECT_BATCH) {
-      chunks.push(group.targets.slice(index, index + PATH_INSPECT_BATCH));
+    for (let index = 0; index < group.paths.length; index += PATH_INSPECT_BATCH) {
+      chunks.push(group.paths.slice(index, index + PATH_INSPECT_BATCH));
     }
     return chunks.map(async paths => {
-      const keys = paths.map(target => keyFor(group.cwd, target));
+      const keys = paths.map(target => keyFor(group.cwd, target, !!group.matchSuffix));
       keys.forEach(key => inflight.add(key));
       try {
-        const results = await transport({ cwd: group.cwd, paths });
-        paths.forEach((target, index) => publish(keyFor(group.cwd, target), valueFor(results?.[index])));
+        const results = await transport({ ...group, paths });
+        keys.forEach((key, index) => publish(key, valueFor(results?.[index])));
       } catch {
         // Keep the current rendering as-is; the short failure TTL lets a later render retry.
-        paths.forEach(target => {
-          const key = keyFor(group.cwd, target);
+        keys.forEach(key => {
           const existing = cache.get(key)?.value ?? UNKNOWN;
           publish(key, existing, FAILED_TTL_MS);
         });
@@ -111,9 +112,9 @@ async function flush() {
   }));
 }
 
-export function subscribePathExistence(cwd: string | undefined, target: string, notify: () => void) {
+export function subscribePathExistence(cwd: string | undefined, target: string, notify: () => void, matchSuffix = false) {
   if (!target) return () => {};
-  const key = keyFor(cwd, target);
+  const key = keyFor(cwd, target, matchSuffix);
   let set = subscribers.get(key);
   if (!set) {
     set = new Set();
@@ -121,7 +122,7 @@ export function subscribePathExistence(cwd: string | undefined, target: string, 
   }
   set.add(notify);
   if (isStale(key) && !pending.has(key) && !inflight.has(key)) {
-    pending.set(key, { cwd, target });
+    pending.set(key, { cwd, target, matchSuffix });
     schedule();
   }
   return () => {
@@ -135,16 +136,16 @@ export function subscribePathExistence(cwd: string | undefined, target: string, 
   };
 }
 
-export function getPathExistence(cwd: string | undefined, target: string): PathExistence {
+export function getPathExistence(cwd: string | undefined, target: string, matchSuffix = false): PathExistence {
   if (!target) return MISSING;
-  return cache.get(keyFor(cwd, target))?.value ?? UNKNOWN;
+  return cache.get(keyFor(cwd, target, matchSuffix))?.value ?? UNKNOWN;
 }
 
 const serverSnapshot = () => UNKNOWN;
 
-export function usePathExistence(cwd: string | undefined, target: string): PathExistence {
-  const subscribe = useCallback((notify: () => void) => subscribePathExistence(cwd, target, notify), [cwd, target]);
-  const getSnapshot = useCallback(() => getPathExistence(cwd, target), [cwd, target]);
+export function usePathExistence(cwd: string | undefined, target: string, matchSuffix = false): PathExistence {
+  const subscribe = useCallback((notify: () => void) => subscribePathExistence(cwd, target, notify, matchSuffix), [cwd, target, matchSuffix]);
+  const getSnapshot = useCallback(() => getPathExistence(cwd, target, matchSuffix), [cwd, target, matchSuffix]);
   return useSyncExternalStore(subscribe, getSnapshot, serverSnapshot);
 }
 

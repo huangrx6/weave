@@ -81,8 +81,8 @@
 }
 
 .pi-toast.is-success {
-  --toast-icon: var(--success);
-  --toast-icon-bg: var(--success-soft);
+  --toast-icon: var(--text-2);
+  --toast-icon-bg: var(--surface-subtle);
 }
 
 .pi-toast.is-warning {
@@ -97,6 +97,7 @@
 }
 
 .pi-toast-icon {
+  position: relative;
   display: grid;
   inline-size: var(--icon-button);
   block-size: var(--icon-button);

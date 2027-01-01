@@ -1540,7 +1540,8 @@ private final class VirtualStageManager {
     targetBounds: CGRect,
     globalPoint: CGPoint,
     button: String,
-    clicks: Int
+    clicks: Int,
+    cancelled: () -> Bool
   ) {
     let isRight = button.lowercased() == "right"
     let downType: NSEvent.EventType = isRight ? .rightMouseDown : .leftMouseDown
@@ -1551,6 +1552,7 @@ private final class VirtualStageManager {
     let nsPoint = NSPoint(x: localCgX, y: primaryH - localCgY)
 
     for i in 1...max(1, min(clicks, 3)) {
+      if cancelled() { return }
       syntheticEventNumber += 1
       let evNum = syntheticEventNumber
       if let downNs = NSEvent.mouseEvent(
@@ -1739,7 +1741,20 @@ private final class VirtualStageManager {
     return (code, flags, chord, blocked)
   }
 
-  private func stageActOnMain(request: HelperRequest) -> [String: Any] {
+  private func stageActOnMain(request: HelperRequest, client: Int32) -> [String: Any] {
+    func cancelled() -> Bool { batchCancelled(client) }
+    let interrupted: [String: Any] = [
+      "ok": false, "code": "desktop_interrupted", "error": "操作已中断。请先重新查看目标窗口，勿重放旧批次。",
+    ]
+    func wait(_ seconds: TimeInterval) {
+      let deadline = ProcessInfo.processInfo.systemUptime + seconds
+      while !cancelled() {
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        if remaining <= 0 { return }
+        pumpMainRunLoop(min(0.025, remaining))
+      }
+    }
+    if cancelled() { return interrupted }
     let windowId = request.windowId ?? 0
     guard windowId > 0 else {
       return ["ok": false, "code": "desktop_window_required", "error": "需要明确的 windowId。"]
@@ -1776,6 +1791,7 @@ private final class VirtualStageManager {
       }
     }
     let clickInPlace = foregroundTarget && edits.count == 1 && first?.type == "click"
+    if cancelled() { return interrupted }
     let stageRes = stageWindowOnMain(
       windowId: windowId,
       pid: request.pid != nil ? Int32(request.pid!) : nil,
@@ -1810,6 +1826,7 @@ private final class VirtualStageManager {
     var latestBounds = cgWindowInfo(windowId: windowId)?.bounds ?? .zero
 
     for (idx, item) in actions.enumerated() {
+      if cancelled() { return interrupted }
       let stepIndex = idx + 1
       let kind = (item.type ?? item.action ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
       if let fresh = cgWindowInfo(windowId: windowId) {
@@ -1839,7 +1856,7 @@ private final class VirtualStageManager {
 
       if kind == "wait" {
         let ms = max(30, min(item.ms ?? 300, 5000))
-        pumpMainRunLoop(Double(ms) / 1000.0)
+        wait(Double(ms) / 1000.0)
         steps.append(["index": stepIndex, "type": "wait", "ok": true, "ms": ms])
         continue
       }
@@ -1875,7 +1892,7 @@ private final class VirtualStageManager {
           targetBounds: hit.bounds,
           globalPoint: pt,
           button: button,
-          clicks: clicks
+          clicks: clicks, cancelled: cancelled
         )
         steps.append([
           "index": stepIndex,
@@ -1905,12 +1922,12 @@ private final class VirtualStageManager {
             targetBounds: hit.bounds,
             globalPoint: pt,
             button: "left",
-            clicks: 1
+            clicks: 1, cancelled: cancelled
           )
-          pumpMainRunLoop(0.06)
+          wait(0.06)
         }
         let res = typeUnicodeToPid(pid: targetPid, text: text, clear: item.clear == true, submit: item.submit == true) {
-          !searchInPlace || self.isFocusedWindow(pid: targetPid, id: windowId)
+          (!searchInPlace || self.isFocusedWindow(pid: targetPid, id: windowId)) && !cancelled()
         }
         if !res.ok {
           let code = res.code ?? "desktop_type_failed"
@@ -1939,6 +1956,7 @@ private final class VirtualStageManager {
           steps.append(["index": stepIndex, "type": "hotkey", "ok": false, "code": "desktop_hotkey_blocked", "error": "已阻止高风险系统快捷键：\(parsed.chord)"])
           break
         }
+        if cancelled() { return interrupted }
         postKeyToPid(pid: targetPid, code: parsed.keyCode, flags: parsed.flags)
         steps.append(["index": stepIndex, "type": "hotkey", "ok": true, "chord": parsed.chord, "method": "virtual_stage_pid"])
       } else if kind == "scroll" {
@@ -1962,6 +1980,7 @@ private final class VirtualStageManager {
           default: dy = -amt
           }
         }
+        if cancelled() { return interrupted }
         guard scrollWindow(pid:targetPid,window:hit.windowId,bounds:hit.bounds,point:pt,dx:Int32(dx),dy:Int32(dy),unit:.line) else {
           failedStep = ["index":stepIndex,"type":"scroll","code":"desktop_window_mismatch","error":"无法绑定滚动窗口。"]
           steps.append(failedStep!.merging(["ok":false]) { _,new in new })
@@ -1994,6 +2013,8 @@ private final class VirtualStageManager {
         func dragNsPoint(_ p: CGPoint) -> NSPoint {
           NSPoint(x: p.x - hit.bounds.origin.x, y: primaryH - (p.y - hit.bounds.origin.y))
         }
+        if cancelled() { return interrupted }
+        var releasePoint = startPt
         if let down = NSEvent.mouseEvent(
           with: .leftMouseDown, location: dragNsPoint(startPt), modifierFlags: [],
           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: hit.windowId,
@@ -2002,6 +2023,7 @@ private final class VirtualStageManager {
           down.postToPid(targetPid)
         }
         for s in 1...dragSteps {
+          if cancelled() { break }
           let t = CGFloat(s) / CGFloat(dragSteps)
           let p = CGPoint(x: startPt.x + (endPt.x - startPt.x) * t, y: startPt.y + (endPt.y - startPt.y) * t)
           if let move = NSEvent.mouseEvent(
@@ -2010,11 +2032,12 @@ private final class VirtualStageManager {
             context: nil, eventNumber: evNum, clickCount: 1, pressure: 1.0
           )?.cgEvent {
             move.postToPid(targetPid)
+            releasePoint = p
           }
           usleep(12_000)
         }
         if let up = NSEvent.mouseEvent(
-          with: .leftMouseUp, location: dragNsPoint(endPt), modifierFlags: [],
+          with: .leftMouseUp, location: dragNsPoint(releasePoint), modifierFlags: [],
           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: hit.windowId,
           context: nil, eventNumber: evNum, clickCount: 1, pressure: 0.0
         )?.cgEvent {
@@ -2037,14 +2060,15 @@ private final class VirtualStageManager {
       }
 
       if idx < actions.count - 1 && (actions[idx + 1].type ?? actions[idx + 1].action) != "wait" {
-        pumpMainRunLoop(0.09)
+        wait(0.09)
       }
     }
 
     if !actions.isEmpty && failedStep == nil && settleMs > 0 {
-      pumpMainRunLoop(Double(settleMs) / 1000.0)
+      wait(Double(settleMs) / 1000.0)
     }
 
+    if cancelled() { return interrupted }
     var screenshotPayload: [String: Any]? = nil
     var screenshotError: [String: Any]? = nil
     if captureAfter {
@@ -2129,19 +2153,43 @@ private final class VirtualStageManager {
   func releaseWindow(request: HelperRequest) -> [String: Any] {
     stageQueue.sync {
       DispatchQueue.main.sync {
-        self.releaseWindowOnMain(
-          windowId: request.windowId ?? 0,
-          focus: request.focus ?? false,
+        let windowId = request.windowId ?? 0
+        let handoff = request.focus == true && request.pid != nil
+        var result = self.releaseWindowOnMain(
+          windowId: windowId,
+          focus: !handoff && request.focus == true,
           teardownIfEmpty: request.teardownIfEmpty ?? true
         )
+        guard handoff, result["ok"] as? Bool == true else { return result }
+        // A manual handoff can target an unstaged window in an app with
+        // multiple windows. Never activate an arbitrary sibling by app name.
+        guard let owner = request.pid, let pid = Int32(exactly: owner),
+              let current = self.cgWindowInfo(windowId: windowId), current.pid == pid,
+              let window = self.findAXWindow(pid: pid, windowId: windowId, hintBounds: current.bounds),
+              self.isExactWindow(window, pid: pid, id: windowId),
+              let app = NSRunningApplication(processIdentifier: pid) else {
+          return ["ok": false, "code": "desktop_window_mismatch", "error": "接管时目标窗口已关闭或更换。"]
+        }
+        _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        if #available(macOS 14.0, *) { app.activate(options: []) }
+        else { app.activate(options: [.activateIgnoringOtherApps]) }
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.4
+        repeat {
+          if self.isFocusedWindow(pid: pid, id: windowId) {
+            result["focused"] = true
+            return result
+          }
+          self.pumpMainRunLoop(0.025)
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        return ["ok": false, "code": "desktop_focus_failed", "error": "无法确认目标窗口已切到前台。"]
       }
     }
   }
 
-  func stageAct(request: HelperRequest) -> [String: Any] {
+  func stageAct(request: HelperRequest, client: Int32) -> [String: Any] {
     stageQueue.sync {
       DispatchQueue.main.sync {
-        self.stageActOnMain(request: request)
+        self.stageActOnMain(request: request, client: client)
       }
     }
   }
@@ -2207,6 +2255,16 @@ private func readRequestLine(fd: Int32) -> Data? {
     }
   }
   return buffer.isEmpty ? nil : buffer
+}
+
+// One authenticated request per socket. EOF after its newline means the
+// caller cancelled. Keep our write side open until all posted input is paired
+// with its key/mouse up and the caller can safely take over.
+private func batchCancelled(_ fd: Int32) -> Bool {
+  var byte: UInt8 = 0
+  let count = Darwin.recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT)
+  if count < 0 { return errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR }
+  return count == 0
 }
 
 private func handleClient(fd: Int32, expectedToken: String) {
@@ -2283,7 +2341,7 @@ private func handleClient(fd: Int32, expectedToken: String) {
     writeJsonResponse(fd: fd, payload: VirtualStageManager.shared.releaseWindow(request: request))
 
   case "stage_act":
-    writeJsonResponse(fd: fd, payload: VirtualStageManager.shared.stageAct(request: request))
+    writeJsonResponse(fd: fd, payload: VirtualStageManager.shared.stageAct(request: request, client: fd))
 
   case "stage_teardown":
     VirtualStageManager.shared.teardownAll()

@@ -2,6 +2,7 @@
  * Agent tools for the in-app browser (Phase 2–4: read, act, highlight, optional evaluate).
  */
 const { toolSchema } = require('../tools/index.cjs');
+const { assertNotPaused, browserActionSignal, waitForBrowserControl } = require('./service/queue.cjs');
 const {
   ACTION_SNAPSHOT_OPTIONS,
   assertBrowserAgentControlEnabled,
@@ -19,6 +20,7 @@ const {
   dragBrowserRefs,
   endBrowserActivity,
   endBrowserSession,
+  enqueueBrowserAction,
   evaluateBrowserScript,
   evaluateExternalChrome,
   executeBrowserBatch,
@@ -114,6 +116,7 @@ function batchTextResult(headline, result) {
 
 async function captureCompactTabSnapshot(tabId, enabled) {
   if (enabled === false || !tabId) return undefined;
+  assertNotPaused(tabId);
   try {
     const entry = resolveBrowserTab(tabId);
     const contents = getTabWebContents(entry);
@@ -158,10 +161,29 @@ function createBrowserTools(durable, { temporary = false } = {}) {
     return durable.defineTool({ ...spec, execute(args, api, context) {
       const owner = require('../../services/tool-window/index.cjs').browserConversationOwner(api.conversationId, temporary);
       return raceWithAbort(
-        () => withBrowserOwner(owner, () => spec.execute(args, api, context)),
+        () => withBrowserOwner(owner, () => spec.execute(args, api, context), {
+          callId: api.callId,
+          signal: context?.abortSignal,
+        }),
         context?.abortSignal,
         `浏览器操作 ${spec.name} 已取消`,
       );
+    } });
+  }
+  // Direct page tools lack the per-tab queue already used by pointer, input,
+  // inspection and batch helpers. Pin the target before awaiting a prior action.
+  function definePageTool(label, spec) {
+    return defineTool({ ...spec, execute(args, api, context) {
+      ensureAgentBrowser();
+      const { id } = resolveBrowserTab(args.tabId);
+      return enqueueBrowserAction(id, async () => {
+        const token = beginBrowserActivity({ tabId: id, action: spec.name.slice('browser_'.length), label });
+        try {
+          return await spec.execute({ ...args, tabId: id }, api, context);
+        } finally {
+          endBrowserActivity(token);
+        }
+      });
     } });
   }
   const Type = toolSchema;
@@ -212,22 +234,22 @@ function createBrowserTools(durable, { temporary = false } = {}) {
       }
       const url = resolveBrowserOpenUrl(args.url, cwd);
       assertSiteActionAllowed(url, 'navigate');
-      const token = beginBrowserActivity({ action: 'open', label: `打开 ${url.slice(0, 48)}` });
-      try {
-        const tab = await requestOpenBrowserTab(url, { newTab: args.newTab === true });
-        if (tab?.id && !context?.abortSignal?.aborted) {
-          beginBrowserSession(sessionKey(api.conversationId), { tabId: tab.id, ownerKey: currentBrowserOwner()?.key });
-          void showBrowserCursorAction(tab.id, { label: `已打开 ${url.slice(0, 48)}`, kind: 'move' });
+      const tab = await requestOpenBrowserTab(url, { newTab: args.newTab === true });
+      return enqueueBrowserAction(tab.id, async () => {
+        beginBrowserSession(sessionKey(api.conversationId), { tabId: tab.id, ownerKey: currentBrowserOwner()?.key });
+        const token = beginBrowserActivity({ tabId: tab.id, action: 'open', label: '打开网页' });
+        try {
+          void showBrowserCursorAction(tab.id, { label: '已打开网页', kind: 'move' });
+          const snapshot = await captureCompactTabSnapshot(tab.id, args.snapshot);
+          return actionTextResult(`已打开：${tab.url || url}`, { tab, tabs: listBrowserTabs(), snapshot });
+        } finally {
+          endBrowserActivity(token);
         }
-        const snapshot = tab?.id ? await captureCompactTabSnapshot(tab.id, args.snapshot) : undefined;
-        return actionTextResult(`已打开：${tab.url || url}`, { tab, tabs: listBrowserTabs(), snapshot });
-      } finally {
-        endBrowserActivity(token);
-      }
+      });
     },
   });
 
-  const browserNavigate = defineTool({
+  const browserNavigate = definePageTool('切换网页', {
     name: 'browser_navigate',
     description: 'Navigate the active (or specified) workbench browser tab: load a URL, go back/forward, or reload. Includes a compact updated snapshot with [eN] refs by default.',
     parameters: Type.Object({
@@ -241,30 +263,25 @@ function createBrowserTools(durable, { temporary = false } = {}) {
       const tabId = args.tabId ? String(args.tabId) : undefined;
       const url = typeof args.url === 'string' ? args.url.trim() : '';
       const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : '';
-      const label = url ? `导航到 ${url.slice(0, 48)}` : ({ back: '后退', forward: '前进', reload: '刷新页面' }[action] || '页面导航');
-      const token = beginBrowserActivity({ tabId: tabId || '', action: 'navigate', label });
-      try {
-        let tab;
-        if (url) {
-          assertSiteActionAllowed(url, 'navigate');
-          tab = await navigateBrowserTab(tabId, url);
-        } else if (action) {
-          const current = resolveBrowserTab(tabId);
-          assertSiteActionAllowed(current.url, 'navigate');
-          tab = await controlBrowserTab(tabId, action);
-        } else {
-          throw new Error('请提供 url，或 action（back/forward/reload）');
-        }
-        if (tab?.id) void showBrowserCursorAction(tab.id, { label, kind: 'move' });
-        const snapshot = tab?.id ? await captureCompactTabSnapshot(tab.id, args.snapshot) : undefined;
-        return actionTextResult(`${tab.title || ''} ${tab.url || ''}`.trim(), { tab, snapshot });
-      } finally {
-        endBrowserActivity(token);
+      const label = url ? '切换网页' : ({ back: '后退', forward: '前进', reload: '刷新页面' }[action] || '页面导航');
+      let tab;
+      if (url) {
+        assertSiteActionAllowed(url, 'navigate');
+        tab = await navigateBrowserTab(tabId, url);
+      } else if (action) {
+        const current = resolveBrowserTab(tabId);
+        assertSiteActionAllowed(current.url, 'navigate');
+        tab = await controlBrowserTab(tabId, action);
+      } else {
+        throw new Error('请提供 url，或 action（back/forward/reload）');
       }
+      void showBrowserCursorAction(tab.id, { label, kind: 'move' });
+      const snapshot = await captureCompactTabSnapshot(tab.id, args.snapshot);
+      return actionTextResult(`${tab.title || ''} ${tab.url || ''}`.trim(), { tab, snapshot });
     },
   });
 
-  const browserSnapshot = defineTool({
+  const browserSnapshot = definePageTool('读取页面内容', {
     name: 'browser_snapshot',
     description: 'PRIMARY page reading & targeting tool. Use the default DOM snapshot for everyday actions, or mode="ax" for Chromium accessibility and authorized cross-origin iframes. An iframe ref can scope another AX snapshot using frameRef. AX control refs work with browser_click. Use interactiveOnly or selector to keep results compact.',
     parameters: Type.Object({
@@ -335,7 +352,7 @@ function createBrowserTools(durable, { temporary = false } = {}) {
     },
   });
 
-  const browserDiscoverFields = defineTool({
+  const browserDiscoverFields = definePageTool('查找页面字段', {
     name: 'browser_discover_fields',
     description: 'List visible native and ARIA table candidates and their field labels when the scope or exact headers are unknown. Optionally give a table hint and exact field label aliases. Multiple matches remain candidates; select one explicitly. Only a single table with uniquely matched requested fields gets ready browser_extract arguments.',
     parameters: Type.Object({
@@ -378,7 +395,7 @@ function createBrowserTools(durable, { temporary = false } = {}) {
     }), { minItems: 1, maxItems: 12 }),
   };
 
-  const browserExtract = defineTool({
+  const browserExtract = definePageTool('提取页面数据', {
     name: 'browser_extract',
     description: 'Read typed records from an open workbench page. For a native table, give a unique table selector and exact column headers or explicit column indexes. For cards or ARIA grids, give a rowSelector and field selectors relative to each row. When scope or columns are unknown, call browser_discover_fields first and preserve its candidateId. Values, sources and issues are returned together. Use nextOffset for more rows on the current page.',
     parameters: Type.Object({
@@ -419,7 +436,7 @@ function createBrowserTools(durable, { temporary = false } = {}) {
     },
   });
 
-  const browserScreenshot = defineTool({
+  const browserScreenshot = definePageTool('截取页面画面', {
     name: 'browser_screenshot',
     description: 'Capture a compact JPEG screenshot of the current workbench browser viewport, a full scrollable page (fullPage=true), or a specific element by ref. Use ONLY when visual appearance matters (layout, CSS styling, colors, light/dark themes, charts/canvas, or user-requested screenshots). Do NOT take screenshots after routine clicks, typing, selecting, or navigation — those tools already return compact DOM diffs.',
     parameters: Type.Object({
@@ -431,7 +448,7 @@ function createBrowserTools(durable, { temporary = false } = {}) {
     replay: 'safe',
     async execute(args, _api, context) {
       ensureAgentBrowser();
-      const signal = context?.abortSignal;
+      const signal = browserActionSignal(args.tabId, context?.abortSignal);
       if (args.ref && args.fullPage === true) {
         throw new Error('ref 与 fullPage 不能同时指定');
       }
@@ -665,7 +682,7 @@ function createBrowserTools(durable, { temporary = false } = {}) {
     },
   });
 
-  const browserConsole = defineTool({
+  const browserConsole = definePageTool('检查控制台', {
     name: 'browser_console',
     description: 'Read the current page’s console logs, warnings, uncaught errors, and load failures, even when its DevTools window is closed. Use level="error" to check a test for runtime failures.',
     parameters: Type.Object({
@@ -688,7 +705,7 @@ function createBrowserTools(durable, { temporary = false } = {}) {
     },
   });
 
-  const browserNetwork = defineTool({
+  const browserNetwork = definePageTool('检查网络请求', {
     name: 'browser_network',
     description: 'Read captured HTTP network requests, status codes, durations, and failures for the workbench browser tab (works without enabling CDP).',
     parameters: Type.Object({
@@ -959,7 +976,7 @@ function createBrowserTools(durable, { temporary = false } = {}) {
   });
 
 
-  const browserCdp = defineTool({
+  const browserCdp = definePageTool('调试网页', {
     name: 'browser_cdp',
     description: 'Send a Chrome DevTools Protocol method to an in-app browser tab. Disabled by default; requires developer CDP setting and site cdp allow.',
     parameters: Type.Object({
@@ -983,10 +1000,15 @@ function createBrowserTools(durable, { temporary = false } = {}) {
       kind: Type.Optional(Type.String({ description: 'login | captcha | payment | confirm | other' })),
       tabId: Type.Optional(Type.String({ description: 'Target tab id (defaults to active AI tab)' })),
     }),
-    async execute(args) {
+    async execute(args, api) {
       ensureAgentBrowser();
       const entry = resolveBrowserTab(args.tabId);
-      const reason = String(args.reason || '').trim().slice(0, 200) || '需要你处理当前网页（登录、验证或确认）';
+      assertNotPaused(entry.id);
+      beginBrowserSession(sessionKey(api.conversationId), { tabId: entry.id, ownerKey: currentBrowserOwner()?.key });
+      const reason = String(args.reason || '').trim()
+        .replace(/(?:https?|file):\/\/\S+/giu, '当前页面')
+        .replace(/(密码|验证码|password|token|otp)\s*[:=：]\s*[^\s，。]+/giu, '$1已隐藏')
+        .slice(0, 200) || '需要你处理当前网页（登录、验证或确认）';
       const kind = ['login', 'captcha', 'payment', 'confirm', 'other'].includes(String(args.kind || '').toLowerCase())
         ? String(args.kind).toLowerCase()
         : 'other';
@@ -996,6 +1018,7 @@ function createBrowserTools(durable, { temporary = false } = {}) {
         label: reason,
         action: 'ask_user',
       });
+      await waitForBrowserControl(entry.id);
       let notified = false;
       try {
         const { notifyBrowserAttention } = require('../notifications/index.cjs');

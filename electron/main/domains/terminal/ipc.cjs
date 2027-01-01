@@ -128,6 +128,11 @@ function watchSender(sender) {
   });
 }
 
+function createProjectTerminal(sender, input) {
+  watchSender(sender);
+  return manager().create({ ...input, ownerId: sender.id, lockCwd: true });
+}
+
 function registerTerminalIpc() {
   ipcMain.handle('pi:terminal-shells', () => detectAvailableShells());
   ipcMain.handle('pi:terminal-sessions-list', () => {
@@ -323,4 +328,4 @@ function listRunningLocalTerminals() {
   return terminalSessions ? terminalSessions.runningSessions() : [];
 }
 
-module.exports = { registerTerminalIpc, shutdownTerminalSessions, closeTerminalForOwner, listRunningLocalTerminals };
+module.exports = { registerTerminalIpc, createProjectTerminal, shutdownTerminalSessions, closeTerminalForOwner, listRunningLocalTerminals };

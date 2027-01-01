@@ -39,7 +39,8 @@ export function useAppAppearance() {
     const notice = preferenceNotice.current;
     preferenceNotice.current = undefined;
     const saved = savePreferences(preferences);
-    if (notice) showToast(saved ? notice : '无法保存偏好，本次修改仅在当前窗口生效。', saved ? 'success' : 'error');
+    if (notice !== undefined && !saved) showToast('无法保存偏好，本次修改仅在当前窗口生效。', 'error');
+    else if (notice) showToast(notice, 'success');
     setActivePreferences(preferences);
     const root = document.documentElement;
     const nativeAppearance = nativeAppearanceChange(nativeAppearanceKeyRef.current, preferences);
@@ -88,7 +89,12 @@ export function useAppAppearance() {
   function updatePreference<K extends keyof Preferences>(key: K, value: Preferences[K]) {
     if (Object.is(preferences[key], value)) return;
     if (document.querySelector('.settings-overlay')) {
-      preferenceNotice.current = key === 'backgroundMedia' && value === null ? '背景已移除' : '已保存';
+      // Direct previews already show the selection. Only report save failures.
+      const liveAdjustment = key === 'backgroundOpacity' || key === 'backgroundBlur'
+        || key === 'backgroundSurfaceOpacity' || key === 'backgroundInsideVisibility'
+        || key === 'celebrationStyle' || key === 'composerAtmosphere' || key === 'reducedMotion'
+        || key === 'liveIndicatorStyle' || key === 'thinkingSliderStyle' || key === 'motionSuite';
+      preferenceNotice.current = liveAdjustment ? '' : key === 'backgroundMedia' && value === null ? '背景已移除' : '已保存';
     }
     setPreferences((current) => Object.is(current[key], value) ? current : { ...current, [key]: value });
   }

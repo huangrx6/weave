@@ -1,44 +1,22 @@
-/* ---- Unified Dialog Form System (soft grouped section cards) ---- */
-.remote-form-sections {
-  display: grid;
-  min-width: 0;
-  gap: var(--space-3);
-}
-
-.remote-form-section {
-  display: grid;
-  min-width: 0;
-  gap: var(--space-3);
-  padding: var(--space-4) 18px;
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-card);
-  background: var(--surface-subtle);
-}
-
-.remote-form-section:has(> .remote-advanced-disclosure) {
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
-.remote-form-section > h3 {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--text-label);
-  font-weight: var(--weight-semibold);
-  line-height: var(--leading-normal);
-}
-
+/* Keep related fields in the same reading order when a form narrows. */
 .remote-editor-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3) var(--space-4);
+  min-width: 0;
+  gap: var(--dialog-field-gap) var(--dialog-gutter);
   align-items: start;
 }
+.remote-editor-grid > :only-child { grid-column: 1 / -1; }
+.remote-port-grid { grid-template-columns: minmax(0, 1fr) 8rem; }
+.remote-editor-jump .pi-select { max-width: 26rem; }
 
-.remote-editor-stack {
+.remote-editor-stack,
+.remote-dialog-stack {
   display: grid;
-  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dialog-field-gap);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .remote-field {
@@ -49,7 +27,7 @@
   gap: var(--settings-field-gap);
 }
 
-.remote-field > span:first-child {
+.remote-field > :is(span, label):first-child {
   color: var(--text-2);
   font-size: var(--text-label);
   font-weight: var(--weight-medium);
@@ -67,14 +45,13 @@
   box-sizing: border-box;
 }
 
-.remote-field input:not([type="checkbox"], [type="radio"]) {
-  padding: 0 var(--space-3);
+.remote-field input[type="number"] {
+  width: min(100%, 8rem);
+  font-variant-numeric: tabular-nums;
 }
 
 .remote-field textarea {
-  padding: 10px var(--space-3);
   line-height: var(--leading-normal);
-  resize: vertical;
   font-family: var(--mono);
   font-size: var(--text-description);
 }
@@ -92,14 +69,6 @@
   min-width: 0;
 }
 
-.remote-file-input-row button {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: var(--control);
-}
-
 .remote-field-error {
   color: var(--error);
   font-size: var(--text-caption);
@@ -115,7 +84,7 @@
 }
 
 .remote-fp-checkbox input {
-  margin-top: 2px;
+  margin-top: var(--space-half);
   flex: none;
 }
 
@@ -130,7 +99,7 @@
 .remote-drawer-header {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   padding: var(--space-2) var(--space-2) var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--divider);
 }
@@ -139,7 +108,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px var(--space-2);
+  gap: var(--space-1) var(--space-2);
   min-width: 0;
   margin: 0;
   color: var(--faint);
@@ -168,57 +137,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--action-gap);
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--divider);
-}
-
-.remote-drawer-actions .is-danger-outline {
-  color: var(--error);
-}
-
-.remote-drawer-tabs {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: var(--space-4);
-  padding: 0 var(--space-4);
-  border-bottom: 1px solid var(--divider);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.remote-drawer-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-.remote-drawer-tab {
-  position: relative;
-  flex: none;
-  padding: var(--space-2) 0 var(--space-3);
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--text-description);
-  font-weight: var(--weight-medium);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.remote-drawer-tab:hover {
-  color: var(--text);
-}
-
-.remote-drawer-tab.is-active {
-  color: var(--text);
-}
-
-.remote-drawer-tab.is-active::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2px;
-  background: var(--accent);
 }
 
 .remote-drawer-body {
@@ -230,17 +151,10 @@
 
 .remote-drawer-sections {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--drawer-gap);
 }
 
-.remote-detail-card {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-}
+.remote-detail-card { display: grid; gap: var(--space-3); }
 
 .remote-detail-card h3 {
   margin: 0;
@@ -299,7 +213,7 @@
   width: var(--icon-md);
   height: var(--icon-md);
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--space-half);
 }
 
 .remote-cli-list {
@@ -314,7 +228,7 @@
 
 .remote-env-groups {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--drawer-gap);
 }
 
 .remote-env-group {
@@ -340,7 +254,6 @@
 
 .remote-env-missing {
   display: grid;
-  gap: var(--space-3);
   padding-top: var(--space-3);
   border-top: 1px solid var(--divider);
 }
@@ -367,7 +280,7 @@
   width: var(--icon-sm);
   height: var(--icon-sm);
   transform: rotate(-90deg);
-  transition: transform var(--transition-fast);
+  transition: transform var(--motion-switch);
 }
 
 .remote-env-missing-toggle svg.is-open {
@@ -377,6 +290,7 @@
 .remote-env-missing-body {
   display: grid;
   gap: var(--space-3);
+  margin-top: var(--space-3);
   padding: var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
@@ -446,7 +360,7 @@
 }
 
 .remote-cli-cmd-tag {
-  padding: 1px var(--space-2);
+  padding: var(--space-px) var(--space-2);
   border-radius: var(--radius-tag);
   background: var(--surface-active);
   color: var(--muted);
@@ -495,7 +409,7 @@
   width: var(--icon-md);
   height: var(--icon-md);
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--space-half);
 }
 
 .remote-fp-banner p {
@@ -547,7 +461,7 @@
   width: var(--icon-sm);
   height: var(--icon-sm);
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--space-half);
 }
 
 .remote-import-warnings ul {
@@ -557,75 +471,40 @@
 }
 
 .remote-import-empty {
-  padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: var(--text-description);
-}
-
-.remote-import-empty p {
   margin: 0;
+  font: var(--font-label);
 }
 
-.remote-import-empty p + p {
-  margin-top: var(--space-2);
-}
+.remote-import-empty code { font: var(--font-code); user-select: text; }
 
 .remote-import-list {
   display: grid;
-  gap: var(--space-2);
-  max-height: 360px;
-  overflow-y: auto;
-}
-
-.remote-import-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border: 1px solid var(--border);
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid var(--divider);
   border-radius: var(--radius-control);
-  background: var(--surface);
-  cursor: pointer;
+  background: var(--surface-section);
 }
 
-.remote-import-row.is-duplicate {
-  opacity: 0.65;
-  cursor: default;
-}
-
-.remote-import-row-body {
-  display: grid;
-  gap: var(--space-1);
-  min-width: 0;
-  flex: 1;
-}
-
-.remote-import-row-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-description);
-}
-
-.remote-import-row-head code {
-  font-family: var(--mono);
-  color: var(--text-2);
-}
-
-.remote-import-meta {
-  font-size: var(--text-caption);
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
+.remote-import-row + .remote-import-row { border-top: 1px solid var(--divider); }
+.remote-import-row:first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
+.remote-import-row:last-child { border-end-start-radius: inherit; border-end-end-radius: inherit; }
+.remote-import-row:not(.is-duplicate):is(:hover, :focus-within) { background: var(--surface-hover); }
+.remote-import-row input { flex: none; margin: 0; }
+.remote-import-row-head { padding-inline: var(--dialog-gutter); cursor: pointer; }
+.remote-import-row.is-duplicate .remote-import-row-head { cursor: default; }
+.remote-import-row.is-duplicate .dialog-row-title { color: var(--muted); }
+.remote-import-row-head code { flex: 1.8; max-width: none; font-family: var(--mono); }
+.remote-import-key { display: inline-flex; min-width: 0; max-width: 36%; gap: var(--space-1); align-items: center; }
+.remote-import-key svg { width: var(--icon-sm); height: var(--icon-sm); flex: none; }
+.remote-import-key .dialog-row-meta { max-width: none; }
+.remote-import-row-head .remote-import-duplicate { max-width: 20%; }
 
 .remote-import-row-warnings {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+  overflow-wrap: anywhere;
+  padding: 0 var(--dialog-gutter) var(--space-2);
 }
 
 /* ---- Tunnels & Workspaces Views ---- */
@@ -762,11 +641,7 @@
 .remote-adjudication-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.remote-adjudication-actions .is-danger-outline {
-  color: var(--error);
+  gap: var(--action-gap);
 }
 
 .remote-inbox-row {
@@ -780,16 +655,14 @@
   flex: 1;
   min-width: 0;
   height: var(--control-sm);
-  padding: 0 var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-field);
-  background: var(--surface);
   color: var(--text);
-  font-size: var(--text-description);
 }
 
 @container settings-form (max-width: 520px) {
-  .remote-editor-grid {
+  .remote-editor-grid:not(.remote-port-grid, .remote-editor-identity, .remote-editor-key) {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+@container settings-form (max-width: 400px) {
+  .remote-port-grid, .remote-editor-grid.remote-editor-key { grid-template-columns: minmax(0, 1fr); }
 }

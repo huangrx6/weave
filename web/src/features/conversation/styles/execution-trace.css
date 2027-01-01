@@ -20,10 +20,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
   min-height: 34px;
-  padding: 3px 6px 3px var(--space-3);
+  padding: var(--space-1) var(--space-1-5) var(--space-1) var(--space-3);
   border-bottom: 1px solid var(--divider);
   background: var(--surface-subtle);
 }
@@ -33,10 +33,10 @@
 .activity-code-copy {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   height: 26px;
   white-space: nowrap;
-  padding: 0 6px;
+  padding: 0 var(--space-1-5);
   border: 0;
   border-radius: var(--radius-tag);
   background: transparent;
@@ -58,13 +58,13 @@
 .activity-diff-head-meta {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
 }
 .activity-diff-counts {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   font-family: var(--mono);
   font-size: var(--text-code);
 }
@@ -79,7 +79,7 @@
 }
 .activity-tool-code {
   margin: 0;
-  padding: 10px var(--space-3);
+  padding: var(--space-2-5) var(--space-3);
   max-height: clamp(144px, 32vh, 340px);
   overflow-y: auto;
   overflow-x: hidden;
@@ -106,17 +106,17 @@
 .activity-output-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 10px;
-  padding: 6px 10px;
+  gap: var(--space-2) var(--space-2-5);
+  padding: var(--space-1-5) var(--space-2-5);
   border-top: 1px solid var(--divider);
 }
 .activity-earlier, .activity-open-file {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 28px;
+  display: inline-flex; align-items: center; gap: var(--button-icon-gap); min-height: 28px;
   color: var(--text-2); font-size: var(--chat-text-detail);
 }
 .activity-earlier {
-  margin: 4px 0 6px;
-  padding: 3px 8px;
+  margin: var(--space-1) 0 var(--space-1-5);
+  padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius-inner);
   background: transparent;
@@ -125,48 +125,10 @@
   cursor: pointer;
 }
 .activity-output-actions .activity-earlier { margin: 0; }
-.activity-open-file { padding: 2px 0; background: transparent; }
+.activity-open-file { padding: var(--space-half) 0; background: transparent; }
 .activity-earlier:hover { border-color: var(--border-hover); background: var(--surface-hover); color: var(--text-1); }
 .activity-open-file:hover { color: var(--text-1); }
 .activity-open-file svg { width: var(--icon-sm); height: var(--icon-sm); }
-.assistant-continue-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  flex: none;
-  padding: 0 7px;
-  margin-inline-start: -4px;
-  border: 0;
-  border-radius: var(--radius-tag);
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--chat-text-detail);
-  font-weight: var(--weight-medium);
-  transition: background var(--transition-fast), color var(--transition-fast);
-}
-.assistant-continue-button:hover:not(:disabled) {
-  background: var(--surface-hover);
-  color: var(--text-1);
-}
-.assistant-continue-button:focus-visible {
-  outline: 2px solid var(--focus-color);
-  outline-offset: 2px;
-}
-.assistant-continue-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.assistant-continue-button svg {
-  width: var(--icon-xs);
-  height: var(--icon-xs);
-  color: var(--text-3);
-  flex: none;
-}
-.assistant-continue-button:hover:not(:disabled) svg {
-  color: var(--text-1);
-}
-
 .assistant-superseded-attempt {
   margin: var(--space-1) 0 var(--space-2);
   color: var(--text-3);
@@ -176,9 +138,9 @@
 .assistant-superseded-summary {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2-5);
   min-height: 30px;
-  padding: 2px 0;
+  padding: var(--space-half) 0;
   list-style: none;
   color: var(--text-3);
   cursor: pointer;
@@ -229,14 +191,14 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin: var(--space-1) 0 var(--space-2) 6px;
-  padding: 4px 0 4px var(--space-4);
+  margin: var(--space-1) 0 var(--space-2) var(--space-1-5);
+  padding: var(--space-1) 0 var(--space-1) var(--space-4);
   border-left: 1px solid var(--divider);
 }
 .assistant-superseded-item {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .assistant-superseded-meta {
   color: var(--faint);
@@ -247,12 +209,12 @@
   font-size: var(--chat-text-detail);
 }
 .assistant-superseded-thinking {
-  margin-top: 2px;
+  margin-top: var(--space-half);
 }
 .assistant-superseded-thinking-summary {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   min-height: 24px;
   list-style: none;
   color: var(--text-3);
@@ -269,8 +231,8 @@
   color: var(--text-2);
 }
 .assistant-superseded-thinking-body {
-  margin: 4px 0 2px 4px;
-  padding: 2px 0 2px 12px;
+  margin: var(--space-1) 0 var(--space-half) var(--space-1);
+  padding: var(--space-half) 0 var(--space-half) var(--space-3);
   border-left: 1px solid var(--divider);
   color: var(--text-2);
   font-size: var(--chat-text-detail);

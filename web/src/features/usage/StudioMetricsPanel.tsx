@@ -4,6 +4,7 @@ import { LoadingState } from '../../shared/ui/LoadingState';
 import { compactTokens } from '../../shared/lib/format-tokens';
 import type { ChatMessage } from '../../types/chat-types';
 import type { ConversationTpsPoint } from '../../types/usage-types';
+import { formatExactTokens } from './request-events-presentation';
 import { useSessionMetrics } from './use-session-metrics';
 import './styles/studio-metrics-panel.css';
 
@@ -135,7 +136,8 @@ function ThroughputTrendCard({
   }, [series, avgTps, plotW, plotH]);
 
   return (
-    <div className="studio-metrics-trend" aria-label="近期吞吐趋势">
+    <div className="studio-metrics-trend" aria-label="近期吞吐趋势"
+      title={geometry ? `最近速度：${geometry.last.point.tps.toFixed(1)} tok/s${geometry.last.point.modelId ? ` (${geometry.last.point.modelId})` : ''}` : undefined}>
       <div className="studio-metrics-trend-head">
         <span>近期吞吐趋势</span>
         <span className="studio-metrics-trend-meta">
@@ -183,15 +185,10 @@ function ThroughputTrendCard({
             cx={geometry.last.x}
             cy={geometry.last.y}
             r={3.2}
-          >
-            <title>
-              最近速度：{geometry.last.point.tps.toFixed(1)} tok/s
-              {geometry.last.point.modelId ? ` (${geometry.last.point.modelId})` : ''}
-            </title>
-          </circle>
+          />
         </svg>
       ) : (
-        <div className="studio-metrics-trend-empty">发送消息后将在此展示请求吞吐曲线</div>
+        <div className="studio-metrics-trend-empty">暂无可用的速度采样</div>
       )}
     </div>
   );
@@ -201,15 +198,17 @@ export function StudioMetricsPanel({
   sessionId,
   messages,
   turnActive,
+  replyDetail,
   onOpenRequestEvents,
 }: {
   sessionId?: string;
   messages?: readonly ChatMessage[];
   turnActive?: boolean;
+  replyDetail?: string;
   onOpenRequestEvents?: (conversationId?: string) => void;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
-  const { summary, loading, isLive } = useSessionMetrics(sessionId, {
+  const { summary, loading, isLive, failed, refresh } = useSessionMetrics(sessionId, {
     active: Boolean(sessionId),
     pollLive: true,
     turnActive,
@@ -230,13 +229,11 @@ export function StudioMetricsPanel({
   const branchCount = summary?.branchCount || 0;
   const turnsDisplay = isThreadScope
     ? (steps > 0 ? `${steps} 次请求` : '—')
-    : (turnCount > 0 || steps > 0
-      ? `${turnCount || (steps > 0 ? 1 : 0)} / ${steps}`
-      : '—');
+    : `${turnCount || '—'} / ${steps}`;
   const requestEventsTargetId = isThreadScope
     ? (summary?.primaryConversationId || undefined)
     : (sessionId || undefined);
-  const costDisplay = summary
+  const costDisplay = summary && !summary.costIncomplete && !isLive
     ? formatCurrency(
       summary.referenceCostUsd > 0 ? summary.referenceCostUsd : summary.billedCostUsd,
       summary.displayCurrency,
@@ -250,17 +247,30 @@ export function StudioMetricsPanel({
   return (
     <div className="studio-metrics-panel">
       <div className="studio-metrics-body">
+        {replyDetail && <div className="studio-metrics-reply"><strong>本轮回复</strong>{replyDetail}</div>}
+        {failed && <div className="studio-metrics-row" role="status">
+          <span>{summary ? '刷新失败，显示上次统计' : '读取统计失败'}</span>
+          <button type="button" className="text-button" onClick={() => void refresh(false)}>重试</button>
+        </div>}
+        {summary?.externalUsage && <div className="studio-metrics-row">
+          <span>外部执行 · {summary.externalUsage.turns} 次</span>
+          <span>{summary.externalUsage.totalTokens === null ? '用量不完整' : formatExactTokens(summary.externalUsage.totalTokens) + ' tokens'}</span>
+        </div>}
         {!sessionId ? (
           <div className="studio-metrics-empty">打开一个会话后，这里会实时统计轮次、吞吐趋势与耗时。</div>
         ) : loading && !summary ? (
-          <LoadingState variant="inline" className="studio-metrics-loading">正在读取会话统计</LoadingState>
-        ) : !summary || !summary.hasData ? (
-          <div className="studio-metrics-empty">当前会话还没有模型请求记录，发送消息后自动开始统计。</div>
+          <LoadingState variant="panel" className="studio-metrics-loading">正在读取会话统计</LoadingState>
+        ) : !summary && failed ? null : !summary || !summary.hasData ? (
+          <div className="studio-metrics-empty">{summary?.externalUsage ? '外部执行未提供逐次模型请求。' : '暂无已采集的模型请求记录。'}</div>
         ) : (
           <>
             <dl className="studio-metrics-list">
+              {summary.recentModel && <div className="studio-metrics-row">
+                <dt>最近模型</dt>
+                <dd className="studio-metrics-model" title={summary.recentProvider + ' / ' + summary.recentModel}>{summary.recentModel}</dd>
+              </div>}
               <div className="studio-metrics-row">
-                <dt>{isThreadScope ? '模型请求' : '轮次 / 步数'}</dt>
+                <dt>{isThreadScope ? '模型请求' : '轮次 / 请求'}</dt>
                 <dd>{turnsDisplay}</dd>
               </div>
               {isThreadScope && branchCount > 1 && (
@@ -270,10 +280,10 @@ export function StudioMetricsPanel({
                 </div>
               )}
               <div className="studio-metrics-row" title={tokenBreakdownTitle}>
-                <dt>累计 Token</dt>
-                <dd>{compactTokens(summary.totalTokens)}</dd>
+                <dt>{isLive ? '当前 Token（估算）' : summary.usageIncomplete ? '已知 Token' : '累计 Token'}</dt>
+                <dd>{summary.totalTokens > 0 ? formatExactTokens(summary.totalTokens) : '—'}</dd>
               </div>
-              <div className="studio-metrics-row" title={summary.billedCostUsd === 0 && summary.referenceCostUsd > 0 ? '当前来源为套餐/订阅制，此处按市场标准价估算参考费用' : undefined}>
+              <div className="studio-metrics-row" title={summary.costIncomplete ? '部分请求缺少用量或价格' : summary.billedCostUsd === 0 && summary.referenceCostUsd > 0 ? '当前来源为套餐/订阅制，此处按市场标准价估算参考费用' : undefined}>
                 <dt>API 参考费用</dt>
                 <dd>{costDisplay}</dd>
               </div>
@@ -288,7 +298,7 @@ export function StudioMetricsPanel({
               <div className="studio-metrics-row">
                 <dt>
                   最近速度
-                  {isLive && <span className="studio-metrics-live-badge">{summary.stage || '运行中'}</span>}
+                  {isLive && <span className="studio-metrics-live-badge">{summary.running && summary.stage && !['空闲', '本轮完成', '本轮失败'].includes(summary.stage) ? summary.stage : '运行中'}</span>}
                 </dt>
                 <dd>{formatSpeed(summary.latestTps)}</dd>
               </div>
@@ -318,6 +328,14 @@ export function StudioMetricsPanel({
               {moreOpen && (
                 <dl className="studio-metrics-list studio-metrics-list--more">
                   <div className="studio-metrics-row">
+                    <dt>输入 / 输出 Token</dt>
+                    <dd>{summary.totalTokens ? formatExactTokens(summary.inputTokens) + ' / ' + formatExactTokens(summary.outputTokens) : '—'}</dd>
+                  </div>
+                  <div className="studio-metrics-row">
+                    <dt>缓存读 / 写 Token</dt>
+                    <dd>{summary.cacheHitRatio === null ? '—' : formatExactTokens(summary.cacheReadTokens) + ' / ' + formatExactTokens(summary.cacheWriteTokens)}</dd>
+                  </div>
+                  <div className="studio-metrics-row">
                     <dt>模型用时</dt>
                     <dd>{formatDurationZh(summary.modelDurationMs)}</dd>
                   </div>
@@ -329,8 +347,12 @@ export function StudioMetricsPanel({
                     className="studio-metrics-row"
                     title={summary.avgTtftMs !== null ? `平均首 Token 延迟：${formatDurationZh(summary.avgTtftMs)}` : undefined}
                   >
-                    <dt>首 Token 延迟</dt>
+                    <dt>最近首字延迟</dt>
                     <dd>{formatDurationZh(summary.latestTtftMs)}</dd>
+                  </div>
+                  <div className="studio-metrics-row">
+                    <dt>平均首字延迟</dt>
+                    <dd>{formatDurationZh(summary.avgTtftMs)}</dd>
                   </div>
                 </dl>
               )}
@@ -346,7 +368,7 @@ export function StudioMetricsPanel({
             className="text-button"
             onClick={() => onOpenRequestEvents(requestEventsTargetId)}
           >
-            <span>{isThreadScope ? '查看本线程调用记录' : sessionId ? '查看本会话调用记录' : '查看全部调用记录'}</span>
+            <span>{isThreadScope ? (replyDetail ? '查看本轮网络与模型调用' : '查看本线程调用记录') : sessionId ? '查看本会话调用记录' : '查看全部调用记录'}</span>
             <ArrowUpRight aria-hidden="true" />
           </button>
         </footer>

@@ -91,6 +91,26 @@ test('new conversation model and thinking defaults persist in Studio SQLite', ()
     /不支持这个推理等级/,
   );
 
+  const paired = persistDefaultModel(runtime, 'fixture/reasoning-model', 'high');
+  assert.equal(paired.effectiveThinkingLevel, 'high');
+  assert.throws(() => persistDefaultModel(runtime, 'fixture/plain-model', 'high'), /不支持/);
+  assert.equal(db.getSetting('studio.models.defaultModelRef'), 'fixture/reasoning-model');
+  persistDefaultModel(runtime, 'fixture/plain-model');
+  assert.equal(db.getSetting('studio.models.defaultThinkingLevel'), 'high');
+  const write = db.setSetting;
+  try {
+    db.setSetting = function (key, value) {
+      if (key === 'studio.models.defaultThinkingLevel') throw new Error('second write failed');
+      return write.call(this, key, value);
+    };
+    assert.throws(() => persistDefaultModel(runtime, 'fixture/reasoning-model', 'low'), /second write failed/);
+    assert.equal(db.getSetting('studio.models.defaultModelRef'), 'fixture/plain-model');
+    assert.equal(db.getSetting('studio.models.defaultThinkingLevel'), 'high');
+  } finally {
+    db.setSetting = write;
+  }
+  assert.equal(persistDefaultModel(runtime, 'fixture/reasoning-model', 'default').thinkingLevel, 'default');
+
   db.setProviderEnabled('fixture', false);
   assert.throws(
     () => persistDefaultModel(runtime, 'fixture/reasoning-model'),

@@ -19,7 +19,11 @@ const {
   getTeamBot,
   saveTeamBot,
   deleteTeamBot,
+  getTeamBotTemplate,
+  deleteTeamBotTemplate,
   saveTeamBotTemplate,
+  getTeamSettings,
+  saveTeamSettings,
 } = require('../../electron/main/domains/team/team-store.cjs');
 const { createThread } = require('../../electron/main/domains/team/team-thread-store.cjs');
 const { expandRoleMentionsForExternalEngine } = require('../../electron/main/domains/team/team-turn-context.cjs');
@@ -39,7 +43,7 @@ test('legacy team_bots migrate cleanly into canonical subagent profiles, share o
       enable_team_mcp, created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
-    legacyId, 'Team Leader', '架构主控', 'anime-lead-mina', 'lead',
+    legacyId, 'Team Leader', '架构项目经理', 'anime-lead-mina', 'lead',
     '负责拆解任务与代码审查', '先明确边界再动手', '',
     'worktree', 1, 'codex', 'gpt-5', 'high',
     'cli_default', 'chat', 'local', 'cli_native', 1, now, now,
@@ -72,7 +76,7 @@ test('legacy team_bots migrate cleanly into canonical subagent profiles, share o
   assert.equal(pm.engineModel, 'openai/gpt-4o');
   assert.equal(pm.avatarId, 'weave-01');
 
-  // Legacy Team Leader is now also in subagentProfiles (so # agent picker shows it!).
+  // Legacy roles stay in the shared library regardless of their engine.
   const profiles = listSubagentProfiles();
   assert.ok(profiles.some(p => p.id === legacyId && p.name === 'Team Leader'));
 
@@ -168,6 +172,92 @@ test('upgrade preserves historical thread references, long fields, resource choi
   assert.ok(!getThread(thread.id).botPresetId);
 });
 
+test('retired engine bindings preserve role identity without reusing old commands or changing providers', t => {
+  const cwd = workspace(t);
+  const studio = getStudioDatabase();
+  const key = 'studio.teamSettings.v1';
+  const prior = studio.getSetting(key, {});
+  const role = saveTeamBot({ name: '原引擎角色', engineId: 'codex', enginePermissionMode: 'full_auto' });
+  const template = saveTeamBotTemplate({ name: '原引擎模板', engineId: 'codex' });
+  try {
+    studio.db.prepare('UPDATE weave_team_bots SET engine_id=?, custom_engine_json=? WHERE id=?')
+      .run('custom-acp', JSON.stringify({ binaryPath: 'retired-bridge', args: ['--experimental-acp'] }), role.id);
+    studio.db.prepare('UPDATE weave_team_bot_templates SET engine_id=? WHERE id=?').run('custom-acp', template.id);
+    studio.setSetting(key, { defaultEngineId: 'custom-acp', engines: { 'custom-acp': { binaryOverride: 'retired-bridge' } } });
+    const legacy = getTeamBot(role.id);
+    assert.equal(legacy.engineId, 'custom-acp');
+    assert.deepEqual(legacy.customEngine, {});
+    assert.equal(getTeamSettings().defaultEngineId, 'custom-acp');
+    assert.deepEqual(getTeamSettings().engines, {});
+    assert.throws(() => saveTeamSettings({ defaultEngineId: 'custom-acp' }), /默认执行引擎/);
+    assert.throws(() => saveTeamBotTemplate(getTeamBotTemplate(template.id)), /重新选择/);
+    assert.throws(() => createThread(cwd, { botPresetId: role.id }), /重新绑定/);
+    assert.throws(() => saveTeamBot({ id: role.id, revision: legacy.revision, engineModel: "other" }), /重新绑定/);
+    assert.equal(getTeamBot(role.id).revision, legacy.revision);
+    saveTeamSettings({ defaultEngineId: 'codex', engines: { 'claude-code': { enabled: false } } });
+    assert.throws(() => createThread(cwd, { engineId: 'claude-code' }), /停用/);
+    const edited = saveTeamBot({ id: role.id, revision: legacy.revision, chat: { memoryEnabled: false } });
+    assert.equal(edited.engineId, 'custom-acp');
+    assert.throws(() => createThread(cwd, { botPresetId: role.id }), /重新绑定/);
+    const repaired = saveTeamBot({ id: role.id, revision: edited.revision, engineId: 'opencode' });
+    assert.deepEqual(repaired.customEngine, {});
+    assert.equal(repaired.enginePermissionMode, 'cli_default');
+    assert.equal(createThread(cwd, { botPresetId: role.id }).engineId, 'opencode');
+    assert.equal(saveTeamBotTemplate({ ...template, engineId: 'codex' }).engineId, 'codex');
+  } finally {
+    studio.setSetting(key, prior);
+    deleteTeamBotTemplate(template.id);
+    deleteTeamBot(role.id);
+  }
+});
+
+test('team settings and roles reject retired bridges before persisting a CLI change', () => {
+  const previous = getTeamSettings();
+  const role = saveTeamBot({ name: '原生引擎', engineId: 'codex' });
+  try {
+    for (const preference of [
+      { binaryOverride: '/opt/bin/codex-acp' },
+      { extraArgs: '--profile "dev team" "--experimental-acp"' },
+      { extraArgs: "'acp'" },
+    ]) {
+      assert.throws(() => saveTeamSettings({ engines: { codex: preference } }), /原生 CLI/);
+    }
+    assert.deepEqual(getTeamSettings(), previous);
+    assert.throws(() => saveTeamBot({ ...role, engineId: ' codex ' }), /无效的执行引擎/);
+    for (const customEngine of [
+      { binaryPath: '/opt/bin/claude-code-acp' },
+      { binaryPath: 'npx', args: ['-y', '@agentclientprotocol/codex-acp@latest'] },
+      { args: ['--acp=true'] },
+    ]) {
+      assert.throws(() => saveTeamBot({ ...role, customEngine }), /原生 CLI/);
+    }
+    assert.deepEqual(getTeamBot(role.id), role);
+  } finally {
+    deleteTeamBot(role.id);
+  }
+});
+
+test('automatic and selected porcelain portraits survive role, template and mention round trips', () => {
+  const draft = saveTeamBot({ name: '头像测试角色' });
+  assert.equal(draft.avatarId, 'weave-00');
+  const avatarId = 'porcelain-cloud-smile-rose';
+  const role = saveTeamBot({ ...draft, avatarId });
+  const template = saveTeamBotTemplate({ name: '头像测试模板', avatarId });
+  closeStudioDatabase();
+  assert.equal(getTeamBot(role.id).avatarId, avatarId);
+  assert.equal(getTeamBotTemplate(template.id).avatarId, avatarId);
+  const mention = '#[agent:' + role.id + '|' + avatarId + '|' + role.name + ']';
+  assert.equal(roles.collectProfileMentions(mention).display, mention);
+  assert.equal(expandRoleMentionsForExternalEngine(mention).text, '#' + role.name);
+  const invalid = 'porcelain-cloud-smile-unknown';
+  assert.throws(() => saveTeamBot({ ...role, avatarId: invalid }), /内置头像/);
+  assert.equal(saveTeamBotTemplate({ ...template, avatarId: invalid }).avatarId, avatarId);
+  assert.equal(saveTeamBot({ ...role, avatarId: 'weave-00' }).avatarId, 'weave-00');
+  deleteTeamBotTemplate(template.id);
+  deleteTeamBot(role.id);
+  closeStudioDatabase();
+});
+
 test('switching an existing thread to an unbound role creates only an FK and never shadows changes', t => {
   const cwd = workspace(t);
   const thread = createThread(cwd, { title: '旧会话', engineId: 'codex', model: 'old-cli', isolation: 'workspace' });
@@ -213,11 +303,107 @@ test('changes to role and binding use one revision and transaction, and resettin
   }
 });
 
+test('role notes follow a role across workspaces, reload on the next turn and can be cleared', async t => {
+  const first = workspace(t);
+  const second = workspace(t);
+  const role = saveTeamBot({ name: '共享角色', engineId: 'pi-studio', instructions: '先阅读任务',
+    personality: '  简明扼要  ', memory: '偏好英文变量名\n使用制表符' });
+  closeStudioDatabase();
+  const restored = getTeamBot(role.id);
+  assert.equal(restored.personality, '简明扼要');
+  assert.equal(restored.memory, '偏好英文变量名\n使用制表符');
+  assert.throws(() => saveTeamBot({ ...role, memory: 'a'.repeat(8001) }), /用户偏好/);
+  assert.throws(() => saveTeamBot({ ...role, personality: 1 }), /性格/);
+  const edited = saveTeamBot({ id: role.id, revision: role.revision, name: '共享工程师' });
+  assert.equal(edited.memory, restored.memory);
+  const calls = [];
+  orchestrator.setThreadExecutorForTest(async ({ prompt, task }) => {
+    calls.push({ prompt, text: task.displayText });
+    return { status: 'completed', summary: '已处理' };
+  });
+  t.after(() => orchestrator.setThreadExecutorForTest(null));
+  const create = async (cwd, prompt) => {
+    const thread = await orchestrator.createAndStartThread(cwd, {
+      title: '单独的工作空间', prompt, botPresetId: role.id, isolation: 'workspace',
+    });
+    await orchestrator.waitForTeamExecutionsForTest();
+    return thread;
+  };
+  const thread = await create(first, '仅属于甲的提问');
+  await create(second, '仅属于乙的提问');
+  assert.equal(calls.length, 2);
+  for (const { prompt, text } of calls) {
+    assert.match(prompt, /先阅读任务[\s\S]+性格与表达（SOUL\.md）\n简明扼要[\s\S]+用户偏好（USER\.md，仅供参考）\n偏好英文变量名\n使用制表符/);
+    assert.doesNotMatch(text, /简明扼要|使用制表符/);
+  }
+  assert.doesNotMatch(calls[1].prompt, /仅属于甲/);
+  saveSubagentProfile({ ...edited, memory: '', personality: '' });
+  assert.equal(getTeamBot(role.id).memory, '');
+  orchestrator.sendThreadMessage(thread.id, { content: '接下来呢' });
+  await orchestrator.waitForTeamExecutionsForTest();
+  assert.match(calls[2].prompt, /先阅读任务/);
+  assert.doesNotMatch(calls[2].prompt, /简明扼要|使用制表符|仅属于乙/);
+});
+
+test('legacy CLI role bindings and engine defaults cannot grant Weave capabilities or automatic permission', t => {
+  const cwd = workspace(t);
+  const studio = getStudioDatabase();
+  const role = saveTeamBot({ name: '外部角色', engineId: 'codex', skills: ['docs'], mcpServers: ['repo'],
+    harnessId: 'guide', permissionProfileId: 'permission', toolProfileId: 'tools', runtimeOverrides: { defaultThinking: 'medium' } });
+  studio.db.prepare(`UPDATE weave_team_bots SET engine_permission_mode='full_auto', capability_mode='overlay_studio',
+    enable_team_mcp=1 WHERE id=?`).run(role.id);
+  const restored = getTeamBot(role.id);
+  assert.equal(restored.capabilityMode, 'cli_native');
+  assert.equal(restored.enableTeamMcp, false);
+  assert.equal(restored.enginePermissionMode, 'cli_default');
+  const thread = createThread(cwd, { title: '旧的外部角色', botPresetId: role.id, permissionMode: 'workspace_auto' });
+  assert.equal(thread.permissionMode, 'cli_default');
+  studio.db.prepare("UPDATE weave_team_threads SET permission_mode='full_auto' WHERE id=?").run(thread.id);
+  assert.equal(getThread(thread.id).permissionMode, 'cli_default');
+  const { applyEngineSettingsToBot } = require('../../electron/main/domains/team/engines/index.cjs');
+  const prefs = { defaultPermissionMode: 'full_auto', harnessProfileId: 'global', defaultModel: 'gpt-test' };
+  const bot = applyEngineSettingsToBot({ ...restored, enginePermissionMode: 'full_auto' }, prefs);
+  assert.equal(bot.engineModel, 'gpt-test');
+  assert.equal(bot.enginePermissionMode, 'cli_default');
+  assert.deepEqual(bot.skills, []);
+  assert.deepEqual(bot.mcpServers, []);
+  assert.deepEqual(bot.runtimeOverrides, {});
+  for (const key of ['harnessId', 'harnessProfileId', 'permissionProfileId', 'toolProfileId']) assert.equal(bot[key], '');
+  assert.deepEqual(getTeamBot(role.id).skills, ['docs']);
+});
+
+test('native delegation filters CLI roles, rejects stale requests and still renders historical references', t => {
+  workspace(t);
+  const { delegationProfile, listDelegatableProfiles } = require('../../electron/main/domains/subagents/profiles.cjs');
+  const role = saveTeamBot({ name: '在多个空间复用的角色', memory: '仅供本角色使用' });
+  const mention = '#[agent:' + role.id + '|weave-01|旧称]';
+  const visible = () => listDelegatableProfiles().some(row => row.id === role.id);
+  assert.ok(visible());
+  assert.equal(delegationProfile(role.id).memory, role.memory);
+  assert.doesNotMatch(roles.resolveProfileMentions(mention, true).routing, /仅供本角色使用/);
+  const cli = saveTeamBot({ ...role, engineId: 'codex', hasExecutionBinding: true });
+  closeStudioDatabase();
+  assert.equal(visible(), false);
+  assert.throws(() => roles.resolveProfileMentions(mention, true), /外部 CLI.*工作空间/);
+  assert.throws(() => delegationProfile(role.id), /外部 CLI.*工作空间/);
+  assert.throws(() => delegationProfile(role.id, { required: true }), /外部 CLI.*工作空间/);
+  assert.equal(roles.readableRoleMentions(mention), '#旧称');
+  assert.equal(roles.findSubagentProfile(role.id).memory, role.memory);
+  assert.ok(listTeamBots().some(row => row.id === role.id));
+  saveTeamBot({ ...cli, hasExecutionBinding: false });
+  assert.ok(visible());
+  assert.ok(roles.resolveProfileMentions(mention, true).routing.includes(role.id));
+  deleteTeamBot(role.id);
+  assert.equal(delegationProfile(role.id), null);
+  assert.throws(() => delegationProfile(role.id, { required: true }), /已不存在/);
+});
+
 test('a thread started by role ID inherits its execution settings and external mentions apply only to this turn', async t => {
   const cwd = workspace(t);
   const role = saveTeamBot({ name: '调研', instructions: '仅此回合的调研指令'.repeat(170) + '结束标志' });
   const mention = `#[agent:${role.id}|weave-09|调研]`;
   const bot = saveTeamBot({ name: '执行角色', engineId: 'codex', engineModel: 'cli-test',
+    instructions: '允许外发的角色指令', memory: 'PRIVATE_MEMORY', personality: 'PRIVATE_PERSONALITY',
     enginePermissionMode: 'workspace_auto', engineReasoning: 'high', executionHostId: 'remote-test', defaultIsolation: 'workspace' });
   const calls = [];
   orchestrator.setThreadExecutorForTest(async ({ prompt, bot }) => {
@@ -229,19 +415,39 @@ test('a thread started by role ID inherits its execution settings and external m
   await orchestrator.waitForTeamExecutionsForTest();
   assert.equal(thread.reasoning, 'high');
   assert.equal(thread.isolation, 'workspace');
-  assert.equal(thread.permissionMode, 'workspace_auto');
+  assert.equal(thread.permissionMode, 'cli_default');
   assert.equal(thread.executionHostId, 'remote-test');
   assert.equal(thread.model, 'cli-test');
+  assert.throws(() => orchestrator.sendThreadMessage(thread.id, { content: '文件', referencedFiles: [{ path: 'private' }] }), /本地文件/);
+  await assert.rejects(orchestrator.createAndStartThread(cwd, { botPresetId: bot.id, prompt: '图片', images: [{}] }), /图片/);
   orchestrator.sendThreadMessage(thread.id, { content: '请直接回答，与上一题无关' });
   await orchestrator.waitForTeamExecutionsForTest();
   assert.equal(calls.length, 2);
   assert.match(calls[0].prompt, /结束标志/);
+  assert.match(calls[0].prompt, /允许外发的角色指令/);
+  assert.doesNotMatch(calls[0].prompt, /PRIVATE_/);
   assert.doesNotMatch(calls[1].prompt, /结束标志|用户引用的智能体角色|#\[agent:/);
   const override = createThread(cwd, { title: '单次覆盖', botPresetId: bot.id, model: 'other', executionHostId: 'local' });
   assert.equal(override.model, 'other');
   assert.equal(override.executionHostId, 'local');
   deleteTeamBot(role.id);
   assert.throws(() => expandRoleMentionsForExternalEngine(mention), /已不存在/);
+});
+
+test('read-only Weave turns without a role use the same built-in file tools as a planner', t => {
+  const cwd = workspace(t);
+  const planner = roles.executionRole(saveTeamBot({ name: '只读经理' }).id, cwd, 'read-only');
+  const unbound = roles.fileAccessFilter('read-only');
+  assert.equal(roles.fileAccessFilter(undefined), undefined);
+  for (const filter of [unbound, planner.filterTool]) {
+    const allows = (owner, name) => filter({ extension: { name: owner }, tool: { name } });
+    assert.equal(allows('coding-tools', 'read'), true);
+    for (const name of ['ls', 'find', 'grep']) assert.equal(allows('studio-filesystem-tools', name), true);
+    for (const name of ['write', 'edit', 'bash']) assert.equal(allows('coding-tools', name), false);
+    assert.equal(allows('studio-mcp:docs', 'read'), false);
+    assert.equal(allows('coding-tools', 'grep'), false);
+    assert.equal(allows('studio-filesystem-tools', 'read'), false);
+  }
 });
 
 test('Weave applies explicit role tool and MCP limits, skill selections and thinking limits', t => {
@@ -307,11 +513,13 @@ test('damaged legacy allowlists are retained for recovery and cannot grant acces
   assert.equal(studio.getSetting('studio.team.unmappedRoleOptions.v2', {})[id].skills, 'bad');
 });
 
-test('an engine switch resets inherited CLI permissions, reasoning and host without clearing the role model', t => {
+test('an engine switch requires an explicit move off a remote host and retains the role model', t => {
   workspace(t);
   const bound = saveTeamBot({ name: '切换执行引擎', model: 'vendor/local', engineId: 'codex', engineModel: 'cli',
     executionHostId: 'remote', engineReasoning: 'high', enginePermissionMode: 'full_auto' });
-  const local = saveTeamBot({ id: bound.id, revision: bound.revision, engineId: 'pi-studio', engineModel: '' });
+  assert.throws(() => saveTeamBot({ id: bound.id, revision: bound.revision, engineId: 'pi-studio', engineModel: '' }), /明确切换到本机/);
+  assert.equal(getTeamBot(bound.id).executionHostId, 'remote');
+  const local = saveTeamBot({ id: bound.id, revision: bound.revision, engineId: 'pi-studio', engineModel: '', executionHostId: 'local' });
   assert.equal(local.enginePermissionMode, 'cli_default');
   assert.equal(local.engineReasoning, 'default');
   assert.equal(local.executionHostId, 'local');
@@ -329,7 +537,7 @@ test('remote role uses the CLI argv and waits for a real answer without leaking 
   const prompt = "角色 '负责' $HOME $(echo bad)\n请审核";
   const bot = { engineId: 'codex', executionHostId: 'host', engineModel: 'test-model', engineReasoning: 'high',
     defaultIsolation: 'workspace', customEngine: { binaryPath: 'printf' } };
-  const input = { task: { seqNo: 1, engineSessionId: 'old' }, bot, prompt };
+  const input = { task: { seqNo: 1, engineSessionId: 'old', displayText: '请审核' }, bot, prompt };
   let launches = 0;
   const hosts = {
     getHost: id => ({ id, defaultWorkdir: '/repo' }),
@@ -360,6 +568,7 @@ test('remote role uses the CLI argv and waits for a real answer without leaking 
   };
   const result = await executeRemoteHostTask(input, hosts);
   assert.equal(result.summary, '真实结果');
+  assert.deepEqual(result.transcript[0].content, [{ type: 'text', text: '请审核' }]);
   assert.equal(result.engineSessionId, 'new-session');
   assert.equal(launches, 1);
   await assert.rejects(executeRemoteHostTask(input, { ...hosts, readPlacementOutput: () => ({ ok: true, stdout: '' }) }), /未返回有效回答/);
@@ -397,7 +606,7 @@ test('thread engine and host changes detach prior sessions, and invalid plan ass
   const plan = orchestrator.proposeThreadPlan(thread.id, { nodes: [
     { key: 'a', title: 'first' }, { key: 'b', title: 'second', botPresetId: 'deleted', assigneeName: bot.name },
   ] });
-  assert.throws(() => orchestrator.approveThreadPlan(thread.id, plan.id), /智能体不存在/);
+  assert.throws(() => orchestrator.approveThreadPlan(thread.id, plan.id), /Bot 不存在/);
   const { listChildThreads } = require('../../electron/main/domains/team/team-thread-store.cjs');
   assert.equal(listChildThreads(thread.id).length, 0);
 });

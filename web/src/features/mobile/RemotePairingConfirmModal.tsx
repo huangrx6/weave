@@ -1,8 +1,15 @@
-import { useEffect, useState } from 'react';
-import { ShieldCheck, Smartphone, X } from 'lucide-react';
+import { Fragment, useEffect, useState } from 'react';
+import { ShieldCheck, Smartphone } from 'lucide-react';
+import { DetailDialog, DetailHeader } from '../../shared/ui/DetailDialog';
 import type { RemoteControlPushEvent } from '../../types/remote-control';
 
 type PendingConfirm = Extract<RemoteControlPushEvent, { type: 'pairing.confirmation_required' }>;
+
+function Fingerprint({ value }: { value: string }) {
+  // Numeric groups can suppress the normal line break after a hyphen.
+  return <code>{value.split('-').map((group, index) =>
+    <Fragment key={index}>{index > 0 && <>-<wbr /></>}{group}</Fragment>)}</code>;
+}
 
 /**
  * Global mandatory human-confirmation modal for incoming Remote Control pairing requests.
@@ -73,69 +80,38 @@ export function RemotePairingConfirmModal() {
   }
 
   return (
-    <div className="rc-modal-backdrop" role="dialog" aria-modal="true" aria-label="确认新设备配对">
-      <div className="rc-modal-card">
-        <div className="rc-modal-header">
-          <div className="rc-modal-title">
-            <ShieldCheck aria-hidden="true" />
-            <span>确认远程设备配对</span>
-          </div>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="拒绝并关闭"
-            disabled={busy}
-            onClick={() => void decide('deny')}
-          >
-            <X aria-hidden="true" />
-          </button>
-        </div>
-
-        <p className="rc-modal-desc">
-          有一台设备正在请求与这台电脑建立端到端加密连接。请确认设备名称与下方指纹与手机屏幕显示完全一致后再允许。
-        </p>
+    <DetailDialog key={pending.pairingId} size="xs" className="rc-modal-card" label="确认新设备配对"
+      dismissable={false} onClose={() => void decide('deny')}>
+      <DetailHeader title="确认远程设备配对" icon={<ShieldCheck aria-hidden="true" />}
+        closeLabel="拒绝并关闭" closeDisabled={busy} onClose={() => void decide('deny')} />
+      <div className="detail-body">
+        <p className="rc-modal-desc">此设备请求建立端到端加密连接。请在手机上核对设备名称和两组指纹，完全一致后再允许配对。</p>
 
         <div className="rc-modal-device">
-          <Smartphone aria-hidden="true" />
-          <div>
-            <strong>{pending.deviceName}</strong>
-            <span>平台：{pending.platform} · 设备短 ID：{pending.deviceIdShort}</span>
-          </div>
-          <span className="rc-modal-timer">{secondsLeft}s</span>
+          <strong><Smartphone aria-hidden="true" /><bdi>{pending.deviceName}</bdi></strong>
+          <div><span>平台 {pending.platform}</span><span>设备短 ID <bdi>{pending.deviceIdShort}</bdi></span></div>
         </div>
 
         <div className="rc-modal-fingerprints">
           <div>
             <span>本机指纹</span>
-            <code>{pending.hostFingerprint}</code>
+            <Fingerprint value={pending.hostFingerprint} />
           </div>
           <div>
             <span>请求设备指纹</span>
-            <code>{pending.deviceFingerprint}</code>
+            <Fingerprint value={pending.deviceFingerprint} />
           </div>
         </div>
 
-        {error && <div className="rc-inline-error">{error}</div>}
-
-        <div className="rc-modal-actions">
-          <button
-            type="button"
-            className="mobile-action-back"
-            disabled={busy}
-            onClick={() => void decide('deny')}
-          >
-            拒绝
-          </button>
-          <button
-            type="button"
-            className="mobile-action-primary"
-            disabled={busy}
-            onClick={() => void decide('allow')}
-          >
-            {busyAction === 'allow' ? '正在激活加密路由…' : '允许配对'}
-          </button>
-        </div>
+        {error && <div className="rc-inline-error" role="alert">{error}</div>}
       </div>
-    </div>
+      <footer className="detail-footer">
+        <span className="rc-modal-timer dialog-footer-start" role="timer">剩余 {secondsLeft} 秒</span>
+        <button type="button" className="settings-outline" disabled={busy} onClick={() => void decide('deny')}>拒绝</button>
+        <button type="button" className="settings-save" disabled={busy} onClick={() => void decide('allow')}>
+          {busyAction === 'allow' ? '正在激活加密路由…' : '允许配对'}
+        </button>
+      </footer>
+    </DetailDialog>
   );
 }

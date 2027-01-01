@@ -1,12 +1,12 @@
+import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { SecretPicker } from '../secrets/SecretPicker';
 import { Accordion } from '../../shared/ui/Accordion';
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { Search } from 'lucide-react';
+import { Check, Search } from 'lucide-react';
 import { InfoHint } from '../../shared/ui/InfoHint';
 import { Select, type SelectOption } from '../../shared/ui/Select';
 import { ProviderIcon } from './ProviderIcon';
 import { ProviderQuotaFields } from './ProviderQuotaFields';
-import { ProviderMediaFields } from './ProviderMediaFields';
 import {
   PROVIDER_PRESETS,
   PROVIDER_PRESET_GROUPS,
@@ -17,7 +17,6 @@ import {
   type ProviderPreset,
   type ProviderPresetGroup,
 } from './provider-presets';
-import type { MediaModelCandidate, ProviderMediaModels } from './model-settings-types';
 import type { ProviderQuotaConfig } from '../../types/provider-quota';
 import type { BillingMode, UsageCurrency } from '../../types/usage-types';
 import './styles/provider-editor.css';
@@ -33,7 +32,6 @@ export type ProviderEditorDraft = {
   icon: string;
   modelsUrl: string;
   quota: ProviderQuotaConfig;
-  mediaModels: ProviderMediaModels;
   billingMode: BillingMode;
   pricingMultiplier: string;
   pricingCurrency: UsageCurrency | '';
@@ -65,7 +63,6 @@ export function ProviderEditorFields({
   setDraft,
   editing,
   apiTypeOptions,
-  mediaCandidates,
   existingProviderIds = [],
   inline = false,
   includeQuota = true,
@@ -76,14 +73,14 @@ export function ProviderEditorFields({
   setDraft: Dispatch<SetStateAction<ProviderEditorDraft>>;
   editing: boolean;
   apiTypeOptions: SelectOption[];
-  mediaCandidates: MediaModelCandidate[];
   existingProviderIds?: string[];
   inline?: boolean;
   includeQuota?: boolean;
-  quick?: boolean;
+  quick?: boolean | 'chat';
   settingsBusy?: boolean;
 }) {
-  const isReference = /^\{\{secret:[A-Z][A-Z0-9_]{0,63}\}\}$/.test(draft.apiKey);
+  const chat = quick === 'chat';
+  const isReference = !chat && /^\{\{secret:[A-Z][A-Z0-9_]{0,63}\}\}$/.test(draft.apiKey);
   const configured = Boolean(draft.modelsUrl || draft.icon);
   const metered = draft.billingMode === 'auto';
   const modeLabel = BILLING_MODE_OPTIONS.find(option => option.value === draft.billingMode)?.label;
@@ -105,6 +102,10 @@ export function ProviderEditorFields({
 
   const needle = presetQuery.trim().toLocaleLowerCase();
   const filteredPresets = presetsList.filter((preset) => {
+    if (chat) {
+      const url = preset.protocols.find(item => item.api === preset.defaultApi)?.baseUrl;
+      if (!url || url.includes('{')) return false;
+    }
     if (presetGroup !== 'all' && preset.group !== presetGroup) return false;
     if (!needle) return true;
     const haystack = [
@@ -212,28 +213,31 @@ export function ProviderEditorFields({
   );
 
   return <div className={`settings-form-sections provider-editor-fields${inline ? ' is-inline' : ''}${quick ? ' is-quick' : ''}`}>
-    {!inline && <p className="provider-editor-note">全局模型来源 · 所有工作区共享连接配置与凭据。选择预设后仍可手动调整任意项。</p>}
+    {!inline && !chat && <p className="provider-editor-note">全局模型来源 · 所有工作区共享连接配置与凭据。</p>}
 
     {!editing && (
       <section className="settings-form-section provider-preset-section" aria-label="快速选择内置预设">
         <div className="provider-preset-head">
-          <h3>内置官方与热门预设</h3>
-          <label className="model-list-search provider-preset-search">
+          <h3>{chat ? '选择你使用的服务' : '来源预设'} <small>{filteredPresets.length}</small></h3>
+          <label className="search-field provider-preset-search">
             <Search aria-hidden="true" />
             <input
               type="search"
               aria-label="搜索预设来源"
-              placeholder="搜索 OpenAI、DeepSeek、智谱…"
+              placeholder="搜索名称或关键词"
               value={presetQuery}
               onChange={(event) => setPresetQuery(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault();
+              }}
             />
           </label>
         </div>
-        <div className="provider-preset-groups" role="tablist" aria-label="预设分类">
+        <ChoiceGroup className="provider-preset-groups" role="radiogroup" aria-label="预设分类">
           <button
             type="button"
-            role="tab"
-            aria-selected={presetGroup === 'all'}
+            role="radio"
+            aria-checked={presetGroup === 'all'}
             className={`provider-preset-group-pill${presetGroup === 'all' ? ' is-active' : ''}`}
             onClick={() => setPresetGroup('all')}
           >
@@ -243,23 +247,23 @@ export function ProviderEditorFields({
             <button
               key={group.id}
               type="button"
-              role="tab"
-              aria-selected={presetGroup === group.id}
+              role="radio"
+              aria-checked={presetGroup === group.id}
               className={`provider-preset-group-pill${presetGroup === group.id ? ' is-active' : ''}`}
               onClick={() => setPresetGroup(group.id)}
             >
               {group.label}
             </button>
           ))}
-        </div>
-        <div className="provider-preset-grid" role="list" aria-label="模型来源预设列表">
+        </ChoiceGroup>
+        <div key={`${presetGroup}:${needle}`} className="provider-preset-grid" role="group" aria-label="模型来源预设列表">
           {filteredPresets.map((preset) => {
             const active = selectedPresetId === preset.id;
             return (
               <button
                 key={preset.id}
                 type="button"
-                role="listitem"
+                aria-pressed={active}
                 className={`provider-preset-tile${active ? ' is-selected' : ''}`}
                 disabled={settingsBusy}
                 onClick={() => applyPreset(preset)}
@@ -270,30 +274,32 @@ export function ProviderEditorFields({
                   <strong>{preset.shortName || preset.name}</strong>
                   <small>{presetBadge(preset)}</small>
                 </span>
+                {active && <Check className="provider-preset-check" aria-hidden="true" />}
               </button>
             );
           })}
           {filteredPresets.length === 0 && (
-            <p className="provider-editor-note provider-preset-empty">没有匹配的预设，可直接在下方手动填写或选择「自定义来源」。</p>
+            <p className="provider-editor-note provider-preset-empty">{chat ? '未找到此服务，可从高级设置手动添加。' : '没有匹配的预设。可以换个关键词，或直接手动填写。'}</p>
           )}
         </div>
       </section>
     )}
 
-    <section className="settings-form-section provider-editor-section" aria-label="基本信息">
+    {!chat && <section className="settings-form-section provider-editor-section" aria-label="基本信息">
       <h3>基本信息</h3>
       <div className="settings-form-grid">
         <div className="settings-field">
           <span className="settings-field-heading"><label htmlFor="provider-id">来源 ID</label><InfoHint label="用于区分模型来源和凭据，创建后不能修改。" /></span>
-          <input id="provider-id" required disabled={editing || settingsBusy} value={draft.providerId} onChange={event => update('providerId', event.target.value)} placeholder="例如 openai / deepseek / my-gateway" />
+          <input id="provider-id" required disabled={editing || settingsBusy} value={draft.providerId} onChange={event => update('providerId', event.target.value)} placeholder="例如 openai" />
         </div>
-        <label>显示名称<input required disabled={settingsBusy} value={draft.name} onChange={event => update('name', event.target.value)} placeholder="例如 OpenAI / DeepSeek" /></label>
+        <label>显示名称<input required disabled={settingsBusy} value={draft.name} onChange={event => update('name', event.target.value)} placeholder="例如 OpenAI" /></label>
       </div>
-    </section>
+    </section>}
 
-    <section className="settings-form-section provider-editor-section" aria-label="连接配置">
-      <h3>连接配置</h3>
-      {activePreset && activePreset.protocols.length > 1 && (
+    {(!chat || activePreset) && <section className="settings-form-section provider-editor-section" aria-label="连接配置">
+      <h3>{chat ? draft.name : '连接配置'}</h3>
+      {chat && <p className="provider-editor-note">{draft.baseUrl}</p>}
+      {!chat && activePreset && activePreset.protocols.length > 1 && (
         <div className="provider-protocol-bar" role="group" aria-label="常用接口规范切换">
           <span className="provider-protocol-label">接口规范预设</span>
           <div className="provider-protocol-pills">
@@ -313,18 +319,20 @@ export function ProviderEditorFields({
           </div>
         </div>
       )}
-      <div className="settings-form-grid">
-        <div className="settings-field"><span>API 类型</span><Select label="API 类型" disabled={settingsBusy} value={draft.api} onChange={value => applyProtocolVariant(value)} options={options} /></div>
-        <label>服务地址<input ref={baseUrlInputRef} autoFocus={editing && !inline} required disabled={settingsBusy} type="url" value={draft.baseUrl} onChange={event => update('baseUrl', event.target.value)} placeholder="https://api.example.com/v1" /></label>
-        {planPreset && <div className="field-wide provider-plan-suggestion">
-          <span>此地址与「{planPreset.name}」预设一致，当前按模型计费。</span>
-          <button className="settings-outline provider-plan-switch" type="button" disabled={settingsBusy}
-            onClick={() => setDraft(current => ({ ...current, billingMode: 'plan' }))}>切换为套餐</button>
-        </div>}
+      <div className="settings-form-grid provider-connection-grid">
+        {!chat && <>
+          <div className="settings-field"><span>API 类型</span><Select label="API 类型" disabled={settingsBusy} value={draft.api} onChange={value => applyProtocolVariant(value)} options={options} /></div>
+          <label>服务地址<input ref={baseUrlInputRef} autoFocus={editing && !inline} required disabled={settingsBusy} type="url" value={draft.baseUrl} onChange={event => update('baseUrl', event.target.value)} placeholder="https://api.example.com/v1" /></label>
+          {planPreset && <div className="field-wide provider-plan-suggestion">
+            <span>此地址与「{planPreset.name}」预设一致，当前按模型计费。</span>
+            <button className="settings-outline provider-plan-switch" type="button" disabled={settingsBusy}
+              onClick={() => setDraft(current => ({ ...current, billingMode: 'plan' }))}>切换为套餐</button>
+          </div>}
+        </>}
         <div className="settings-field field-wide">
           <span className="settings-field-heading">
             <label htmlFor="provider-api-key">API Key{isLocal ? '（本地服务可留空）' : ''}</label>
-            <InfoHint label="可直接填写 API Key，或从密钥管理选择。保存引用后，更新密钥会同步影响此来源。请核对服务地址。" />
+            <InfoHint label={chat ? '请从所选服务的控制台获取 API Key，核对上方地址后粘贴。' : '可直接填写 API Key，或从密钥管理选择。保存引用后，更新密钥会同步影响此来源。请核对服务地址。'} />
           </span>
           <div className="secret-field-controls">
             <input
@@ -340,7 +348,7 @@ export function ProviderEditorFields({
               onChange={event => update('apiKey', event.target.value)}
               placeholder={editing ? '输入新 API Key（留空保持不变）' : isLocal ? '本地服务通常无需填写' : '粘贴 API Key'}
             />
-            <SecretPicker disabled={settingsBusy || draft.unlinkSecret} onPick={value => update('apiKey', value)} />
+            {!chat && <SecretPicker disabled={settingsBusy || draft.unlinkSecret} onPick={value => update('apiKey', value)} />}
           </div>
           {editing && <small id="provider-api-key-note" className="provider-editor-note">
             {draft.savedSecretName && <>当前引用 <code>{draft.savedSecretName}</code>。 </>}
@@ -353,7 +361,7 @@ export function ProviderEditorFields({
           </label>}
         </div>
       </div>
-    </section>
+    </section>}
 
     {!quick && <>
     <Accordion
@@ -396,8 +404,6 @@ export function ProviderEditorFields({
       </Accordion>
     )}
 
-    <ProviderMediaFields disabled={settingsBusy} models={draft.mediaModels} catalog={mediaCandidates}
-      onChange={mediaModels => setDraft(current => ({ ...current, mediaModels }))} />
     {includeQuota && <ProviderQuotaFields config={draft.quota} providerId={draft.providerId} apiKey={draft.apiKey}
       onChange={quota => setDraft(current => ({ ...current, quota }))} />}
     </>}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import {
   CheckCircle2, ChevronLeft, ChevronRight, Lock, MonitorSmartphone, ScanLine, RefreshCw, ShieldAlert, ShieldCheck, XCircle,
 } from 'lucide-react';
@@ -83,6 +83,7 @@ export function MobileSettings({
   const [auditPage, setAuditPage] = useState(1);
   const [pinnedInSidebar, setPinnedInSidebar] = useState(readMobilePinned);
 
+  const relayId = useId();
   const [relayOrigin, setRelayOrigin] = useState('');
   const [appOrigin, setAppOrigin] = useState('');
   const [hostName, setHostName] = useState('');
@@ -345,11 +346,11 @@ export function MobileSettings({
           defaultOpen
         >
           <div className="mobile-settings-form">
-            <label className="mobile-settings-field">
-              <span>中继服务器（pi-relay）</span>
+            <div className="mobile-settings-field">
+              <label htmlFor={relayId}>中继服务器（pi-relay）</label>
               <div className="mobile-settings-inline">
                 <input
-                  type="url"
+                  id={relayId} type="url"
                   placeholder="http://公网IP:8787 或 https://relay.example.cn"
                   value={relayOrigin}
                   onChange={(e) => setRelayOrigin(e.target.value)}
@@ -357,6 +358,7 @@ export function MobileSettings({
                 <button
                   type="button"
                   className="settings-outline"
+                  aria-label={testing ? '正在测速' : '测速'}
                   disabled={testing}
                   onClick={() => void handleTestRelay()}
                 >
@@ -369,7 +371,7 @@ export function MobileSettings({
                   <span>{testResult.text}</span>
                 </div>
               )}
-            </label>
+            </div>
 
             <label className="mobile-settings-field">
               <span>手机端访问域名（可选，原生 App 可留空）</span>
@@ -492,7 +494,7 @@ export function MobileSettings({
                 {devices.length > 0 && (
                   <button
                     type="button"
-                    className="mobile-settings-danger-btn"
+                    className="settings-outline is-danger-hover"
                     onClick={() => setConfirmAction('revokeAll')}
                   >
                     断开并撤销全部设备（{devices.length}）
@@ -500,7 +502,7 @@ export function MobileSettings({
                 )}
                 <button
                   type="button"
-                  className="mobile-settings-danger-btn"
+                  className="settings-outline is-danger-hover"
                   onClick={() => setConfirmAction('reset')}
                 >
                   <ShieldAlert aria-hidden="true" />

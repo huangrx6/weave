@@ -1,5 +1,4 @@
 export {
-  ToastProvider as SettingsToastProvider,
   useToast as useSettingsToast,
   ActionToast as SettingsToast,
   toast,

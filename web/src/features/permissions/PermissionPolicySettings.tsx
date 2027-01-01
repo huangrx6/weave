@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Accordion } from '../../shared/ui/Accordion';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
@@ -8,7 +8,8 @@ import { useDeferredEnter } from '../../shared/ui/useDeferredEnter';
 import { useSettingsDraftGuard } from '../../shared/settings/SettingsDraftGuard';
 import { SettingsPageHeader } from '../../shared/settings/SettingsPageHeader';
 import { automaticProfileIcon } from '../../shared/settings/profile-icon';
-import { SettingsProfileLibrary } from '../../shared/settings/SettingsProfileLibrary';
+import { profileBindingLabel, profileBindingNotice } from '../../shared/settings/profile-bindings';
+import { ProfileProjectContext, SettingsProfileDefaults, SettingsProfileLibrary, type ProfileBindingScope } from '../../shared/settings/SettingsProfileLibrary';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import type { ModalDismiss } from '../../shared/ui/useModalDialog';
 import type {
@@ -23,7 +24,7 @@ import type {
 import { permissionDraftError, permissionScopeKey, permissionWrites } from './permission-policy-editor';
 import { PERMISSION_DECISION_LABELS, PermissionPolicyFormFields } from './PermissionPolicyFormFields';
 import { PermissionPresetGlyph } from './PermissionPresetGlyph';
-import { PermissionProfileEditor, type PermissionProfileBindingScope } from './PermissionProfileEditor';
+import { PermissionProfileEditor } from './PermissionProfileEditor';
 import './styles/permission-policy.css';
 
 type PermissionPolicySettingsProps = {
@@ -39,12 +40,6 @@ type PermissionPolicySettingsProps = {
 type EditorState = {
   kind: 'create' | 'edit';
   source: PermissionProfile;
-};
-
-const SCOPE_LABELS: Record<PermissionScope, string> = {
-  user: '全局',
-  workspace: '当前工作区',
-  session: '当前会话',
 };
 
 const PRESET_LABEL: Record<PermissionMode, string> = {
@@ -84,6 +79,12 @@ function PermissionPolicyWorkspace({
   onPolicyChanged,
   onProfilesUpdated,
 }: PermissionPolicySettingsProps) {
+  const project = useContext(ProfileProjectContext);
+  const scopeLabels: Record<PermissionScope, string> = {
+    user: '项目默认',
+    workspace: project?.label ?? '当前项目',
+    session: '当前会话',
+  };
   const showToast = useSettingsToast();
   const actionConfirmation = useActionConfirmation();
   const [profilesSnapshot, setProfilesSnapshot] = useState<PermissionProfilesSnapshot | undefined>(initialProfiles);
@@ -108,7 +109,7 @@ function PermissionPolicyWorkspace({
     if (initialProfiles) setProfilesSnapshot(initialProfiles);
   }, [initialProfiles]);
 
-  const adoptPolicyState = useCallback((next: PermissionPolicyState, preferredScope = overrideScope) => {
+  const adoptPolicyState = useCallback((next: PermissionPolicyState, preferredScope: PermissionScope) => {
     setPolicyState(next);
     const chosen = scopeAvailable(preferredScope, next.cwd, next.sessionId)
       ? preferredScope
@@ -120,7 +121,7 @@ function PermissionPolicyWorkspace({
     setOverrideScope(chosen);
     setOverrideDraft(clonePolicy(policyForScope(next, chosen)));
     setOverrideEdited(false);
-  }, [overrideScope]);
+  }, []);
 
   const loadAll = useCallback(async () => {
     const ticket = ++generation.current;
@@ -148,9 +149,15 @@ function PermissionPolicyWorkspace({
     return () => { generation.current += 1; };
   }, [loadAll]);
 
+  function fallbackSource(scope: PermissionScope) {
+    return scope === 'session' && policyState?.scopes.workspace ? `${scopeLabels.workspace}规则` : '项目默认规则';
+  }
   const savedOverridePolicy = policyState?.scopes[overrideScope];
   const overrideDirty = overrideEdited && (!savedOverridePolicy || JSON.stringify(overrideDraft) !== JSON.stringify(savedOverridePolicy));
-  useSettingsDraftGuard({ label: '工作区/会话权限覆盖', dirty: overrideDirty, saving: Boolean(overrideOp) });
+  const projectPolicy = policyState?.scopes.workspace;
+  const boundPolicy = profilesSnapshot?.profiles.find(p => p.id === profilesSnapshot.workspaceProfileId)?.policy;
+  const customProjectRules = Boolean(projectPolicy && JSON.stringify(projectPolicy) !== JSON.stringify(boundPolicy));
+  useSettingsDraftGuard({ label: '项目权限规则', dirty: overrideDirty, saving: Boolean(overrideOp) });
 
   function acceptProfiles(next: PermissionProfilesSnapshot) {
     setProfilesSnapshot(next);
@@ -160,10 +167,11 @@ function PermissionPolicyWorkspace({
   async function refreshLivePolicy() {
     try {
       const nextPolicy = await window.piApi.permissionPolicyGet({ cwd, sessionId });
-      adoptPolicyState(nextPolicy, overrideScope);
+      if (overrideDirty) setPolicyState(nextPolicy);
+      else adoptPolicyState(nextPolicy, overrideScope);
       policyChangedRef.current?.(nextPolicy);
-    } catch {
-      // Live override refresh stays best-effort alongside profile operations.
+    } catch (reason) {
+      setLoadError('方案已保存，重新读取项目权限失败。' + errorText(reason));
     }
   }
 
@@ -185,21 +193,21 @@ function PermissionPolicyWorkspace({
     }
   }
 
-  async function handleApplyProfile(id: string, scope: PermissionProfileBindingScope) {
+  async function handleApplyProfile(id: string, scope: ProfileBindingScope) {
+    if (customProjectRules && (scope === 'inherit' || scope === 'workspace')) {
+      if (!await actionConfirmation.confirm({
+        title: '替换项目自定义权限？',
+        description: '切换方案会替换当前项目单独保存的权限规则。其他项目和聊天空间不受影响。',
+        confirmLabel: '替换规则',
+        tone: 'danger',
+      })) return;
+    }
     setBusy(true);
     try {
       const next = await window.piApi.selectPermissionProfile({ cwd, id, scope });
       acceptProfiles(next);
-      await refreshLivePolicy();
-      showToast(
-        scope === 'global'
-          ? '已设为项目线程全局默认权限方案。'
-          : scope === 'inherit'
-            ? '当前工作区已恢复继承全局项目线程方案。'
-            : scope === 'temporary'
-              ? '已设为临时对话默认权限方案。'
-              : '已应用到当前工作区。',
-      );
+      if (scope !== 'temporary' && scope !== 'room') await refreshLivePolicy();
+      showToast(profileBindingNotice(scope, project));
     } catch (reason) {
       showToast(errorText(reason), 'error');
     } finally {
@@ -241,8 +249,8 @@ function PermissionPolicyWorkspace({
     if (!policyState || !scopeAvailable(nextScope, policyState.cwd, policyState.sessionId) || nextScope === overrideScope) return;
     if (overrideDirty) {
       const accepted = await actionConfirmation.confirm({
-        title: '丢弃未保存的覆盖更改？',
-        description: '切换后会载入所选作用域当前规则。',
+        title: '放弃未保存的权限更改？',
+        description: `切换后将显示「${scopeLabels[nextScope]}」的权限规则。`,
         confirmLabel: '丢弃并切换',
         tone: 'danger',
       });
@@ -261,7 +269,7 @@ function PermissionPolicyWorkspace({
       return;
     }
     const accepted = await actionConfirmation.confirm({
-      title: `确认保存${SCOPE_LABELS[overrideScope]}权限覆盖？`,
+      title: `确认保存${scopeLabels[overrideScope]}权限设置？`,
       description: '保存后将从下一次工具调用开始生效。',
       cancelLabel: '返回修改',
       confirmLabel: '确认保存',
@@ -280,7 +288,7 @@ function PermissionPolicyWorkspace({
         const latestProfiles = await window.piApi.permissionProfiles(cwd);
         acceptProfiles(latestProfiles);
       }
-      showToast('动态权限覆盖已保存，从下一次工具调用开始生效。');
+      showToast('项目权限规则已保存，从下一次工具调用开始生效。');
     } catch (reason) {
       showToast(errorText(reason), 'error');
     } finally {
@@ -291,11 +299,11 @@ function PermissionPolicyWorkspace({
   async function resetOverride() {
     if (!policyState) return;
     const accepted = await actionConfirmation.confirm({
-      title: overrideScope === 'user' ? '恢复全局默认权限策略？' : '恢复权限继承？',
+      title: overrideScope === 'user' ? '恢复项目空间默认权限？' : `使用${fallbackSource(overrideScope)}？`,
       description: overrideScope === 'user'
-        ? '将全局默认策略恢复为“帮我批准”默认值？'
-        : `删除${SCOPE_LABELS[overrideScope]}的覆盖并恢复继承？`,
-      confirmLabel: overrideScope === 'user' ? '恢复默认' : '删除覆盖',
+        ? '将项目空间默认权限恢复为“帮我批准”的初始规则？'
+        : `移除「${scopeLabels[overrideScope]}」的单独设置，改用${fallbackSource(overrideScope)}。`,
+      confirmLabel: overrideScope === 'user' ? '恢复默认' : '确认移除',
       tone: 'danger',
     });
     if (!accepted) return;
@@ -303,7 +311,14 @@ function PermissionPolicyWorkspace({
     try {
       const next = await permissionWrites.run(
         permissionScopeKey(overrideScope, cwd, sessionId),
-        () => window.piApi.permissionPolicyReset({ scope: overrideScope, cwd, sessionId }),
+        async () => {
+          if (overrideScope === 'workspace' && profilesSnapshot?.workspaceProfileId) {
+            const profiles = await window.piApi.selectPermissionProfile({ cwd, id: profilesSnapshot.mainProfileId, scope: 'inherit' });
+            acceptProfiles(profiles);
+            return window.piApi.permissionPolicyGet({ cwd, sessionId });
+          }
+          return window.piApi.permissionPolicyReset({ scope: overrideScope, cwd, sessionId });
+        },
       );
       adoptPolicyState(next, overrideScope);
       policyChangedRef.current?.(next);
@@ -311,7 +326,7 @@ function PermissionPolicyWorkspace({
         const latestProfiles = await window.piApi.permissionProfiles(cwd);
         acceptProfiles(latestProfiles);
       }
-      showToast(overrideScope === 'user' ? '已恢复全局默认策略。' : '已恢复继承。');
+      showToast(overrideScope === 'user' ? '已恢复项目空间默认权限。' : `已改用${fallbackSource(overrideScope)}。`);
     } catch (reason) {
       showToast(errorText(reason), 'error');
     } finally {
@@ -321,7 +336,7 @@ function PermissionPolicyWorkspace({
 
   function createProfile() {
     if (!profilesSnapshot) return;
-    const base = profilesSnapshot.profiles.find(item => item.id === profilesSnapshot.activeMainProfileId)
+    const base = profilesSnapshot.profiles.find(item => item.id === profilesSnapshot.mainProfileId)
       ?? profilesSnapshot.profiles[0];
     if (!base) return;
     setEditor({ kind: 'create', source: { ...base, icon: null } });
@@ -333,6 +348,12 @@ function PermissionPolicyWorkspace({
 
   return <div className={pageClass} aria-label="权限策略">
     {!embedded && <SettingsPageHeader title="权限策略" />}
+
+    {ready && profilesSnapshot && <SettingsProfileDefaults label="权限方案" snapshot={profilesSnapshot}
+      projectHint="Bot 和会话可另设权限。明确拒绝的操作始终禁止。"
+      chatHint="Bot 和会话只能收紧权限，手动授权仅限本次。"
+      roomHint="即使选择完全权限，房间仍只允许逐次确认的只读调用。"
+      busy={busy || loading || Boolean(overrideOp)} onApply={handleApplyProfile} />}
 
     <SettingsProfileLibrary
       title="权限方案"
@@ -362,16 +383,7 @@ function PermissionPolicyWorkspace({
         const customs = profilesSnapshot.profiles.filter(p => !p.builtin);
 
         const renderMeta = (profile: PermissionProfile) => {
-          const isMain = profile.id === profilesSnapshot.mainProfileId;
-          const isWorkspace = Boolean(cwd) && profile.id === profilesSnapshot.workspaceProfileId;
-          const isWorkspaceInherited = Boolean(cwd) && isMain && !profilesSnapshot.workspaceProfileId;
-          const isTemporary = profile.id === profilesSnapshot.temporaryProfileId;
-          const binding = [
-            isMain && '项目线程默认',
-            isWorkspace && '当前工作区',
-            isWorkspaceInherited && '工作区继承',
-            isTemporary && '临时对话',
-          ].filter(Boolean).join(' · ');
+          const binding = profileBindingLabel(profilesSnapshot, profile.id);
           const preset = profile.policy.preset;
           const overrideCount = Object.keys(profile.policy.tools || {}).length;
           const ruleCount = profile.policy.rules.length;
@@ -384,23 +396,21 @@ function PermissionPolicyWorkspace({
         };
 
         return <>
-          <div className={`settings-preference-card perm-console${bodyReveal ? ' settings-async-ready' : ''}`} role="list" aria-label="安全策略矩阵">
-            {builtins.map((profile, idx) => {
+          <div className={`settings-preference-card perm-console${bodyReveal ? ' settings-async-ready' : ''}`} role="group" aria-label="内置权限方案">
+            {builtins.map(profile => {
               const { binding, isActive, preset, defaultDecision, extras } = renderMeta(profile);
               return <button
                 key={profile.id}
                 type="button"
-                role="listitem"
                 className={`perm-col${isActive ? ' is-active' : ''}`}
                 aria-label={'编辑' + profile.name}
                 aria-haspopup="dialog"
                 onClick={() => setEditor({ kind: 'edit', source: profile })}
               >
                 <div className="perm-col-top">
-                  <span className="perm-col-index">0{idx + 1}</span>
                   {binding
                     ? <span className="perm-live-tag"><i aria-hidden="true" />{binding}</span>
-                    : <span className="perm-idle-tag">备用</span>}
+                    : <span className="perm-idle-tag">内置方案</span>}
                 </div>
 
                 <div className="perm-col-emblem">
@@ -456,35 +466,36 @@ function PermissionPolicyWorkspace({
     {policyState && overrideDraft && <div className="settings-preference-groups permission-live-groups">
       <Accordion
         className="settings-preference-card permission-live-overrides"
-        summary="工作区与会话动态覆盖"
-        badge={`${SCOPE_LABELS[policyState.effectiveScope]} · ${PRESET_LABEL[policyState.effectivePolicy.preset]}`}
+        summary="项目权限细则"
+        badge={`${scopeLabels[policyState.effectiveScope]} · ${PRESET_LABEL[policyState.effectivePolicy.preset]}`}
       >
         <div className="permission-live-body">
-          <div className="settings-segments permission-policy-scopes" role="group" aria-label="权限覆盖作用域">
-            {(Object.keys(SCOPE_LABELS) as PermissionScope[]).map((item) => {
+          <div className="settings-segments permission-policy-scopes" role="group" aria-label="权限规则适用范围">
+            {(Object.keys(scopeLabels) as PermissionScope[]).map((item) => {
               const available = scopeAvailable(item, policyState.cwd, policyState.sessionId);
               const configured = item === 'user' || Boolean(policyState.scopes[item]);
               return <button
                 key={item}
                 type="button"
                 aria-pressed={overrideScope === item}
-                disabled={!available || Boolean(overrideOp)}
-                title={!available ? item === 'workspace' ? '打开工作区后可配置' : '打开会话后可配置' : undefined}
+                disabled={!available || busy || Boolean(overrideOp)}
+                title={!available ? item === 'workspace' ? '打开项目后可配置' : '打开会话后可配置' : undefined}
                 onClick={() => void selectOverrideScope(item)}
               >
-                <span>{SCOPE_LABELS[item]}</span>
-                <small>{item === 'user' ? '同步主默认' : !available ? '未打开' : configured ? '已覆盖' : '继承'}</small>
+                <span>{scopeLabels[item]}</span>
+                <small>{item === 'user' ? '默认规则' : !available ? '未打开' : configured ? '已单独设置' : fallbackSource(item)}</small>
               </button>;
             })}
           </div>
 
           <PermissionPolicyFormFields
+            key={overrideScope}
             policy={overrideDraft}
             catalog={policyState.catalog}
-            busy={Boolean(overrideOp)}
+            busy={busy || Boolean(overrideOp)}
             dirty={overrideDirty}
             variant="embedded"
-            previewLabel={SCOPE_LABELS[overrideScope]}
+            previewLabel={scopeLabels[overrideScope]}
             onChange={(next) => { setOverrideDraft(next); setOverrideEdited(true); }}
             onEvaluate={(policy, call) => window.piApi.permissionEvaluate({
               cwd,
@@ -497,17 +508,17 @@ function PermissionPolicyWorkspace({
 
           <footer className={`permission-policy-actions permission-live-footer${overrideDirty ? ' is-dirty' : ''}`}>
             <div className="permission-save-state">
-              <strong>{SCOPE_LABELS[overrideScope]}覆盖</strong>
-              <span>{overrideDirty ? '有未保存的更改' : savedOverridePolicy ? '与已保存策略一致' : '正在继承上一级策略'}</span>
+              <strong>{scopeLabels[overrideScope]}权限</strong>
+              <span>{overrideDirty ? '有未保存的更改' : savedOverridePolicy ? '与已保存策略一致' : `正在使用${fallbackSource(overrideScope)}`}</span>
             </div>
             <div className="permission-save-buttons">
               {(overrideScope === 'user' || policyState.scopes[overrideScope]) && (
-                <button type="button" className="settings-outline" disabled={Boolean(overrideOp)} onClick={() => void resetOverride()}>
-                  {overrideOp === 'reset' ? '恢复中…' : overrideScope === 'user' ? '恢复默认' : '恢复继承'}
+                <button type="button" className="settings-outline" disabled={busy || Boolean(overrideOp)} onClick={() => void resetOverride()}>
+                  {overrideOp === 'reset' ? '恢复中…' : overrideScope === 'user' ? '恢复默认' : `使用${fallbackSource(overrideScope)}`}
                 </button>
               )}
-              <button type="button" className="settings-save" disabled={!overrideDirty || Boolean(overrideOp)} onClick={() => void saveOverride()}>
-                {overrideOp === 'save' ? '保存中…' : '保存覆盖'}
+              <button type="button" className="settings-save" disabled={!overrideDirty || busy || Boolean(overrideOp)} onClick={() => void saveOverride()}>
+                {overrideOp === 'save' ? '保存中…' : '保存规则'}
               </button>
             </div>
           </footer>
@@ -521,6 +532,7 @@ function PermissionPolicyWorkspace({
       source={editor.source}
       snapshot={profilesSnapshot}
       catalog={policyState?.catalog}
+      projectOverride={customProjectRules}
       cwd={cwd}
       busy={busy}
       onSave={handleSaveProfile}

@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
 import { modelPricingDraft } from '../../web/src/features/models/model-pricing-draft.ts';
+import { emptyProviderDraft } from '../../web/src/features/models/model-settings-types.ts';
 
 const source = fs.readFileSync(new URL('../../web/src/shell/hooks/useResourceCoordination.ts', import.meta.url), 'utf8');
 const tree = ts.createSourceFile('useResourceCoordination.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -18,8 +19,7 @@ function harness() {
     resourceWriteRef: {current:null},
     editorSaveRef: {current:false}, editorRequestRef:{current:0}, editorScopeRef:{current:''}, editorBaselineRef:{current:null}, editorRecoveryRef:{current:null},
     workspace:'/A', workspaceRef:{current:'/A'}, originalMcpArgsRef:{current:null}, providerModels:{}, settingsData:{customModels:[]},
-    modelPricingDraft,
-    emptyMediaModels: () => ({ speech: [], image: [] }),
+    modelPricingDraft, emptyProviderDraft,
     emptyCustomModelConfig: () => ({modelId:'',providerId:''}), emptyProviderQuota: () => ({enabled:false, fields:[]}), errorText: e => e.message,
     automaticTokenUnit: () => 'k', tokenInputValue: value => String(value / 1000), DEFAULT_MODEL_THINKING_LEVELS:['off','high'],
     window:{piApi:Object.fromEntries(['providerConfig','mcpConfig'].map(method=>[method,(id)=>new Promise((resolve,reject)=>calls.push({method,id,resolve,reject}))]))},

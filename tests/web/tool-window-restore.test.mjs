@@ -62,7 +62,7 @@ test('quit confirmation keeps tabs by default and only clears them after opting 
       },
       useEffect(effect) { if (!onQuit) effect(); },
     },
-    '../../shared/ui/DetailDialog': { DetailDialog: 'div' },
+    '../../shared/ui/DetailDialog': { DetailDialog: 'div', DetailHeader: 'header' },
   }, { window: { piApi: {
     onQuitConfirmRequest(listener) { onQuit = listener; },
     async respondQuitConfirm(response) { responses.push(response); },
@@ -73,7 +73,7 @@ test('quit confirmation keeps tabs by default and only clears them after opting 
   onQuit(request);
   const controls = () => {
     const [, body, footer] = render().props.children(() => {}).props.children;
-    const [, option] = body.props.children;
+    const option = body.props.children.find(child => child?.props?.className === 'quit-confirm-option');
     const [checkbox] = option.props.children;
     const [, confirm] = footer.props.children;
     return { checkbox, confirm };
@@ -87,4 +87,14 @@ test('quit confirmation keeps tabs by default and only clears them after opting 
   assert.equal(responses.at(-1).action, 'quit-clear');
   onQuit(request);
   assert.equal(controls().checkbox.props.checked, false);
+
+  onQuit({ requestId: 'tunnels', activity: { totalRunningTerminals: 0, tunnelCount: 2, terminals: [] } });
+  const [header, body, footer] = render().props.children(() => {}).props.children;
+  assert.equal(header.props.title, '仍有运行中的 SSH 隧道');
+  assert.match(renderToStaticMarkup(body), /退出将断开 2 条 SSH 隧道/);
+  assert.doesNotMatch(renderToStaticMarkup(body), /终端|调试|checkbox/);
+  const [, disconnect] = footer.props.children;
+  assert.equal(disconnect.props.children, '断开并退出');
+  disconnect.props.onClick();
+  assert.equal(responses.at(-1).action, 'quit');
 });

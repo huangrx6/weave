@@ -8,7 +8,7 @@ import { registerDictationTarget } from '../lib/dictation/target-router';
 import type { CodeLocation } from '../../types/workspace';
 
 type Props = { path: string; label: string; text: string; editing: boolean; lineNumbers: boolean;
-  view?: SourceView; onChange: (text: string) => void; onSave: () => void };
+  reading?: boolean; view?: SourceView; onChange: (text: string) => void; onSave: () => void };
 type Results = { title: string; origin?: CodeLocation; locations?: CodeLocation[]; side?: boolean };
 export function SourceEditor(props: Props) {
   const latest = useRef(props);
@@ -29,8 +29,26 @@ export function SourceEditor(props: Props) {
     const state = initial.view && editorView(initial.view.viewId);
     const resource = acquireModel(initial.view?.documentId, path, initial.text, () => latest.current.view?.navigation);
     if (resource.model.getValue(undefined, true) !== initial.text) resource.model.setValue(initial.text);
-    const instance = monaco.editor.create(host.current!, { ...sourceOptions(), model: resource.model,
+    // Studio owns its models. An already-created model ignores construction-time bracket options.
+    if (initial.reading) resource.model.updateOptions({
+      bracketColorizationOptions: { enabled: false, independentColorPoolPerBracketType: false },
+    });
+    const instance = monaco.editor.create(host.current!, { ...sourceOptions(initial.reading), model: resource.model,
+      glyphMargin: Boolean(initial.view?.markers),
+      'semanticHighlighting.enabled': !initial.view?.markers,
       ariaLabel: initial.label, readOnly: !initial.editing, lineNumbers: initial.lineNumbers ? 'on' : 'off' });
+    if (initial.reading) {
+      // Keep the current statement readable beside the debugger as panels open.
+      let wrapped = false;
+      const wrap = ({ width }: { width: number }) => {
+        if (width > 0 && wrapped !== (width < 620)) {
+          wrapped = width < 620;
+          instance.updateOptions({ wordWrap: wrapped ? 'on' : 'off', wrappingIndent: 'indent' });
+        }
+      };
+      wrap(instance.getLayoutInfo());
+      instance.onDidLayoutChange(wrap);
+    }
     editor.current = instance;
     const unregisterDictation = typeof registerDictationTarget === 'function'
       ? registerDictationTarget(host.current, {
@@ -119,7 +137,8 @@ export function SourceEditor(props: Props) {
         { id: 'references', label: '查找所有引用', keys: [monaco.KeyMod.Shift | monaco.KeyCode.F12], run: () => locate('references') },
         { id: 'back', label: '返回上一位置', keys: [mac ? monaco.KeyMod.WinCtrl | monaco.KeyCode.Minus : monaco.KeyMod.Alt | monaco.KeyCode.LeftArrow], run: () => latest.current.view?.navigation?.back() },
       ];
-      actions.forEach((a, index) => instance.addAction({ id: 'studio.' + a.id, label: a.label, keybindings: a.keys,
+      actions.filter(a => a.id !== 'definitionAside' || initial.view?.navigation?.supportsSide !== false)
+        .forEach((a, index) => instance.addAction({ id: 'studio.' + a.id, label: a.label, keybindings: a.keys,
         contextMenuGroupId: 'navigation', contextMenuOrder: index, run: a.run }));
       const link = instance.createDecorationsCollection();
       instance.onMouseMove(({ event, target }) => {
@@ -134,6 +153,29 @@ export function SourceEditor(props: Props) {
         if (event.leftButton && (mac ? event.metaKey : event.ctrlKey) && target.type === monaco.editor.MouseTargetType.CONTENT_TEXT && target.position) {
           event.preventDefault(); void locate('definition', event.altKey, target.position);
         }
+      });
+    }
+    if (initial.view?.markers) {
+      const report = () => {
+        const position = instance.getPosition();
+        if (position) latest.current.view?.markers?.onPosition(position.lineNumber, position.column);
+      };
+      report();
+      instance.onDidChangeCursorPosition(report);
+      instance.onMouseDown(({ event, target }) => {
+        const gutter = target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN
+          || target.type === monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS;
+        if (!event.leftButton || !gutter || !target.position) return;
+        event.preventDefault();
+        latest.current.view?.markers?.toggle(target.position.lineNumber);
+      });
+      instance.addAction({
+        id: 'studio.toggleBreakpoint', label: '切换断点', keybindings: [monaco.KeyCode.F9],
+        contextMenuGroupId: 'navigation', contextMenuOrder: 5,
+        run: () => {
+          const position = instance.getPosition();
+          if (position) latest.current.view?.markers?.toggle(position.lineNumber);
+        },
       });
     }
     instance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => latest.current.onSave());
@@ -159,9 +201,58 @@ export function SourceEditor(props: Props) {
   useLayoutEffect(() => {
     const instance = editor.current, model = instance?.getModel();
     if (!model || !instance) return;
-    if (model.getValue(undefined, true) !== text) model.setValue(text);
+    if (model.getValue(undefined, true) !== text) {
+      const position = instance.saveViewState();
+      model.setValue(text);
+      if (position) instance.restoreViewState(position);
+    }
     instance.updateOptions({ readOnly: !editing, lineNumbers: lineNumbers ? 'on' : 'off' });
   }, [text, editing, lineNumbers, path]);
+  useLayoutEffect(() => {
+    const instance = editor.current, markers = view?.markers;
+    if (!instance || !markers) return;
+    const count = instance.getModel()?.getLineCount() ?? 0;
+    const decorations: monaco.editor.IModelDeltaDecoration[] = [];
+    for (const { start, end } of markers.changes) {
+      if (start < 1 || end > count) continue;
+      decorations.push({ range: new monaco.Range(start, 1, end, 1), options: {
+        isWholeLine: true, linesDecorationsClassName: 'studio-source-change',
+      } });
+    }
+    for (const { line, verified } of markers.points) {
+      if (line < 1 || line > count) continue;
+      decorations.push({ range: new monaco.Range(line, 1, line, 1), options: {
+        glyphMarginClassName: verified ? 'studio-source-bound' : 'studio-source-pending',
+        glyphMarginHoverMessage: { value: verified ? '已绑定的断点 · 点击移除' : '等待调试器绑定 · 点击移除' },
+      } });
+    }
+    if (markers.paused && markers.paused <= count) {
+      decorations.push({ range: new monaco.Range(markers.paused, 1, markers.paused, 1), options: {
+        isWholeLine: true, className: 'studio-source-paused', linesDecorationsClassName: 'studio-source-arrow',
+      } });
+    }
+    for (const hint of markers.hints || []) {
+      const { line, active } = hint;
+      if (line < 1 || line > count) continue;
+      const column = instance.getModel()!.getLineMaxColumn(line);
+      if (active && markers.paused !== line) decorations.push({
+        range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: 'studio-trial-line' },
+      });
+      decorations.push({ range: new monaco.Range(line, column, line, column), options: {
+        showIfCollapsed: true, after: { content: '     ' + hint.text,
+          inlineClassName: active ? 'studio-trial-selected' : 'studio-trial-value',
+          cursorStops: monaco.editor.InjectedTextCursorStops.None },
+      } });
+    }
+    const collection = instance.createDecorationsCollection(decorations);
+    return () => collection.clear();
+  }, [path, view?.viewId, view?.markers, text]);
+  const hintLine = view?.markers?.hints?.find(hint => hint.active)?.line;
+  useLayoutEffect(() => {
+    if (hintLine && hintLine <= (editor.current?.getModel()?.getLineCount() || 0)) {
+      editor.current?.revealLineInCenterIfOutsideViewport(hintLine);
+    }
+  }, [path, hintLine]);
   useEffect(() => { if (editing) editor.current?.focus(); }, [editing]);
   useEffect(() => {
     if (!view?.initialLine || !editor.current) return;

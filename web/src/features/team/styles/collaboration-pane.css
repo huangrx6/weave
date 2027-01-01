@@ -1,0 +1,189 @@
+.collab-pane {
+  display: flex;
+  flex-direction: column;
+  container: collab-pane / inline-size;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  color: var(--text);
+}
+
+.collab-pane[hidden], .collab-pane-compose[hidden] { display: none; }
+
+.collab-pane-action {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font: var(--font-label);
+}
+
+.collab-pane-action { padding: var(--space-2) var(--space-3); }
+
+.collab-pane-action { color: var(--warning); }
+.collab-pane-action span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.collab-pane-action button { flex: none; }
+
+.collab-pane-body {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+}
+
+.collab-pane-scroll {
+  height: 100%;
+  overflow: auto;
+  scrollbar-gutter: stable both-edges;
+  overscroll-behavior: contain;
+}
+
+.collab-pane-feed {
+  display: flex;
+  flex-direction: column;
+  width: min(var(--page-content-width), 100% - 2 * var(--page-padding));
+  margin-inline: auto;
+  gap: var(--chat-message-gap);
+  padding-block: var(--space-7) var(--space-4);
+  overflow-wrap: anywhere;
+  font-size: var(--chat-font-size);
+  line-height: var(--chat-line-height);
+  user-select: text;
+}
+
+.collab-pane-notice {
+  color: var(--text-2);
+  font: var(--font-label);
+  white-space: pre-wrap;
+}
+
+.collab-pane-feed:has(> .collab-member-empty) { min-height: 100%; }
+.collab-member-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  margin: auto;
+  text-align: center;
+  color: var(--muted);
+  font: var(--font-label);
+}
+.collab-member-empty strong { color: var(--text); font: var(--font-subtitle); }
+.collab-member-empty .team-bot-avatar { --team-bot-avatar-size: 40px; }
+
+.collab-answer-author, .collab-member-task:not([data-queued]) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--text-2);
+  font: var(--font-label);
+}
+.collab-answer-author .t2-msg-agent-head { min-width: 0; }
+.collab-answer-context, .collab-member-task > :is(strong, span) {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.collab-answer-context {
+  max-width: 55%;
+  color: var(--chat-activity-text);
+  font-size: var(--chat-text-caption);
+}
+.collab-member-task:not([data-queued]) {
+  flex: none;
+  width: min(var(--page-content-width), 100% - 2 * var(--page-padding));
+  margin: var(--space-2) auto var(--space-3);
+}
+.collab-member-task > strong {
+  max-width: 55%;
+  color: var(--text);
+  font: var(--font-label);
+  font-weight: var(--weight-medium);
+}
+.collab-member-task > small { flex: none; margin-inline-start: auto; font: var(--font-description); }
+.collab-member-task[data-queued] .reply-card-header {
+  --queue-line: max(var(--reply-control-size), calc(var(--chat-font-size) * var(--leading-normal)));
+  align-items: flex-start;
+  line-height: var(--queue-line);
+  padding-block: max(var(--space-3), (var(--reply-bar-height) - var(--queue-line)) / 2);
+}
+.collab-member-task[data-queued] .reply-card-icon { margin-block: calc((var(--queue-line) - var(--reply-icon-size)) / 2); }
+.collab-member-task[data-queued] .reply-card-meta { flex: none; }
+.collab-member-task[data-queued] .reply-card-title { text-wrap: balance; }
+.collab-member-task[data-queued] .reply-card-header:has(+ .collab-queue-detail) {
+  min-height: 0;
+  padding-block: var(--space-3) var(--space-1);
+}
+.collab-queue-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: 0 var(--reply-inset) var(--space-3);
+  padding-inline-start: calc(var(--reply-inset) + var(--reply-control-size) + var(--reply-icon-gap));
+  color: var(--text-2);
+  text-wrap: balance;
+}
+.collab-queue-detail button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-start: auto;
+  padding: 0;
+  min-height: var(--reply-control-size);
+}
+.collab-queue-detail button:hover { color: var(--text-1); }
+.collab-member-empty .collab-member-task {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+}
+.collab-member-empty .collab-member-task > * { margin: 0; max-width: 100%; white-space: normal; }
+
+.collab-pane-prompt small, .collab-pane-owner {
+  display: block;
+  font: var(--font-description);
+  color: var(--text-2);
+  margin-bottom: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.collab-pane-owner[aria-current] { color: var(--text); font-weight: var(--weight-medium); }
+.collab-pane-owner:has(> button) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.collab-pane-owner > span { margin-inline-end: auto; }
+
+.collab-pane-compose {
+  flex: none;
+}
+
+.collab-pane-target {
+  width: min(var(--page-content-width), 100% - 2 * var(--page-padding));
+  margin: var(--space-2) auto var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-2);
+  font: var(--font-label);
+}
+
+.collab-pane-target .pi-select { flex: 1 1 10em; min-width: 0; }
+.collab-pane-target .pi-select-trigger { width: 100%; min-width: 0; font: var(--font-label); }
+
+@container collab-pane (max-width: 490px) {
+  .collab-pane-feed { padding-block: var(--space-3); }
+  .collab-member-task:not([data-queued]) { flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+  .collab-member-task > strong { flex-basis: 100%; max-width: 100%; }
+  .collab-member-task > span { flex: 1 1 0; }
+}

@@ -8,8 +8,9 @@
 
 const { systemFetch } = require('../../core/http-fetch.cjs');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
-const { getStudioModelsRuntime } = require('../models/index.cjs');
-const { providerBaseUrl, resolveProviderApiKey } = require('../models/index.cjs');
+const { getStudioModelsRuntime, providerBaseUrl, resolveProviderApiKey } = require('../models/index.cjs');
+const { startLiveTranscription } = require('./live-transcriber.cjs');
+const { requireCloudSpeechModel } = require('./store.cjs');
 const { whisperLanguageCode } = require('./catalog.cjs');
 const { createSilentWav, encodePcm16ToWav } = require('./wav.cjs');
 
@@ -65,15 +66,12 @@ async function listCloudSpeechProviders() {
   return results;
 }
 
-async function resolveCloudProviderCredentials(providerId) {
+async function resolveCloudProviderCredentials(providerId, modelId) {
   const cleanId = String(providerId || '').trim();
   if (!cleanId) throw new Error('请先在「设置 → 语音」中选择一个云端语音服务来源。');
 
-  const db = getStudioDatabase();
-  const provider = db.getProvider(cleanId);
-  if (!provider || !provider.enabled) {
-    throw new Error(`所选语音服务来源「${cleanId}」不可用或已停用。`);
-  }
+  const { provider, protocol } = requireCloudSpeechModel(cleanId, modelId);
+  if (!isOpenAiCompatibleProvider(provider)) throw new Error('此来源不支持云端转写接口。');
   const runtime = await getStudioModelsRuntime().catch(() => null);
   const runtimeProvider = runtime?.models?.getProvider?.(provider.id);
   const baseUrl = provider.baseUrl || providerBaseUrl(runtimeProvider) || '';
@@ -86,7 +84,7 @@ async function resolveCloudProviderCredentials(providerId) {
   if (!apiKey && !isLocalEndpoint) {
     throw new Error(`请先在「设置 → 模型配置」中为「${provider.name || provider.id}」填写 API Key。`);
   }
-  return { endpoint, apiKey, providerName: provider.name || provider.id };
+  return { protocol, baseUrl, endpoint, apiKey, providerName: provider.name || provider.id };
 }
 
 function friendlyHttpError(status, detail, providerName) {
@@ -111,10 +109,11 @@ async function postAudioTranscription({
   const form = new FormData();
   const blob = new Blob([wavBuffer], { type: 'audio/wav' });
   form.append('file', blob, 'dictation.wav');
-  form.append('model', String(modelId || 'gpt-4o-mini-transcribe').trim());
-  form.append('response_format', 'json');
+  form.append('model', modelId);
+  const modern = modelId === 'gpt-transcribe' || modelId.startsWith('gpt-transcribe-');
+  if (!modern) form.append('response_format', 'json');
   const langCode = whisperLanguageCode(language);
-  if (langCode) form.append('language', langCode);
+  if (langCode) form.append(modern ? 'languages[]' : 'language', langCode);
   if (prompt) form.append('prompt', prompt);
 
   const headers = {};
@@ -166,7 +165,8 @@ async function transcribeWithCloud({
   prompt = '',
   fetchImpl,
 }) {
-  const { endpoint, apiKey, providerName } = await resolveCloudProviderCredentials(providerId);
+  const { endpoint, apiKey, providerName, protocol } = await resolveCloudProviderCredentials(providerId, modelId);
+  if (protocol !== 'file') throw new Error('转写方式已变化，请重新听写。');
   const wavBuffer = encodePcm16ToWav(pcmBuffer, sampleRate, 1);
   try {
     return await postAudioTranscription({
@@ -187,14 +187,19 @@ async function transcribeWithCloud({
 async function testCloudSpeechConnection({ providerId, modelId, fetchImpl } = {}) {
   const startedAt = Date.now();
   try {
-    const { endpoint, apiKey, providerName } = await resolveCloudProviderCredentials(providerId);
+    const config = await resolveCloudProviderCredentials(providerId, modelId);
+    if (config.protocol === 'realtime') {
+      await startLiveTranscription({ credentials: Promise.resolve(config), modelId, probe: true }).finish();
+      return { ok: true, latencyMs: Date.now() - startedAt, message: '实时转写会话已连接' };
+    }
+    const { endpoint, apiKey, providerName } = config;
     const wavBuffer = createSilentWav(500, 16_000);
     await postAudioTranscription({
       wavBuffer,
       endpoint,
       apiKey,
       providerName,
-      modelId: modelId || 'gpt-4o-mini-transcribe',
+      modelId,
       language: 'auto',
       timeoutMs: TEST_TIMEOUT_MS,
       fetchImpl,
@@ -215,6 +220,7 @@ async function testCloudSpeechConnection({ providerId, modelId, fetchImpl } = {}
 
 module.exports = {
   listCloudSpeechProviders,
+  resolveCloudProviderCredentials,
   resolveTranscriptionEndpoint,
   testCloudSpeechConnection,
   transcribeWithCloud,

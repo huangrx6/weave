@@ -1,10 +1,11 @@
 import { useId, useMemo, useState } from 'react';
-import { Check, ChevronUp } from 'lucide-react';
+import { ChevronUp } from 'lucide-react';
 import { Accordion } from '../../shared/ui/Accordion';
 import { ActionMenu } from '../../shared/ui/ActionMenu';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { InfoHint } from '../../shared/ui/InfoHint';
 import { SettingsDialog } from '../../shared/settings/SettingsDialog';
+import { SettingsProfileBinding, type ProfileBindingScope } from '../../shared/settings/SettingsProfileLibrary';
 import { useSettingsDraftGuard } from '../../shared/settings/SettingsDraftGuard';
 import type { ModalDismiss } from '../../shared/ui/useModalDialog';
 import type { HarnessProfile, HarnessSectionId, HarnessSettingsSnapshot } from '../../types/harness-types';
@@ -12,12 +13,10 @@ import { cloneHarnessProfile, guidanceDraft, type CommitHarnessChange, type Guid
 import { HarnessPromptSections } from './HarnessPromptSections';
 import { HarnessToolGuidance } from './HarnessToolGuidance';
 
-export type HarnessScope = 'workspace' | 'global' | 'inherit' | 'temporary';
-
 export function HarnessProfileEditor({ source, creating, snapshot, cwd, enabledTools, busy, commit, onApply, onCopy, onClose }: {
   source: HarnessProfile; creating: boolean; snapshot: HarnessSettingsSnapshot; cwd: string;
   enabledTools: string[]; busy: boolean; commit: CommitHarnessChange;
-  onApply: (id: string, scope: HarnessScope) => void; onCopy: (source: HarnessProfile) => void; onClose: () => void;
+  onApply: (id: string, scope: ProfileBindingScope) => void; onCopy: (source: HarnessProfile) => void; onClose: () => void;
 }) {
   const confirmation = useActionConfirmation();
   const [initial] = useState(() => creating ? { ...source, id: '', name: '', builtin: false } : source);
@@ -26,7 +25,6 @@ export function HarnessProfileEditor({ source, creating, snapshot, cwd, enabledT
     Object.entries(initial.toolGuidance).map(([name, guidance], key) => ({ key, name, guidance })));
   const [manualId, setManualId] = useState<string | null>(null);
   const [fallbackId] = useState(() => creating ? 'profile-' + crypto.randomUUID().slice(0, 8) : '');
-  const [scope, setScope] = useState<'workspace' | 'global' | 'temporary'>(cwd ? 'workspace' : 'global');
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null);
   const menuId = useId();
   const nameSlug = draft.name.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+|[-]+$/g, '').slice(0, 64);
@@ -46,14 +44,6 @@ export function HarnessProfileEditor({ source, creating, snapshot, cwd, enabledT
   const canSave = dirty && Boolean(id && draft.name.trim()) && !incompleteGuidance && !idIssue;
   const addendumInactive = draft.sections.addendum === false || Boolean(draft.sectionOverrides.addendum?.trim());
   const instructionStatus = { present: '已配置', unreadable: '无法读取', missing: '未配置' }[snapshot.globalInstructionsStatus];
-  const scopeId = scope === 'global'
-    ? snapshot.globalProfileId
-    : scope === 'temporary'
-      ? (snapshot.temporaryProfileId || 'studio-temporary')
-      : snapshot.workspaceProfileId;
-  const applied = scopeId === initial.id;
-  const boundId = scopeId || snapshot.globalProfileId;
-  const boundName = snapshot.profiles.find(item => item.id === boundId)?.name || boundId;
 
   function updateSection(section: HarnessSectionId, enabled: boolean) {
     setDraft(current => ({ ...current, sections: { ...current.sections, [section]: enabled } }));
@@ -77,24 +67,24 @@ export function HarnessProfileEditor({ source, creating, snapshot, cwd, enabledT
     }
   }
   async function remove(dismiss: ModalDismiss) {
-    if (!initial.builtin && await confirmation.confirm({ title: '删除提示词方案？', description: `使用「${initial.name}」的工作区将恢复继承全局默认。`, confirmLabel: '删除方案', tone: 'danger' })) {
+    if (!initial.builtin && await confirmation.confirm({ title: '删除提示词方案？', description: `使用此方案的项目、聊天或房间将恢复默认设置。如果 Bot 指定了「${initial.name}」，请先在 Bot 设置中更换方案。`, confirmLabel: '删除方案', tone: 'danger' })) {
       await commit(() => window.piApi.deleteHarnessProfile({ cwd, id }), '方案已删除。', () => dismiss(onClose));
     }
   }
 
-  return <><SettingsDialog layout="page" wide className="harness-profile-dialog" title={creating ? '新建提示词方案' : '编辑提示词方案'}
+  return <><SettingsDialog layout="page" className="harness-profile-dialog" title={creating ? '新建提示词方案' : '编辑提示词方案'}
     action={creating ? '创建方案' : '保存方案'} busy={busy} loading={false} unavailable={!canSave}
     error={idIssue || guidance.error} onClose={onClose} onSubmit={save}
     onRequestClose={async dismiss => {
       if (!dirty || await confirmation.confirm({ title: '放弃未保存的更改？', confirmLabel: '放弃更改', tone: 'danger' })) await dismiss(onClose);
     }}
     footerHint={!creating && (dismiss => <>
-      <button type="button" className="settings-outline harness-actions-trigger" aria-label="更多方案操作" aria-haspopup="menu"
+      <button type="button" className="dialog-text-action" aria-label="更多方案操作" aria-haspopup="menu"
         aria-expanded={Boolean(menuAnchor)} aria-controls={menuAnchor ? menuId : undefined} disabled={busy}
         onClick={event => setMenuAnchor(menuAnchor ? null : event.currentTarget)}>
         更多操作<ChevronUp aria-hidden="true" />
       </button>
-      {menuAnchor && <ActionMenu id={menuId} anchor={menuAnchor} placement="above" className="harness-actions-menu"
+      {menuAnchor && <ActionMenu id={menuId} anchor={menuAnchor} placement="above" className="settings-profile-menu"
         onClose={() => setMenuAnchor(null)} items={[
         { label: '复制为新方案', disabled: dirty, run: () => onCopy(initial) },
         { label: '恢复默认提示词', run: () => void reset(dismiss) },
@@ -111,24 +101,9 @@ export function HarnessProfileEditor({ source, creating, snapshot, cwd, enabledT
             {creating && <InfoHint label="使用 2 至 64 个小写字母、数字、点、横线或下划线，以字母或数字开头。创建后固定。" />}</span>
             {creating ? <input id="harness-profile-id" maxLength={64} required value={manualId ?? suggestedId} aria-invalid={Boolean(idIssue)}
               onChange={event => setManualId(event.target.value)} placeholder="review-first" />
-              : <code className="harness-stored-id">{id}</code>}</div>
+              : <code className="settings-profile-id">{id}</code>}</div>
         </div>
-        {!creating && <div className="harness-setting-row harness-editor-context">
-          <div><span>应用范围</span><p>当前：{boundName}{scope === 'workspace' && !scopeId ? '（继承全局）' : ''}</p></div>
-          <div className="harness-binding-controls"><div className="settings-segments" role="group" aria-label="方案应用范围">
-            {(['workspace', 'global', 'temporary'] as const).map(item => <button key={item} type="button" aria-pressed={scope === item}
-              disabled={item === 'workspace' && !cwd} onClick={() => setScope(item)}>
-              {item === 'workspace' ? '当前工作区' : item === 'global' ? '项目线程默认' : '临时对话'}
-            </button>)}
-          </div>
-          <button type="button" className="settings-outline" disabled={dirty || applied}
-            title={dirty ? '请先保存配置' : undefined} onClick={() => onApply(id, scope)}>
-            {applied && <Check aria-hidden="true" />}
-            {applied ? '已应用' : scope === 'global' ? '设为项目线程默认' : scope === 'temporary' ? '设为临时对话' : '应用到工作区'}
-          </button>
-          {scope === 'workspace' && applied && <button className="settings-text-button" type="button" disabled={dirty}
-            onClick={() => onApply(id, 'inherit')}>恢复继承</button>}</div>
-        </div>}
+        {!creating && <SettingsProfileBinding label="方案应用范围" id={id} snapshot={snapshot} dirty={dirty} busy={busy} onApply={onApply} />}
       </section>
       <section className="settings-form-section"><h3>提示词与指令</h3>
         <HarnessPromptSections definitions={snapshot.sections} draft={draft}

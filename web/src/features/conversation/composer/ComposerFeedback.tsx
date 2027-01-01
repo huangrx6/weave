@@ -1,4 +1,5 @@
 import { Info, TriangleAlert, X } from 'lucide-react';
+import type { ReactNode } from 'react';
 
 /** Immediate, dismissible feedback anchored above a composer. */
 export function ComposerFeedback({
@@ -6,7 +7,7 @@ export function ComposerFeedback({
   tone = 'warning',
   onDismiss,
 }: {
-  message: string;
+  message: ReactNode;
   tone?: 'info' | 'warning';
   onDismiss: () => void;
 }) {

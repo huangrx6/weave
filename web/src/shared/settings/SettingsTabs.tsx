@@ -1,39 +1,41 @@
 import { TabIndicator } from '../ui/TabIndicator';
-import { useRef, useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { isComposingKey, menuFocusIndex } from '../lib/keyboard-navigation';
 import { changePanelSelection } from '../lib/studio-transition';
 import '../styles/settings-tabs.css';
 
 export function SettingsTabs<T extends string>({
-  id, label, tabs, value, onChange, panel,
+  id, label, tabs, value, onChange, panel, className,
 }: {
   panel?: boolean;
+  className?: string;
   id: string;
   label: string;
-  tabs: readonly { value: T; label: string }[];
+  tabs: readonly { value: T; label: ReactNode }[];
   value: T;
   onChange: (value: T) => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState<T>();
   const selectedIndex = tabs.findIndex(tab => tab.value === value);
 
   return <div
-    ref={ref}
-    className={panel ? 'panel-tabs' : 'settings-tabs'}
+    className={[panel ? 'panel-tabs' : 'settings-tabs', className].filter(Boolean).join(' ')}
     role="tablist"
     aria-label={label}
-    style={{ '--tab-count': tabs.length, '--active-tab': selectedIndex } as CSSProperties}
+    style={panel ? undefined : { '--tab-count': tabs.length, '--active-tab': selectedIndex } as CSSProperties}
     onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined); }}
     onKeyDown={(event) => {
-      if (isComposingKey(event.nativeEvent)) return;
-      const buttons = [...(ref.current?.querySelectorAll('button') ?? [])];
+      if (event.altKey || event.ctrlKey || event.metaKey || isComposingKey(event.nativeEvent)) return;
+      const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(':scope > button[role="tab"]')];
       const key = event.key === 'ArrowLeft' ? 'ArrowUp' : event.key === 'ArrowRight' ? 'ArrowDown' : event.key;
       if (event.key === 'ArrowUp' || event.key === 'ArrowDown') return;
       const next = menuFocusIndex(key, buttons.indexOf(document.activeElement as HTMLButtonElement), buttons.length, true);
       if (next !== null) {
         event.preventDefault();
+        event.stopPropagation();
         buttons[next]?.focus();
+        // Detail panels switch immediately. Full settings pages wait for Enter or Space.
+        if (panel) changePanelSelection(value, tabs[next].value, onChange);
       }
     }}
   >

@@ -16,7 +16,6 @@ const {
   nativeImage,
   nativeTheme,
   screen,
-  shell,
 } = require('electron');
 const {
   getMenuBarEnabled,
@@ -30,15 +29,14 @@ const {
   menuBarPopoverHeight,
 } = require('./state.cjs');
 const { subscribeMenuBarEvent } = require('./events.cjs');
-const { playCompletionSound, themeBackground } = require('../../domains/appearance/index.cjs');
+const { themeBackground } = require('../../domains/appearance/index.cjs');
 const { getWindow } = require('../../core/state.cjs');
 const { showMainWindow } = require('../window/index.cjs');
 const { openAndCheckForUpdates } = require('../../domains/updates/index.cjs');
 const { interruptConversation } = require('../../domains/conversation/index.cjs');
-const { getThreadAttentionSnapshot, onTeamStateChanged } = require('../../domains/team/index.cjs');
+const { getThreadAttentionCounts, onTeamStateChanged } = require('../../domains/team/index.cjs');
 
 const POPOVER_WIDTH = 360;
-const COMPLETION_CHIME_GAP = 800;
 const TRAY_CLICK_GUARD_DURATION = 180;
 const state = createMenuBarState();
 
@@ -57,20 +55,7 @@ function popoverHeight(current) {
 }
 let unsubscribeSessionEvents;
 let unsubscribeTeamEvents;
-let lastCompletionChimeAt = 0;
 let trayClickGuardUntil = 0;
-
-function storedTheme() {
-  return getTheme();
-}
-
-function storedPalette() {
-  return getPalette();
-}
-
-function menuBarEnabled() {
-  return getMenuBarEnabled();
-}
 
 function trayImage(running) {
   const filename = running ? 'trayRunningTemplate.png' : 'trayTemplate.png';
@@ -81,7 +66,7 @@ function trayImage(running) {
 
 function safeTeamAttentionCounts() {
   try {
-    return getThreadAttentionSnapshot().counts;
+    return getThreadAttentionCounts();
   } catch {
     return {
       total: 0,
@@ -94,19 +79,20 @@ function safeTeamAttentionCounts() {
 
 function snapshot() {
   return { controls, ...state.snapshot({
-    theme: storedTheme(),
-    palette: storedPalette(),
+    theme: getTheme(),
+    palette: getPalette(),
     radii: getRadiusPreset(),
     resolvedTheme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
-    enabled: menuBarEnabled(),
+    enabled: getMenuBarEnabled(),
     teamAttention: safeTeamAttentionCounts(),
   }) };
 }
 
-function broadcast() {
+function broadcast(current) {
   if (!popover || popover.isDestroyed() || popover.webContents.isLoading()) return;
-  positionPopover();
-  popover.webContents.send('pi:menu-bar-updated', snapshot());
+  const payload = current || snapshot();
+  positionPopover(payload);
+  popover.webContents.send('pi:menu-bar-updated', payload);
 }
 
 function refreshTray() {
@@ -139,18 +125,18 @@ function refreshTray() {
     tray.setToolTip('Weave');
   }
   if (process.platform !== 'win32') tray.setImage(trayImage(runningCount > 0));
-  broadcast();
+  broadcast(current);
 }
 
 /** 主题或配色变化时刷新弹层数据与原生窗口底色。 */
 function refreshMenuBarAppearance() {
   refreshTray();
   if (popover && !popover.isDestroyed()) {
-    popover.setBackgroundColor(themeBackground(storedTheme(), nativeTheme.shouldUseDarkColors));
+    popover.setBackgroundColor(themeBackground(getTheme(), nativeTheme.shouldUseDarkColors));
   }
 }
 
-function positionPopover() {
+function positionPopover(current) {
   if (!tray || !popover || tray.isDestroyed() || popover.isDestroyed()) return;
   const trayBounds = tray.getBounds();
   const display = screen.getDisplayNearestPoint({
@@ -159,7 +145,7 @@ function positionPopover() {
   });
   const { workArea } = display;
   const width = Math.min(POPOVER_WIDTH, workArea.width - 16);
-  const height = Math.min(popoverHeight(snapshot()), workArea.height - 16);
+  const height = Math.min(popoverHeight(current), workArea.height - 16);
   const x = Math.max(
     workArea.x + 8,
     Math.min(
@@ -177,7 +163,7 @@ function ensurePopover() {
   if (popover && !popover.isDestroyed()) return popover;
   popover = new BrowserWindow({
     width: POPOVER_WIDTH,
-    height: popoverHeight(snapshot()),
+    height: popoverHeight(state.snapshot()),
     show: false,
     frame: false,
     transparent: true,
@@ -200,7 +186,8 @@ function ensurePopover() {
   });
   popover.setAlwaysOnTop(true, 'pop-up-menu');
   if (process.platform === 'darwin') {
-    popover.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    // 只让面板跨桌面显示，避免切换整个应用的进程类型而隐藏 Dock 图标和已有窗口。
+    popover.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   }
   popover.on('blur', () => {
     if (!popover || popover.isDestroyed() || !popover.isVisible()) return;
@@ -212,37 +199,24 @@ function ensurePopover() {
     popoverReady = undefined;
   });
   popoverReady = popover.loadFile(path.join(__dirname, '../../../../web/menubar/index.html'))
-    .then(() => broadcast())
     .catch(() => undefined);
   return popover;
 }
 
 async function showMenuBarPopover() {
-  if (!menuBarEnabled() || app.isQuitting) return;
+  if (!getMenuBarEnabled() || app.isQuitting) return;
   const win = ensurePopover();
   await popoverReady;
   if (win.isDestroyed() || app.isQuitting) return;
-  positionPopover();
-  win.setBackgroundColor(themeBackground(storedTheme(), nativeTheme.shouldUseDarkColors));
+  broadcast();
+  win.setBackgroundColor(themeBackground(getTheme(), nativeTheme.shouldUseDarkColors));
   win.show();
   const main = getWindow()?.webContents;
   if (main && !main.isDestroyed()) main.send('pi:control-action', { kind: 'refresh-services', id: '' });
-  broadcast();
 }
 
 function hideMenuBarPopover() {
   if (popover && !popover.isDestroyed()) popover.hide();
-}
-
-/** Windows、macOS 和 Linux 都使用系统提示音，音量与静音策略交给系统设置。 */
-function playCompletionChime(now = Date.now()) {
-  if (now - lastCompletionChimeAt < COMPLETION_CHIME_GAP) return false;
-  lastCompletionChimeAt = now;
-  try {
-    return playCompletionSound({ beep: () => shell.beep() });
-  } catch {
-    return false;
-  }
 }
 
 function createTray() {
@@ -345,7 +319,7 @@ async function requestMenuBarQuit() {
 function menuBarSettings() {
   return {
     available: process.platform === 'darwin' || process.platform === 'win32',
-    enabled: menuBarEnabled(),
+    enabled: getMenuBarEnabled(),
     platform: process.platform,
   };
 }
@@ -363,25 +337,29 @@ function setMenuBarVisible(visible) {
 }
 
 function initializeMenuBar() {
-  if (initialized) return menuBarSettings();
+  if (initialized) return;
   initialized = true;
   unsubscribeSessionEvents = subscribeMenuBarEvent((event) => {
-    if (event.type === 'started') menuBarSessionStarted(event);
-    else if (event.type === 'title') menuBarSessionTitle(event.id, event.title);
-    else if (event.type === 'finished') menuBarSessionFinished(event);
-    else if (event.type === 'attention') {
-      if (state.setAttention(event)) refreshTray();
+    if (event.type === 'appearance') return refreshMenuBarAppearance();
+    if (event.type === 'started') state.start(event);
+    else if (event.type === 'title') {
+      if (!state.updateTitle(event.id, event.title)) return;
+    } else if (event.type === 'finished') {
+      if (!state.finish(event)) return;
+    } else if (event.type === 'attention') {
+      if (!state.setAttention(event)) return;
     } else if (event.type === 'attention-cleared') {
-      if (state.clearAttention(event.id)) refreshTray();
-    }
-    else if (event.type === 'appearance') refreshMenuBarAppearance();
-  });
-  unsubscribeTeamEvents = onTeamStateChanged(() => {
+      if (!state.clearAttention(event.id)) return;
+    } else return;
     refreshTray();
   });
-  if (menuBarEnabled()) createTray();
+  unsubscribeTeamEvents = onTeamStateChanged(change => {
+    // Answer deltas and review progress do not change the tray's counts.
+    if (change?.streaming || change?.reviewProgress) return;
+    refreshTray();
+  });
+  if (getMenuBarEnabled()) createTray();
   nativeTheme.on('updated', refreshMenuBarAppearance);
-  return menuBarSettings();
 }
 
 function shutdownMenuBar() {
@@ -396,29 +374,6 @@ function shutdownMenuBar() {
   if (tray && !tray.isDestroyed()) tray.destroy();
   popover = undefined;
   tray = undefined;
-}
-
-function menuBarSessionStarted(input) {
-  state.start(input);
-  refreshTray();
-}
-
-function menuBarSessionTitle(id, title) {
-  if (state.updateTitle(id, title)) refreshTray();
-}
-
-function menuBarSessionFinished(input) {
-  const completed = state.finish(input);
-  if (!completed) return;
-  refreshTray();
-}
-
-function clearMenuBarRecent() {
-  if (state.clearRecent()) refreshTray();
-}
-
-function menuBarSnapshot() {
-  return snapshot();
 }
 
 /** Register the small, fixed IPC surface used by the renderer and popover. */
@@ -444,13 +399,15 @@ function registerMenuBarIpc() {
   });
   ipcMain.handle('pi:menu-bar-settings', () => menuBarSettings());
   ipcMain.handle('pi:menu-bar-set-visible', (_event, visible) => setMenuBarVisible(visible));
-  ipcMain.handle('pi:menu-bar-state', () => menuBarSnapshot());
+  ipcMain.handle('pi:menu-bar-state', () => snapshot());
   ipcMain.on('pi:menu-bar-open-main', () => openMenuBarMain());
   ipcMain.on('pi:menu-bar-open-session', (_event, session) => openMenuBarSession(session));
   ipcMain.on('pi:menu-bar-session-seen', (_event, id) => {
     if (state.markSeen(id)) refreshTray();
   });
-  ipcMain.on('pi:menu-bar-clear-recent', () => clearMenuBarRecent());
+  ipcMain.on('pi:menu-bar-clear-recent', () => {
+    if (state.clearRecent()) refreshTray();
+  });
   ipcMain.handle('pi:menu-bar-stop-session', (_event, session) => stopMenuBarSession(session));
   ipcMain.on('pi:menu-bar-open-settings', () => openMenuBarSettings());
   ipcMain.on('pi:menu-bar-check-updates', () => checkMenuBarUpdates());
@@ -462,19 +419,6 @@ module.exports = {
   initializeMenuBar,
   shutdownMenuBar,
   registerMenuBarIpc,
-  menuBarSettings,
-  setMenuBarVisible,
-  menuBarSnapshot,
   showMenuBarPopover,
   hideMenuBarPopover,
-  openMenuBarMain,
-  openMenuBarSettings,
-  openMenuBarSession,
-  stopMenuBarSession,
-  requestMenuBarQuit,
-  clearMenuBarRecent,
-  menuBarSessionStarted,
-  menuBarSessionTitle,
-  menuBarSessionFinished,
-  playCompletionChime,
 };

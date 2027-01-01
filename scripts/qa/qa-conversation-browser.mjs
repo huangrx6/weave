@@ -1,11 +1,12 @@
 /** Run the real browser tools in a temporary chat without a model or external network. */
+import { measureBrowserPreview } from './fixtures/browser-preview-timing.mjs';
 import { checkBrowserEnvironments } from './fixtures/browser-environments.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { launchTestDesktop } from './fixtures/isolated-desktop.mjs';
-import { enterToolScope, hideToolPanel } from './fixtures/tool-panel.mjs';
+import { enterToolScope, hideToolPanel, reopenEmptyToolPanel, waitForDevGuestRegistration } from './fixtures/tool-panel.mjs';
 
 const root = fileURLToPath(new URL('../../.qa/', import.meta.url));
 await mkdir(root, { recursive: true });
@@ -58,7 +59,11 @@ let app, page;
 try {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + server.address().port;
-  ({ app, page } = await launchTestDesktop(dir, dir + '/profile', 1390, 868));
+  ({ app, page } = await launchTestDesktop(dir, dir + '/profile', 1390, 868, { development: process.env.WEAVE_QA_DEV === '1' }));
+  if (process.env.WEAVE_QA_DEV) {
+    page.setDefaultTimeout(240000);
+    await waitForDevGuestRegistration(app);
+  }
   await enterToolScope(page);
   const state = () => page.evaluate(() => window.piApi.toolWindowState());
   await page.evaluate(() => window.piApi.floatingWorkspaceSetSettings({ scopeMode: 'per-session' }));
@@ -110,7 +115,7 @@ try {
   const {tab} = await tool('browser_open', {url});
   assert.equal(tab.isAgentTab, true);
   assert.equal((await state()).visible, false);
-  await frame.waitFor({timeout: 8000});
+  await frame.waitFor({timeout: process.env.WEAVE_QA_DEV ? 60000 : 8000});
   await live.waitFor();
   assert.equal((await state()).agentStageStates[tab.id], 'parked');
   const measure = async () => frame.evaluate(img => {
@@ -165,6 +170,7 @@ try {
   assert.equal(await page.evaluate(id => window.piApi.agentBrowserPreview('temporary:other', id), tab.id), null);
   const guest = script => app.evaluate(({ webContents }, { id, script }) =>
     webContents.fromId(id).executeJavaScript(script), { id: tab.webContentsId, script });
+  if (process.env.WEAVE_QA_TIMINGS === '1') await measureBrowserPreview({ page, guest, tool });
   const menu = await tool('browser_snapshot', { interactiveOnly: true, maxChars: 1500 });
   const option = name => Object.entries(menu.refs).find(([, item]) => item.name === name)[0];
   const target = { role: 'button', name: '切换模型' };
@@ -211,9 +217,10 @@ try {
   await guest('request.abort(); events.close()');
   await tool('browser_wait', { networkIdle: true, timeoutMs: 2000 });
   console.log('AX hover, select values, pointer coverage, parked screenshots, timed waits and stream-aware idle passed.');
-  if (process.env.WEAVE_QA_SCREEN) await page.screenshot({ path: root + 'workbench-live.png', scale: 'css' });
+  if (process.env.WEAVE_QA_SCREEN) await page.screenshot({ path: (process.env.WEAVE_QA_OUTPUT || root) + 'workbench-live.png', scale: 'css' });
   await tool('browser_tabs', { action: 'close', tabId: other.tab.id });
-  await button('最小化预览').click();
+  await button('预览选项').click();
+  await page.getByRole('menuitem', { name: '最小化预览' }).click();
   assert.equal(await frame.count(), 0);
   // Force a stalled tool capture separately from the initial preview stall.
   await app.evaluate(({webContents}, id) => {
@@ -233,11 +240,13 @@ try {
   await button('显示实时画面').click();
   await frame.waitFor();
   await live.waitFor();
-  await button('在右侧面板查看网页').click();
+  await button('放大实时画面').click();
   const mounted = async () => page.waitForFunction(async id => (await window.piApi.toolWindowState()).agentStageStates[id] === 'slot', tab.id);
   await mounted();
   await page.locator('.rw-tab.is-active').filter({hasText:'浏览器'}).waitFor();
   await preview.waitFor({state:'hidden'});
+  await page.locator('.activity-stage-summary').waitFor();
+  assert.equal(await page.locator('.activity-stage img').count(), 0);
   await hideToolPanel(page);
   await frame.waitFor();
   await live.waitFor();
@@ -247,11 +256,21 @@ try {
   }, initial, {timeout:5000});
   assert.deepEqual(await measure(), initial);
   console.log('Returned to original preview dimensions', initial);
-  await button('隐藏预览').click();
+  await button('接管此标签（暂停 AI 操作）').click();
+  await mounted();
+  await page.locator('.activity-stage-summary').getByText('由你操作', { exact: true }).waitFor();
+  await button('收回到回答').click();
+  await preview.getByText('由你操作', { exact: true }).waitFor();
+  assert.equal(await frame.count(), 0);
+  assert.equal(await page.evaluate(({key,id}) => window.piApi.agentBrowserPreview(key, id), {key, id:tab.id}), null);
+  await button('继续此标签的 AI 操作').click();
+  await frame.waitFor();
+  await button('预览选项').click();
+  await page.getByRole('menuitem', { name: '最小化预览' }).click();
   await button('展开右侧面板').click();
   await mounted();
   await page.locator('.rw-tab.is-active .rw-tab-close').click();
-  await page.locator('.rw-start').waitFor();
+  await reopenEmptyToolPanel(page);
   await page.locator('.rw-start-card').filter({hasText:'AI 网页'}).click();
   await mounted();
   assert.equal((await tool('browser_tabs', {action:'list'})).tabs[0].webContentsId, tab.webContentsId);

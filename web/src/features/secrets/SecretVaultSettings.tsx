@@ -13,6 +13,7 @@ import { CredentialMigrationDialog } from './CredentialMigrationDialog';
 import './styles/secret-vault.css';
 
 function usageLabel(use: NonNullable<SecretSummary['uses']>[number]) {
+  if (use.kind === 'engine') return '执行引擎 · ' + use.id;
   if (use.kind === 'provider') return '模型 · ' + use.id;
   return 'MCP · ' + use.id + (use.kind === 'env' ? ' · 环境变量 ' : ' · 请求头 ') + use.field;
 }
@@ -147,8 +148,7 @@ export function SecretVaultSettings() {
     />
     <div className="settings-preference-groups">
       {!loading && !loadError && !items.length ? (
-        <SettingsEmptyState className="settings-preference-card" variant="panel" role="status" heading="h2"
-          scene="secrets" title="还没有保存密钥"
+        <SettingsEmptyState className="settings-preference-card" variant="panel" role="status" heading="h2" title="还没有保存密钥"
           description="新增或迁移密钥后，可在模型配置和 MCP 服务中按名称引用。"
         />
       ) : <PreferenceGroup
@@ -158,7 +158,7 @@ export function SecretVaultSettings() {
         {loading ? <LoadingState variant="section">正在读取密钥…</LoadingState>
           : loadError ? <div className="secret-vault-load-error"><p role="alert">{loadError}</p>
             <button type="button" className="settings-outline" onClick={() => void load()}>重试</button></div>
-          : !visible.length ? <SettingsEmptyState variant="panel" role="status" scene="search"
+          : !visible.length ? <SettingsEmptyState variant="panel" role="status"
               title="没有匹配的密钥"
               actions={<button type="button" className="settings-outline" onClick={() => setQuery('')}>清除搜索</button>}
             />
@@ -228,23 +228,31 @@ export function SecretVaultSettings() {
         onSubmit={() => { void save(); }}
       >
         <div className="secret-vault-form">
-          <label>
-            <span>名称</span>
-            <input
-              value={name}
-              readOnly={replacing}
-              aria-invalid={Boolean(name && (!validName || duplicate))}
-              autoComplete="off"
-              aria-describedby="secret-name-hint"
-              maxLength={64}
-              pattern="[A-Z][A-Z0-9_]{0,63}"
-              title="以英文字母开头，可包含大写字母、数字和下划线"
-              autoCapitalize="characters"
-              spellCheck={false}
-              placeholder="例如：OPENAI_API_KEY"
-              onChange={(event) => setName(event.target.value.toUpperCase())}
-            />
-          </label>
+          <div className="secret-vault-identity">
+            <label>
+              <span>名称</span>
+              <input
+                value={name}
+                readOnly={replacing}
+                aria-invalid={Boolean(name && (!validName || duplicate))}
+                autoComplete="off"
+                aria-describedby="secret-name-hint"
+                maxLength={64}
+                pattern="[A-Z][A-Z0-9_]{0,63}"
+                title="以英文字母开头，可包含大写字母、数字和下划线"
+                autoCapitalize="characters"
+                spellCheck={false}
+                placeholder="例如：OPENAI_API_KEY"
+                onChange={(event) => setName(event.target.value.toUpperCase())}
+              />
+            </label>
+            <div className="secret-vault-name-help">
+              <span className="secret-vault-hint" id="secret-name-hint">
+                {replacing ? '名称保持不变，关联配置将使用新值' : '大写字母开头，支持数字与下划线'}
+              </span>
+              {validName && <code className="secret-vault-preview">{`{{secret:${name}}}`}</code>}
+            </div>
+          </div>
           <label>
             <span>密钥值</span>
             <input
@@ -257,12 +265,6 @@ export function SecretVaultSettings() {
               onChange={(event) => setValue(event.target.value)}
             />
           </label>
-          <div className="secret-vault-submit-copy">
-            <span className="secret-vault-hint" id="secret-name-hint">
-              {replacing ? '名称保持不变，关联配置将使用新值' : '大写字母开头，支持数字与下划线'}
-            </span>
-            {validName && <code className="secret-vault-preview">{`{{secret:${name}}}`}</code>}
-          </div>
           {Boolean(editing?.uses?.length) && <div className="secret-vault-uses">
             {editing?.uses?.map(use => <span key={JSON.stringify(use)}>{usageLabel(use)}</span>)}
           </div>}

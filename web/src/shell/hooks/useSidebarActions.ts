@@ -4,7 +4,6 @@ import type { ActionConfirmOptions } from '../../shared/ui/ConfirmDialog';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import { useStableCallback } from '../../shared/lib/use-stable-callback';
 import { forgetProjectCover } from '../spatial/project-covers';
-import type { SidebarAction } from '../sidebar/SidebarActions';
 import type { PiSessionSummary, PiWorkspace } from '../layout/app-types';
 import type { ConversationSummary } from '../../types/durable-types';
 import type { LongTaskState } from '../../types/durable-types';
@@ -17,6 +16,8 @@ import {
 } from '../../features/conversation/composer/composer-drafts';
 import type { QueuedEditContext } from '../../features/conversation/composer/composer-types';
 
+export type SidebarAction = 'rename' | 'remove' | 'pin' | 'archive' | 'fork';
+
 type Setter<T> = Dispatch<SetStateAction<T>>;
 type SessionSummary = {
   id: string;
@@ -24,7 +25,6 @@ type SessionSummary = {
   title: string;
   longTask?: LongTaskState;
   turnDiffs?: TurnDiff[];
-  totalMessages?: number;
 } | null;
 
 type SidebarActionsDependencies = {

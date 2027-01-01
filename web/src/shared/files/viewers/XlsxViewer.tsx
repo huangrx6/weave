@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Search, WrapText, X } from 'lucide-react';
 import WorkbookWorker from './xlsx.worker?worker';
 import { MAX_DISPLAY_COLS, MAX_DISPLAY_ROWS, type SheetModel, type WorkbookResult } from './xlsx-model';
 import type { FilePreviewResult } from '../../../types/file-preview-types';
+import { ChoiceGroup } from '../../ui/ChoiceGroup';
 import { LoadingState } from '../../ui/LoadingState';
 import { ArchivePreview } from '../ArchivePreview';
 import { dataUrlToArrayBuffer } from './viewer-bytes';
@@ -21,7 +22,10 @@ function columnLetter(index: number): string {
 
 export function XlsxViewer({ file }: { file: FilePreviewResult }) {
   const [sheets, setSheets] = useState<SheetModel[]>([]);
+  const sheetId = useId();
+  const hasTabs = sheets.length > 1;
   const [activeIndex, setActiveIndex] = useState(0);
+  const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [wrapCells, setWrapCells] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -108,10 +112,10 @@ export function XlsxViewer({ file }: { file: FilePreviewResult }) {
     <div className="fv-shell">
       <div className="fv-bar" role="toolbar" aria-label="电子表格预览控制">
         <div className="fv-bar-group">
-          <div className="fv-bar-search">
+          <div className="search-field fv-bar-search">
             <Search aria-hidden="true" />
             <input
-              type="text"
+              ref={search} type="search"
               value={query}
               placeholder="筛选当前工作表行…"
               aria-label="筛选当前工作表"
@@ -120,11 +124,11 @@ export function XlsxViewer({ file }: { file: FilePreviewResult }) {
             {query && (
               <button
                 type="button"
-                className="fv-bar-search-clear"
+                className="icon-button"
                 aria-label="清空筛选"
-                onClick={() => setQuery('')}
+                onClick={() => { setQuery(''); search.current?.focus(); }}
               >
-                <X size={12} />
+                <X aria-hidden="true" />
               </button>
             )}
           </div>
@@ -136,18 +140,19 @@ export function XlsxViewer({ file }: { file: FilePreviewResult }) {
         <div className="fv-bar-group">
           <button
             type="button"
-            className="fv-bar-btn"
+            className="text-button"
             aria-pressed={wrapCells}
-            title="自动换行"
             onClick={() => setWrapCells((prev) => !prev)}
           >
-            <WrapText />
+            <WrapText aria-hidden="true" />
             <span>自动换行</span>
           </button>
         </div>
       </div>
 
-      <div className="fv-xlsx-scroll">
+      <div className="fv-xlsx-scroll" id={sheetId} tabIndex={0}
+        role={hasTabs ? 'tabpanel' : undefined}
+        aria-labelledby={hasTabs ? `${sheetId}-${activeIndex}` : undefined}>
         {colCount > 0 && visibleRows.length > 0 ? (
           <table className={`fv-xlsx-table${wrapCells ? ' is-wrap' : ''}`} aria-label={`${activeSheet.name} 数据表`}>
             <thead>
@@ -200,21 +205,27 @@ export function XlsxViewer({ file }: { file: FilePreviewResult }) {
         </div>
       )}
 
-      {sheets.length > 1 && (
-        <div className="fv-xlsx-sheets" role="tablist" aria-label="工作表切换">
+      {hasTabs && (
+        <ChoiceGroup className="fv-xlsx-sheets" role="tablist" aria-label="工作表切换">
           {sheets.map((sheet, index) => (
             <button
               key={`${index}:${sheet.name}`}
               type="button"
               role="tab"
+              id={`${sheetId}-${index}`}
+              aria-controls={sheetId}
               className="fv-xlsx-sheet-tab"
               aria-selected={index === activeIndex}
-              onClick={() => { setActiveIndex(index); setQuery(''); }}
+              onClick={() => {
+                if (index === activeIndex) return;
+                setActiveIndex(index);
+                setQuery('');
+              }}
             >
               {sheet.name}
             </button>
           ))}
-        </div>
+        </ChoiceGroup>
       )}
     </div>
   );

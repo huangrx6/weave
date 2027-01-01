@@ -42,7 +42,7 @@ function cleanControlChars(value) {
 
 function nativeExtensionConsent(event, action) {
   return details => {
-    const { DEV, getWindow } = require('../../core/state.cjs');
+    const { DEV, DEV_URL, getWindow } = require('../../core/state.cjs');
     const { BrowserWindow, nativeTheme } = require('electron');
     const { themeBackground, resolveWindowAppearance } = require('../appearance/index.cjs');
     const parent = getWindow();
@@ -89,7 +89,7 @@ function nativeExtensionConsent(event, action) {
     });
     activeConsent = window;
     const contents = window.webContents;
-    const url = DEV ? 'http://127.0.0.1:5180/extension-consent.html'
+    const url = DEV ? DEV_URL + 'extension-consent.html'
       : pathToFileURL(path.join(__dirname, '../../../../dist/renderer/extension-consent.html')).href;
     contents.setWindowOpenHandler(() => ({ action: 'deny' }));
     contents.on('will-navigate', navigation => navigation.preventDefault());

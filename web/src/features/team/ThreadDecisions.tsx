@@ -1,13 +1,21 @@
-import { useId, useRef, type ReactNode } from 'react';
-import {
-  Check, CheckCircle2, ChevronRight, MessageCircleQuestion, Play, Send, ShieldAlert, Workflow,
-} from 'lucide-react';
+import { guardDecisionClick } from '../../shared/lib/decision-click';
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { CheckCircle2, ChevronRight, Play, Send } from 'lucide-react';
 import { isComposingKey } from '../../shared/lib/keyboard-navigation';
 import { Markdown } from '../../shared/markdown/Markdown';
 import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
-import type { TeamPermissionDecision, TeamPlanNode, TeamThreadEvent } from '../../types/team';
+import { ReplyCard, ReplyCardHeader, ReplyCardMark } from '../../shared/ui/ReplyCard';
+import type { TeamBot, TeamEngineInfo, TeamPermissionDecision, TeamPlanConsent, TeamPlanNode, TeamRoomBoard, TeamThread, TeamThreadEvent } from '../../types/team';
+import { DecisionOption } from './DecisionOption';
+import { projectManagerLabel } from './member-identity';
 import { ENGINE_META } from './TeamEngineBadge';
+import { TeamPlanEditor } from './TeamPlanEditor';
+import { TaskRecordHeader } from './TaskRecordHeader';
+import { taskSubject } from './room-batches';
+import { taskProgressLabel } from './room-review';
+import { planActivity } from './thread-task-board';
+import { planStatus, roomInputLabels, roomTaskWorkspace } from './plan-editor';
 import './styles/thread-decisions.css';
 
 type DecisionProps = {
@@ -17,88 +25,172 @@ type DecisionProps = {
 };
 
 function DecisionCard({
-  event, otherBranch, busyAction, icon, title, caption, status, preview, action, children,
+  event, otherBranch, busyAction, icon, title, caption, status, preview, batch, action, children,
 }: DecisionProps & {
   icon: ReactNode;
   title: string;
   caption?: string;
   status: string;
   preview?: string;
+  batch?: number;
   action?: ReactNode;
   children: ReactNode;
 }) {
   const titleId = useId();
   const busy = busyAction === event.id;
-  const tone = event.kind === 'plan_proposal' ? 'is-accent' : 'is-warning';
-  return (
-    <section id={'turn-' + event.id} data-decision={event.kind} aria-labelledby={titleId} aria-busy={busy}
-      className={`t2-event-card thread-decision ${tone}${event.resolved ? ' is-resolved' : ''}`}>
-      {event.resolved ? (
-        <details>
-          <summary className="thread-decision-summary">
-            {event.kind === 'permission_request' ? icon : <CheckCircle2 size={15} aria-hidden="true" />}
-            <strong id={titleId}>{status}</strong>
-            <span>{caption && `${caption} · `}{preview || event.content || title}</span>
-            <ChevronRight size={14} aria-hidden="true" />
-          </summary>
-          <div className="thread-decision-detail">
-            {caption && <span className="t2-muted">{caption}</span>}
-            {children}
-          </div>
-        </details>
-      ) : (
-        <>
-          <div className="t2-event-card-head">
-            <span className="thread-decision-icon">{icon}</span>
-            <strong id={titleId}>{title}</strong>
-            {caption && <span className="t2-muted">{caption}</span>}
-            {otherBranch}
-            {action}
-            {busy && <span role="status"><LoadingIndicator /> 提交中</span>}
-          </div>
-          {children}
-        </>
-      )}
-    </section>
-  );
+  const plan = event.kind === 'plan_proposal';
+  const attrs = {
+    id: 'turn-' + event.id, 'data-decision': event.kind, 'aria-busy': busy,
+    'aria-labelledby': titleId,
+    className: `t2-event-card thread-decision${plan ? '' : ' is-warning'}${event.resolved ? ' is-resolved' : ''}`,
+  };
+  if (event.resolved) {
+    const statusIcon = event.kind === 'permission_request' || event.payload?.cancelled ||
+      (plan && (event.payload?.supersededByEventId || event.payload?.interrupted))
+      ? icon : plan && preview ? <Send /> : <CheckCircle2 aria-hidden />;
+    if (plan && preview) return <ReplyCard {...attrs} className={attrs.className + ' thread-task-record'} as="details">
+      <TaskRecordHeader icon={statusIcon}
+        id={titleId} subject={preview} batch={batch} status={status} />
+      {children}
+    </ReplyCard>;
+    return <ReplyCard {...attrs} as="details" tone="neutral">
+      <ReplyCardHeader as="summary" icon={statusIcon}>
+        <span id={titleId}>{status}</span>
+        <span className="thread-decision-preview">{plan ? caption : [caption, preview || event.content || title].filter(Boolean).join(' · ')}</span>
+      </ReplyCardHeader>
+      {children}
+    </ReplyCard>;
+  }
+  return <ReplyCard {...attrs} as="section" tone={plan ? 'info' : 'warning'}>
+    <ReplyCardHeader icon={icon} actions={busy ? <span role="status"><LoadingIndicator /> 提交中</span> : action}>
+      <span id={titleId}>{title}</span>
+      {caption && <span className="thread-decision-caption">{caption}</span>}
+      {otherBranch}
+    </ReplyCardHeader>
+    {children}
+  </ReplyCard>;
 }
 
-export function ThreadPlanDecision({ onApprove, ...props }: DecisionProps & {
-  onApprove: (eventId: string) => void;
+type InspectTask = (task: TeamRoomBoard['tasks'][number]) => void;
+
+function PlanNode({ node, index, nodes, bots, groupReview, roomPlan, compact, progress, onInspectTask }: {
+  node: TeamPlanNode;
+  index: number;
+  nodes: TeamPlanNode[];
+  bots?: TeamBot[];
+  groupReview: boolean;
+  roomPlan: boolean;
+  compact: boolean;
+  progress?: NonNullable<ReturnType<typeof planActivity>>['tasks'][number];
+  onInspectTask?: InspectTask;
+}) {
+  const owner = node.assigneeName || bots?.find(bot => bot.id === node.botPresetId)?.name || node.botPresetId;
+  const number = <span className="plan-task-number" aria-hidden="true">{index + 1}</span>;
+  const title = <strong>{node.title || '子任务'}</strong>;
+  const assignee = owner && <span className="t2-muted">{owner}</span>;
+  const inspect = progress && onInspectTask && <button type="button" className="reply-card-action"
+    aria-label={'查看任务详情 · ' + node.title} onClick={() => onInspectTask(progress.task)}>
+    {owner && owner + ' · '}{taskProgressLabel(progress.task, progress.verdict)}<ChevronRight size={13} aria-hidden />
+  </button>;
+  const metadata = <>
+    {!roomPlan && <code>{node.key || `step-${index + 1}`}</code>}
+    {!compact && !inspect && assignee}
+    {node.engineId && <span className="t2-muted">{ENGINE_META[node.engineId]?.shortName || node.engineId}</span>}
+    {roomPlan
+      ? <span className="t2-muted">{roomTaskWorkspace(node).label}{node.writePaths?.length === 0 && ' · 只读分析'}</span>
+      : node.isolation && <span className="t2-muted">{groupReview && node.writePaths?.length === 0
+        ? '只读分析' : node.isolation === 'worktree' ? '独立工作树' : '共享工作区'}</span>}
+  </>;
+  const description = <>
+    {node.description && <p className="t2-plan-node-desc">{node.description}</p>}
+    {node.acceptanceCriteria && <p className="t2-plan-node-desc">验收 · {node.acceptanceCriteria}</p>}
+    {!!node.writePaths?.length && <p className="t2-plan-node-desc">预计写入 · {node.writePaths.join('、')}</p>}
+    {(!!node.dependsOnKeys?.length || !!node.inputKeys?.length) && (
+      <div className="t2-plan-node-meta">
+        {!!node.dependsOnKeys?.length && <span>依赖 · {node.dependsOnKeys.map(key =>
+          nodes.find(task => task.key === key)?.title || key).join('、')}</span>}
+        {!!node.inputKeys?.length && <span>{roomPlan
+          ? '接收产物 · ' + roomInputLabels(node, nodes) : '订阅黑板 · ' + node.inputKeys.join('、')}</span>}
+      </div>
+    )}
+  </>;
+  // Long, settled plans expose the constraints of each task on demand.
+  if (compact) return <li className="t2-plan-node">
+    <details className="thread-plan-task">
+      <summary className="thread-disclosure">
+        {number}{title}{!inspect && assignee}<ChevronRight aria-hidden />
+      </summary>
+      <div className="thread-plan-description">
+        {description}
+        <div className="t2-plan-node-meta">{metadata}</div>
+      </div>
+    </details>
+    {inspect}
+  </li>;
+  return <li className="t2-plan-node plan-step">
+    {number}
+    <div className="t2-plan-node-top">{title}{inspect}{metadata}</div>
+    {description}
+  </li>;
+}
+
+export function ThreadPlanDecision({ onApprove, onCancel, bots, engines, leadName, leader, members, draft, parallel, readOnlyPlan, onDraftChange, batch, roomBoard, ended, onInspectTask, ...props }: DecisionProps & {
+  batch?: number;
+  roomBoard?: TeamRoomBoard;
+  ended?: ReadonlySet<string>;
+  onInspectTask?: InspectTask;
+  onCancel?: () => void;
+  bots?: TeamBot[];
+  engines?: TeamEngineInfo[];
+  leader?: TeamThread;
+  members?: TeamThread[];
+  leadName?: string;
+  draft?: TeamPlanNode[];
+  parallel?: import('./plan-editor').ParallelEdit;
+  readOnlyPlan?: boolean;
+  onDraftChange?: (nodes?: TeamPlanNode[]) => void;
+  onApprove: (eventId: string, nodesOverride?: TeamPlanNode[], consent?: TeamPlanConsent) => void | Promise<void>;
 }) {
   const { event, busyAction } = props;
   const payload = event.payload || {};
-  const nodes: TeamPlanNode[] = Array.isArray(payload.nodes) ? payload.nodes : [];
+  const roomPlan = payload.roomPlan === true;
+  const manualAssignment = roomPlan && payload.manualAssignment === true;
+  const closed = event.resolved || payload.cancelled === true || !!payload.interrupted || !!payload.supersededByEventId;
+  const [localDraft, setLocalDraft] = useState<TeamPlanNode[]>();
+  const proposed: TeamPlanNode[] = Array.isArray(payload.nodes) ? payload.nodes : [];
+  const locked = roomPlan && (readOnlyPlan || !!payload.automation || !!payload.autoDelivery
+    || leader?.displayState === 'settled' || (!!leader && leader.id !== event.threadId));
+  const editable = !closed && !locked && !payload.automation && !!(bots || engines);
+  const nodes = editable ? (onDraftChange ? draft : localDraft) ?? proposed : proposed;
+  const update = onDraftChange || setLocalDraft;
+  const caption = (editable && parallel?.active ? 2 : nodes.length) + ' 项任务';
+  const progress = roomPlan && closed ? planActivity(event, roomBoard, ended) : undefined;
+  const status = progress?.status || planStatus(payload);
+  const summary = !manualAssignment && event.content && !payload.summaryInAnswer && <Markdown>{event.content}</Markdown>;
   return (
-    <DecisionCard {...props} icon={<Workflow size={16} aria-hidden="true" />} title="执行方案"
-      caption={`${nodes.length} 个子线程`} status={payload.automation ? '已自动派发' : '已批准派发'}>
-      {event.content && <Markdown>{event.content}</Markdown>}
-      <ol className="t2-plan-nodes">
-        {nodes.map((node, idx) => (
-          <li key={node.key || idx} className="t2-plan-node">
-            <span className="thread-decision-index" aria-hidden="true">{idx + 1}</span>
-            <div className="t2-plan-node-top">
-              <strong>{node.title || '子任务'}</strong>
-              <code>{node.key || `step-${idx + 1}`}</code>
-              {node.assigneeName && <span className="t2-muted">{node.assigneeName}</span>}
-              {node.engineId && <span className="t2-muted">{ENGINE_META[node.engineId]?.shortName || node.engineId}</span>}
-              {node.isolation && <span className="t2-muted">{node.isolation === 'worktree' ? '独立工作树' : '共享工作区'}</span>}
-            </div>
-            {node.description && <p className="t2-plan-node-desc">{node.description}</p>}
-            {node.acceptanceCriteria && <p className="t2-plan-node-desc">验收 · {node.acceptanceCriteria}</p>}
-            {(!!node.dependsOnKeys?.length || !!node.inputKeys?.length) && (
-              <div className="t2-plan-node-meta">
-                {!!node.dependsOnKeys?.length && <span>依赖 · {node.dependsOnKeys.join('、')}</span>}
-                {!!node.inputKeys?.length && <span>订阅黑板 · {node.inputKeys.join('、')}</span>}
-              </div>
-            )}
-          </li>
-        ))}
-      </ol>
-      {!event.resolved && (
-        <div className="t2-event-card-actions">
-          <button type="button" className="primary-button t2-btn" disabled={!!busyAction || !nodes.length}
-            onClick={() => onApprove(event.id)}>
+    <DecisionCard {...props} event={closed && !event.resolved ? { ...event, resolved: true } : event}
+      icon={<ReplyCardMark name="plan" />} title={manualAssignment ? '分配任务' : roomPlan ? '确认分工' : '执行方案'}
+      caption={caption} status={status} batch={batch} preview={closed ? taskSubject(nodes) : undefined}
+      action={leadName && editable && !manualAssignment &&
+        <span className="thread-decision-caption">{projectManagerLabel(leadName)}</span>}>
+      {editable ? <TeamPlanEditor key={event.id} roomPlan={roomPlan} groupReview={payload.groupReview === true} nodes={nodes} bots={bots || []} engines={engines || []}
+        disabled={!!busyAction} onChange={update} leader={leader} members={members} proposed={proposed}
+        manualAssignment={manualAssignment} parallel={parallel} onCancel={roomPlan ? onCancel : undefined}
+        onReset={nodes === proposed && !parallel?.value ? undefined : () => update(undefined)}
+        onApprove={(overrides, consent) => onApprove(event.id, overrides, consent)}>{summary}</TeamPlanEditor> :
+        <div className="reply-card-body thread-decision-detail">
+          {summary}
+          <ol className="t2-plan-nodes">
+            {nodes.map((node, index) => <PlanNode key={node.key || index}
+              node={node} index={index} nodes={nodes} bots={bots} groupReview={payload.groupReview === true}
+              roomPlan={roomPlan} compact={closed && nodes.length > 1}
+              progress={progress?.tasks[index]} onInspectTask={onInspectTask} />)}
+          </ol>
+        </div>}
+      {!closed && !locked && !editable && (
+        <div className="reply-card-footer">
+          <button type="button" className="reply-card-action is-primary" disabled={!!busyAction || !nodes.length}
+            onClickCapture={guardDecisionClick} onClick={() => onApprove(event.id)}>
             <Play size={13} aria-hidden="true" /> 批准并派发
           </button>
         </div>
@@ -117,43 +209,46 @@ export function ThreadPermissionDecision({ onResolve, ...props }: DecisionProps 
   const canAllow = canAllowOnce !== false;
   const infoId = useId();
   return (
-    <DecisionCard {...props} icon={<ShieldAlert size={16} aria-hidden="true" />} title="需要授权"
+    <DecisionCard {...props} icon={<ReplyCardMark name="permission" />} title="需要授权"
       caption={typeof toolName === 'string' ? toolName : undefined}
       status={interrupted ? '授权已失效' : decision === 'deny' ? '已拒绝' : '已放行'}>
-      {event.content && !rows.some(([, value]) => value === event.content) && (
-        <p className="t2-event-card-desc">{event.content}</p>
-      )}
-      {rows.length > 0 && (
-        <dl className="thread-decision-command">
-          {rows.map(([label, value]) => (
-            <div key={label}><dt>{label}</dt><dd><code>{value}</code></dd></div>
-          ))}
-        </dl>
-      )}
-      {!event.resolved && (
-        <>
+      <div className="reply-card-body thread-decision-detail">
+        {event.resolved && typeof toolName === 'string' && toolName && <span className="t2-muted">{toolName}</span>}
+        {event.content && !rows.some(([, value]) => value === event.content) && (
+          <p className="t2-event-card-desc">{event.content}</p>
+        )}
+        {rows.length > 0 && (
+          <dl className="thread-decision-command">
+            {rows.map(([label, value]) => (
+              <div key={label}><dt>{label}</dt><dd><code>{value}</code></dd></div>
+            ))}
+          </dl>
+        )}
+        {!event.resolved && (
           <p id={infoId} className="thread-decision-scope">
             {canAllow ? '选择「此对话始终允许」会将当前对话切换为全自动模式。' : '此引擎不支持单次授权，请在引擎中确认。'}
           </p>
-          <div className="t2-event-card-actions">
-            {canAllow && <>
-              <button type="button" className="primary-button t2-btn" disabled={!!busyAction}
-                onClick={() => onResolve(event.id, 'allow_once')}>仅本次允许</button>
-              <button type="button" className="secondary-button t2-btn" disabled={!!busyAction}
-                onClick={() => onResolve(event.id, 'allow_turn')}>本轮允许</button>
-              <button type="button" className="secondary-button t2-btn" disabled={!!busyAction}
-                aria-describedby={infoId} onClick={() => onResolve(event.id, 'allow_always')}>此对话始终允许</button>
-            </>}
-            <button type="button" className="secondary-button t2-btn t2-btn-danger is-danger" disabled={!!busyAction}
-              onClick={() => onResolve(event.id, 'deny')}>拒绝</button>
-          </div>
-        </>
+        )}
+      </div>
+      {!event.resolved && (
+        <div className="reply-card-footer thread-permission-actions">
+          {canAllow && <>
+            <button type="button" className="reply-card-action is-primary" disabled={!!busyAction}
+              onClickCapture={guardDecisionClick} onClick={() => onResolve(event.id, 'allow_once')}>仅本次允许</button>
+            <button type="button" className="reply-card-action" disabled={!!busyAction}
+              onClickCapture={guardDecisionClick} onClick={() => onResolve(event.id, 'allow_turn')}>本轮允许</button>
+            <button type="button" className="reply-card-action" disabled={!!busyAction}
+              aria-describedby={infoId} onClickCapture={guardDecisionClick} onClick={() => onResolve(event.id, 'allow_always')}>此对话始终允许</button>
+          </>}
+          <button type="button" className="reply-card-action is-danger" disabled={!!busyAction}
+            onClickCapture={guardDecisionClick} onClick={() => onResolve(event.id, 'deny')}>拒绝</button>
+        </div>
       )}
     </DecisionCard>
   );
 }
 
-export type QuestionDraft = { choice?: string; note?: string };
+export type QuestionDraft = { choice?: string; note?: string; savedText?: string };
 
 export function ThreadQuestionDecision({ draft = {}, onDraftChange, onReply, ...props }: DecisionProps & {
   draft?: QuestionDraft;
@@ -166,50 +261,56 @@ export function ThreadQuestionDecision({ draft = {}, onDraftChange, onReply, ...
     ? Array.from(new Set(options.filter((value): value is string => typeof value === 'string' && !!value.trim())))
     : [];
   const composing = useRef(false);
+  const replyField = useRef<HTMLTextAreaElement>(null);
   const submitting = busyAction === event.id;
-  const selected = choices.find(option => option === draft.choice);
-  const message = [selected, draft.note?.trim()].filter(Boolean).join('\n');
+  const custom = draft.note?.trim();
+  const selected = custom ? undefined : choices.find(option => option === draft.choice);
+  const message = custom || selected || '';
   const disabled = !!busyAction || !message;
   const answer = typeof reply === 'string' ? reply : '';
   return (
-    <DecisionCard {...props} icon={<MessageCircleQuestion size={16} aria-hidden="true" />} title="请确认"
-      action={selected && !submitting && <button type="button" className="thread-clear-choice"
-        onClick={() => onDraftChange({note: draft.note})}>清除选择</button>}
-      status={answer ? '已回复' : '已确认'} preview={answer}>
-      <Markdown>{event.content}</Markdown>
-      {event.resolved ? (
-        answer && <div className="t2-event-reply-echo"><strong>你的回复</strong><span>{answer}</span></div>
-      ) : (
-        <>
-          {choices.length > 0 && (
-            <ChoiceGroup role="radiogroup" aria-label="选择回复" className="t2-quick-chips">
-              {choices.map(option => (
-                <button key={option} type="button" role="radio" aria-checked={selected === option}
-                  disabled={submitting} onClick={() => onDraftChange({...draft, choice: option})}>
-                  <span aria-hidden="true">{selected === option && <Check size={12} strokeWidth={3} />}</span>
-                  {option}
-                </button>
-              ))}
-            </ChoiceGroup>
-          )}
-          <div className="t2-inbox-reply-row">
-            <input className="t2-input" aria-label={selected ? '补充说明（可选）' : `回复当前请求：${event.content}`} value={draft.note ?? ''}
-              placeholder={selected ? '补充说明（可选）' : choices.length ? '选择上方选项，或直接输入回复…' : '填写回复…'}
-              disabled={submitting} onChange={e => onDraftChange({...draft, note: e.target.value})}
-              onCompositionStart={() => { composing.current = true; }}
-              onCompositionEnd={() => { composing.current = false; }}
-              onKeyDown={e => {
-                if (e.key !== 'Enter' || composing.current || isComposingKey(e.nativeEvent)) return;
-                e.preventDefault();
-                e.stopPropagation();
-                if (!disabled && !e.repeat) onReply(event.id, message);
-              }} />
-            <button type="button" className="primary-button t2-btn" disabled={disabled}
-              onClick={() => onReply(event.id, message)}>
-              <Send size={13} aria-hidden="true" /> 回复并继续
-            </button>
-          </div>
-        </>
+    <DecisionCard {...props} icon={<ReplyCardMark name="question" />} title="待回复"
+      action={selected && !submitting && <button type="button" className="reply-card-action"
+        onClick={() => {
+          onDraftChange({ note: draft.savedText });
+          replyField.current?.focus();
+        }}>{draft.savedText ? '恢复草稿' : '清除选择'}</button>}
+      status={event.payload.cancelled ? '提问已取消' : answer ? '已回复' : '已确认'} preview={answer}>
+      <div className="reply-card-body thread-decision-detail">
+        <Markdown>{event.content}</Markdown>
+        {event.resolved ? (
+          answer && <div className="t2-event-reply-echo"><strong>你的回复</strong><span>{answer}</span></div>
+        ) : choices.length > 0 && (
+          <ChoiceGroup role="radiogroup" aria-label="选择回复" className="t2-quick-chips">
+            {choices.map(option => (
+              <DecisionOption key={option} label={option} selected={selected === option}
+                disabled={submitting} onChoose={() => onDraftChange({
+                  choice: option, savedText: custom ? draft.note : draft.savedText,
+                })} />
+            ))}
+          </ChoiceGroup>
+        )}
+      </div>
+      {!event.resolved && (
+        <div className="reply-card-footer t2-inbox-reply-row">
+          <textarea ref={replyField} rows={1} className="t2-input" aria-label={`自定义回复：${event.content}`} value={draft.note ?? ''}
+            name="question-reply" autoComplete="off"
+            placeholder={choices.length ? '或输入自定义回复…' : '填写回复…'}
+            disabled={submitting} onChange={e => onDraftChange({ choice: draft.choice, note: e.target.value })}
+            onCompositionStart={() => { composing.current = true; }}
+            onCompositionEnd={() => { composing.current = false; }}
+            onKeyDown={e => {
+              if (e.key !== 'Enter' || composing.current || isComposingKey(e.nativeEvent)) return;
+              e.stopPropagation();
+              if (e.shiftKey) return;
+              e.preventDefault();
+              if (!disabled && !e.repeat) onReply(event.id, message);
+            }} />
+          <button type="button" className="reply-card-action is-primary" disabled={disabled}
+            onClickCapture={guardDecisionClick} onClick={() => onReply(event.id, message)}>
+            <Send size={13} aria-hidden="true" /> 回复并继续
+          </button>
+        </div>
       )}
     </DecisionCard>
   );

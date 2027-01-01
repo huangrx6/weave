@@ -7,7 +7,7 @@
  */
 
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
-const { scopedTypography } = require('../appearance/index.cjs');
+const { scopedTypography, scopedSpacing } = require('../appearance/index.cjs');
 const { app } = require('electron');
 
 const OAUTH_TIMEOUT_MS = 5 * 60_000;
@@ -101,9 +101,9 @@ async function authorizeMcpServer(server, openExternal) {
         ? '可以关闭这个页面并返回 Weave。'
         : escapeHtml(page.message || '授权服务器没有返回可用凭据。');
       return `<!doctype html><html lang="zh-CN" data-platform="${process.platform}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>
-<style>${scopedTypography(':root')}
+<style>${scopedTypography(':root')}${scopedSpacing(':root')}
 body{font:var(--font-body);margin:0;min-height:100vh;display:grid;place-items:center;background:#101010;color:#ededed}
-main{max-width:520px;padding:36px}h1{font:var(--font-title);margin:0 0 8px}p{color:#b8b8b8}
+main{max-width:520px;padding:var(--space-9)}h1{font:var(--font-title);margin:0 0 var(--space-2)}p{color:#b8b8b8}
 </style><main><h1>${title}</h1><p>${detail}</p></main></html>`;
     },
   });

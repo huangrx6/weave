@@ -1,0 +1,52 @@
+.removed-member-toolbar {
+  border-bottom: 1px solid var(--divider);
+}
+.removed-member-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  background: transparent;
+  text-align: start;
+  color: var(--text);
+  --team-bot-avatar-size: var(--space-7);
+}
+.removed-member-row:hover { background: var(--nav-hover-bg); }
+.removed-member-row > span:not(.team-bot-avatar) {
+  display: grid;
+  gap: var(--space-half);
+  flex: 1;
+  min-width: 0;
+}
+.removed-member-row > .lucide-chevron-right {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--muted);
+}
+.removed-member-toolbar > strong, .removed-member-row :is(strong, small) {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.removed-member-toolbar > span, .removed-member-row small, .removed-member-message time {
+  flex: none;
+  color: var(--muted);
+  font: var(--font-description);
+}
+.removed-member-toolbar > strong, .removed-member-row strong, .removed-member-message > header strong {
+  font: var(--font-label);
+  font-weight: var(--weight-medium);
+}
+.removed-member-error, .removed-member-message { overflow-wrap: anywhere; }
+.removed-member-error, .removed-member-message > header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.removed-member-message > p { margin: 0; white-space: pre-wrap; }

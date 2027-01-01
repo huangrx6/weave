@@ -1,0 +1,361 @@
+/* All engines share the same directory, inspector and pinned actions. */
+.thread-picker-content { container: model-picker / inline-size; }
+.thread-picker-loading { grid-column: span 2; }
+.thread-picker .thread-picker-body[data-sources] {
+  --model-inset: clamp(var(--space-5), 3vw, var(--space-7));
+  display: grid;
+  grid-template-columns: minmax(0, 37%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  & :is(.thread-picker-sources, .quota-card) .provider-icon {
+    border: 0;
+    background: none;
+    color: inherit;
+    border-radius: 0;
+    overflow: visible;
+  }
+  & :is(.thread-picker-sources, .quota-card) .provider-icon > svg { width: 100%; height: 100%; }
+  & :is(.thread-picker-tools, .catalog-usage-tools, .thread-source-toggle) svg.lucide,
+  & .thread-picker-close svg.lucide {
+    width: var(--icon-md);
+    height: var(--icon-md);
+    stroke-width: 1.75;
+  }
+  & :is(.thread-picker-tools, .catalog-usage-tools, .thread-source-toggle) svg:is(.lucide-chevron-right, .lucide-refresh-cw) {
+    width: var(--icon-md);
+    height: var(--icon-md);
+  }
+  & :is(.thread-source-toggle, .catalog-model-info) > .provider-icon {
+    &.is-blue, &.is-sky { color: var(--model-blue); }
+    &.is-violet { color: var(--model-violet); }
+    &.is-warm, &.is-clay { color: var(--model-coral); }
+  }
+  & .model-option svg.lucide { color: var(--model-meter-ink); stroke-width: var(--icon-check-stroke); }
+  & .icon-button {
+    width: 30px;
+    height: 30px;
+    border: 0;
+    color: var(--model-subtle);
+    background: none;
+    flex: none;
+  }
+  & .icon-button:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
+}
+
+/* The launch flow also offers an executor switcher. Keep both model panes
+   usable when the dialog itself is narrow, even on a wide, short screen. */
+.thread-picker .thread-picker-body[data-sources]:has(> .thread-picker-sidebar) {
+  grid-template-columns: 20% 30% minmax(0, 1fr);
+  border-top: 1px solid var(--divider);
+  & .thread-picker-sidebar > nav {
+    border-radius: 0;
+    background: var(--dialog-surface);
+  }
+  & .thread-picker-directory { padding-inline: var(--space-2); }
+  & .catalog-model-info > strong { padding-right: 0; }
+}
+@container model-picker (width < 810px) {
+  .thread-picker .thread-picker-body[data-sources]:has(> .thread-picker-sidebar) {
+    grid-template-columns: minmax(0, 37%) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    & .thread-picker-sidebar {
+      grid-column: 1 / -1;
+      border-bottom: 1px solid var(--divider);
+    }
+    & .thread-picker-sidebar > nav {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      padding-block: var(--space-1);
+      overflow: auto hidden;
+    }
+    & nav section { flex: none; flex-direction: row; margin: 0; }
+    & nav h3 { display: none; }
+    & nav section button { width: auto; min-height: var(--row-height); max-width: 180px; }
+  }
+}
+.thread-picker-directory {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--dialog-gutter) var(--dialog-field-gap);
+  background: var(--surface-chrome);
+}
+.thread-picker-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--dialog-header-height);
+  gap: var(--space-1);
+  padding-inline-start: var(--space-1);
+  & strong {
+    flex: 1;
+    min-width: 0;
+    font: var(--dialog-title-font);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+.thread-picker-search { margin: var(--space-1) var(--space-half) var(--dialog-field-gap); }
+.thread-picker-sources {
+  & .catalog-alternatives:not(:last-child) {
+    margin-bottom: var(--space-2);
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--divider);
+  }
+  --source-toggle-height: 30px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: var(--source-toggle-height);
+  padding-bottom: var(--space-1-5);
+  & .thread-source-group + .thread-source-group { margin-top: var(--space-2); }
+  & .thread-source-toggle {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    width: 100%;
+    min-height: var(--source-toggle-height);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0 var(--space-2);
+    background: var(--surface-chrome);
+    font: var(--font-label);
+    text-align: start;
+    color: var(--model-subtle);
+  }
+  & .thread-source-toggle:hover { color: var(--text); }
+  & .thread-source-toggle small {
+    flex: none;
+    color: var(--muted);
+    font: var(--font-description);
+    font-variant-numeric: tabular-nums;
+  }
+  & .thread-source-name, & .thread-picker-custom-option > span {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & .thread-source-toggle > svg { color: inherit; flex: none; transition: transform var(--motion-switch); }
+  & .thread-source-toggle[aria-expanded=true] > svg { transform: rotate(90deg); }
+  & button:focus-visible { outline-offset: -2px; }
+  & .model-list p { padding: 0 var(--space-2); color: var(--muted); font: var(--font-label); }
+  & .model-option, & .thread-picker-custom-option {
+    min-height: var(--row-height);
+    gap: var(--space-2);
+    padding: 0 var(--space-2-5) 0 calc(var(--space-2) * 2 + var(--icon-md));
+    height: var(--row-height);
+    color: var(--text);
+    font-size: var(--text-item);
+    border-radius: var(--radius-button);
+    content-visibility: auto;
+  }
+  & .thread-picker-custom-option { padding-left: var(--space-2-5); }
+  & .dialog-row-title { color: inherit; font: inherit; }
+  & .model-option-current { flex: none; font: var(--font-description); color: var(--model-subtle); }
+  & .thread-picker-custom-option:hover:enabled, & .model-option:hover:enabled { background: var(--surface-hover); }
+  & .model-option svg, & .thread-picker-custom-option svg { flex: none; margin-left: auto; color: inherit; width: 15px; height: 15px; }
+}
+.thread-picker .thread-picker-sources :is(.model-option.is-selected, .thread-picker-custom-option[aria-pressed=true]) {
+  color: var(--model-meter-ink);
+  font-weight: var(--weight-semibold);
+  background: var(--model-selected);
+  box-shadow: none;
+}
+.thread-picker-body:has(.catalog-usage) .thread-picker-sources .model-option.is-selected { background: var(--selected-bg); }
+
+.catalog-model-pane, .catalog-usage {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  box-shadow: inset 1px 0 var(--divider);
+  background: var(--dialog-surface);
+}
+.catalog-model-pane {
+  & .thread-picker-close { position: absolute; top: var(--dialog-header-inset); right: var(--space-3); z-index: 2; }
+  & .model-picker-right {
+    --model-gap: clamp(var(--space-4-5), 2.6dvh, var(--space-6));
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    gap: var(--model-gap);
+    padding: 0 var(--model-inset);
+    overscroll-behavior: contain;
+    overflow: hidden auto;
+  }
+  & .model-picker-right.thread-no-model { align-items: center; justify-content: center; font: var(--font-item); color: var(--muted); }
+}
+.catalog-model-info.thread-model-info {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) 0 0;
+  border: 0;
+  color: var(--model-ink);
+  & > .provider-icon {
+    border: 1px solid var(--divider);
+    border-radius: var(--radius-card);
+    background: var(--dialog-surface);
+  }
+  & > .provider-icon > svg { width: 64%; height: 64%; }
+  & .provider-icon-letter { font-size: var(--text-heading); }
+  & > strong {
+    padding-right: var(--space-8);
+    font: var(--font-heading);
+    line-height: 23px;
+    letter-spacing: -.02em;
+    user-select: text;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & dl {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 0;
+    margin: var(--space-5) 0 0;
+    padding: var(--space-3) 0;
+    background: var(--surface-subtle);
+    border-radius: var(--radius-card);
+  }
+  & dl > div {
+    display: grid;
+    justify-content: center;
+    gap: var(--space-1);
+    padding-inline: var(--space-1-5);
+  }
+  & dl > div + div { border-left: 1px solid var(--divider); }
+  & dt { display: flex; align-items: center; font: var(--font-description); gap: var(--space-1-5); color: var(--model-subtle); }
+  & dt svg { flex: none; width: var(--icon-sm); height: var(--icon-sm); stroke-width: 1.6; }
+  & dd { margin: 0; font: var(--font-subtitle); font-variant-numeric: tabular-nums; text-align: center; user-select: text; }
+  & p { grid-column: 1 / -1; margin: var(--space-3) 0 0; font: var(--font-label); color: var(--model-subtle); overflow-wrap: anywhere; }
+}
+.catalog-model-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  min-height: 19px;
+  min-width: 0;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  color: var(--model-subtle);
+  font-size: var(--text-label);
+  line-height: 18px;
+  white-space: nowrap;
+  & > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  & > code {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font: var(--font-code);
+    font-size: var(--text-description);
+    user-select: all;
+  }
+  & .catalog-default, & .thread-model-preview {
+    font: var(--font-description);
+    border-radius: var(--radius-tag);
+    color: var(--model-meter-ink);
+    background: var(--model-meter-tint);
+    padding: var(--space-px) var(--space-1-5);
+  }
+  & .thread-model-preview { color: var(--warning); background: var(--warning-soft); }
+  & > .icon-button { margin: calc(-1 * var(--space-1-5)) calc(-1 * var(--space-2)); }
+}
+.thread-picker .catalog-model-pane {
+  & .thinking-effort, & .model-thinking-unsupported {
+    flex: none;
+    padding: 0;
+    border: 0;
+    gap: var(--space-3);
+  }
+  & .thinking-effort { --thinking-ink: var(--model-meter-ink); margin-top: 0; }
+  & .thinking-effort.is-disabled { opacity: 1; }
+  & .thinking-effort.is-disabled [role=slider] { opacity: .65; }
+  & .thinking-plain-fill { background: var(--model-meter-fill); }
+  & .thinking-plain-thumb { border-color: var(--model-meter-ink); }
+  & .thinking-effort-head { min-height: 26px; }
+  & .thinking-motion-stage { height: clamp(114px, min(34cqw, 20dvh), 182px); }
+  & [data-motion-suite] { gap: var(--space-2); }
+  & .thinking-effort-label { font-size: var(--text-item); }
+  & .thinking-effort-value { font-size: var(--text-item); font-weight: var(--weight-medium); color: var(--model-meter-ink); }
+  & .thinking-default-chip { height: 22px; font-size: var(--text-description); color: var(--model-subtle); }
+  & .thinking-bands-stage, & .thinking-plain-stage { height: 30px; }
+  & .thinking-bands-stage:not(:focus-visible) { box-shadow: none; }
+  & .thinking-bands-stage::after { box-shadow: inset 0 0 0 1px var(--border-strong); }
+  & .thinking-level-tabs { margin: 0; background: var(--segment-track-bg); }
+  & .thinking-level-tab { height: 30px; color: var(--model-subtle); }
+  & .thinking-level-tabs:not(:has(> :nth-child(6))) .thinking-level-tab { font-size: var(--text-label); }
+  & .thinking-level-tabs .thinking-level-tab.is-active { background: var(--segment-active-bg); color: var(--text); box-shadow: var(--shadow-float); }
+  & .thinking-effort-foot { display: none; }
+  & .model-thinking-unsupported { flex-wrap: wrap; justify-content: space-between; }
+  & .model-thinking-unsupported-note { color: var(--muted); font: var(--font-label); }
+}
+
+/* Quick preference lookups must not flash disabled actions. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion=true]) .catalog-model-pane:has(.model-picker-right[aria-busy=true]) .spatial-primary-btn:disabled {
+    transition: opacity var(--motion-crossfade) var(--loading-delay);
+  }
+}
+
+/* The plain control needs much less height than an illustrated rail. */
+@media (min-height: 601px) and (min-width: 741px) {
+  :root:is(:not([data-motion-suite]), [data-motion-suite="custom"]) .catalog-model-pane .model-picker-right {
+    --model-gap: clamp(var(--space-7), 4dvh, var(--space-9));
+    --quota-gap: var(--space-2-5);
+    & .catalog-model-info dl { margin-top: var(--space-6); padding-block: var(--space-4); }
+    & .thinking-effort { gap: var(--space-4-5); }
+  }
+}
+@media (max-height: 600px), (max-width: 740px) {
+  .thread-picker .thread-picker-body[data-sources] { --model-inset: var(--space-4); }
+  .thread-picker-directory { padding: 0 var(--space-2) var(--space-1-5); }
+  .thread-picker-sources .thread-source-group + .thread-source-group { margin-top: var(--space-1); }
+  .catalog-model-info.thread-model-info {
+    & dl { margin-top: var(--space-3-5); padding-block: var(--space-2-5); }
+    & dt svg { display: none; }
+  }
+  .catalog-model-pane .model-picker-right { --model-gap: var(--space-3-5); --quota-gap: 0px; }
+  .thread-picker .catalog-model-pane .thinking-motion-stage { height: 110px; }
+}
+@media (max-width: 640px) {
+  /* Stacking the two panes needs the editor's available height, even when
+     the desktop aspect ratio would otherwise reduce it to 500px. */
+  .thread-picker:has(.thread-picker-body[data-sources]) { height: var(--dialog-tall-limit); }
+  .thread-picker-loading { grid-column: 1; grid-row: span 2; }
+  .thread-picker .thread-picker-body[data-sources] {
+    grid-template-columns: minmax(0, 1fr);
+    /* Leave room for all seven effort stops above the pinned actions. */
+    --catalog-rows: clamp(min(36%, 174px), 100% - 470px, 42%) minmax(0, 1fr);
+    grid-template-rows: var(--catalog-rows);
+    &:has(> .thread-picker-sidebar) {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto var(--catalog-rows);
+    }
+  }
+  .thread-picker-directory { padding: 0 var(--space-3); }
+  .thread-picker-search { margin-bottom: var(--space-1); }
+  .catalog-model-pane, .catalog-usage { box-shadow: inset 0 1px var(--divider); }
+  .thread-picker .catalog-model-pane .thinking-level-tab { flex-basis: auto; padding-inline: var(--space-half); }
+}
+@media (max-width: 400px) {
+  .thread-picker .catalog-model-pane footer { gap: var(--space-1); padding-inline: var(--space-3); }
+  .thread-picker .catalog-model-pane footer button { padding-inline: var(--space-2); }
+  .thread-picker .catalog-model-pane footer .spatial-primary-btn { min-width: 60px; }
+}

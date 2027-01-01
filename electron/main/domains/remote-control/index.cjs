@@ -33,26 +33,17 @@ function createDefaultConversationsAdapter() {
     abortConversation: (id) => conv.abortConversation(id),
     continueConversation: (input) => conv.continueConversation(input),
     configureConversation: (input) => conv.configureConversation(input),
+    async currentThinkingLevel(id) {
+      // Read just the agent preference; a full snapshot also gathers traces and file diffs.
+      const conversation = await conv.getConversationHandle(id);
+      if (!conversation) return undefined;
+      const { getDurableRuntime } = require('../../runtime/durable-runtime.cjs');
+      const runtime = await getDurableRuntime();
+      return (await conversation.agent(runtime.context)).thinkingLevel;
+    },
     conversationTodo: (id) => conv.conversationTodo(id),
     subscribeConversation: (id, owner, emit) => conv.subscribeConversation(id, owner, emit),
     unsubscribeConversation: (id, owner) => conv.stopConversationWatch(id, owner),
-  };
-}
-
-function createDefaultModelsLister() {
-  return async (cwd = '') => {
-    try {
-      const modelsMod = require('../models/index.cjs');
-      if (typeof modelsMod.listStudioModelOptions === 'function') {
-        return await modelsMod.listStudioModelOptions(cwd);
-      }
-      if (typeof modelsMod.listEnabledModels === 'function') {
-        return await modelsMod.listEnabledModels(cwd);
-      }
-    } catch {
-      // Fallback empty list when models runtime isn't initialized (e.g. unit tests)
-    }
-    return [];
   };
 }
 
@@ -72,7 +63,6 @@ function createRemoteControlService(options = {}) {
   const store = options.store || createRemoteControlStore(options.storeOptions);
   const identityManager = createIdentityManager(store);
   const conversations = options.conversations || createDefaultConversationsAdapter();
-  const listModels = options.listModels || createDefaultModelsLister();
   const powerSaveBlocker = options.powerSaveBlocker !== undefined
     ? options.powerSaveBlocker
     : resolveDefaultPowerSaveBlocker();
@@ -215,7 +205,7 @@ function createRemoteControlService(options = {}) {
     eventBridge,
     conversations,
     approvalBridge,
-    listModels,
+    listModels: options.listModels,
     keepAwake: {
       get: async () => {
         const settings = store.getSettings();

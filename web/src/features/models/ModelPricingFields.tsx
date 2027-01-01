@@ -23,7 +23,7 @@ export function ModelPricingFields({ draft, onChange, disabled, sourceMode = 'au
   const byFactor = draft.mode === 'multiplier';
   const inherited = metered ? `跟随来源 · ×${sourceMultiplier}` : `跟随来源 · ${sourceLabel}`;
   return <>
-    <div className="settings-field">
+    <div className="settings-field model-pricing-mode">
       <span>模型计费方式</span>
       <Select label="模型计费方式" value={draft.mode} disabled={disabled}
         onChange={mode => onChange({ mode: mode as ModelPricingDraft['mode'] })}

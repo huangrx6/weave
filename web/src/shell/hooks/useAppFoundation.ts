@@ -5,24 +5,18 @@ import type { TeamRoute } from '../../features/team/TeamCanvas';
 import { readCachedNavigation } from '../layout/navigation-persistence';
 import { errorText } from '../../shared/lib/error-text';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useActionConfirmation, type ConfirmRequest } from '../../shared/ui/ConfirmDialog';
+import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { isConversationTurnActive } from '../../features/conversation/tasks/conversation-activity';
 import type {
   QueuedEditContext,
   QueuedPrompt,
 } from '../../features/conversation/composer/composer-types';
-import type {
-  ChatMessage,
-  RequestTrace,
-  TurnDiff,
-} from '../../types/chat-types';
+import type { ChatMessage } from '../../types/chat-types';
+import type { SessionStateForPersistence } from '../../features/conversation/hooks/useMessageDelivery';
 import { createSettingsDraftGuard } from '../../shared/settings/settings-draft-guard';
 import { useAppUpdates } from '../../features/update/useAppUpdates';
 import { normalizeUpdateProgress } from '../../features/update/update-presentation';
-import type { SubagentChild } from '../../types/subagent-types';
-import type { ContinueReason, LongTaskState } from '../../types/durable-types';
-import type { ModelPickerRequest } from '../../features/models/ModelPicker';
-import type { ContextPolicy } from '../../features/conversation/composer/ContextUsageChip';
+import type { ModelPickerRequest } from '../../features/models/model-picker-requests';
 import { useAppAppearance } from './useAppAppearance';
 import { usePermissionControl } from './usePermissionControl';
 import { useWorkspaceState } from './useWorkspaceState';
@@ -33,8 +27,7 @@ import {
   type ModelSelection,
   createEmptyModelSelection,
 } from '../../types/model-types';
-import type { ConversationPage } from '../../types/durable-types';
-import type { OutlineData, OutlineItem } from '../../features/conversation/outline/outline-model';
+import type { TranscriptCacheEntry } from '../../features/conversation/hooks/useConversationSessions';
 
 /**
  * Owns the state shared by both the conversation runtime and the application
@@ -80,7 +73,6 @@ export function useAppFoundation() {
     errorMessage?: string;
   } | null>(null);
   const [compaction, setCompaction] = useState<{ active: boolean; reason?: string }>({ active: false });
-  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const [queuedPromptsBySession, setQueuedPromptsBySession] = useState<Record<string, QueuedPrompt[]>>({});
   const queuedPromptsRef = useRef(queuedPromptsBySession);
   queuedPromptsRef.current = queuedPromptsBySession;
@@ -88,10 +80,6 @@ export function useAppFoundation() {
   const [queueAdmissionPendingBySession, setQueueAdmissionPendingBySession] = useState<Record<string, string>>({});
   const queueAdmissionPendingRef = useRef<Record<string, string>>({});
   const queuedEditContextsRef = useRef<Record<string, QueuedEditContext>>({});
-  const [outlineActive, setOutlineActive] = useState(0);
-  const [outlineItems, setOutlineItems] = useState<OutlineItem[]>([]);
-  const [, setOutlineTotalMessages] = useState(0);
-  const outlineRequestRef = useRef(0);
   const defaultModelWorkspaceRef = useRef('');
   const modelRevisionRef = useRef(new Map<string, number>());
   const modelWritesRef = useRef(new Set<string>());
@@ -102,16 +90,7 @@ export function useAppFoundation() {
   const [defaultModelSelection, setDefaultModelSelection] = useState<ModelSelection>(createEmptyModelSelection);
   const [modelPickerRequest, setModelPickerRequest] = useState<ModelPickerRequest | null>(null);
   const [longTaskBusy, setLongTaskBusy] = useState(false);
-  const [session, setSession] = useState<{
-    id: string;
-    cwd: string;
-    title: string;
-    longTask?: LongTaskState;
-    canContinue?: boolean;
-    continueReason?: ContinueReason;
-    turnDiffs?: TurnDiff[];
-    totalMessages?: number;
-  } | null>(null);
+  const [session, setSession] = useState<SessionStateForPersistence>(null);
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const sessionLoadRef = useRef(0);
@@ -126,30 +105,9 @@ export function useAppFoundation() {
     changeWorkspace,
     removeWorkspaceFromList,
     loadState,
-    expanded,
-    setExpanded,
-    workspaceSearchOpen,
-    setWorkspaceSearchOpen,
-    workspaceQuery,
-    sidebarSessionFilter,
-    searchCollapsed,
-    setSearchCollapsed,
-    workspaceSearchTrigger,
-    dragPreviewRef,
     activeWorkspace,
-    sidebarFiltering,
     visibleWorkspaces,
-    visibleProjects,
-    allExpanded,
-    changeWorkspaceQuery,
-    changeSidebarFilter,
-    clearSidebarFilters,
-    closeSidebarSearch,
-    toggleAllExpanded,
     expandWorkspace,
-    makeDragPreview,
-    reorderWorkspaces,
-    reorderSessions,
   } = useWorkspaceState({
     sessionRef,
     sessionLoadRef,
@@ -165,8 +123,6 @@ export function useAppFoundation() {
   const queuedPrompts = session?.id ? queuedPromptsBySession[session.id] ?? [] : [];
   const queuedEditContext = session?.id ? queuedEditContextsRef.current[session.id] : undefined;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [contextPolicy, setContextPolicy] = useState<ContextPolicy | null>(null);
-  const [requestTraces, setRequestTraces] = useState<RequestTrace[]>([]);
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
@@ -273,7 +229,7 @@ export function useAppFoundation() {
   const workbench = useAppWorkbenchController({ owner, cwd, workspaces, confirm: actionConfirmation.confirm,
     sessionId: activeThread?.threadId ? owner : section === 'conversations' ? session?.id : undefined, setError });
   const { filesOpen, openPanel, closePanel, openFilesTab, openFile, openChangesTab } = workbench;
-  const openTemporaryChat = useCallback((options?: OpenTemporaryChatOptions) => {
+  const openTemporaryChat = useCallback((options?: OpenTemporaryChatOptions & { draftText?: string }) => {
     temporary.startNew(options, workbench.focusTemporaryDraft);
     setSection('temporary');
   }, [temporary.startNew, workbench.focusTemporaryDraft]);
@@ -290,12 +246,7 @@ export function useAppFoundation() {
   const showComposerFeedback = useCallback((message: string, tone: 'info' | 'warning' = 'warning') => {
     setComposerFeedback({ message, tone, sessionId: composerFeedbackScopeRef.current });
   }, []);
-  const transcriptCacheRef = useRef(new Map<string, {
-    at: number;
-    detail: ConversationPage;
-    outline?: OutlineData;
-    children: SubagentChild[];
-  }>());
+  const transcriptCacheRef = useRef(new Map<string, TranscriptCacheEntry>());
 
   return {
     actionConfirmation,
@@ -335,8 +286,6 @@ export function useAppFoundation() {
     setRetryInfo,
     compaction,
     setCompaction,
-    confirmRequest,
-    setConfirmRequest,
     queuedPromptsBySession,
     setQueuedPromptsBySession,
     queuedPromptsRef,
@@ -345,12 +294,6 @@ export function useAppFoundation() {
     setQueueAdmissionPendingBySession,
     queueAdmissionPendingRef,
     queuedEditContextsRef,
-    outlineActive,
-    setOutlineActive,
-    outlineItems,
-    setOutlineItems,
-    setOutlineTotalMessages,
-    outlineRequestRef,
     defaultModelWorkspaceRef,
     modelRevisionRef,
     modelWritesRef,
@@ -379,38 +322,13 @@ export function useAppFoundation() {
     changeWorkspace,
     removeWorkspaceFromList,
     loadState,
-    expanded,
-    setExpanded,
-    workspaceSearchOpen,
-    setWorkspaceSearchOpen,
-    workspaceQuery,
-    sidebarSessionFilter,
-    searchCollapsed,
-    setSearchCollapsed,
-    workspaceSearchTrigger,
-    dragPreviewRef,
     activeWorkspace,
-    sidebarFiltering,
     visibleWorkspaces,
-    visibleProjects,
-    allExpanded,
-    changeWorkspaceQuery,
-    changeSidebarFilter,
-    clearSidebarFilters,
-    closeSidebarSearch,
-    toggleAllExpanded,
     expandWorkspace,
-    makeDragPreview,
-    reorderWorkspaces,
-    reorderSessions,
     queuedPrompts,
     queuedEditContext,
     messages,
     setMessages,
-    contextPolicy,
-    setContextPolicy,
-    requestTraces,
-    setRequestTraces,
     prompt,
     setPrompt,
     composerAttachments,

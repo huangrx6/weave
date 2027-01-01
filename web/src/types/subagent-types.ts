@@ -1,7 +1,7 @@
 import type { ChatMessage } from './chat-types';
 import type { RuntimeRefreshSnapshot } from './runtime-types';
 
-/** Pi Durable 支持的 thinking 强度。空字符串表示沿用父智能体。 */
+/** Pi Durable 支持的 thinking 强度。空字符串表示未单独指定。 */
 export type SubagentThinking = '' | 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export type SubagentProfile = {
@@ -10,10 +10,12 @@ export type SubagentProfile = {
   name: string;
   description: string;
   instructions: string;
+  personality?: string;
+  memory?: string;
   avatarId: string;
-  /** Empty inherits the shared default, 'parent' uses the caller's model, otherwise a provider/model reference. */
+  /** 项目执行时空值和 parent 都使用项目模型。作为子智能体时，空值使用协作设置，parent 使用发起对话的模型。 */
   model: string;
-  /** null inherits the parent's available resources, [] explicitly selects none. */
+  /** null 不额外缩小可用范围，[] 禁用该类资源。 */
   mcpServers: string[] | null;
   skills: string[] | null;
   harnessId: string;
@@ -23,6 +25,12 @@ export type SubagentProfile = {
 };
 
 export type SubagentProfileResources = {
+  chatDefaults?: {
+    toolProfileId: string;
+    permissionProfileId: string;
+    harnessProfileId: string;
+    mcpServers: string[];
+  };
   models: { id: string; name: string; thinkingLevels: SubagentThinking[] }[];
   mcpServers: string[];
   skills: { id: string; name: string }[];
@@ -38,7 +46,7 @@ export type SubagentConfig = {
   defaultProvider: string;
   defaultThinking: SubagentThinking;
   maxThinking: SubagentThinking;
-  /** 空数组表示沿用父智能体当前提供给模型的工具。 */
+  /** 子智能体共用设置中，空数组表示不额外限制发起对话可用的工具。 */
   allowedTools: string[];
   backgroundEnabled: boolean;
   defaultMode: 'foreground' | 'background';
@@ -106,6 +114,9 @@ export type SubagentBudgetSnapshot = {
 
 export type ManagedWorktree = {
   id: string;
+  /** 分工成员和集成版本均由项目经理统一验收。 */
+  groupReview?: boolean;
+  groupRetained?: boolean;
   parentConversationId: string;
   childConversationId: string;
   name: string;
@@ -177,5 +188,6 @@ export type SubagentTranscript = {
   messages: ChatMessage[];
   totalMessages: number;
   hasMore?: boolean;
+  nextCursor?: string;
   messageStart?: number;
 };

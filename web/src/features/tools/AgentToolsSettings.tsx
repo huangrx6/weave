@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, RotateCw } from 'lucide-react';
 import { Accordion } from '../../shared/ui/Accordion';
 import { errorText } from '../../shared/lib/error-text';
@@ -8,7 +8,8 @@ import { useDeferredEnter } from '../../shared/ui/useDeferredEnter';
 import { runtimeRefreshFailure } from '../../shared/lib/runtime-refresh';
 import { SettingsPageHeader } from '../../shared/settings/SettingsPageHeader';
 import { automaticProfileIcon } from '../../shared/settings/profile-icon';
-import { SettingsProfileLibrary } from '../../shared/settings/SettingsProfileLibrary';
+import { profileBindingLabel, profileBindingNotice } from '../../shared/settings/profile-bindings';
+import { ProfileProjectContext, SettingsProfileDefaults, SettingsProfileLibrary, type ProfileBindingScope } from '../../shared/settings/SettingsProfileLibrary';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import type { ModalDismiss } from '../../shared/ui/useModalDialog';
 import type {
@@ -21,7 +22,7 @@ import type {
   TemporaryCapabilitiesSnapshot,
   ToolProfilesSnapshot,
 } from '../../types/agent-tool-types';
-import { ToolProfileEditor, type ToolProfileBindingScope } from './ToolProfileEditor';
+import { ToolProfileEditor } from './ToolProfileEditor';
 import './styles/agent-tools-settings.css';
 
 const EXTENSION_MODE_LABEL: Record<AgentToolExtensionMode, string> = {
@@ -41,7 +42,7 @@ function profileChannels(profile: AgentToolProfile) {
     ? '已禁用'
     : profile.mcpMode === 'picked'
       ? `指定 ${profile.mcpServers.length} 个`
-      : '跟随全局';
+      : '使用已启用的服务';
   return {
     channels: [
       { key: 'code', label: '编码与文件', active: codeCount > 0, value: codeCount > 0 ? `${codeCount} 项` : '关闭' },
@@ -80,6 +81,7 @@ export function AgentToolsSettings({
     temporaryCapabilities?: TemporaryCapabilitiesSnapshot;
   }) => void;
 }) {
+  const project = useContext(ProfileProjectContext);
   const showToast = useSettingsToast();
   const [snapshot, setSnapshot] = useState<ToolProfilesSnapshot | undefined>(initialProfiles);
   const [loadingProfiles, setLoadingProfiles] = useState(!initialProfiles);
@@ -163,10 +165,11 @@ export function AgentToolsSettings({
       const result = await window.piApi.saveToolProfile({ cwd, ...payload });
       const warning = acceptResult(result);
       await dismiss(() => setEditor(null));
-      showToast(
-        (payload.mode === 'create' ? '工具方案已创建。' : '工具方案已保存。') + (warning || ''),
-        warning ? 'error' : 'success',
-      );
+      const created = payload.mode === 'create';
+      const message = created ? '工具方案已创建。' : '工具方案已保存。';
+      if (warning) showToast(message + warning, 'error');
+      else if (created) showToast.celebrate(message);
+      else showToast(message);
       if (payload.profile.enabled !== undefined) void loadCatalog(true);
     } catch (cause) {
       showToast(errorText(cause), 'error');
@@ -175,18 +178,12 @@ export function AgentToolsSettings({
     }
   }
 
-  async function handleApply(id: string, scope: ToolProfileBindingScope) {
+  async function handleApply(id: string, scope: ProfileBindingScope) {
     setBusy(true);
     try {
       const result = await window.piApi.selectToolProfile({ cwd, id, scope });
       const warning = acceptResult(result);
-      const label = scope === 'global'
-        ? '已设为项目线程全局默认方案。'
-        : scope === 'inherit'
-          ? '当前工作区已恢复继承全局项目线程方案。'
-          : scope === 'temporary'
-            ? '已设为临时对话默认工具方案。'
-            : '已应用到当前工作区。';
+      const label = profileBindingNotice(scope, project);
       showToast(label + (warning || ''), warning ? 'error' : 'success');
     } catch (cause) {
       showToast(errorText(cause), 'error');
@@ -225,7 +222,7 @@ export function AgentToolsSettings({
 
   function createProfile() {
     if (!snapshot) return;
-    const base = snapshot.profiles.find(item => item.id === snapshot.activeMainProfileId)
+    const base = snapshot.profiles.find(item => item.id === snapshot.mainProfileId)
       ?? snapshot.profiles[0]
       ?? {
         id: 'tools-custom',
@@ -248,6 +245,12 @@ export function AgentToolsSettings({
 
   return <div className={embedded ? 'agent-tools-settings is-embedded' : 'settings-preference-page agent-tools-settings'}>
     {!embedded && <SettingsPageHeader title="智能体工具" />}
+
+    {ready && snapshot && <SettingsProfileDefaults label="工具方案" snapshot={snapshot}
+      projectHint="项目可单独指定方案，只读任务仍受范围限制。"
+      chatHint="普通聊天和 Bot 私聊只能使用方案内的工具。"
+      roomHint="单独点名或承担房间任务时可申请只读工具，每次调用都需确认。"
+      busy={busy || loadingProfiles} onApply={handleApply} />}
 
     <SettingsProfileLibrary
       title="工具方案"
@@ -283,26 +286,16 @@ export function AgentToolsSettings({
       {ready && snapshot && (() => {
         const ordered = [...snapshot.profiles].sort((a, b) => {
           const rank = (p: AgentToolProfile) => (
-            p.id === snapshot.activeMainProfileId ? 0
-              : p.id === snapshot.mainProfileId ? 1
-                : p.id === snapshot.temporaryProfileId ? 2
-                  : 3
+            p.id === snapshot.mainProfileId ? 0
+              : p.id === snapshot.temporaryProfileId ? 1
+                : p.id === snapshot.roomProfileId ? 2 : 3
           );
           return rank(a) - rank(b);
         });
 
         return <div className={`tools-spec-grid${gridReveal ? ' settings-async-ready' : ''}`}>
           {ordered.map(profile => {
-            const isMain = profile.id === snapshot.mainProfileId;
-            const isWorkspace = Boolean(cwd) && profile.id === snapshot.workspaceProfileId;
-            const isWorkspaceInherited = Boolean(cwd) && isMain && !snapshot.workspaceProfileId;
-            const isTemporary = profile.id === snapshot.temporaryProfileId;
-            const binding = [
-              isMain && '项目线程默认',
-              isWorkspace && '当前工作区',
-              isWorkspaceInherited && '工作区继承',
-              isTemporary && '临时对话',
-            ].filter(Boolean).join(' · ');
+            const binding = profileBindingLabel(snapshot, profile.id);
             const { channels, extLabel, mcpLabel } = profileChannels(profile);
 
             return <button
@@ -316,7 +309,7 @@ export function AgentToolsSettings({
               <div className="tools-spec-top">
                 {binding
                   ? <span className="tools-live-kicker"><i aria-hidden="true" />{binding}</span>
-                  : <span className="tools-idle-kicker">备用方案</span>}
+                  : <span className="tools-idle-kicker">{profile.builtin ? '内置方案' : '自定义方案'}</span>}
                 <div className="tools-hero-metric" aria-label={`已启用 ${profile.enabled.length} 项工具`}>
                   <em>{profile.enabled.length}</em>
                   <span>项工具</span>
@@ -367,7 +360,6 @@ export function AgentToolsSettings({
       creating={editor.kind === 'create'}
       source={editor.source}
       snapshot={snapshot}
-      cwd={cwd}
       mcpServers={mcpServers}
       catalog={catalog}
       catalogLoading={catalogLoading}

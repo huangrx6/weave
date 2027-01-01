@@ -14,7 +14,7 @@ export type ApplicationState = {
   windows: string[];
   floatingTabs: { id: string; tabId: string; title: string; active: boolean }[];
 };
-export type SecretUsage = { kind: 'provider' | 'env' | 'headers'; id: string; field: string };
+export type SecretUsage = { kind: 'engine' | 'provider' | 'env' | 'headers'; id: string; field: string };
 export type CredentialMigrationPreview = {
   revision: string;
   items: Array<SecretUsage & { index: number; name: string; recommended: boolean; reuse: boolean }>;
@@ -26,7 +26,9 @@ export type SecretSummary = {
   uses?: SecretUsage[];
 };
 import type { BrowserBatchStatus, BrowserBatchTimelineSnapshot } from './browser-timeline';
-import type { FileContentResults, FileSearchOptions, PiWorkspace } from './workspace';
+import type { AgentTabStateProjection } from './tool-window';
+type DesktopControlMode = 'running' | 'taking' | 'manual' | 'stopped' | 'uncertain';
+import type { FileContentResults, FileSearchOptions, PathInspectRequest, PathInspectResult, PiWorkspace } from './workspace';
 import type { ProviderQuotaConfig, ProviderQuotaSnapshot, QuotaFieldSuggestion, QuotaMetric, QuotaPreviewInput } from './provider-quota';
 import type { CommittedProjection, MutationProjection } from './mutation-types';
 import type { ExtensionInstallResult, ExtensionMutationResult } from './extension-types';
@@ -76,10 +78,10 @@ import type {
   LongTaskState,
 } from './durable-types';
 import type { BackgroundMedia } from '../shared/lib/preferences';
-import type { FilePreviewResult } from './file-preview-types';
+import type { ArchivePreviewData, FilePreviewResult } from './file-preview-types';
 import type { UpdateSnapshot } from './update-types';
 import type { RuntimeRefreshSnapshot, StudioRuntimeVersions } from './runtime-types';
-import type { GitAction, GitBranches, GitCheckout, GitHead, GitReadParams, GitReadResult, GitRepository, GitWorkspaceStatus, WorktreeInputs, WorktreeResults } from './git-types';
+import type { GitAction, GitBranches, GitCheckout, GitHead, GitReadParams, GitReadResult, GitRepository, GitWorkspaceReads, GitWorkspaceStatus, WorktreeInputs, WorktreeResults } from './git-types';
 import type {
   RuntimeServiceScanMode,
   RuntimeServiceSnapshot,
@@ -98,6 +100,7 @@ import type {
   RequestEventsQuery,
   TurnRequestsResponse,
   UsageAnalyticsSnapshot,
+  UsageDashboard,
   UsageCurrency,
   UsageCurrencySettings,
   UsageModelMix,
@@ -446,9 +449,9 @@ export type PluginInstallPreview = {
 
 export interface SettingsSnapshot {
   /** 用户手动添加的模型。 */
-  customModels: Array<{ providerId: string; modelId: string; name: string; contextWindow?: number; maxTokens?: number; supportsImages: boolean; reasoning: boolean; thinkingSource?: import('./model-types').ThinkingSource; thinkingLevels?: ConcreteThinkingLevel[]; enabled?: boolean; origin?: 'configured' | 'override' }>;
+  customModels: Array<{ capabilities: import('./model-types').ModelCapabilities; providerId: string; modelId: string; name: string; contextWindow?: number; maxTokens?: number; supportsImages: boolean; reasoning: boolean; thinkingSource?: import('./model-types').ThinkingSource; thinkingLevels?: ConcreteThinkingLevel[]; enabled?: boolean; origin?: 'configured' | 'override' }>;
   /** 模型来源列表。 */
-  providers: Array<{ id: string; name: string; mode: string; authConfigured?: boolean; quotaEnabled?: boolean; envName?: string; envAvailable?: boolean; icon?: string; models: number; mediaModelCount?: number; modelsUrl?: string; enabled: boolean; builtin: boolean }>;
+  providers: Array<{ id: string; name: string; mode: string; authConfigured?: boolean; quotaEnabled?: boolean; envName?: string; envAvailable?: boolean; icon?: string; models: number; modelsUrl?: string; enabled: boolean; builtin: boolean }>;
   /** MCP 服务器列表。 */
   mcp: Array<{
     name: string;
@@ -511,11 +514,11 @@ export interface SettingsSnapshot {
   enabledModels: string[];
   /** Weave 的智能体工具白名单。 */
   agentTools: AgentToolSelection;
-  /** 多方案工具配置（项目线程/工作区/临时对话）。 */
+  /** 多方案工具配置（项目空间/当前项目/聊天空间）。 */
   toolProfiles: ToolProfilesSnapshot;
-  /** 多方案权限策略配置（项目线程/工作区/临时对话）。 */
+  /** 多方案权限策略配置（项目空间/当前项目/聊天空间）。 */
   permissionProfiles: PermissionProfilesSnapshot;
-  /** 当前临时对话可用能力快照。 */
+  /** 当前聊天空间可用能力快照。 */
   temporaryCapabilities?: TemporaryCapabilitiesSnapshot;
   /** 当前工作区生效的 Harness 配置与全部可切换 profile。 */
   harness: HarnessSettingsSnapshot;
@@ -675,6 +678,7 @@ declare global {
       command(owner: string, command: import('./tool-window').ToolWindowCommand): Promise<void>;
     };
     piApi: {
+      board: import('../features/board/space/board-contract').WorkspaceClient;
       setToolWindowAnchor(rect: { x: number; y: number; width: number; height: number }): Promise<void>;
       hideToolWindow(options?: { overlayOnly?: boolean }): Promise<void>;
       toggleToolWindow(): Promise<void>;
@@ -770,6 +774,12 @@ declare global {
         visualStyle?: import('../shared/lib/preferences').VisualStyle,
       ): Promise<void>;
       setWindowZoom?(factor: number): Promise<{ zoomFactor: number }>;
+      reportWindowColumn?(layout: {
+        width: number; height: number; left: number; top: number; columnWidth: number; minWidth: number;
+      } | {
+        mode: 'split'; width: number; height: number; left: number; divider: number;
+        rule: ReturnType<typeof import('../shared/ui/panel-width').splitZoomRule>;
+      } | null): void;
       /** Read the native window chrome state used by the shell layout. */
       windowState(): Promise<NativeWindowState>;
       deviceStorage(): Promise<DeviceStorageSnapshot>;
@@ -827,7 +837,7 @@ declare global {
         policy: PermissionPolicy;
         call: { name: string; arguments?: Record<string, unknown> };
       }): Promise<PermissionEvaluation>;
-      /** 读取权限策略方案列表及项目线程/工作区/临时对话绑定。 */
+      /** 读取权限策略方案列表及项目空间/当前项目/聊天空间绑定。 */
       permissionProfiles(cwd?: string): Promise<PermissionProfilesSnapshot>;
       /** 创建或保存一个权限策略方案。 */
       savePermissionProfile(payload: {
@@ -835,11 +845,11 @@ declare global {
         mode?: 'create' | 'edit';
         profile: PermissionProfilePatch;
       }): Promise<PermissionProfilesSnapshot>;
-      /** 将指定权限方案绑定到项目线程全局、当前工作区、继承或临时对话。 */
+      /** 将指定权限方案绑定到项目空间默认、当前项目、恢复跟随或聊天空间默认。 */
       selectPermissionProfile(payload: {
         cwd?: string;
         id: string;
-        scope: 'global' | 'workspace' | 'inherit' | 'temporary';
+        scope: 'global' | 'workspace' | 'inherit' | 'temporary' | 'room';
       }): Promise<PermissionProfilesSnapshot>;
       /** 将内置权限方案重置为默认值。 */
       resetPermissionProfile(payload: { cwd?: string; id: string }): Promise<PermissionProfilesSnapshot>;
@@ -854,6 +864,8 @@ declare global {
       /** 扩展请求确认工具操作时触发；需要调用 confirmResponse 回传结果。 */
       onConfirmRequest(listener: (payload: PermissionConfirmRequest) => void): () => void;
       onConfirmDismissed(listener: (id: string) => void): () => void;
+      /** 重新挂载时恢复各对话当前可响应的确认。 */
+      pendingConfirmations?(): Promise<PermissionConfirmRequest[]>;
       /** 回传确认结果；超时或窗口关闭视为拒绝。 */
       confirmResponse(payload: PermissionConfirmResponse): void;
       /** 读取侧边栏工作区/会话列表、当前模型与工作目录。 */
@@ -867,7 +879,7 @@ declare global {
       gitWorkspaceChanges(cwd: string, repository: string): Promise<import('./git-types').GitFile[]>;
       gitWorktree<K extends keyof WorktreeInputs>(cwd: string, input: { kind: K; repository?: string } & WorktreeInputs[K]): Promise<WorktreeResults[K]>;
       gitBranches(cwd: string, repository: string): Promise<GitBranches>;
-      gitWorkspaceRead<K extends 'history' | 'detail' | 'diff'>(cwd: string, input: { kind: K; repository?: string } & GitReadParams[K]): Promise<GitReadResult[K]>;
+      gitWorkspaceRead<K extends keyof GitWorkspaceReads>(cwd: string, input: { kind: K; repository?: string } & GitReadParams[K]): Promise<GitWorkspaceReads[K]>;
       gitCheckout(cwd: string, input: GitCheckout): Promise<void>;
       gitRead<K extends keyof GitReadResult>(id: string, input: { kind: K; repository?: string } & GitReadParams[K]): Promise<GitReadResult[K]>;
       gitWrite(id: string, input: GitAction & GitHead & { repository?: string }): Promise<void>;
@@ -920,8 +932,10 @@ declare global {
         thinkingLevel?: ThinkingLevel;
       }): Promise<ModelSelection>;
       conversationInterrupt(id: string): Promise<{ ok: boolean }>;
-      /** 手动压缩上下文：空闲时立即应用，运行中在下一个边界应用，不中断当前回合。 */
-      conversationCompact(payload: { id: string; instructions?: string }): Promise<{ ok: boolean; taskId: string }>;
+      /** 不等待时只确认任务已受理。等待结果超时或无法确认写入时，状态为 pending。 */
+      conversationCompact(payload: { id: string; instructions?: string; waitForResult?: boolean }): Promise<{
+        ok: boolean; taskId: string; status?: 'completed' | 'cancelled' | 'failed' | 'skipped' | 'pending';
+      }>;
       conversationAction(payload: {
         kind: 'workspace' | 'session';
         id: string;
@@ -968,6 +982,11 @@ declare global {
       file(cwd: string, path: string): Promise<{ path: string; size: number; binary: boolean; text: string }>;
       /** 读取有大小上限、可直接交给统一预览组件的数据。 */
       filePreview(cwd: string, path: string): Promise<FilePreviewResult>;
+      officeUploadPreview(payload: { format: 'docx' | 'xlsx' | 'pptx'; data: string }): Promise<Exclude<ArchivePreviewData, { format: 'zip' }>>;
+      devStudioTrial(request: import('./studio-trial').TrialRequest): Promise<import('./studio-trial').TrialResponse>;
+      devStudio(request: import('./dev-studio').StudioRequest): Promise<import('./dev-studio').StudioSnapshot>;
+      pickLaunchPath(request: {cwd: string; kind: import('./dev-studio').LaunchPathKind}): Promise<string | undefined>;
+      onDevStudioChanged(listener: (cwd: string, summary?: import('./dev-studio').StudioSummary) => void): () => void;
       workspaceCode(request: import('./workspace').CodeQuery): Promise<import('./workspace').CodeQueryResult>;
       readLayout(owner: string, surface: 'center' | 'navigation' | 'inspector'): Promise<unknown>;
       writeLayout(owner: string, surface: 'center' | 'navigation' | 'inspector', value: object): Promise<void>;
@@ -995,15 +1014,17 @@ declare global {
       // ---- Multi-Agent Workbench v2.0 (Threads + Shared Blackboard + Presets) ----
       teamThreadsList(cwd?: string, options?: { includeSettled?: boolean; parentThreadId?: string }): Promise<import('./team').TeamThread[]>;
       teamThreadGet(threadId: string): Promise<import('./team').TeamThreadDetail | null>;
+      teamThreadRemoteCheck(threadId: string, answerEventId: string, discardOutput?: boolean): Promise<void>;
+      teamThreadRemoteRebind(threadId: string, version: string): Promise<void>;
       teamThreadCreate(cwd: string, input: import('./team').TeamThreadCreateInput): Promise<import('./team').TeamThread | { thread: import('./team').TeamThread; variants: import('./team').TeamThread[] }>;
       teamThreadUpdate(threadId: string, patch: Partial<import('./team').TeamThread>): Promise<import('./team').TeamThread>;
       teamThreadAutoTitle(threadId: string): Promise<{ ok: boolean; title: string; error?: string }>;
       teamThreadSetDeps(threadId: string, dependsOnIds: string[]): Promise<import('./team').TeamThread>;
       teamThreadSend(threadId: string, input: import('./team').TeamThreadMessage): Promise<{ mode: 'steered' | 'queued_steer' | 'dispatched'; event: import('./team').TeamThreadEvent; thread: import('./team').TeamThread }>;
       teamThreadImage(threadId: string, input: { eventId: string; assetId: string }): Promise<string | null>;
-      teamThreadDispatch(threadId: string, options?: { extraNote?: string; trigger?: string; userEventId?: string; concurrent?: boolean }): Promise<import('./team').TeamThread>;
+      teamThreadDispatch(threadId: string, options?: { extraNote?: string; trigger?: string; userEventId?: string; concurrent?: boolean; expectedRoomTaskId?: string | null }): Promise<import('./team').TeamThread>;
       teamThreadStop(threadId: string, options?: { answerEventId?: string }): Promise<import('./team').TeamThread | null>;
-      teamThreadArchive(threadId: string): Promise<import('./team').TeamThread>;
+      teamThreadArchive(threadId: string, options?: { acceptResult?: boolean }): Promise<import('./team').TeamThread>;
       teamThreadDelete(threadId: string): Promise<{ ok: boolean; id: string; workspace?: string; deletedIds?: string[] }>;
       teamThreadDeleteRound(threadId: string, input: { roundId?: string; answerEventId?: string }): Promise<{
         ok: boolean;
@@ -1015,28 +1036,51 @@ declare global {
         descendantCount: number;
       }>;
       teamThreadContinueRelay(threadId: string): Promise<import('./team').TeamThread>;
-      teamThreadApprovePlan(threadId: string, eventId: string, options?: { nodesOverride?: import('./team').TeamPlanNode[]; autoAdvance?: boolean }): Promise<{ event: import('./team').TeamThreadEvent; threads: import('./team').TeamThread[] }>;
+      teamRoomPlan(roomId: string, options?: { cancelPlanId: string }): Promise<import('./team').TeamThreadEvent | null>;
+      teamRoomReview(roomId: string, eventId: string, input: import('./team').TeamRoomReviewInput): Promise<void>;
+      teamParallelOptions(input: import('./team').ParallelRequest): Promise<import('./team').ParallelGroup>;
+      teamDeliveryPreview(roomId: string, draft: import('./team').TeamDeliveryDraft): Promise<import('./team').TeamDeliveryPreview>;
+      teamDeliveryDismiss(roomId: string, requestId: string): Promise<void>;
+      teamDeliveryStart(roomId: string, requestId: string): Promise<import('./team').TeamDeliveryBatch>;
+      teamDeliveryGet(roomId: string, batchId: string): Promise<import('./team').TeamDeliveryBatch>;
+      teamDeliveryCancel(roomId: string, batchId: string): Promise<import('./team').TeamDeliveryBatch>;
+      teamDeliveryReconcile(roomId: string, batchId: string): Promise<import('./team').TeamDeliveryBatch>;
+      teamRoomAddMembers(roomId: string, members: import('./team').TeamRoomMemberChoice[]): Promise<import('./team').TeamThread[]>;
+      teamRoomRemoveMember(roomId: string, memberId: string): Promise<import('./team').TeamThread>;
+      teamRoomSetLeader(roomId: string, choice: import('./team').TeamRoomLeaderChoice): Promise<import('./team').TeamThread>;
+      teamThreadApprovePlan(threadId: string, eventId: string, options?: import('./team').TeamPlanConsent & {
+        nodesOverride?: import('./team').TeamPlanNode[];
+        autoAdvance?: boolean;
+      }): Promise<{ event: import('./team').TeamThreadEvent; threads: import('./team').TeamThread[] }>;
       teamThreadReplyEscalation(threadId: string, eventId: string, options: { reply: string; resume?: boolean }): Promise<{ event: import('./team').TeamThreadEvent; thread: import('./team').TeamThread }>;
       teamThreadResolvePermission(threadId: string, eventId: string, decision: import('./team').TeamPermissionDecision): Promise<{ ok: boolean; event: import('./team').TeamThreadEvent; thread: import('./team').TeamThread }>;
-      teamBlackboardList(threadId: string): Promise<import('./team').TeamBlackboardEntry[]>;
+      teamBlackboardList(threadId: string, options?: { planId: string }): Promise<import('./team').TeamBlackboardEntry[]>;
       teamBlackboardUpsert(threadId: string, input: { key: string; summary: string; data?: Record<string, unknown>; artifacts?: import('./team').TeamBlackboardArtifact[]; codeRef?: import('./team').TeamBlackboardCodeRef; producerThreadId?: string }): Promise<import('./team').TeamBlackboardEntry>;
       teamBlackboardDelete(threadId: string, entryKey: string): Promise<{ ok: boolean }>;
       teamBlackboardReadArtifact(threadId: string, ref: string): Promise<{ ref: string; content: string; truncated: boolean }>;
       teamThreadRerunBlackboard(threadId: string, note?: string): Promise<import('./team').TeamThread>;
-      teamRaceInspect(raceThreadId: string): Promise<import('./team').TeamRaceComparison>;
-      teamRaceSelectWinner(raceThreadId: string, winnerThreadId: string, options?: { deliverMode?: import('./team').TeamDeliveryMode | 'none'; commitMessage?: string; discardLosers?: boolean }): Promise<import('./team').TeamRaceWinnerResult>;
       teamThreadDiff(threadId: string, options?: { summaryOnly?: boolean }): Promise<import('./team').TeamThreadDiff>;
-      teamThreadMergeConflicts(threadId: string): Promise<import('./team').TeamMergeConflictReport>;
-      teamThreadDeliver(threadId: string, options?: { mode?: import('./team').TeamDeliveryMode; commitMessage?: string; conflictStrategy?: 'abort' | 'theirs'; resolvedFiles?: Record<string, string | null> }): Promise<import('./team').TeamDeliverResult>;
+      teamGroupInspect(threadId: string): Promise<import('./team').TeamGroupSnapshot>;
+      teamGroupBuild(threadId: string): Promise<import('./team').TeamGroupSnapshot>;
+      teamGroupVerify(threadId: string, revision: string, jobId: string): Promise<import('./team').TeamGroupSnapshot>;
+      teamGroupReview(threadId: string, revision: string, jobId: string): Promise<import('./team').TeamGroupSnapshot>;
+      teamGroupStop(threadId: string, jobId: string): Promise<boolean>;
+      teamGroupMerge(threadId: string, revision: string, confirmed: true, evidenceId: string): Promise<import('./team').TeamGroupSnapshot>;
+      teamThreadMergeConflicts(threadId: string, expectedRevision?: string): Promise<import('./team').TeamMergeConflictReport>;
+      teamThreadDeliver(threadId: string, options?: { expectedRevision?: string; mode?: import('./team').TeamDeliveryMode; commitMessage?: string; conflictStrategy?: 'abort' | 'theirs'; resolvedFiles?: Record<string, string | null> }): Promise<import('./team').TeamDeliverResult>;
       teamThreadDiscardWorktree(threadId: string, options?: { force?: boolean; markSettled?: boolean }): Promise<{ ok: boolean; thread: import('./team').TeamThread }>;
-      teamThreadVerify(threadId: string, options?: { command?: string }): Promise<import('./team').WorktreeVerifyResult>;
+      teamThreadVerify(threadId: string, options?: { command?: string; expectedRevision?: string }): Promise<import('./team').WorktreeVerifyResult>;
       teamThreadRunCmd(threadId: string, command: string): Promise<import('./team').WorktreeCommandResult>;
       teamThreadReview(threadId: string, options?: { reviewerBotId?: string }): Promise<{ ok: boolean; reviewId: string; verdict: string; summary: string; notesCount: number; thread: import('./team').TeamThread }>;
       teamWorktreeSetupStatus(cwd: string): Promise<import('./team').WorktreeSetupStatus>;
       teamTrustWorktreeSetup(cwd: string, trusted?: boolean): Promise<import('./team').WorktreeSetupStatus>;
+      backgroundProcesses(threadId: string): Promise<import('./background-process').BackgroundProcess[]>;
+      backgroundProcessRead(threadId: string, id: string): Promise<import('./background-process').BackgroundProcess & { output: string; truncated: boolean }>;
+      backgroundProcessStop(threadId: string, id: string): Promise<import('./background-process').BackgroundProcess>;
       teamThreadTerminalAttach(threadId: string, options?: { lastSequence?: number | null }): Promise<import('./team').TeamThreadTerminalState>;
       teamThreadTerminalDetach(threadId?: string): Promise<{ ok: boolean }>;
       teamThreadTerminalStart(threadId: string, options?: {
+        expectedCwd?: string;
         cols?: number;
         rows?: number;
         mode?: 'shell' | 'pty';
@@ -1063,10 +1107,19 @@ declare global {
       reviewDeleteAnnotation(id: string): Promise<{ ok: boolean; id: string }>;
       reviewResolveAnnotation(id: string, status?: import('./team').ReviewAnnotationStatus): Promise<import('./team').ReviewAnnotation>;
       reviewSubmitBatch(scopeKind: import('./team').ReviewScopeKind, scopeId: string, options?: { summaryNote?: string; annotationIds?: string[]; dispatch?: boolean }): Promise<import('./team').ReviewSubmitBatchResult>;
-      teamBotsList(): Promise<import('./team').TeamBot[]>;
+      teamBotsList(cwd?: string): Promise<import('./team').TeamBot[]>;
+      chatBots(): Promise<import('./chat-bot').ChatBot[]>;
+      chatBotUsage(id: string): Promise<import('./chat-bot').ChatBotUsage>;
+      chatBotResources(): Promise<import('./subagent-types').SubagentProfileResources>;
+      chatBotPin(id: string, pinned: boolean): Promise<void>;
+
+      teamRoleSpaces(roleId?: string): Promise<import('./role-spaces').RoleSpace[]>;
+      teamMemory(input: import('./role-memory').RoleMemoryRequest): Promise<import('./role-memory').RoleMemoryView>;
+      teamRoleDocument(input: import('./role-memory').RoleDocumentRequest): Promise<{ canceled: boolean }>;
+      teamMemoryPreview(threadId: string, text: string): Promise<import('./role-memory').CliMemoryPreview | null>;
       teamBotResources(cwd?: string): Promise<import('./team').TeamBotResources>;
       teamSaveBot(input: import('./team').TeamBotInput): Promise<import('./team').TeamBot>;
-      teamDeleteBot(id: string, revision?: number): Promise<{ ok: boolean; id: string }>;
+      teamDeleteBot(id: string, revision: number, deleteChats?: boolean): Promise<{ ok: boolean; id: string }>;
       teamListBotTemplates(): Promise<import('./team').TeamBotTemplateRecord[]>;
       teamSaveBotTemplate(input: import('./team').TeamBotTemplateInput): Promise<import('./team').TeamBotTemplateRecord>;
       teamDeleteBotTemplate(id: string): Promise<{ ok: boolean; id: string }>;
@@ -1076,27 +1129,47 @@ declare global {
       teamEngineModels(engineId: string, cwd: string, withCapabilities: true): Promise<EngineModelCatalog['models']>;
       teamEngineModels(engineId: string, cwd: string, withCapabilities: 'catalog', refresh?: boolean): Promise<EngineModelCatalog>;
       teamEngines(options?: { forceRefresh?: boolean }): Promise<import('./team').TeamEngineInfo[]>;
+      teamEngineOpenDirectory(id: string, kind: 'install' | 'config'): Promise<void>;
+      teamEngineSetup(id: string, action: import('./team').EngineSetupAction, options?: { provider?: string; cols?: number; token?: string; mode?: 'managed' | 'system' }): Promise<void>;
+      teamEngineControl(id: string, input: string | null | { cols: number }): Promise<void>;
+      onTeamEngineProgress(listener: (event: { id: string; message: string; data?: string }) => void): () => void;
       teamProbeEngine?(engineId: string, options?: { customBinary?: string }): Promise<import('./team').TeamEngineHealthResult>;
       teamHosts(): Promise<import('./team').TeamExecutionHost[]>;
       onTeamStateChanged(listener: (event: import('./team').TeamStateChangedEvent) => void): () => void;
       onAttentionBadgeChanged(listener: (counts: import('./team').TeamAttentionCounts) => void): () => void;
       temporaryHistory(options?: { includeArchived?: boolean }): Promise<import('./chat-types').TemporaryChatSummary[]>;
+      chatGroupCreate(input: { title?: string; memberIds: string[] } & import('./chat-types').ChatModelChoice): Promise<import('./chat-types').TemporaryChatSummary>;
+      chatGroupUpdate(input: { id: string; revision: number; memberIds: string[] }): Promise<import('./chat-types').TemporaryChatSummary>;
       temporaryRead(id: string): Promise<import('./chat-types').TemporaryChatDetail | null>;
-      temporaryModel(payload?: { modelRef?: string; thinkingLevel?: import('./model-types').ThinkingLevel }): Promise<import('./model-types').ModelSelection>;
-      temporaryComposerResources(): Promise<{ capabilities: import('./chat-types').ComposerCapability[] }>;
-      temporaryPrompt(payload: { id: string; text: string; images: { data: string; mimeType: string }[]; modelRef: string; thinkingLevel: string; mountedPlugins?: string[] }): Promise<{ ok: boolean }>;
+      chatDefaultModel(): Promise<{ modelRef: string; thinkingLevel?: import('./model-types').ThinkingLevel }>;
+      setChatDefaultModel(input: { modelRef: string; thinkingLevel?: import('./model-types').ThinkingLevel }): Promise<{ modelRef: string; thinkingLevel?: import('./model-types').ThinkingLevel }>;
+      roomCliModels(engine: string, refresh?: boolean): Promise<import('./model-types').ModelOption[]>;
+      temporaryModel(payload?: { chatId?: string; botId?: string; recipientIds?: string[] } & import('./chat-types').ChatModelChoice): Promise<import('./model-types').ModelSelection>;
+      temporaryCompact(id: string): Promise<'completed' | 'skipped' | 'pending' | 'cancelled' | 'failed'>;
+      temporarySetSettings(payload: { id: string; settings: import('./chat-types').ChatSettings } & import('./chat-types').ChatModelChoice): Promise<import('./chat-types').TemporaryChatSummary>;
+      temporaryComposerResources(request?: string | import('./chat-types').ChatResourceRequest): Promise<import('./chat-types').ChatResourcePreview>;
+      temporaryPrompt(payload: { id: string; botId?: string; groupRevision?: number; discussion?: boolean; recipientIds?: string[]; settings?: import('./chat-types').ChatSettings; noTools?: boolean; chatQuote?: Omit<import('./chat-types').ChatQuote, 'speakerName'>; requestId?: string; text: string; textFiles?: { name: string; text: string }[]; images: { data: string; mimeType: string }[]; modelRef: string; thinkingLevel: string; mountedPlugins?: string[] }): Promise<{ ok: boolean }>;
       temporaryRename(id: string, title: string): Promise<import('./chat-types').TemporaryChatSummary>;
+      temporaryPin(payload: { id: string; pinned: boolean }): Promise<import('./chat-types').TemporaryChatSummary>;
       temporaryArchive(id: string, archived: boolean): Promise<import('./chat-types').TemporaryChatSummary>;
       temporarySetPlugins(id: string, pluginIds: string[]): Promise<{ mountedPlugins: import('./chat-types').TemporaryMountedPlugin[] }>;
-      temporaryDelete(id: string): Promise<{ ok: boolean; deleted: boolean }>;
+      temporaryDelete(id: string, options?: { forgetMemories?: boolean }): Promise<{ ok: boolean; deleted: boolean }>;
+      chatMemory(payload: import('./chat-memory').ChatMemoryRequest): Promise<import('./chat-memory').ChatMemoryView>;
       temporaryStop(id: string): Promise<void>;
       temporaryClose(id: string): Promise<void>;
       onTemporary(listener: (event:
+        | { id: string; type: 'pin'; pinnedAt?: number }
+        | { id: string; type: 'group'; group: import('./chat-types').ChatGroup }
+        | { id: string; type: 'speaker'; speaker: import('./chat-types').ChatGroupMember; index: number; total?: number; discussion?: boolean; requestId?: string; waitingIds?: string[] }
+        | { id: string; type: 'choosing'; requestId: string; index: number; reviewing?: boolean; peerIds?: string[]; waitingIds?: string[] }
+        | { id: string; type: 'discussionNotice'; requestId: string; message: string }
+        | { id: string; type: 'discussionStopped'; requestId: string }
         | { id: string; type: 'message' | 'done'; message?: ChatMessage }
         | { id: string; type: 'error'; message: string }
         | { id: string; type: 'title'; title: string }
         | { id: string; type: 'archived'; archived: boolean }
         | { id: string; type: 'plugins'; mountedPlugins: import('./chat-types').TemporaryMountedPlugin[] }
+        | { id: string; type: 'memory'; botId: string }
         | { id: string; type: 'deleted' }
       ) => void): () => void;
       undoTurnDiff(payload: { sessionId: string; at: number }): Promise<void>;
@@ -1107,10 +1180,12 @@ declare global {
       filePreviewAbsolute(payload: { path: string; cwd?: string; sessionId?: string }): Promise<FilePreviewResult>;
       /** 只读打开 Studio 自己管理的附件文件；主进程会拒绝附件目录之外的路径。 */
       attachmentFile(payload: { path: string }): Promise<FilePreviewResult>;
+      saveFileAs(payload: { source: 'workspace' | 'attachment'; path: string; cwd?: string; name?: string }
+        | { source: 'image'; src: string; name?: string }): Promise<{ canceled: boolean }>;
       /** 查询系统里可用来打开该文件的应用。 */
       fileActions(payload: { cwd?: string; path: string; source?: 'workspace' | 'attachment' | 'diff' | 'external'; sessionId?: string }): Promise<{ apps: Array<{ name: string; path: string; icon?: string }> }>;
       /** 批量确认聊天正文里的路径候选是否真实存在（每次最多 64 条，结果与入参顺序对齐）。 */
-      pathInspect(payload: { cwd?: string; paths: string[] }): Promise<Array<{ exists: boolean; kind?: 'file' | 'directory' }>>;
+      pathInspect(payload: PathInspectRequest): Promise<PathInspectResult[]>;
       /** 用指定应用（或系统默认应用）打开文件。 */
       openWith(payload: { cwd?: string; path: string; appPath?: string; source?: 'workspace' | 'attachment' | 'diff' | 'external'; sessionId?: string }): Promise<{ ok: boolean }>;
       /** 在 Finder 中定位文件。 */
@@ -1183,11 +1258,13 @@ declare global {
       browserTabUnregister(id: string): Promise<{ ok: boolean }>;
       browserBatchTimeline?(tabId: string): Promise<BrowserBatchTimelineSnapshot | null>;
       browserControlState(): Promise<{
+        tabStates?: Record<string, AgentTabStateProjection>;
         paused: boolean;
         pausedTabs: string[];
         activity?: { active: boolean; tabId?: string; action?: string; label?: string; startedAt?: number };
       }>;
-      browserControlPause(payload: { paused?: boolean; tabId?: string }): Promise<{
+      browserControlPause(payload: { paused?: boolean; tabId?: string; stop?: boolean }): Promise<{
+        tabStates?: Record<string, AgentTabStateProjection>;
         paused: boolean;
         pausedTabs: string[];
         activity?: { active: boolean; tabId?: string; action?: string; label?: string; startedAt?: number };
@@ -1285,7 +1362,16 @@ declare global {
       desktopControlAlwaysAllowRemove(payload: { id?: string } | string): Promise<{ ok: boolean; preferences: DesktopControlPreferences; status?: DesktopControlStatus }>;
       desktopControlActivity(payload?: { limit?: number } | number): Promise<{ ok: boolean; activity: DesktopActivityEntry[] }>;
       desktopControlActivityClear(): Promise<{ ok: boolean; activity: DesktopActivityEntry[]; status?: DesktopControlStatus }>;
+      desktopControlHandoff(payload: {
+        sessionId: string;
+        runId: string;
+        windowId: number;
+        appName: string;
+        bundleId: string;
+        action: 'take' | 'resume' | 'stop';
+      }): Promise<{ ok: boolean; control?: DesktopControlMode; clearFrame?: boolean; error?: string; code?: string }>;
       desktopControlPreviewCapture(payload: {
+        runId?: string;
         appName?: string;
         bundleId?: string;
         windowId: number;
@@ -1295,6 +1381,7 @@ declare global {
       }): Promise<{
         ok: boolean;
         unchanged?: boolean;
+        clearFrame?: boolean;
         sessionId?: string;
         appName?: string;
         bundleId?: string;
@@ -1318,6 +1405,9 @@ declare global {
         focus?: boolean;
       }): Promise<{ ok: boolean; released?: boolean; appName?: string; bundleId?: string; error?: string; code?: string }>;
       onDesktopControlPreview(listener: (event: {
+        control?: DesktopControlMode;
+        toolCallId?: string;
+        clearFrame?: boolean;
         ownerKey?: string;
         sessionId: string;
         appName: string;
@@ -1346,6 +1436,7 @@ declare global {
         sessions?: Array<{ sessionId: string; targetId: string; title: string; url: string; attachedAt?: number }>;
         paused?: boolean;
         pausedTabs?: string[];
+        tabStates?: Record<string, AgentTabStateProjection>;
         active?: boolean;
         tabId?: string;
         action?: string;
@@ -1440,6 +1531,8 @@ declare global {
       /** 创建或重新连接当前窗口独占的 PTY 会话。 */
       terminalCreate(payload: {
         id: string;
+        /** Extra shells in a conversation must match the live worktree. */
+        threadId?: string;
         cwd: string;
         cols: number;
         rows: number;
@@ -1503,6 +1596,7 @@ declare global {
       /** 当前模型的上下文窗口与自动压缩阈值（只读）。 */
       contextPolicy(payload?: { modelRef?: string }): Promise<{ modelRef: string; contextWindow: number; autoCompactPercent: number; compactAtTokens: number | null }>;
       /** Read aggregate token usage from Studio SQLite for the last N local days. */
+      usageSummary(payload: UsageProjectScope & { view: 'dashboard'; days?: number; sinceDay?: string; untilDay?: string; all?: boolean }): Promise<UsageDashboard>;
       usageSummary(payload?: UsageProjectScope & { days?: number }): Promise<UsageAnalyticsSnapshot>;
       /** Read the model mix for an explicit window: every stored day, a N-day window, or an inclusive local-day range. */
       usageModels(payload?: UsageProjectScope & { all?: boolean; days?: number; sinceDay?: string; untilDay?: string }): Promise<UsageModelMix>;
@@ -1514,7 +1608,7 @@ declare global {
       /** 读取单条请求事件详情及可选脱敏载荷快照。 */
       usageRequestEventDetail(payload: { requestId: string; includeTrace?: boolean }): Promise<RequestEventDetailResponse | undefined>;
       /** 读取请求事件筛选下拉选项（模型、会话、项目）。 */
-      usageRequestEventFilters(payload?: { workspace?: string; conversationQuery?: string }): Promise<RequestEventFilterOptions>;
+      usageRequestEventFilters(payload?: { workspace?: string; includeRemoved?: boolean; conversationQuery?: string }): Promise<RequestEventFilterOptions>;
       /** 读取某轮回答关联的所有模型请求事件。 */
       usageTurnRequests(payload: { conversationId?: string; boardEventId?: string; taskIds?: string[]; fromAt?: number; toAt?: number }): Promise<TurnRequestsResponse>;
       /** 读取当前会话的累计统计与实时吞吐摘要。 */
@@ -1529,9 +1623,10 @@ declare global {
       /** 订阅轻量级新请求事件到达通知。 */
       onRequestEventRecorded(listener: (notice: RequestEventRecordedNotice) => void): () => void;
       /** 读取某来源下可选模型及启用状态。 */
-      providerModels(providerId: string): Promise<{ billingMode: BillingMode; pricingMultiplier: number; models: Array<{ id: string; model: string; name: string; enabled: boolean; contextWindow?: number; maxTokens?: number; supportsImages?: boolean; reasoning?: boolean; thinkingSource?: import('./model-types').ThinkingSource; thinkingLevels?: ConcreteThinkingLevel[]; pricing?: ModelPricingConfig | null; effectivePricing?: EffectiveModelPricing; origin: 'builtin' | 'configured' | 'override'; deletable: boolean }> }>;
+      modelsForCapability(capability: import('./model-types').ModelCapability, providerId?: string): Promise<Array<{ providerId: string; modelId: string; name: string; capabilities: import('./model-types').ModelCapabilities }>>;
+      providerModels(providerId: string): Promise<{ billingMode: BillingMode; pricingMultiplier: number; models: Array<{ capabilities: import('./model-types').ModelCapabilities; id: string; model: string; name: string; enabled: boolean; contextWindow?: number; maxTokens?: number; supportsImages?: boolean; reasoning?: boolean; thinkingSource?: import('./model-types').ThinkingSource; thinkingLevels?: ConcreteThinkingLevel[]; pricing?: ModelPricingConfig | null; effectivePricing?: EffectiveModelPricing; origin: 'builtin' | 'configured' | 'override'; deletable: boolean }> }>;
       /** 从来源的 /models 接口读取模型，不保存到 Pi 配置。 */
-      discoverProviderModels(providerId: string): Promise<{ endpoint: string; models: Array<{ id: string; name: string; contextWindow?: number; maxTokens?: number; supportsImages: boolean; reasoning: boolean; thinkingSource?: import('./model-types').ThinkingSource; thinkingLevels: ConcreteThinkingLevel[] }> }>;
+      discoverProviderModels(providerId: string, preview?: { baseUrl: string; modelsUrl?: string; api: string; apiKey: string }): Promise<{ endpoint: string; models: import('./model-types').DiscoveredModel[] }>;
       /** 把发现的模型合并到来源，已有模型保持不变。 */
       importProviderModels(payload: { providerId: string; models: Array<{ id: string; name: string; contextWindow?: number; maxTokens?: number; supportsImages: boolean; reasoning: boolean; syncThinking?: boolean; thinkingSource?: import('./model-types').ThinkingSource; thinkingLevels?: ConcreteThinkingLevel[] }>; cwd?: string }): Promise<CommittedProjection<ModelResourceSnapshot>>;
       /** 读取来源的 baseUrl、API 类型与图标。 */
@@ -1539,11 +1634,11 @@ declare global {
       onProviderQuotaInvalidated(listener: (providerId: string) => void): () => void;
       providerQuotaFields(input: Pick<ProviderQuotaConfig, 'endpoint' | 'auth' | 'authName' | 'headers'> & { providerId: string; apiKey?: string }): Promise<QuotaFieldSuggestion[]>;
       previewQuotaMapping(input: QuotaPreviewInput): Promise<QuotaMetric[]>;
-      providerConfig(providerId: string): Promise<{ providerId: string; savedSecretName?: string; name: string; baseUrl: string; api: string; icon: string; modelsUrl: string; mediaModels?: { speech: string[]; image: string[] }; quota: ProviderQuotaConfig | null; billingMode?: BillingMode; pricingMultiplier?: number; pricingCurrency?: UsageCurrency | ''; allowInferredPricing?: boolean; builtin: boolean; enabled: boolean }>;
+      providerConfig(providerId: string): Promise<{ providerId: string; savedSecretName?: string; name: string; baseUrl: string; api: string; icon: string; modelsUrl: string; quota: ProviderQuotaConfig | null; billingMode?: BillingMode; pricingMultiplier?: number; pricingCurrency?: UsageCurrency | ''; allowInferredPricing?: boolean; builtin: boolean; enabled: boolean }>;
       /** 切换模型，返回新的选择快照。 */
       setModel(modelRef: string, cwd?: string): Promise<ModelSelection>;
       /** 设置 Studio 新对话的默认模型。 */
-      setDefaultModel(modelRef: string, cwd?: string): Promise<ModelSelection>;
+      setDefaultModel(modelRef: string, cwd?: string, thinkingLevel?: ThinkingLevel): Promise<ModelSelection>;
       /** 切换推理等级，返回新的选择快照。 */
       setThinkingLevel(payload: { modelRef: string; level: ThinkingLevel; cwd?: string }): Promise<ModelSelection>;
       /** 设置 Studio 新对话的默认推理等级。 */
@@ -1551,7 +1646,7 @@ declare global {
       /** 设置启用的模型 id 列表。 */
       setEnabledModels(payload: { models: string[]; cwd?: string }): Promise<CommittedProjection<ModelResourceSnapshot>>;
       /** 添加或编辑自定义模型，成功后返回最新设置快照。 */
-      addCustomModel(payload: { providerId: string; modelId: string; name: string; contextWindow?: number; maxTokens?: number; supportsImages?: boolean; reasoning?: boolean; thinkingSource?: import('./model-types').ThinkingSource; thinkingLevels?: ConcreteThinkingLevel[]; pricing?: ModelPricingConfig | null; editing?: boolean; origin?: 'builtin' | 'configured' | 'override'; cwd?: string }): Promise<CommittedProjection<ModelResourceSnapshot>>;
+      addCustomModel(payload: { capabilities: import('./model-types').ModelCapabilities; providerId: string; modelId: string; name: string; contextWindow?: number; maxTokens?: number; supportsImages?: boolean; reasoning?: boolean; thinkingSource?: import('./model-types').ThinkingSource; thinkingLevels?: ConcreteThinkingLevel[]; pricing?: ModelPricingConfig | null; editing?: boolean; origin?: 'builtin' | 'configured' | 'override'; cwd?: string }): Promise<CommittedProjection<ModelResourceSnapshot>>;
       /** 删除自定义模型。 */
       removeCustomModel(payload: { providerId: string; modelId: string; cwd?: string }): Promise<CommittedProjection<ModelResourceSnapshot>>;
 
@@ -1572,9 +1667,9 @@ declare global {
       agentToolCatalog(payload?: { cwd?: string; refresh?: boolean }): Promise<AgentToolCatalog>;
       /** 保存智能体工具白名单与来源快照。 */
       setAgentTools(payload: { tools: AgentToolSelection; cwd?: string }): Promise<SettingsSnapshot>;
-      /** 读取工具方案列表及项目线程/工作区/临时对话绑定。 */
+      /** 读取工具方案列表及项目空间/当前项目/聊天空间绑定。 */
       toolProfiles(cwd?: string): Promise<ToolProfilesSnapshot>;
-      /** 创建或保存一个工具方案，并返回更新后的临时对话可用能力。 */
+      /** 创建或保存一个工具方案，并返回更新后的聊天空间可用能力。 */
       saveToolProfile(payload: {
         cwd?: string;
         mode?: 'create' | 'edit';
@@ -1584,17 +1679,17 @@ declare global {
         temporaryCapabilities: TemporaryCapabilitiesSnapshot;
         runtimeRefresh?: RuntimeRefreshSnapshot;
       }>;
-      /** 将工具方案绑定到项目线程全局、当前工作区、继承或临时对话。 */
+      /** 将工具方案绑定到项目空间默认、当前项目、恢复跟随或聊天空间默认。 */
       selectToolProfile(payload: {
         cwd?: string;
         id: string;
-        scope: 'global' | 'workspace' | 'inherit' | 'temporary';
+        scope: 'global' | 'workspace' | 'inherit' | 'temporary' | 'room';
       }): Promise<{
         toolProfiles: ToolProfilesSnapshot;
         temporaryCapabilities: TemporaryCapabilitiesSnapshot;
         runtimeRefresh?: RuntimeRefreshSnapshot;
       }>;
-      /** 重置内置工具方案并同步临时对话能力快照。 */
+      /** 重置内置工具方案并同步聊天空间能力快照。 */
       resetToolProfile(payload: { cwd?: string; id: string }): Promise<{
         toolProfiles: ToolProfilesSnapshot;
         temporaryCapabilities: TemporaryCapabilitiesSnapshot;
@@ -1606,7 +1701,7 @@ declare global {
         temporaryCapabilities: TemporaryCapabilitiesSnapshot;
         runtimeRefresh?: RuntimeRefreshSnapshot;
       }>;
-      /** 读取当前临时对话实际可调用的内置工具、扩展工具与 MCP 服务。 */
+      /** 读取当前聊天空间实际可调用的内置工具、扩展工具与 MCP 服务。 */
       temporaryCapabilities(): Promise<TemporaryCapabilitiesSnapshot>;
       /** 读取 Harness 配置 profile、section 定义与当前工作区选择。 */
       harnessSettings(cwd?: string): Promise<HarnessSettingsSnapshot>;
@@ -1616,11 +1711,11 @@ declare global {
         mode?: 'create' | 'edit';
         profile: HarnessProfileDraft;
       }): Promise<HarnessSettingsSnapshot>;
-      /** 为全局默认、当前工作区或临时对话选择 profile。 */
+      /** 为项目空间、当前项目或聊天空间选择提示词方案。 */
       selectHarnessProfile(payload: {
         cwd?: string;
         id: string;
-        scope: 'global' | 'workspace' | 'inherit' | 'temporary';
+        scope: 'global' | 'workspace' | 'inherit' | 'temporary' | 'room';
       }): Promise<HarnessSettingsSnapshot>;
       /** 恢复内置或自定义 profile 的 Studio 基线内容。 */
       resetHarnessProfile(payload: {
@@ -1653,7 +1748,7 @@ declare global {
       /** 保存某来源的 API Key。 */
       setKey(payload: { providerId: string; apiKey: string; cwd?: string }): Promise<CommittedProjection<ModelResourceSnapshot>>;
       /** 保存来源配置（baseUrl、API 类型、首个模型、可选 API Key）。 */
-      addProvider(payload: { providerId: string; name: string; baseUrl: string; api: string; apiKey?: string; savedSecretName?: string; unlinkSecret?: boolean; icon?: string; modelsUrl?: string; mediaModels?: { speech: string[]; image: string[] }; quota?: ProviderQuotaConfig | null; billingMode?: BillingMode; pricingMultiplier?: number; pricingCurrency?: UsageCurrency | ''; allowInferredPricing?: boolean; editing?: boolean; cwd?: string }): Promise<CommittedProjection<ModelResourceSnapshot>>;
+      addProvider(payload: { providerId: string; name: string; baseUrl: string; api: string; apiKey?: string; savedSecretName?: string; unlinkSecret?: boolean; icon?: string; modelsUrl?: string; quota?: ProviderQuotaConfig | null; billingMode?: BillingMode; pricingMultiplier?: number; pricingCurrency?: UsageCurrency | ''; allowInferredPricing?: boolean; editing?: boolean; initialModel?: import('./model-types').DiscoveredModel; cwd?: string }): Promise<CommittedProjection<ModelResourceSnapshot>>;
       /** Retry runtime/catalog refresh without writing provider metadata or credentials. */
       refreshModels(cwd?: string, refreshCatalog?: boolean): Promise<ModelResourceSnapshot>;
       /** 启用或停用一个模型来源；停用后其模型不会进入新的模型目录。 */
@@ -2008,7 +2103,7 @@ declare global {
       speechPermissionOpenSettings(): Promise<boolean>;
       speechCloudTest(payload: {
         providerId: string;
-        modelId?: string;
+        modelId: string;
       }): Promise<import('./speech-types').SpeechCloudTestResult>;
       speechLocalDownload(payload: {
         modelId: string;

@@ -1,0 +1,243 @@
+.composer-companion {
+  position: absolute;
+  top: calc(-1 * var(--companion-overhang));
+  right: max(9px, var(--radius-panel));
+  width: min(174px, 55%);
+  height: 82px;
+  pointer-events: none;
+}
+
+/* Reserve just the part of the illustration that would cover the preceding turn.
+   Hide it while the editor is collapsed or a suggestion list occupies the area. */
+.weave-composer--chat:has(> .composer-companion),
+.temporary-chat:not(.is-empty) .temporary-composer:has(> .composer-companion) {
+  margin-block-start: var(--companion-overhang);
+}
+
+/* Keep the weather above the editing line. Only the soft inner edge meets the field. */
+.atmosphere-field {
+  --phase: 0;
+  position: absolute;
+  inset: -34px 0 auto;
+  height: calc(34px + max(16px, var(--radius-panel)));
+  overflow: clip;
+  pointer-events: none;
+  user-select: none;
+  display: none;
+  --fall: atmosphere-drift;
+  --period: 3.6s;
+}
+.atmosphere-field::before {
+  content: '';
+  position: absolute;
+  inset: 34px 0 0;
+  /* Clip the light, not the editor or its popovers. Allow a full corner even
+     with the largest radius, but fade before the first line of text. */
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  mask-image: var(--atmosphere-edge);
+  background: var(--veil, none);
+}
+.atmosphere-field > svg {
+  display: block;
+  width: 100%;
+  height: 34px;
+  mask-image: var(--atmosphere-sheen);
+}
+.atmosphere-field > svg :is(polyline, path) { vector-effect: non-scaling-stroke; }
+.atmosphere-field[data-weather="silk"] {
+  --veil: var(--atmosphere-silk-veil);
+  & path {
+    stroke-width: 1.2;
+    opacity: .7;
+    transform-origin: 50% 80%;
+  }
+  & path:nth-child(2) { stroke-width: .8; opacity: .55; }
+  & path:nth-child(3) { stroke-width: 1.5; }
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 33px 0 auto;
+    height: 2px;
+    background: var(--atmosphere-silk);
+    mask-image: var(--atmosphere-sheen);
+    opacity: .6;
+  }
+}
+.atmosphere-glint {
+  position: absolute;
+  top: 27px;
+  left: 0;
+  width: 25%;
+  height: 14px;
+  background: var(--atmosphere-glint);
+  opacity: 0;
+}
+.atmosphere-field > i {
+  --duration: var(--period);
+  --wind: 9px;
+  position: absolute;
+  top: 0;
+  opacity: .8;
+  transform: translateY(calc(4px + var(--phase) * 24px)) rotate(calc(var(--phase) * 160deg));
+  &:nth-child(even) { --wind: -8px; --duration: calc(var(--period) * 1.25); }
+  &:nth-child(3n) { scale: .68; --duration: calc(var(--period) * .85); }
+}
+.atmosphere-field[data-weather="stars"] {
+  --veil: var(--atmosphere-meteors-veil);
+  --fall: atmosphere-pulse;
+  --period: 5s;
+  & polyline { stroke: var(--meteor-ink); stroke-width: .8; opacity: .46; }
+  & > svg { background: var(--atmosphere-stardust); }
+  & > i {
+    --duration: var(--period);
+    translate: -50% -50%;
+    transform: none;
+    width: 4px;
+    height: 4px;
+    background: var(--meteor-ink);
+    border-radius: 50%;
+  }
+  & > i:nth-of-type(3n + 2) {
+    width: 12px;
+    height: 12px;
+    clip-path: var(--star-shape);
+    background: var(--rain-ink);
+    scale: 1;
+  }
+}
+.atmosphere-field[data-weather="snow"] {
+  --veil: var(--atmosphere-snow-veil);
+  --period: 5.4s;
+  --fall: atmosphere-snow;
+  & > i {
+    width: 3px;
+    height: 3px;
+    background: var(--snow-ink);
+    border-radius: 50%;
+  }
+  & > i:nth-child(4n) { width: 6px; height: 6px; filter: blur(1.5px); }
+  & > i:has(svg) {
+    color: var(--snow-ink);
+    width: 14px;
+    height: 14px;
+    top: -5px;
+    background: none;
+    --wind: calc(22px * var(--phase) - 11px);
+  }
+  & > i > svg { width: 100%; height: 100%; stroke-width: 1.25; }
+}
+.atmosphere-field[data-weather="sakura"] {
+  --veil: var(--atmosphere-sakura-veil);
+  & > i { width: 12px; height: 16px; clip-path: var(--petal-shape); background: var(--petal-fill); }
+}
+.atmosphere-field[data-weather="leaves"] {
+  --veil: var(--atmosphere-leaves-veil);
+  --period: 3s;
+  & > i {
+    width: 12px;
+    height: 12px;
+    clip-path: path("M0 0Q13 0 12 12Q0 12 0 0Z");
+    background: var(--leaf-fill);
+  }
+}
+.atmosphere-field[data-weather="rain"] {
+  --veil: var(--atmosphere-rain-veil);
+  --period: 1.3s;
+  --fall: atmosphere-rain;
+  & > i {
+    width: 1px;
+    height: 10px;
+    background: var(--rain-ink);
+    transform: translateY(calc(var(--phase) * 23px)) rotate(18deg);
+  }
+}
+.atmosphere-field[data-weather="meteors"] {
+  --veil: var(--atmosphere-meteors-veil);
+  --fall: atmosphere-meteor;
+  --period: 2.8s;
+  & > i {
+    width: 30px;
+    height: 1px;
+    background: var(--meteor-tail);
+    transform-origin: right;
+    transform: translate(-100%, calc(5px + var(--phase) * 24px)) rotate(150deg);
+  }
+  & > i::after {
+    content: '';
+    position: absolute;
+    inset: -2px -2px auto auto;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--meteor-ink);
+  }
+}
+.atmosphere-field.is-sample {
+  display: block;
+  inset: 0;
+  height: 100%;
+}
+.atmosphere-field.is-sample::before { inset: auto 0 0; height: 6px; border-radius: 0; border-top: 1px solid var(--border-strong); }
+.atmosphere-field.is-sample:is([data-weather="snow"], [data-weather="leaves"], [data-weather="sakura"]) > i {
+  translate: -50% 0;
+  --wind: 3px;
+  &:nth-child(even) { --wind: -3px; }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root:not([data-reduced-motion="true"]) {
+    .atmosphere-glint[data-playing] { animation: atmosphere-glide 1.35s cubic-bezier(.2,.5,.35,1); }
+    :is(.weave-composer, .temporary-composer):has(.composer-editor:focus) > .atmosphere-field {
+      display: block;
+    }
+    .atmosphere-field:not(.is-sample),
+    .general-thinking-style-card:is(:hover, .is-selected) .atmosphere-field {
+      & > i {
+        animation: var(--fall) var(--duration) linear infinite;
+        animation-delay: calc(-1 * var(--duration) * var(--phase));
+      }
+      &[data-weather="silk"] path {
+        animation: atmosphere-weave 4.6s ease-in-out infinite alternate;
+        &:nth-child(2) { animation-duration: 5.7s; animation-delay: -4s; }
+        &:nth-child(3) { animation-duration: 3.9s; animation-delay: -5s; }
+      }
+    }
+  }
+}
+@keyframes atmosphere-glide {
+  0% { transform: translateX(-80%); opacity: 0; }
+  15%, 70% { opacity: 1; }
+  100% { transform: translateX(360%); opacity: 0; }
+}
+@keyframes atmosphere-weave {
+  from { transform: translateX(-8%) scaleY(.46); opacity: .38; }
+  to { transform: translateX(8%) scaleY(1.14); opacity: .9; }
+}
+@keyframes atmosphere-pulse {
+  0%, 100% { transform: scale(1.3); opacity: 1; }
+  13%, 85% { transform: scale(.72); opacity: .46; }
+}
+@keyframes atmosphere-snow {
+  0% { opacity: 0; transform: translate(0,-3px) rotate(-30deg); }
+  25% { opacity: .86; transform: translate(var(--wind),7px) rotate(0deg); }
+  70% { opacity: .7; transform: translate(calc(-.6 * var(--wind)),22px) rotate(56deg); }
+  100% { opacity: 0; transform: translate(0,34px) rotate(90deg); }
+}
+@keyframes atmosphere-drift {
+  0% { opacity: 0; transform: translate(0,-9px) rotate(-25deg); }
+  24% { opacity: .88; transform: translate(var(--wind),4px) rotate(47deg); }
+  58% { transform: translate(calc(-.5 * var(--wind)),15px) rotate(125deg) scaleX(.55); }
+  80% { opacity: .75; }
+  100% { opacity: 0; transform: translate(var(--wind),29px) rotate(205deg); }
+}
+@keyframes atmosphere-rain {
+  0% { opacity: 0; transform: translate(10px,-9px) rotate(18deg); }
+  14%, 36% { opacity: .7; }
+  47% { opacity: 0; transform: translate(0,24px) rotate(18deg); }
+  48% { opacity: .8; transform: translateY(28px) scale(1,.1); }
+  80%, 100% { opacity: 0; transform: translateY(28px) scale(18,.1); }
+}
+@keyframes atmosphere-meteor {
+  0% { opacity: 0; transform: translate(10px,0) rotate(150deg) scaleX(.25); }
+  23% { opacity: 1; transform: translate(-12px,13px) rotate(150deg) scaleX(1.2); }
+  58%, 100% { opacity: 0; transform: translate(-47px,33px) rotate(150deg) scaleX(.15); }
+}

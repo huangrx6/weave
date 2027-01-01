@@ -588,6 +588,29 @@ test('disabling the extension clears telemetry and live subscriptions', () => {
   assert.deepEqual(runtime.provider.read({ sessionId: '9' }), []);
 });
 
+test('partial message sampling follows live subscribers and stops on close', () => {
+  const runtime = createMetricsRuntime();
+  assert.equal(runtime.wantsStreamProgress('71'), false);
+  const close = runtime.provider.subscribe({ sessionId: 'team-task-team', durableSessionId: '71' }, () => {});
+  assert.equal(runtime.wantsStreamProgress('71'), true);
+  assert.equal(runtime.wantsStreamProgress('72'), false);
+  close();
+  assert.equal(runtime.wantsStreamProgress('71'), false);
+  runtime.close();
+});
+
+test('session metrics only sample the inspected stream and let the demand expire', () => {
+  let now = 0;
+  const runtime = createMetricsRuntime({ now: () => now });
+  runtime.recordConversationEvent({ type: 'run.started', conversationId: '7' });
+  runtime.liveSessionSnapshot('7');
+  assert.equal(runtime.wantsStreamProgress('7'), true);
+  assert.equal(runtime.wantsStreamProgress('8'), false);
+  now = 4000;
+  assert.equal(runtime.wantsStreamProgress('7'), false);
+  runtime.close();
+});
+
 test('streaming counts stay scoped, deduplicate snapshots and reconcile with final usage', async () => {
   let time = 0;
   const runtime = createMetricsRuntime({ now: () => time, clock: () => 1000 + time });

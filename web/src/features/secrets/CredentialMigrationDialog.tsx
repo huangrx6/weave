@@ -63,7 +63,7 @@ export function CredentialMigrationDialog({ onClose, onMigrated }: {
 
   function row(item: Candidate) {
     const checked = selected.has(item.index);
-    return <label className="migration-row" key={item.index}>
+    return <label className="migration-row dialog-list-row" data-overflow-hint key={item.index}>
       <span className="migration-source">
         <input type="checkbox" checked={checked} onChange={() => setSelected(previous => {
           const next = new Set(previous);
@@ -71,26 +71,26 @@ export function CredentialMigrationDialog({ onClose, onMigrated }: {
           else next.add(item.index);
           return next;
         })} />
-        <strong>{item.id}</strong>
-        <small>{item.kind === 'provider' ? '模型 · API Key' :
+        <strong className="dialog-row-title" data-hint-text>{item.id}</strong>
+        <small className="dialog-row-meta" data-hint-text>{item.kind === 'provider' ? '模型 · API Key' :
           (item.kind === 'env' ? 'MCP 环境变量 · ' : 'MCP 请求头 · ') + item.field}</small>
       </span>
       <ArrowRight aria-hidden="true" />
       <span className="migration-target">
-        <code>{item.name}</code>
-        <small>{item.reuse ? '复用已有密钥' : '新建密钥'}
+        <code className="dialog-row-title" data-hint-text>{item.name}</code>
+        <small className="dialog-row-meta" data-hint-text>{item.reuse ? '复用已有密钥' : '新建密钥'}
           {checked && (counts.get(item.name) ?? 0) > 1 && ` · ${counts.get(item.name)} 项共用`}</small>
       </span>
     </label>;
   }
 
-  return <SettingsDialog className="credential-migration" title="迁移已有密钥"
-    description="将勾选的模型和 MCP 配置改为密钥引用。相同的值共用一个密钥，今后会一起更新。"
+  return <SettingsDialog className="credential-migration" size="sm" title="迁移已有密钥"
+    description={items.length ? '将勾选的模型和 MCP 配置改为密钥引用。相同的值共用一个密钥，今后会一起更新。' : undefined}
     action={retry ? '重新扫描' : `迁移 ${chosen.length} 项`} busyAction="正在迁移…"
     busy={busy} loading={!preview && !error} error={error} unavailable={!retry && !chosen.length}
     confirmDiscard={false} autoFocusFirstField={false} fieldsDisabled={Boolean(error)}
     onClose={onClose} onSubmit={() => void submit()}
-    footerHint={!retry && `新增 ${counts.size - reused} 个 · 复用 ${reused} 个`}>
+    footerHint={!retry && <span role="status">新增 {counts.size - reused} 个 · 复用 {reused} 个</span>}>
     {preview && <div className="migration-preview">
       {recommended.length ? <section className="migration-section">
         <div className="migration-caption">
@@ -98,30 +98,28 @@ export function CredentialMigrationDialog({ onClose, onMigrated }: {
             <strong>识别到的凭据</strong>
             <span className="migration-badge">{recommended.length} 项</span>
           </div>
-          <button type="button" className="settings-outline" onClick={() => {
+          <button type="button" className="dialog-text-action" onClick={() => {
             setSelected(selected.size ? new Set() : new Set(recommended.map(item => item.index)));
           }}>{selected.size ? '清空选择' : '选择推荐项'}</button>
         </div>
         <div className="migration-rows">{recommended.map(row)}</div>
       </section> : custom.length ? (
-        <SettingsEmptyState variant="inline" scene="search" role="status" title="没有自动识别到密钥，可在下方选择其他 MCP 字段。" />
+        <SettingsEmptyState variant="inline" role="status" title="没有自动识别到密钥，可在下方选择其他 MCP 字段。" />
       ) : (
-        <SettingsEmptyState variant="panel" scene="search" role="status" title="没有需要迁移的密钥" />
+        <SettingsEmptyState variant="inline" role="status" title="没有需要迁移的密钥" />
       )}
       {custom.length > 0 && (() => {
         const customSelectedCount = custom.filter(item => selected.has(item.index)).length;
         return <details className="migration-custom" open={recommended.length === 0}>
           <summary>
-            <div className="migration-custom-copy">
-              <div className="migration-caption-title">
-                <strong>其他 MCP 字段</strong>
-                <span className="migration-badge">{custom.length} 项</span>
-                {customSelectedCount > 0 && <span className="migration-badge is-selected">已选 {customSelectedCount} 项</span>}
-              </div>
-              <p>这些字段可能是普通配置，仅勾选你确定存放密钥的字段。</p>
+            <div className="migration-caption-title">
+              <strong>其他 MCP 字段</strong>
+              <span className="migration-badge">{custom.length} 项</span>
+              {customSelectedCount > 0 && <span className="migration-badge is-selected">已选 {customSelectedCount} 项</span>}
             </div>
             <ChevronDown className="migration-chevron" aria-hidden="true" />
           </summary>
+          <p className="migration-custom-copy">这些字段可能是普通配置，仅勾选你确定存放密钥的字段。</p>
           <div className="migration-rows">{custom.map(row)}</div>
         </details>;
       })()}

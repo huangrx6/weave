@@ -73,6 +73,26 @@ test('preferences validate every field and repair malformed storage once', () =>
   assert.equal(storage.values.get('pi-studio:preferences'), repaired);
 });
 
+test('wallpaper preserves the stored sidebar mask and projects content visibility independently', () => {
+  const storage = memoryStorage();
+  const properties = new Map();
+  const root = {
+    dataset: {},
+    style: {
+      setProperty: (name, value) => properties.set(name, value),
+      removeProperty: (name) => properties.delete(name),
+    },
+  };
+  for (const [mask, inside, expectedMask, expectedInside] of [
+    [46, 8, '0.46', '0.08'], [46, 0, '0.46', '0'], [100, 100, '1', '1'], [-5, 200, '0', '1'],
+  ]) {
+    savePreferences({ ...DEFAULT_PREFERENCES, backgroundSurfaceOpacity: mask, backgroundInsideVisibility: inside }, storage);
+    applyWindowAppearance(loadPreferences(storage), root);
+    assert.equal(properties.get('--background-surface-opacity'), expectedMask);
+    assert.equal(properties.get('--wallpaper-inside'), expectedInside);
+  }
+});
+
 test('preferences recover invalid JSON and unavailable storage without throwing', () => {
   const malformed = memoryStorage({ 'pi-studio:preferences': '{bad-json' });
   assert.deepEqual(loadPreferences(malformed), DEFAULT_PREFERENCES);
@@ -90,16 +110,17 @@ test('preferences recover invalid JSON and unavailable storage without throwing'
   assert.equal(writeFailure.values.get('pi-studio:preferences'), '{bad-json');
 });
 
-test('previous accent selections survive reload and the retired teal moves to ocean blue', () => {
+test('all retired accents normalize to Weave without changing other preferences', () => {
   const key = 'pi-studio:preferences';
-  for (const [saved, expected] of [['lime', 'ocean'], ['ocean', 'ocean'], ['amber', 'amber'], ['berry', 'berry']]) {
+  for (const saved of ['lime', 'ocean', 'amber', 'berry', 'jade', 'teal', 'gold', 'rose', 'slate', 'weave']) {
+    const expected = 'weave';
     const previous = { ...normalizePreferences({ theme: 'dark' }), palette: saved };
     const storage = memoryStorage({ [key]: JSON.stringify(previous) });
     const preferences = loadPreferences(storage);
     assert.deepEqual(preferences, { ...previous, palette: expected });
     assert.deepEqual(JSON.parse(storage.getItem(key)), preferences);
     assert.deepEqual(loadPreferences(storage), preferences);
-    assert.equal(storage.writes.length, saved === 'lime' ? 1 : 0);
+    assert.equal(storage.writes.length, saved === expected ? 0 : 1);
   }
 });
 
@@ -336,9 +357,46 @@ test('visualStyle defaults to sculpture, validates values, and syncs to dataset'
   assert.equal(root.dataset.visualStyle, 'sculpture');
 });
 
+test('motion suites round-trip as one preference and preserve all custom effects when switching back', () => {
+  const custom = { liveIndicatorStyle: 'orbit', celebrationStyle: 'none', composerAtmosphere: 'snow',
+    thinkingSliderStyle: 'drops', reducedMotion: true };
+  const storage = memoryStorage({ 'pi-studio:preferences': JSON.stringify(custom) });
+  let current = loadPreferences(storage);
+  assert.equal(current.motionSuite, 'custom');
+  assert.equal(normalizePreferences({ motionSuite: 'unrecognized' }).motionSuite, 'custom');
+  const root = { dataset: {}, style: { setProperty() {}, removeProperty() {} } };
+  for (const motionSuite of ['sakura', 'pikachu', 'gojo', 'custom']) {
+    assert.ok(savePreferences({ ...current, motionSuite }, storage));
+    current = loadPreferences(storage);
+    applyWindowAppearance(current, root);
+    assert.equal(current.motionSuite, motionSuite);
+    assert.equal(root.dataset.motionSuite, motionSuite);
+    for (const [key, value] of Object.entries(custom)) assert.equal(current[key], value);
+  }
+});
+
+test('confirmation effects preserve existing celebrations, including opt-out across restart', () => {
+  assert.equal(DEFAULT_PREFERENCES.celebrationStyle, 'confetti');
+  assert.equal(normalizePreferences({ celebrationStyle: 'invalid' }).celebrationStyle, 'confetti');
+  let raw;
+  const storage = { setItem: (_, value) => { raw = value; }, getItem: () => raw };
+  assert.equal(normalizePreferences({ celebrationStyle: 'ripple' }).celebrationStyle, 'comets');
+  for (const celebrationStyle of ['none', 'confetti', 'sparkles', 'comets', 'petals', 'pixels']) {
+    const prefs = normalizePreferences({ celebrationStyle, reducedMotion: true, liveIndicatorStyle: 'orbit',
+      thinkingSliderStyle: 'drops', composerAtmosphere: 'leaves' });
+    assert.equal(savePreferences(prefs, storage), true);
+    const saved = loadPreferences(storage);
+    assert.equal(saved.celebrationStyle, celebrationStyle);
+    assert.equal(saved.composerAtmosphere, 'leaves');
+    assert.equal(saved.thinkingSliderStyle, 'drops');
+    assert.equal(saved.liveIndicatorStyle, 'orbit');
+    assert.equal(saved.reducedMotion, true);
+  }
+});
+
 test('composerAtmosphere defaults to off, validates styles, and syncs to dataset', () => {
   assert.equal(DEFAULT_PREFERENCES.composerAtmosphere, 'off');
-  for (const style of ['off', 'snow', 'sakura', 'rain']) {
+  for (const style of ['off', 'silk', 'stars', 'snow', 'sakura', 'rain', 'leaves', 'meteors']) {
     assert.equal(normalizePreferences({ composerAtmosphere: style }).composerAtmosphere, style);
   }
   for (const retired of ['unknown', 'aurora', 'fireflies']) {
@@ -370,10 +428,9 @@ test('reducedMotion defaults cleanly, validates, and syncs to dataset', () => {
   assert.equal(root.dataset.reducedMotion, 'false');
 });
 
-test('inspectorDefaultMode defaults to compact and validates supported modes', () => {
-  assert.equal(DEFAULT_PREFERENCES.inspectorDefaultMode, 'compact');
-  assert.equal(normalizePreferences({ inspectorDefaultMode: 'hidden' }).inspectorDefaultMode, 'hidden');
-  assert.equal(normalizePreferences({ inspectorDefaultMode: 'compact' }).inspectorDefaultMode, 'compact');
-  assert.equal(normalizePreferences({ inspectorDefaultMode: 'expanded' }).inspectorDefaultMode, 'expanded');
-  assert.equal(normalizePreferences({ inspectorDefaultMode: 'invalid' }).inspectorDefaultMode, 'compact');
+test('retired inspector settings do not affect conversation display preferences', () => {
+  const recovered = normalizePreferences({ inspectorDefaultMode: 'expanded', stepDisplay: 'detailed', stepCollapse: 'manual' });
+  assert.equal(Object.hasOwn(recovered, 'inspectorDefaultMode'), false);
+  assert.equal(recovered.stepDisplay, 'detailed');
+  assert.equal(recovered.stepCollapse, 'manual');
 });

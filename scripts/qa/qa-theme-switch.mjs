@@ -36,7 +36,7 @@ try {
       const selectors = [
         '.studio-sidebar', '.settings-nav-row.is-active',
         '.theme-choice[aria-pressed="true"]', '.theme-choice[aria-pressed="false"]',
-        '.general-palette-option.is-selected', '.appearance-font-control .pi-select-trigger',
+        '.theme-choice[aria-pressed=true]', '.appearance-font-control .pi-select-trigger',
       ];
       for (const selector of selectors) {
         if (!document.querySelector(selector)) throw new Error('Missing theme sample ' + selector);

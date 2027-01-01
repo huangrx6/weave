@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Weave · 思考动效</title>
+<style>
+/* WEAVE_CSS */
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-canvas); color: var(--text); font: var(--font-body); }
+main { width: min(900px, 92%); margin: clamp(26px, 9vh, 80px) auto; }
+header, nav, button, .narrative-live-status { display: flex; align-items: center; gap: var(--space-2); }
+header { justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-8); }
+h1, h2 { margin: 0; font: var(--font-title); }
+h2 { font: var(--font-subtitle); }
+button { cursor: pointer; color: var(--text); font: var(--font-label); background: transparent; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-button); }
+button:hover { background: var(--control-hover-bg); }
+button:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; }
+#play { background: var(--button-bg); color: var(--on-button); border-color: var(--button-bg); }
+#play:hover { background: var(--button-hover); }
+[data-theme=dark] .moon, [data-theme=light] .sun, [data-paused=true] .pause, [data-paused=false] .play { display: none; }
+.row { display: grid; grid-template-columns: 1fr 1.55fr 1fr 1.1fr; align-items: center; column-gap: var(--space-3); }
+.head, small, footer { color: var(--muted); font: var(--font-label); }
+.head { padding-bottom: var(--space-3); }
+.head span:nth-last-child(-n+2) { text-align: center; }
+article { padding-block: var(--space-6); border-top: 1px solid var(--divider); }
+canvas { display: block; justify-self: center; }
+.narrative-live-status { --live-tone: var(--mix-live-76-text); white-space: nowrap; font-size: var(--chat-text-detail); }
+.narrative-live-label { color: var(--mix-live-tone-88-text); font-weight: var(--weight-medium); }
+.narrative-live-duration { color: var(--muted); font-size: var(--chat-text-caption); font-variant-numeric: tabular-nums; }
+footer { border-top: 1px solid var(--divider); padding-top: var(--space-4); }
+@media (max-width: 740px) {
+  header { margin-bottom: var(--space-5); }
+  button { padding: 6px 9px; }
+  .head { display: none; }
+  article.row { grid-template-columns: 1fr auto; gap: var(--space-4) var(--space-2); }
+  .compact { grid-area: 1 / 2; justify-self: end; }
+  .detail { grid-area: 2 / 1 / 3 / 3; }
+  .narrative-live-status { grid-column: 1 / -1; justify-self: center; }
+}
+</style>
+<main>
+  <header>
+    <h1>思考动效</h1>
+    <nav aria-label="预览控制">
+      <button id="theme">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+          <g class="sun"><circle cx="8" cy="8" r="3"/><path d="M8 1v1M8 14v1M1 8h1M14 8h1M3 3l.7.7M12.3 12.3l.7.7M3 13l.7-.7M12.3 3.7L13 3"/></g>
+          <path class="moon" d="M14 10A6.2 6.2 0 0 1 6 2a6.2 6.2 0 1 0 8 8Z"/>
+        </svg>
+        <span>浅色</span>
+      </button>
+      <button id="play">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+          <path class="pause" d="M3 2h3.5v12H3zM9.5 2H13v12H9.5z"/><path class="play" d="M4 2l10 6L4 14Z"/>
+        </svg>
+        <span>暂停</span>
+      </button>
+    </nav>
+  </header>
+  <div class="row head">
+    <span>角色套装</span><span>对话 · 32 × 18</span><span>紧凑 · 18 × 18</span><span>对话细节 · 5×</span>
+  </div>
+  <section></section>
+  <footer>Weave · 0.0.30</footer>
+</main>
+<script>/* WEAVE_RENDERER */</script>
+<script>
+const root = document.documentElement;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const theme = document.querySelector('#theme');
+const play = document.querySelector('#play');
+const scenes = [];
+for (const [suite, name] of Object.entries({ sakura: '樱庭纸鹤', pikachu: '皮卡丘', gojo: '五条悟' })) {
+  const row = document.createElement('article');
+  row.className = 'row';
+  row.innerHTML = `<h2></h2>
+    <div class="narrative-live-status"><canvas aria-hidden="true"></canvas>
+      <span class="narrative-live-label">正在思考</span><span class="narrative-live-duration"></span></div>
+    <canvas class="compact" aria-label="紧凑图标"></canvas><canvas class="detail" aria-label="对话细节放大五倍"></canvas>`;
+  row.querySelector('h2').textContent = name;
+  document.querySelector('section').append(row);
+  for (const canvas of row.querySelectorAll('canvas')) {
+    const width = canvas.classList.contains('compact') ? 18 : 32;
+    const zoom = canvas.classList.contains('detail') ? 5 : 1;
+    const density = Math.max(3, Math.ceil(devicePixelRatio)) * zoom;
+    canvas.width = width * density;
+    canvas.height = 18 * density;
+    canvas.style.width = width * zoom + 'px';
+    canvas.style.height = 18 * zoom + 'px';
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.scale(density, density);
+    scenes.push({ ctx, suite, width });
+  }
+}
+const times = document.querySelectorAll('.narrative-live-duration');
+let seconds = 0, last = 0, handle, shown;
+function draw() {
+  for (const { ctx, suite, width } of scenes) {
+    companion.paintLoading(ctx, width, 18, suite, seconds, root.dataset.theme === 'dark');
+  }
+  if (shown !== Math.floor(seconds)) {
+    shown = Math.floor(seconds);
+    for (const time of times) time.textContent = '·　用时 ' + shown + '秒';
+  }
+}
+function tick(now) {
+  seconds += Math.max(0, Math.min(0.05, (now - last) / 1000));
+  last = now;
+  draw();
+  handle = requestAnimationFrame(tick);
+}
+function pause(value) {
+  cancelAnimationFrame(handle);
+  root.dataset.paused = String(value);
+  play.querySelector('span').textContent = value ? '播放' : '暂停';
+  last = performance.now();
+  draw();
+  if (!value) handle = requestAnimationFrame(tick);
+}
+play.onclick = () => pause(root.dataset.paused !== 'true');
+theme.onclick = () => {
+  const light = root.dataset.theme === 'dark';
+  root.dataset.theme = light ? 'light' : 'dark';
+  theme.querySelector('span').textContent = light ? '深色' : '浅色';
+  draw();
+};
+reduced.onchange = () => { seconds = 0; pause(reduced.matches); };
+pause(reduced.matches);
+</script>
+</html>

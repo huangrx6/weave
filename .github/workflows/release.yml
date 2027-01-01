@@ -105,15 +105,12 @@ jobs:
         with:
           ref: ${{ needs.prepare-macos.outputs.commit }}
 
-      # node-pty is rebuilt for Electron during packaging. Its node-gyp 9
-      # toolchain imports distutils, which Python 3.12+ no longer ships.
+      # Keep Python 3.11 compatible with both builder 26's node-gyp 13 and
+      # older tags using node-gyp 9, which still imports distutils.
       - name: Setup Python for native modules
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-
-      - name: Verify native build toolchain
-        run: python -c "import distutils.version"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v5
@@ -341,8 +338,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && !inputs.verify_only && !inputs.publish_candidate
         shell: bash
         run: |
-          # Keep the application's tagged lockfile. Apply the same builder patch
-          # as a fresh install on main if the tagged lockfile predates that fix.
+          # Builder 26.18 includes the NSIS fix. Keep the versioned 25.1.8
+          # patch for older tags whose lockfiles predate that fix.
           builder=$(node -e '
             const electronBuilder = require("node:module").createRequire(require.resolve("electron-builder/package.json"));
             const path = require("node:path");

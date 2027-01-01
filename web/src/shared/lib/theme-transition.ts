@@ -25,6 +25,9 @@ export function applyWindowTheme(theme: Theme, root = document.documentElement) 
   const doc = root.ownerDocument;
   if (!root.dataset.theme || !doc?.startViewTransition || doc.visibilityState !== 'visible'
     || root.dataset.pageTransition || root.dataset.reducedMotion === 'true'
+    // A dialog returning to a different list owns its motion. Capturing the
+    // moving content would blend two positions and two opposite color schemes.
+    || doc.querySelector('dialog:modal[data-theme-transition="local"]')
     || window.matchMedia('(prefers-reduced-motion: reduce)').matches
     || (active && !active.fade)) {
     active?.transition.skipTransition();

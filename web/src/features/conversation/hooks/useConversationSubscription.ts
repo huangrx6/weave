@@ -1,26 +1,16 @@
 import type { ComposerEditorHandle } from '../composer/ComposerEditor';
 import { useEffect } from 'react';
 import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from 'react';
-import type { ChatMessage, RequestTrace, TurnDiff } from '../../../types/chat-types';
-import type { ContinueReason, ConversationEvent, ConversationSnapshot, LongTaskState } from '../../../types/durable-types';
+import type { ChatMessage, TurnDiff } from '../../../types/chat-types';
+import type { ConversationEvent, ConversationSnapshot } from '../../../types/durable-types';
 import type { ModelSelection } from '../../../types/model-types';
 import { errorText } from '../../../shared/lib/error-text';
 import { eventSaysConversationRunning, resolveSubscriptionSnapshotBusy } from '../tasks/conversation-activity';
-import type { OutlineData, OutlineItem } from '../outline/outline-model';
+import type { SessionStateForPersistence } from './useMessageDelivery';
 import { submissionFailureText } from '../transcript/submission-failure';
-import { mergeRequestTrace, mergeStreamMessage, type StreamMessageType } from '../transcript/transcript-events';
+import { mergeStreamMessage, type StreamMessageType } from '../transcript/transcript-events';
 
-type SessionState = {
-  id: string;
-  cwd: string;
-  title: string;
-  longTask?: LongTaskState;
-  canContinue?: boolean;
-  continueReason?: ContinueReason;
-  runStartedAt?: number;
-  turnDiffs?: TurnDiff[];
-  totalMessages?: number;
-};
+type SessionState = NonNullable<SessionStateForPersistence>;
 
 type SubscriptionError = {
   sessionId: string;
@@ -44,11 +34,8 @@ type ConversationSubscriptionOptions = {
   composerEditorRef: RefObject<ComposerEditorHandle | null>;
   subscriptionRetryRef: MutableRefObject<SubscriptionRecovery | null>;
   loadState: () => Promise<void>;
-  refreshSubagentChildren: (showSpinner?: boolean) => Promise<void>;
-  refreshOutline: (sessionId: string, generation?: number) => Promise<OutlineData | undefined>;
   setBusy: Dispatch<SetStateAction<boolean>>;
   setStoppingSessionIds: Dispatch<SetStateAction<string[]>>;
-  setRequestTraces: Dispatch<SetStateAction<RequestTrace[]>>;
   setCompaction: Dispatch<SetStateAction<{ active: boolean; reason?: string }>>;
   setRetryInfo: Dispatch<SetStateAction<{ attempt: number; maxAttempts: number; errorMessage?: string } | null>>;
   setModelSelection: Dispatch<SetStateAction<ModelSelection>>;
@@ -56,9 +43,6 @@ type ConversationSubscriptionOptions = {
   setMessages: Dispatch<SetStateAction<ChatMessage[]>>;
   setError: Dispatch<SetStateAction<string | null>>;
   setLiveDiff: Dispatch<SetStateAction<TurnDiff | null>>;
-  setOutlineItems: Dispatch<SetStateAction<OutlineItem[]>>;
-  setOutlineTotalMessages: Dispatch<SetStateAction<number>>;
-  setOutlineActive: Dispatch<SetStateAction<number>>;
   setConversationSubscriptionError: Dispatch<SetStateAction<SubscriptionError | null>>;
 };
 
@@ -77,11 +61,8 @@ export function useConversationSubscription({
   composerEditorRef,
   subscriptionRetryRef,
   loadState,
-  refreshSubagentChildren,
-  refreshOutline,
   setBusy,
   setStoppingSessionIds,
-  setRequestTraces,
   setCompaction,
   setRetryInfo,
   setModelSelection,
@@ -89,9 +70,6 @@ export function useConversationSubscription({
   setMessages,
   setError,
   setLiveDiff,
-  setOutlineItems,
-  setOutlineTotalMessages,
-  setOutlineActive,
   setConversationSubscriptionError,
 }: ConversationSubscriptionOptions) {
   useEffect(() => {
@@ -168,12 +146,6 @@ export function useConversationSubscription({
       }
       streamRunActive = effectiveRunning;
       setBusy(effectiveRunning);
-      const nextTraces = Array.isArray(snapshot.requestTraces) ? snapshot.requestTraces : [];
-      setRequestTraces((current) => (
-        !snapshot.running && pendingLocalSubmission && !recoveredClosedStream && nextTraces.length === 0 && current.length > 0
-          ? current
-          : nextTraces
-      ));
       setCompaction({ active: Boolean(snapshot.compacting) });
       setRetryInfo(snapshot.retry ? {
         attempt: 1,
@@ -220,9 +192,6 @@ export function useConversationSubscription({
       void window.piApi.conversationSnapshot(conversationId).then((snapshot) => {
         if (!isCurrentConversation()) return;
         if (modelReadCurrent(revision) && snapshot?.model) setModelSelection(snapshot.model);
-        if (Array.isArray(snapshot?.requestTraces)) {
-          setRequestTraces(snapshot.requestTraces);
-        }
         // The turn diff can land after its event or be missed entirely; re-read
         // the stored rows so the file summary shows git counts, not a fallback.
         if (snapshot) {
@@ -237,12 +206,6 @@ export function useConversationSubscription({
             : current);
         }
       }).catch(() => {});
-      void refreshOutline(conversationId).then((outline) => {
-        if (!outline || !isCurrentConversation()) return;
-        setOutlineItems(outline.items);
-        setOutlineTotalMessages(outline.totalMessages);
-        setOutlineActive((current) => Math.min(current, Math.max(0, outline.items.length - 1)));
-      });
     };
 
     const handle = (event: ConversationEvent) => {
@@ -294,9 +257,6 @@ export function useConversationSubscription({
             if (message.role === 'toolResult') schedule(message, 'message_end');
           }
           return;
-        case 'request.trace':
-          setRequestTraces((current) => mergeRequestTrace(current, event.payload.trace));
-          return;
         case 'run.started':
           pendingLocalSubmissionRef.current.delete(conversationId);
           streamRunActive = true;
@@ -347,7 +307,6 @@ export function useConversationSubscription({
             setError(submissionFailureText(event.payload.reason, event.payload.detail)
               || event.payload.message || '执行失败，请检查原因后继续');
           }
-          void refreshSubagentChildren(false);
           return;
         }
         case 'retry.updated':
@@ -480,7 +439,6 @@ export function useConversationSubscription({
         setError(null);
         requestRef.current = '';
         await loadState();
-        await refreshSubagentChildren(false);
       } catch {
         // The event subscription remains the primary real-time channel.
       }

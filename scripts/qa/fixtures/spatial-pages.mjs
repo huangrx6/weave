@@ -44,13 +44,6 @@ export async function seedSpatialPages(page, database, ws1, ws2) {
   addEvent.run('old-choice','pick','escalation','如何处理已有的索引？',JSON.stringify({reply:'保留旧索引，验证通过后再切换。'}),now - 85000);
   db.prepare('UPDATE weave_team_thread_events SET resolved=1 WHERE id=?').run('old-choice');
   addEvent.run('choice','pick','escalation','何时重建索引？',JSON.stringify({options:['启动时一次重建','后台分批更新']}),now - 75000);
-  addBoard.run('race',ws1,9,'比较两种存储方案','比较两种本地索引的更新策略。','ready','race_ready','race_group',now,now - 200000);
-  for (const [i, title, answer] of [[10,'按需更新','只在访问时处理已过期的索引，启动快。'],[11,'后台更新','空闲时分批处理，减少首次访问的等待时间。']]) {
-    const id = 'variant-' + i;
-    addBoard.run(id,ws1,i,title,title,'ready','answered','worker',now,now - 200000);
-    db.prepare("UPDATE weave_team_threads SET parent_thread_id='race', engine_id='codex' WHERE id=?").run(id);
-    addEvent.run('answer-' + i,id,'agent_turn',answer,'{}',now - 199000);
-  }
   addBoard.run('map',ws1,8,'了解应用架构','这款桌面应用是怎么工作的？','ready','ready_for_review','standalone',now,now - 140000);
   addEvent.run('last-q','map','user_message','你好啊','{}',now - 165000);
   addEvent.run('last-a','map','agent_turn','你好！我在这个线程里，工作目录是 pi-studio-demo 的隔离分支 pi-team/t5。\n\n有什么要处理的，直接说就行——改代码、查问题、跑验证都可以。','{}',now - 160000);

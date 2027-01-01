@@ -5,16 +5,10 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { getTeamBot, listTeamBots } = require('../team-store.cjs');
+const { assertActiveMember } = require('../team-group-state.cjs');
 const {
-  appendThreadEvent,
-  getBlackboardEntry,
+  appendPeerQuestion,
   getThread,
-  listBlackboardEntries,
-  listChildThreads,
-  projectBlackboardForThread,
-  readThreadArtifact,
-  upsertBlackboardEntry,
-  writeThreadArtifact,
 } = require('../team-thread-store.cjs');
 const { listReviewAnnotations, saveReviewAnnotation } = require('../review-annotations.cjs');
 
@@ -68,7 +62,7 @@ const TEAM_BRIDGE_TOOLS = Object.freeze([
   },
   {
     name: 'team_read_blackboard',
-    description: '按需拉取（Pull-on-Demand）：按 key 读取共享黑板完整条目，或按 artifactRef 读取 .weave/threads/<rootId>/artifacts/（开发模式 .weave-dev/）原始产物。',
+    description: '按 key 读取交接数据或按 artifactRef 读取附件。任务仅可读取获批输入，汇总仅可读取本批结果。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -79,7 +73,7 @@ const TEAM_BRIDGE_TOOLS = Object.freeze([
   },
   {
     name: 'team_propose_plan',
-    description: '提交结构化子线程拆解与依赖关系 DAG（含 inputKeys），经人类审批后一键创建并自动并行解锁。',
+    description: '提交一项或多项任务供用户审批。专业分析也可只交给一名成员，沿用成员的 botPresetId、model 和 isolation，纯分析填 writePaths: []。提交不会立即派发。',
     inputSchema: {
       type: 'object',
       required: ['summary', 'nodes'],
@@ -98,9 +92,11 @@ const TEAM_BRIDGE_TOOLS = Object.freeze([
               description: { type: 'string' },
               acceptanceCriteria: { type: 'string' },
               engineId: { type: 'string' },
-              botPresetId: { type: 'string' },
+              model: { type: 'string' },
+              botPresetId: { type: 'string', description: '工作间每项任务的负责人 ID，原样复制名单中的 botPresetId。仅无角色的已有引擎席位可省略。' },
               assigneeName: { type: 'string' },
               isolation: { type: 'string' },
+              writePaths: { type: 'array', maxItems: 100, items: { type: 'string', maxLength: 512 } },
               dependsOnKeys: { type: 'array', items: { type: 'string' } },
               inputKeys: { type: 'array', items: { type: 'string' } },
             },
@@ -169,7 +165,8 @@ const tokenGrants = new Map(); // token -> { taskId (threadId), botId, onChange 
 function executeTeamBridgeTool(toolName, args = {}, grant) {
   const thread = getThread(grant.taskId);
   if (!thread) throw new Error('线程不存在或已删除');
-  const bot = grant.botId ? getTeamBot(grant.botId) : (thread.botPresetId ? getTeamBot(thread.botPresetId) : null);
+  assertActiveMember(thread);
+  const bot = getTeamBot(grant.botId || thread.botPresetId, thread.workspace);
   const rootId = thread.parentThreadId || thread.id;
   const notify = (payload) => {
     try {
@@ -180,19 +177,10 @@ function executeTeamBridgeTool(toolName, args = {}, grant) {
   };
 
   if (toolName === 'team_read_context') {
-    const blackboard = projectBlackboardForThread(thread);
+    const { readAgentContext } = require('../team-room-board.cjs');
+    const { board, blackboard, children } = readAgentContext(thread, grant.answerEventId);
     const annotations = listReviewAnnotations('team_thread', thread.id, { includeResolved: false });
-    const children = thread.kind === 'orchestrator'
-      ? listChildThreads(thread.id).map((c) => ({
-          id: c.id,
-          seqNo: c.seqNo,
-          title: c.title,
-          displayState: c.displayState,
-          branchName: c.branchName,
-          summary: c.resultEnvelope?.summary || '',
-        }))
-      : [];
-    const presets = listTeamBots().map((b) => ({
+    const presets = listTeamBots(thread.workspace).map((b) => ({
       id: b.id,
       name: b.name,
       roleKind: b.roleKind,
@@ -200,6 +188,7 @@ function executeTeamBridgeTool(toolName, args = {}, grant) {
       engineId: b.engineId,
     }));
     return JSON.stringify({
+      ...(board && { board }),
       thread: {
         id: thread.id,
         seqNo: thread.seqNo,
@@ -220,46 +209,15 @@ function executeTeamBridgeTool(toolName, args = {}, grant) {
   }
 
   if (toolName === 'team_publish_result') {
-    const artifacts = Array.isArray(args.artifacts) ? [...args.artifacts] : [];
-    if (args.artifactFilename && args.artifactContent !== undefined) {
-      const written = writeThreadArtifact(thread.workspace, rootId, args.artifactFilename, args.artifactContent);
-      artifacts.push({
-        ref: written.ref,
-        kind: String(args.artifactFilename).endsWith('.json') ? 'json' : 'file',
-        desc: args.artifactDesc || args.artifactFilename,
-      });
-    }
-    const entry = upsertBlackboardEntry(rootId, {
-      key: args.key,
-      producerThreadId: thread.id,
-      summary: args.summary,
-      data: args.data || {},
-      artifacts,
-      codeRef: args.codeRef || (thread.branchName ? { branch: thread.branchName, contractFiles: [] } : {}),
-    });
-    notify({ workspace: thread.workspace, kind: 'blackboard', id: rootId });
-    return `已向共享黑板写入交接包 \`${entry.key}\`（${artifacts.length} 个产物引用）。`;
+    const { publishAgentResult } = require('../team-thread-orchestrator.cjs');
+    const result = publishAgentResult(thread, grant.answerEventId, args);
+    if (!result.staged) notify({ workspace: thread.workspace, kind: 'blackboard', id: rootId });
+    return result.text;
   }
 
   if (toolName === 'team_read_blackboard') {
-    if (args.artifactRef) {
-      const file = readThreadArtifact(thread.workspace, rootId, args.artifactRef);
-      return file.content;
-    }
-    if (args.key) {
-      const entry = getBlackboardEntry(rootId, args.key);
-      return entry ? JSON.stringify(entry, null, 2) : `未找到黑板条目：${args.key}`;
-    }
-    return JSON.stringify(
-      listBlackboardEntries(rootId).map((e) => ({
-        key: e.key,
-        summary: e.summary,
-        artifacts: e.artifacts,
-        codeRef: e.codeRef,
-      })),
-      null,
-      2,
-    );
+    const { readAgentBlackboard } = require('../team-room-board.cjs');
+    return readAgentBlackboard(thread, grant.answerEventId, args).text;
   }
 
   if (toolName === 'team_ask_human') {
@@ -279,20 +237,11 @@ function executeTeamBridgeTool(toolName, args = {}, grant) {
       nodes: args.nodes,
     }, grant.answerEventId);
     notify({ workspace: thread.workspace, kind: 'thread', id: thread.id });
-    return `已提交含 ${Array.isArray(args.nodes) ? args.nodes.length : 0} 条子线程的拆解计划审批卡（ID: ${ev.id}）。`;
+    return `已提交含 ${args.nodes.length} 项任务的分工计划（ID: ${ev.id}），等待用户批准。`;
   }
 
   if (toolName === 'team_ask_peer') {
-    const target = getThread(args.targetThreadId);
-    if (!target || target.workspace !== thread.workspace) {
-      throw new Error(`未找到目标线程：${args.targetThreadId}`);
-    }
-    const ev = appendThreadEvent(target.id, {
-      kind: 'system_notice',
-      content: `[来自线程 #${thread.seqNo}「${thread.title}」的窄问答] ${String(args.question || '').trim()}`,
-      payload: { fromThreadId: thread.id, kind: 'peer_question' },
-      resolved: false,
-    });
+    const { event: ev, target } = appendPeerQuestion(thread, grant.answerEventId, args);
     notify({ workspace: thread.workspace, kind: 'thread', id: target.id });
     return `已向线程 #${target.seqNo} 发送点对点窄问题（事件 ID: ${ev.id}）。`;
   }

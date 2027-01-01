@@ -12,7 +12,7 @@
 const { clickPointerTarget } = require('./actions.cjs');
 const { getTabWebContents, resolveBrowserTab } = require('./tabs.cjs');
 const { assertSiteActionAllowed } = require('./site-policy.cjs');
-const { beginBrowserActivity, endBrowserActivity, enqueueBrowserAction } = require('./queue.cjs');
+const { assertNotPaused, beginBrowserActivity, endBrowserActivity, enqueueBrowserAction } = require('./queue.cjs');
 const { canUseCdpInput, dispatchCdpMouseMove, getMatchedStylesCdp, withScopedCdp } = require('./cdp.cjs');
 const { executeBrowserRefScript } = require('./snapshot.cjs');
 
@@ -817,7 +817,7 @@ function buildScrollChoreographyScript({ stops = 5 } = {}) {
   })()`;
 }
 
-async function captureInteractiveStateDiff(contents, { ref, trigger = 'hover' }) {
+async function captureInteractiveStateDiff(contents, tabId, { ref, trigger = 'hover' }) {
   const target = String(ref || '').trim();
   if (!target) return null;
   const readStyleScript = `(() => {
@@ -869,9 +869,11 @@ async function captureInteractiveStateDiff(contents, { ref, trigger = 'hover' })
 
   try {
     await contents.executeJavaScript('window.__piAgentInputInFlight = true;', true).catch(() => {});
+    assertNotPaused(tabId);
     if (trigger === 'hover') {
       if (canUseCdpInput(contents)) {
-        await dispatchCdpMouseMove(contents, contents.id, ix, iy).catch(() => {});
+        await dispatchCdpMouseMove(contents, tabId, ix, iy).catch(() => {});
+        assertNotPaused(tabId);
       }
       await executeBrowserRefScript(contents, `(() => {
         const el = findPiRef(${JSON.stringify(target)});
@@ -887,7 +889,7 @@ async function captureInteractiveStateDiff(contents, { ref, trigger = 'hover' })
         if (el && typeof el.focus === 'function') el.focus();
       })()`);
     } else if (trigger === 'click') {
-      await clickPointerTarget(contents, `findPiRef(${JSON.stringify(target)})`, { useDomEvents: before.tag === 'select' });
+      await clickPointerTarget(contents, `findPiRef(${JSON.stringify(target)})`, { tabId, useDomEvents: before.tag === 'select' });
     }
     await new Promise((r) => setTimeout(r, 120));
     const after = await executeBrowserRefScript(contents, readStyleScript);
@@ -913,7 +915,7 @@ async function captureInteractiveStateDiff(contents, { ref, trigger = 'hover' })
     };
   } finally {
     if (trigger === 'hover' && canUseCdpInput(contents)) {
-      await dispatchCdpMouseMove(contents, contents.id, 0, 0).catch(() => {});
+      await dispatchCdpMouseMove(contents, tabId, 0, 0).catch(() => {});
     } else if (trigger === 'focus') {
       await contents.executeJavaScript('document.activeElement?.blur?.();', true).catch(() => {});
     }
@@ -921,7 +923,7 @@ async function captureInteractiveStateDiff(contents, { ref, trigger = 'hover' })
   }
 }
 
-async function sampleInteractiveHoverDeltas(contents) {
+async function sampleInteractiveHoverDeltas(contents, tabId) {
   if (!canUseCdpInput(contents)) return [];
   const candidates = await contents.executeJavaScript(`(() => {
     ${COLOR_NORMALIZER_SNIPPET}
@@ -970,8 +972,9 @@ async function sampleInteractiveHoverDeltas(contents) {
   const deltas = [];
   try {
     await contents.executeJavaScript('window.__piAgentInputInFlight = true;', true).catch(() => {});
-    await withScopedCdp(contents, contents.id, async (dbg) => {
+    await withScopedCdp(contents, tabId, async (dbg) => {
       for (const item of candidates) {
+        assertNotPaused(tabId);
         await dbg.sendCommand('Input.dispatchMouseEvent', {
           type: 'mouseMoved',
           x: Math.max(0, Math.round(item.x)),
@@ -1025,6 +1028,7 @@ async function sampleInteractiveHoverDeltas(contents) {
           });
         }
       }
+      assertNotPaused(tabId);
       await dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0, buttons: 0 }).catch(() => {});
     });
   } finally {
@@ -1054,7 +1058,7 @@ async function inspectBrowserPage(tabId, options = {}) {
     const token = beginBrowserActivity({
       tabId: live.id,
       action: 'inspect',
-      label: `分析页面（${mode}）`,
+      label: { tokens: '分析页面样式', element: '检查页面元素', motion: '检查页面交互', scroll: '检查滚动效果' }[mode],
     });
     try {
       if (mode === 'tokens') {
@@ -1088,16 +1092,17 @@ async function inspectBrowserPage(tabId, options = {}) {
       }
       if (mode === 'motion') {
         const base = await contents.executeJavaScript(buildMotionInspectScript(), true);
+        assertNotPaused(live.id);
         let interactionDiff = null;
         let interactiveDeltas = [];
         if (options.hoverRef) {
-          interactionDiff = await captureInteractiveStateDiff(contents, { ref: options.hoverRef, trigger: 'hover' });
+          interactionDiff = await captureInteractiveStateDiff(contents, live.id, { ref: options.hoverRef, trigger: 'hover' });
         } else if (options.focusRef) {
-          interactionDiff = await captureInteractiveStateDiff(contents, { ref: options.focusRef, trigger: 'focus' });
+          interactionDiff = await captureInteractiveStateDiff(contents, live.id, { ref: options.focusRef, trigger: 'focus' });
         } else if (options.clickRef) {
-          interactionDiff = await captureInteractiveStateDiff(contents, { ref: options.clickRef, trigger: 'click' });
+          interactionDiff = await captureInteractiveStateDiff(contents, live.id, { ref: options.clickRef, trigger: 'click' });
         } else if (options.sampleHover !== false) {
-          interactiveDeltas = await sampleInteractiveHoverDeltas(contents);
+          interactiveDeltas = await sampleInteractiveHoverDeltas(contents, live.id);
         }
         return {
           ok: true,

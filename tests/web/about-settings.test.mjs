@@ -1,4 +1,3 @@
-import { artwork } from './helpers/studio-artwork.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -16,7 +15,7 @@ function compile(relative) {
   }).outputText;
 }
 const compiled = compile('../../web/src/features/about/AboutSettings.tsx');
-const header = { exports: {}, require: id => id.endsWith('.css') ? {} : id.endsWith('/StudioArtwork') ? artwork : require(id) };
+const header = { exports: {}, require: id => id.endsWith('.css') ? {} : require(id) };
 vm.runInNewContext(compile('../../web/src/shared/settings/SettingsPageHeader.tsx'), header);
 const groups = { exports: {}, require: id => id.endsWith('.css') ? {} : require(id) };
 vm.runInNewContext(compile('../../web/src/shared/settings/PreferenceGroup.tsx'), groups);

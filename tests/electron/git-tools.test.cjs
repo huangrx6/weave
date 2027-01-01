@@ -218,6 +218,33 @@ test('divergent pull exposes conflicts, resolved files can be staged and the mer
   assert.equal((await read('state')).merging, false);
 });
 
+test('conflict edits bind to the open file and merge, and ordinary bulk staging cannot bypass review', async t => {
+  const { repo, read, write } = fixture(t);
+  seed(repo);
+  const file = path.join(repo, 'tracked.txt');
+  cli(repo, 'switch', '-c', 'feature');
+  fs.writeFileSync(file, 'feature\n');
+  cli(repo, 'commit', '-am', 'feature');
+  cli(repo, 'switch', 'main');
+  fs.writeFileSync(file, 'main\n');
+  cli(repo, 'commit', '-am', 'main');
+  assert.throws(() => cli(repo, 'merge', '--no-commit', 'feature'));
+  const { mergeHead, branch, head } = await read('state');
+  const expectedText = fs.readFileSync(file, 'utf8');
+  const edit = { path: 'tracked.txt', mergeHead, expectedText, text: 'merged\n' };
+  await assert.rejects(gitWrite(repo, { branch, head, kind: 'stage', paths: [edit.path] }, { workspaceReview: true }), /冲突状态/);
+  await assert.rejects(write('resolveConflict', { ...edit, text: expectedText }), /冲突标记/);
+  await assert.rejects(write('resolveConflict', { ...edit, mergeHead: '' }), /冲突状态/);
+  fs.writeFileSync(file, 'external\n');
+  await assert.rejects(write('resolveConflict', edit), /已更新/);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'external\n');
+  await write('resolveConflict', { ...edit, expectedText: 'external\n' });
+  assert.equal(cli(repo, 'show', ':tracked.txt'), 'merged');
+  assert.equal(cli(repo, 'ls-files', '-u'), '');
+  await assert.rejects(write('commit', { mergeHead: '', message: 'unexpected' }), /合并状态/);
+  assert.equal((await read('state')).head, head);
+});
+
 test('SSH authentication failure has actionable feedback without credentials or network access', async t => {
   const { repo, base, write } = fixture(t);
   seed(repo);
@@ -380,6 +407,36 @@ test('first pull previews an existing branch and preserves an overlapping untrac
   fs.renameSync(local, path.join(repo, 'saved.txt'));
   await write('pull', { remote: 'origin' });
   assert.equal(cli(repo, 'rev-parse', 'HEAD'), cli(source, 'rev-parse', 'HEAD'));
+});
+
+test('whole-tree stash and smart switch carry untracked files but leave ignored files alone', async t => {
+  const { repo, read, write } = fixture(t);
+  seed(repo);
+  cli(repo, 'branch', 'other');
+  fs.appendFileSync(path.join(repo, '.git/info/exclude'), '\nignored.log\n');
+  fs.writeFileSync(path.join(repo, 'ignored.log'), 'local');
+  fs.writeFileSync(path.join(repo, 'draft.md'), 'draft');
+  fs.writeFileSync(path.join(repo, 'tracked.txt'), 'changes');
+  await write('stashPush', { message: 'save draft' });
+  assert.equal(cli(repo, 'status', '--porcelain'), '');
+  assert.equal(fs.readFileSync(path.join(repo, 'ignored.log'), 'utf8'), 'local');
+  await write('stashPop');
+  await write('smartSwitch', { name: 'other' });
+  assert.equal((await read('state')).branch, 'other');
+  assert.equal((await read('stashList')).entries.length, 0);
+  assert.equal(fs.readFileSync(path.join(repo, 'draft.md'), 'utf8'), 'draft');
+  assert.equal(fs.readFileSync(path.join(repo, 'tracked.txt'), 'utf8'), 'changes');
+});
+
+test('selected stash treats paths as literal names even when they resemble patterns', async t => {
+  const { repo, write } = fixture(t);
+  seed(repo);
+  fs.writeFileSync(path.join(repo, 'note[1].md'), 'selected');
+  fs.writeFileSync(path.join(repo, 'note1.md'), 'other');
+  await write('stashPush', { paths: ['note[1].md'] });
+  assert.equal(fs.existsSync(path.join(repo, 'note[1].md')), false);
+  assert.equal(fs.readFileSync(path.join(repo, 'note1.md'), 'utf8'), 'other');
+  assert.equal(cli(repo, 'show', 'stash@{0}^3:note[1].md'), 'selected');
 });
 
 test('IDEA-style Git operations: rollback, gitignore, stash, amend, smartSwitch, rename/delete, cherry-pick, revert, reset, and branch history filter', async t => {

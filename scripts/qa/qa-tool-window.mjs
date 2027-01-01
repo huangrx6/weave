@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { launchTestDesktop } from './fixtures/isolated-desktop.mjs';
-import { resizeToolHost } from './fixtures/tool-panel.mjs';
+import { checkTabHover } from './fixtures/tab-hover.mjs';
+import { getToolPanel, resizeToolHost } from './fixtures/tool-panel.mjs';
 
 const root = fileURLToPath(new URL('../../.qa/', import.meta.url));
 await mkdir(root, { recursive: true });
@@ -27,17 +28,18 @@ try {
   await go('项目空间');
   await page.locator('.project-desk').waitFor();
   assert.equal(await button('展开右侧面板').count(), 0);
-  await go('临时对话');
+  await go('聊天空间');
   await page.locator('.temporary-question').waitFor();
   const center = async name => button(name).evaluate(el => {
     const rect = el.getBoundingClientRect();
     return rect.y + rect.height / 2;
   });
-  assert.ok(Math.abs(await center('临时聊天添加图片') - await center('发送临时消息')) < 2);
+  assert.ok(Math.abs(await center('添加附件') - await center('发送消息')) < 2);
   const width = () => page.locator('.spatial-workspace').evaluate(el => el.clientWidth);
   const startWidth = await width();
   await button('展开右侧面板').click();
   await page.locator('.rw-start').waitFor();
+  assert.equal(await page.locator('.rw-start').getByRole('button', { name: '文件', exact: true }).count(), 0);
   assert.equal(await page.locator('dialog[open]').count(), 0);
   assert.ok(await width() < startWidth);
   const search = page.getByRole('textbox', { name: '搜索工具或输入网址' });
@@ -50,6 +52,17 @@ try {
   await page.locator('.rw-start').getByText('新终端', { exact: true }).click();
   await native(true);
   await page.locator('.rw-tab.is-active').filter({ hasText: '终端' }).waitFor();
+  const tools = await getToolPanel(app, page);
+  const inset = await page.locator('.rw-tabbar').evaluate(el => getComputedStyle(el).paddingRight);
+  const checkInset = async (selector, property = 'padding') => {
+    const edges = await tools.locator(selector + ':visible').evaluate((el, property) => {
+      const style = getComputedStyle(el);
+      return [style[property + 'Left'], style[property + 'Right']];
+    }, property);
+    assert.deepEqual(edges, [inset, inset], selector);
+  };
+  await checkInset('.tool-stage-header[data-mode="terminal"]');
+  await checkInset('.terminal-stage', 'margin');
   const first = await page.evaluate(async () => (await window.piApi.toolWindowState()).groups.flatMap(g => g.tabs)[0].id);
   await page.locator('.spatial-inbox-btn').click();
   await page.locator('.needs-you-dialog[open]').waitFor();
@@ -66,6 +79,32 @@ try {
   await page.locator('.rw-start').getByText('浏览器', { exact:true }).click();
   await native(true);
   await page.waitForFunction(() => document.querySelectorAll('.rw-tab').length === 2);
+  await checkInset('.tool-stage-header[data-mode="browser"]');
+  await checkInset('.browser-toolbar');
+  const browserTabs = tools.locator('.tool-tab-list:visible');
+  await tools.getByRole('button', { name: '新建浏览器标签页', exact: true }).click();
+  const background = browserTabs.locator('.tool-tab[data-active=false]');
+  await background.waitFor();
+  await checkTabHover(background, false);
+  const current = browserTabs.locator('.tool-tab[data-active=true]');
+  const size = () => current.evaluate(tab => [tab.offsetWidth, tab.offsetHeight]);
+  const beforeRename = await size();
+  await current.locator('.tool-tab-title').dblclick();
+  const rename = current.getByRole('textbox', { name: '重命名标签页' });
+  const longTitle = '浏览器长标题与关闭按钮的布局检查'.repeat(3);
+  await rename.fill(longTitle);
+  assert.deepEqual(await size(), beforeRename);
+  await rename.press('Enter');
+  await current.getByText(longTitle, { exact: true }).waitFor();
+  assert.deepEqual(await size(), beforeRename);
+  assert.ok(await current.evaluate(tab => {
+    const title = tab.querySelector('.tool-tab-title');
+    return title.scrollWidth > title.clientWidth &&
+      title.getBoundingClientRect().right <= tab.querySelector('.tab-close').getBoundingClientRect().left;
+  }));
+  await checkTabHover(current, true);
+  await current.locator('.tab-close').click();
+  await background.waitFor({ state: 'detached' });
   await page.locator('.rw-tab-hit').first().click();
   await button('铺满主区').click();
   await page.locator('.rw-frame[data-mode=detail]').waitFor();
@@ -103,7 +142,7 @@ try {
   await button('扩展管理').click();
   await page.locator('dialog[open] .confirm-accept').click();
   await source.waitFor({state:'detached'});
-  await go('临时对话');
+  await go('聊天空间');
   await native(true);
   await page.locator('.rw-tab.is-active .rw-tab-close').click();
   await page.locator('dialog[open] .confirm-cancel').click();

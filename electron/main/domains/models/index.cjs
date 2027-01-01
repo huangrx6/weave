@@ -4,6 +4,7 @@
 const { defineLazyFacade } = require('../../core/domain-facade.cjs');
 
 module.exports = defineLazyFacade({}, [
+  [() => require('./model-discovery.cjs'), ['fetchGatewayModels']],
   [() => require('./models.cjs'), [
     'concreteThinkingLevel',
     'sessionModelInfo',

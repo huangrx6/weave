@@ -13,7 +13,7 @@
   -webkit-app-region: no-drag;
 }
 
-.settings-nav-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
+.settings-nav-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-half); }
 .settings-nav-group + .settings-nav-group { margin-top: var(--space-3); }
 .settings-navigation .nav-section-label {
   margin: 0 0 var(--space-1);
@@ -45,13 +45,12 @@
 
 .settings-navigation .settings-nav-row > span { min-width: 0; overflow-wrap: anywhere; }
 .settings-navigation:focus { outline: none; }
-.shell-sidebar .settings-navigation .settings-nav-row:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 2px var(--focus-color);
+.settings-navigation .settings-nav-row:focus-visible {
+  outline-offset: -1.5px;
 }
 
 @media (forced-colors: active) {
-  .shell-sidebar .settings-navigation .settings-nav-row:focus-visible {
+  .settings-navigation .settings-nav-row:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }

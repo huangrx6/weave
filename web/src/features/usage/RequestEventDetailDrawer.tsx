@@ -1,5 +1,4 @@
-import { TabIndicator } from '../../shared/ui/TabIndicator';
-import { changePanelSelection } from '../../shared/lib/studio-transition';
+import { SettingsTabs } from '../../shared/settings/SettingsTabs';
 import { ResponseTimeline, TokenComposition } from './RequestCharts';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
@@ -22,6 +21,7 @@ import { LoadingState } from '../../shared/ui/LoadingState';
 import { PathLabel } from '../../shared/files/PathLabel';
 import { Select } from '../../shared/ui/Select';
 import { SideDrawer } from '../../shared/ui/SideDrawer';
+import { afterDisclosureResize } from '../../shared/ui/useDisclosure';
 import { ModelPricingFields } from '../models/ModelPricingFields';
 import { modelPricingDraft, modelPricingPayload, type ModelPricingDraft } from '../models/model-pricing-draft';
 import { errorText } from '../../shared/lib/error-text';
@@ -285,21 +285,41 @@ export function RequestEventDetailBody({
   initialTab?: RequestEventDetailTab;
   onPricingUpdated?: (recalculatedCount: number) => void;
 }) {
-  const [tab, setTab] = useState<RequestEventDetailTab>(initialTab);
+  const [requestedTab, setTab] = useState<RequestEventDetailTab>(initialTab);
   const [trace, setTrace] = useState<RequestTrace | null>(null);
-  const [traceLoading, setTraceLoading] = useState(false);
   const [traceUnavailable, setTraceUnavailable] = useState<string>('');
   const [traceError, setTraceError] = useState<string>('');
+  // Project records may still resolve a legacy snapshot by time. In chat,
+  // only a snapshot belonging to this exact request can be displayed.
+  const chat = event.sourceKind === 'temporary' || event.conversationPublicId?.startsWith('temp:');
+  const showTabs = !chat || (event.hasTrace && !traceUnavailable);
+  const tab = showTabs ? requestedTab : 'overview';
   const [retryCount, setRetryCount] = useState(0);
   const [pricingOpen, setPricingOpen] = useState(false);
   const [techOpen, setTechOpen] = useState(true);
+  const techRef = useRef<HTMLDetailsElement>(null);
+  const wasTechOpen = useRef(techOpen);
   const [copiedError, setCopiedError] = useState(false);
   const tabId = useId();
 
   useEffect(() => {
+    const panel = techRef.current;
+    const manualExpansion = techOpen && !wasTechOpen.current;
+    wasTechOpen.current = techOpen;
+    if (!panel || !manualExpansion) return;
+    const scroller = panel.parentElement;
+    const start = scroller?.scrollTop;
+    // Wait for the expanded geometry, but don't interrupt a reader who moved on.
+    return afterDisclosureResize(panel, () => {
+      if (panel.isConnected && panel.open && scroller?.scrollTop === start) {
+        panel.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }, [techOpen, tab]);
+
+  useEffect(() => {
     if (tab !== 'payload' || trace || traceUnavailable) return;
     let active = true;
-    setTraceLoading(true);
     setTraceError('');
     window.piApi.usageRequestEventDetail({ requestId: event.requestId, includeTrace: true })
       .then((res) => {
@@ -319,9 +339,6 @@ export function RequestEventDetailBody({
       })
       .catch((cause) => {
         if (active) setTraceError(errorText(cause));
-      })
-      .finally(() => {
-        if (active) setTraceLoading(false);
       });
     return () => { active = false; };
   }, [tab, event.requestId, event.sourceKind, trace, traceUnavailable, retryCount]);
@@ -352,30 +369,19 @@ export function RequestEventDetailBody({
 
   return (
     <div className="req-detail-body">
-      <div className="req-detail-tools">
-        <div className="req-detail-tabs panel-tabs" role="tablist" aria-label="请求详情视图"
-          onKeyDown={e => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-            e.preventDefault();
-            const next = e.key === 'Home' ? 'overview' : e.key === 'End' ? 'payload' : tab === 'overview' ? 'payload' : 'overview';
-            changePanelSelection(tab, next, setTab);
-            document.getElementById(`${tabId}-${next}`)?.focus();
-          }}
-        >
-          {([['overview', '概览'], ['payload', '发送载荷']] as const).map(([value, label]) => (
-            <button key={value} id={`${tabId}-${value}`} type="button" role="tab"
-              aria-selected={tab === value} aria-controls={`${tabId}-panel`} tabIndex={tab === value ? 0 : -1}
-              onClick={() => changePanelSelection(tab, value, setTab)}>
-              {label}
-            </button>
-          ))}
-          <TabIndicator />
-        </div>
+      {(showTabs || (navigation && navigation.count > 1)) && <div className="req-detail-tools">
+        {showTabs ? <SettingsTabs panel className="req-detail-tabs" id={tabId} label="请求详情视图"
+          value={tab} onChange={setTab} tabs={[
+            { value: 'overview', label: '概览' },
+            { value: 'payload', label: '发送载荷' },
+          ]} /> : <span className="req-detail-overview">概览</span>}
         {navigation && <RequestPager {...navigation} />}
-      </div>
+      </div>}
 
       {tab === 'overview' && (
-        <div className="req-detail-scroll" role="tabpanel" id={`${tabId}-panel`} tabIndex={0} aria-labelledby={`${tabId}-overview`}>
+        <div className="req-detail-scroll" tabIndex={0} {...(showTabs
+          ? { role: 'tabpanel', id: `${tabId}-panel`, 'aria-labelledby': `${tabId}-overview` }
+          : { role: 'region', 'aria-label': '请求概览' })}>
           {event.errorMessage && (
             <section className="req-detail-error-card" role="alert">
               <header>
@@ -447,12 +453,9 @@ export function RequestEventDetailBody({
 
           <details
             className="req-detail-tech panel-block is-flush"
+            ref={techRef}
             open={techOpen}
-            onToggle={({ currentTarget }) => {
-              // The initial open also fires toggle. Only scroll on manual expansion.
-              if (currentTarget.open && !techOpen) currentTarget.scrollIntoView({ block: 'nearest' });
-              setTechOpen(currentTarget.open);
-            }}
+            onToggle={({ currentTarget }) => setTechOpen(currentTarget.open)}
           >
             <summary>
               <span>技术信息</span>
@@ -466,6 +469,14 @@ export function RequestEventDetailBody({
               {event.costBreakdown?.referenceCostUsd != null && <TechnicalFact label="参考费用"
                 value={formatCurrencyAmount(event.costBreakdown.referenceCostUsd, 'USD', true)} />}
               <TechnicalFact label="请求来源" value={formatSourceKind(event.sourceKind)} />
+              {event.chatReceipt && <>
+                <TechnicalFact label="发言人" value={event.chatReceipt.speaker} />
+                {!!event.chatReceipt.skills.length && <TechnicalFact label="引用技能" value={event.chatReceipt.skills.join('、')} />}
+                {!!event.chatReceipt.approvals.length && <TechnicalFact label="工具审批"
+                  value={event.chatReceipt.approvals.map(item => item.tool + ' · ' + item.decision).join('，')} />}
+              </>}
+              {event.sourceKind === 'temporary' && formatTurnRequestRole(event) !== formatSourceKind(event.sourceKind)
+                && <TechnicalFact label="聊天用途" value={formatTurnRequestRole(event)} />}
               {event.boardPhase && <TechnicalFact label="绘图用途" value={formatTurnRequestRole(event)} />}
               <TechnicalFact label="请求 ID" value={event.requestId} mono />
               {event.providerResponseId && <TechnicalFact label="上游 Response ID" value={event.providerResponseId} mono />}
@@ -478,20 +489,20 @@ export function RequestEventDetailBody({
 
       {tab === 'payload' && (
         <div className="req-detail-payload" role="tabpanel" id={`${tabId}-panel`} tabIndex={0} aria-labelledby={`${tabId}-payload`}>
-          {traceLoading && <LoadingState variant="section">正在读取脱敏请求快照…</LoadingState>}
+          {!trace && !traceUnavailable && !traceError && <LoadingState variant="section">正在读取脱敏请求快照…</LoadingState>}
           {traceError && (
             <div className="req-detail-payload-empty" role="alert">
               <p>{traceError}</p>
               <button type="button" className="text-button" onClick={() => setRetryCount((v) => v + 1)}>重试读取</button>
             </div>
           )}
-          {!traceLoading && !traceError && traceUnavailable && (
+          {traceUnavailable && (
             <div className="req-detail-payload-empty">
               <Info aria-hidden="true" />
               <p>{traceUnavailable}</p>
             </div>
           )}
-          {!traceLoading && !traceError && trace && <RequestInspector trace={trace} fillHeight />}
+          {trace && <RequestInspector trace={trace} fillHeight />}
         </div>
       )}
     </div>

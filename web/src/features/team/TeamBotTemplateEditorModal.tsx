@@ -6,14 +6,17 @@ import type {
   TeamBotRoleKind,
   TeamBotTemplateCategoryId,
   TeamBotTemplateInput,
-  TeamCapabilityMode,
   TeamEngineInfo,
   TeamEnginePermissionMode,
-  TeamIsolationMode,
+  TeamExecutionHost,
 } from '../../types/team';
 import { AgentAvatarGrid } from '../subagents/AgentAvatarGrid';
 import { avatarId as resolveAvatar } from '../subagents/role-avatars';
+import { ModelField } from '../models/ModelField';
+import { ThreadModelPicker } from './ThreadModelPicker';
+import { BUILTIN_PERMISSION_OPTIONS } from './team-display';
 import { ENGINE_META } from './TeamEngineBadge';
+import { executionHostOptions, remoteEngineIssue } from './engine-selection';
 
 const CATEGORY_OPTIONS: { value: TeamBotTemplateCategoryId; label: string }[] = [
   { value: 'lead', label: '统筹调度' },
@@ -30,26 +33,23 @@ const ROLE_OPTIONS: { value: TeamBotRoleKind; label: string }[] = [
   { value: 'researcher', label: '研究员（Researcher）' },
 ];
 
-const PERMISSION_OPTIONS: { value: TeamEnginePermissionMode; label: string }[] = [
-  { value: 'cli_default', label: '按需确认（沿用默认权限）' },
-  { value: 'workspace_auto', label: '工作区自动放行' },
-  { value: 'full_auto', label: '全自动（免逐条确认）' },
-];
-
 export function TeamBotTemplateEditorModal({
   initial,
   mode,
   engines,
+  hosts,
   onSave,
   onClose,
 }: {
   initial?: Partial<TeamBotTemplateInput> | null;
   mode: 'create' | 'edit' | 'from_bot' | 'clone';
   engines: TeamEngineInfo[];
+  hosts: TeamExecutionHost[];
   onSave: (input: TeamBotTemplateInput) => Promise<void>;
   onClose: () => void;
 }) {
-  const [compact, setCompact] = useState(mode === 'from_bot');
+  const [compact, setCompact] = useState(mode === 'from_bot'
+    && (!initial?.engineId || engines.some(engine => engine.id === initial.engineId)));
   const [name, setName] = useState(initial?.name || '');
   const [title, setTitle] = useState(initial?.title || '');
   const [category, setCategory] = useState<TeamBotTemplateCategoryId>(initial?.category || 'engineering');
@@ -58,25 +58,31 @@ export function TeamBotTemplateEditorModal({
   );
   const [roleKind, setRoleKind] = useState<TeamBotRoleKind>(initial?.roleKind || 'worker');
   const [engineId, setEngineId] = useState(initial?.engineId || '');
-  const [engineModel, setEngineModel] = useState(initial?.engineModel || '');
+  const [modelByEngine, setModelByEngine] = useState<Record<string, string>>({ [engineId]: initial?.engineModel || '' });
+  const [effortByEngine, setEffortByEngine] = useState<Record<string, TeamBotTemplateInput['engineReasoning']>>({
+    [engineId]: initial?.engineReasoning,
+  });
   const [enginePermissionMode, setEnginePermissionMode] = useState<TeamEnginePermissionMode>(
-    initial?.enginePermissionMode || 'cli_default',
+    initial?.engineId === 'pi-studio' ? initial.enginePermissionMode || 'cli_default' : 'cli_default',
   );
-  const [capabilityMode, setCapabilityMode] = useState<TeamCapabilityMode>(
-    initial?.capabilityMode || 'cli_native',
-  );
-  const [defaultIsolation, setDefaultIsolation] = useState<TeamIsolationMode>(
-    initial?.defaultIsolation || 'worktree',
-  );
-  const [enableTeamMcp, setEnableTeamMcp] = useState(initial?.enableTeamMcp !== false);
+  const isBuiltinEngine = engineId === 'pi-studio';
   const [tagsText, setTagsText] = useState((initial?.tags || []).join('，'));
   const [description, setDescription] = useState(initial?.description || '');
   const [instructions, setInstructions] = useState(initial?.instructions || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const missingEngine = !!engineId && !engines.some(engine => engine.id === engineId);
+  const sameEngine = engineId === (initial?.engineId || '');
+
+  const [executionHostId, setExecutionHostId] = useState(initial?.executionHostId || 'local');
+  const remote = executionHostId !== 'local';
+  const engine = engines.find(item => item.id === engineId);
+  const engineLaunchMode = sameEngine ? initial?.engineLaunchMode : 'chat';
+  const remoteIssue = remoteEngineIssue(engine, engineLaunchMode);
+  const model = modelByEngine[engineId] || '';
 
   const engineOptions = useMemo(() => {
-    const base = [{ value: '', label: '通用（创建智能体时自动推荐本机可用 CLI）' }];
+    const base = [{ value: '', label: '创建 Bot 时选择' }];
     for (const e of engines) {
       const label = ENGINE_META[e.id]?.shortName || e.name;
       base.push({
@@ -90,26 +96,26 @@ export function TeamBotTemplateEditorModal({
   const dialogTitle = mode === 'edit'
     ? `编辑模板 · ${initial?.name || ''}`
     : mode === 'from_bot'
-      ? '保存为智能体模板'
+      ? '保存为 Bot 模板'
       : mode === 'clone'
         ? '复制定制模板'
         : '新建模板';
 
   const dialogDesc = mode === 'from_bot'
-    ? '已提取该智能体的头像、引擎、权限与角色指令，保存后可在模板库中随时复用。'
-    : '配置可复用的角色蓝图，之后可在模板库一键基于此模板创建新的智能体。';
+    ? '模板保留头像、职责、工作方式和引擎配置，不包含性格、用户偏好和项目记录。'
+    : '你可以使用同一份模板创建多个独立 Bot。';
 
   return (
-    <SettingsDialog layout={compact ? 'dialog' : 'page'}
-      footerHint={compact && <button type="button" className="settings-outline" disabled={busy}
+    <SettingsDialog size={compact ? 'xs' : 'lg'} layout={compact ? 'dialog' : 'page'}
+      footerHint={compact && <button type="button" className="dialog-text-action" disabled={busy}
         onClick={() => setCompact(false)}>完整编辑</button>}
       title={dialogTitle}
       description={dialogDesc}
       action={mode === 'edit' ? '保存修改' : '保存模板'}
       busy={busy}
       loading={false}
-      error={error}
-      unavailable={!name.trim()}
+      error={missingEngine ? '原执行引擎不可用，请重新选择。' : (remote && remoteIssue) || error}
+      unavailable={!name.trim() || missingEngine || (remote && !!remoteIssue)}
       onClose={onClose}
       onSubmit={async (dismiss) => {
         setBusy(true);
@@ -128,14 +134,13 @@ export function TeamBotTemplateEditorModal({
             avatarId,
             roleKind,
             engineId,
-            engineModel: engineModel.trim(),
-            engineReasoning: initial?.engineReasoning,
-            enginePermissionMode,
-            engineLaunchMode: initial?.engineLaunchMode,
-            executionHostId: initial?.executionHostId,
-            capabilityMode,
-            defaultIsolation,
-            enableTeamMcp,
+            engineModel: model.trim(),
+            engineReasoning: effortByEngine[engineId] || 'default',
+            enginePermissionMode: isBuiltinEngine ? enginePermissionMode : 'cli_default',
+            engineLaunchMode, executionHostId,
+            ...(remote && { defaultIsolation: 'workspace' }),
+            capabilityMode: 'cli_native',
+            enableTeamMcp: isBuiltinEngine && initial?.enableTeamMcp !== false,
             tags: parsedTags,
             description: description.trim(),
             instructions: instructions.trim(),
@@ -184,7 +189,7 @@ export function TeamBotTemplateEditorModal({
               </label>
             </div>
 
-            <div className="team-form-grid">
+            <div className="team-form-grid team-form-grid-3">
               <div className="settings-field">
                 <span>模板分类</span>
                 <Select
@@ -195,107 +200,86 @@ export function TeamBotTemplateEditorModal({
                 />
               </div>
               <div className="settings-field">
-                <span>角色定位</span>
+                <span>岗位类型</span>
                 <Select
-                  label="角色定位"
+                  label="岗位类型"
                   value={roleKind}
                   options={ROLE_OPTIONS}
                   onChange={(value) => setRoleKind(value as TeamBotRoleKind)}
                 />
               </div>
+              <label className="settings-field">
+                <span>标签（逗号或空格分隔）</span>
+                <input
+                  value={tagsText}
+                  maxLength={120}
+                  placeholder="例如，代码审阅，React"
+                  onChange={(e) => setTagsText(e.target.value)}
+                />
+              </label>
             </div>
-
-            <label className="settings-field">
-              <span>标签（逗号或空格分隔）</span>
-              <input
-                value={tagsText}
-                maxLength={120}
-                placeholder="例如：Worktree 隔离，闭环验证，React"
-                onChange={(e) => setTagsText(e.target.value)}
-              />
-            </label>
           </section>
 
           <section className="studio-form-section">
             <div className="studio-form-section-head">
-              <h3>引擎与默认策略</h3>
+              <h3>执行配置</h3>
             </div>
-            <div className="team-form-grid">
+            <div className="team-form-grid team-form-grid-3">
               <div className="settings-field">
-                <span>预设官方 CLI 引擎</span>
+                <span>执行引擎</span>
                 <Select
-                  label="预设官方 CLI 引擎"
+                  label="执行引擎"
                   value={engineId}
                   options={engineOptions}
-                  onChange={(value) => setEngineId(value)}
+                  placeholder="请重新选择执行引擎"
+                  onChange={setEngineId}
                 />
               </div>
-              <label className="settings-field">
+              <div className="settings-field">
                 <span>预设模型（可选）</span>
-                <input
-                  value={engineModel}
-                  maxLength={160}
-                  placeholder="例如：opencode-go/deepseek-v4.1-flash 或留空"
-                  onChange={(e) => setEngineModel(e.target.value)}
-                />
-              </label>
-            </div>
-
-            <div className="team-form-grid">
-              <div className="settings-field">
-                <span>默认权限模式</span>
-                <Select
-                  label="默认权限模式"
-                  value={enginePermissionMode}
-                  options={PERMISSION_OPTIONS}
-                  onChange={(value) => setEnginePermissionMode(value as TeamEnginePermissionMode)}
-                />
+                {engine && !isBuiltinEngine ? (
+                  <ThreadModelPicker field key={engineId} locked cwd="" label="预设模型" disabled={busy}
+                    executors={[{ value: engineId, engineId, label: engine.name, remote }]}
+                    value={{ actor: engineId, model, reasoning: effortByEngine[engineId] }}
+                    onChange={next => {
+                      setModelByEngine(prev => ({ ...prev, [engineId]: next.model }));
+                      setEffortByEngine(prev => ({ ...prev, [engineId]: next.reasoning }));
+                    }} />
+                ) : (
+                  <ModelField key={engineId} label="预设模型" disabled={busy || missingEngine}
+                    value={isBuiltinEngine && model === 'parent' ? '' : model}
+                    source={isBuiltinEngine && !remote ? undefined : { name: '自定义模型', models: [], custom: true }}
+                    alternatives={[{ value: '', label: '使用项目默认模型', description: '项目任务没有指定模型时使用项目默认模型。' }]}
+                    onChange={id => setModelByEngine(prev => ({ ...prev, [engineId]: id }))} />
+                )}
               </div>
-              <div className="settings-field">
-                <span>默认工作区隔离</span>
-                <Select
-                  label="默认工作区隔离"
-                  value={defaultIsolation}
-                  options={[
-                    { value: 'worktree', label: '独立 Git Worktree（推荐）' },
-                    { value: 'workspace', label: '共享当前项目工作区' },
-                  ]}
-                  onChange={(value) => setDefaultIsolation(value as TeamIsolationMode)}
-                />
-              </div>
+              {isBuiltinEngine && (
+                <div className="settings-field">
+                  <span>操作审批</span>
+                  <Select
+                    label="操作审批"
+                    value={enginePermissionMode}
+                    options={BUILTIN_PERMISSION_OPTIONS}
+                    onChange={(value) => setEnginePermissionMode(value as TeamEnginePermissionMode)}
+                  />
+                </div>
+              )}
+              {(remote || (engine && !isBuiltinEngine)) && <div className="settings-field">
+                <span>执行位置</span>
+                <Select label="执行位置" value={executionHostId} disabled={!remote && !!remoteIssue}
+                  options={executionHostOptions(hosts, executionHostId, remoteIssue)} onChange={setExecutionHostId} />
+              </div>}
             </div>
-
-            <div className="settings-field">
-              <span>能力叠加策略</span>
-              <Select
-                label="能力叠加策略"
-                value={capabilityMode}
-                options={[
-                  { value: 'cli_native', label: '沿用外部 CLI 原生配置' },
-                  { value: 'overlay_studio', label: '叠加 Studio 托管 Skill / MCP' },
-                ]}
-                onChange={(value) => setCapabilityMode(value as TeamCapabilityMode)}
-              />
-            </div>
-
-            <label className="team-checkbox-row">
-              <input
-                type="checkbox"
-                checked={enableTeamMcp}
-                onChange={(e) => setEnableTeamMcp(e.target.checked)}
-              />
-              <span>默认启用本地 Team MCP 协作桥接（允许智能体求助、提交 DAG 计划与交接）</span>
-            </label>
           </section>
 
           <section className="studio-form-section">
             <div className="studio-form-section-head"><h3>默认头像</h3></div>
-            <AgentAvatarGrid label="选择模板默认头像" value={avatarId} onChange={setAvatarId} />
+            <AgentAvatarGrid roleName={name} label="选择模板默认头像" value={avatarId} onChange={setAvatarId} />
           </section>
 
           <section className="studio-form-section">
             <div className="studio-form-section-head">
-              <h3>简介与角色指令</h3>
+              <h3>简介与工作方式</h3>
             </div>
             <label className="settings-field">
               <span>模板简介</span>
@@ -309,7 +293,7 @@ export function TeamBotTemplateEditorModal({
             </label>
 
             <label className="settings-field">
-              <span>默认角色指令（System Prompt）</span>
+              <span>默认工作方式</span>
               <textarea
                 rows={4}
                 value={instructions}

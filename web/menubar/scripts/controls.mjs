@@ -1,4 +1,25 @@
-// The menu-bar document runs without Vite. Both renderers use this same control surface.
+function appIcon(item) {
+  const icon = document.createElement('span');
+  icon.className = 'cc-app-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  const initial = () => { icon.textContent = Array.from(item.title)[0] || ''; };
+  if (item.icon?.startsWith('data:image/svg+xml,')) {
+    const glyph = document.createElement('i');
+    glyph.style.maskImage = `url("${item.icon}")`;
+    icon.append(glyph);
+  } else if (item.icon?.startsWith('data:image/')) {
+    const image = document.createElement('img');
+    image.alt = '';
+    image.draggable = false;
+    image.onerror = initial;
+    image.src = item.icon;
+    icon.append(image);
+  } else {
+    initial();
+  }
+  return icon;
+}
+
 export function createControls(root, send, tray = false) {
   root.className = 'cc-controls';
   root.innerHTML = `
@@ -60,19 +81,9 @@ export function createControls(root, send, tray = false) {
       button.dataset.app = item.id;
       button.title = (item.open ? '切换到窗口 · ' : '独立打开 · ') + item.title;
       button.classList.toggle('is-running', item.open);
-      if (item.icon?.startsWith('data:image/')) {
-        const image = document.createElement('img');
-        image.alt = '';
-        image.src = item.icon;
-        button.append(image);
-      } else {
-        const mark = document.createElement('b');
-        mark.textContent = item.title.slice(0, 1);
-        button.append(mark);
-      }
       const name = document.createElement('span');
       name.textContent = item.title;
-      button.append(name);
+      button.append(appIcon(item), name);
       button.onclick = () => send({ kind: 'app', id: item.id });
       return button;
     }));

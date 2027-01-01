@@ -1,5 +1,5 @@
 import { TerminalDirectorySettings } from '../tool-window/FloatingWorkspaceSettings';
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import {
   FileUp,
   Layers,
@@ -14,7 +14,10 @@ import { PreferenceGroup, PreferenceRow } from '../../shared/settings/Preference
 import { SegmentedControl } from '../../shared/settings/SegmentedControl';
 import { SettingsPageHeader } from '../../shared/settings/SettingsPageHeader';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
+import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { Select } from '../../shared/ui/Select';
+import { isComposingKey } from '../../shared/lib/keyboard-navigation';
+import { RangeControl } from '../../shared/ui/RangeControl';
 import { Stepper } from '../../shared/ui/Stepper';
 import { desktopPlatform } from '../../shared/lib/desktop-platform';
 import { errorText } from '../../shared/lib/error-text';
@@ -156,26 +159,13 @@ function SettingRow({
       title={label}
       description={description}
       control={children}
-      className="terminal-setting-row"
-      copyClassName="terminal-setting-label"
-      descriptionClassName="terminal-setting-description"
       controlClassName={wideControl ? 'terminal-setting-control preference-field-control' : 'terminal-setting-control'}
     />
   );
 }
 
-function SegmentedOptions<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: readonly { value: T; label: string }[];
-  onChange: (value: T) => void;
-}) {
-  return <SegmentedControl label={label} value={value} options={options} onChange={onChange} />;
+function blurOnEnter(event: KeyboardEvent<HTMLInputElement>) {
+  if (event.key === 'Enter' && !isComposingKey(event.nativeEvent)) event.currentTarget.blur();
 }
 
 function SwitchControl({
@@ -597,6 +587,12 @@ export function TerminalSettings({
     setNewEnvValue('');
   }
 
+  function handleEnvKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== 'Enter' || isComposingKey(event.nativeEvent)) return;
+    event.preventDefault();
+    commitEnvVar();
+  }
+
   function removeEnvVar(key: string) {
     const next = { ...preferences.terminalEnvVars };
     delete next[key];
@@ -643,7 +639,7 @@ export function TerminalSettings({
             wideControl
           >
             <div className="terminal-theme-picker-group">
-              <div className="terminal-dual-mode-bar" role="tablist" aria-label="编辑深色或浅色终端主题">
+              <ChoiceGroup className="settings-segments terminal-dual-mode-bar" role="tablist" aria-label="编辑深色或浅色终端主题">
                 <button
                   type="button"
                   role="tab"
@@ -660,7 +656,7 @@ export function TerminalSettings({
                 >
                   浅色
                 </button>
-              </div>
+              </ChoiceGroup>
               <div className="terminal-theme-select-wrap">
                 <Select
                   label={previewTone === 'dark' ? '深色终端主题' : '浅色终端主题'}
@@ -675,7 +671,7 @@ export function TerminalSettings({
           <SettingRow
             label="主题切换策略"
           >
-            <SegmentedOptions
+            <SegmentedControl
               label="终端主题切换策略"
               value={preferences.terminalThemeMode || 'follow'}
               onChange={(value) => {
@@ -801,9 +797,7 @@ export function TerminalSettings({
                   value={customFontDraft}
                   onChange={(event) => setCustomFontDraft(event.target.value)}
                   onBlur={() => onChange('terminalFontFamily', customFontDraft.trim().slice(0, 120))}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') event.currentTarget.blur();
-                  }}
+                  onKeyDown={blurOnEnter}
                 />
               </div>
             )}
@@ -817,7 +811,7 @@ export function TerminalSettings({
             </div>
             <div className="terminal-settings-field">
               <span>内边距</span>
-              <SegmentedOptions
+              <SegmentedControl
                 label="终端内边距密度"
                 value={preferences.terminalPadding}
                 onChange={(value) => onChange('terminalPadding', value)}
@@ -829,7 +823,7 @@ export function TerminalSettings({
           <SettingRow
             label="光标形状"
           >
-            <SegmentedOptions
+            <SegmentedControl
               label="终端光标形状"
               value={preferences.terminalCursorStyle}
               onChange={(value) => onChange('terminalCursorStyle', value)}
@@ -845,7 +839,7 @@ export function TerminalSettings({
             label="终端背景"
             description="独立设置背景色，文本配色仍跟随所选主题。"
           >
-            <SegmentedOptions
+            <SegmentedControl
               label="终端背景来源"
               value={terminalBackgroundMode}
               onChange={(value) => onChange('terminalBackgroundMode', value)}
@@ -898,9 +892,7 @@ export function TerminalSettings({
                       setCustomBgInput(normalizedCustomTerminalBg);
                     }
                   }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') event.currentTarget.blur();
-                  }}
+                  onKeyDown={blurOnEnter}
                 />
                 {normalizedCustomTerminalBg && (
                   <button
@@ -945,9 +937,9 @@ export function TerminalSettings({
         >
           <SettingRow
             label="GPU 加速"
-            description="自动启用 WebGL，异常时回退 DOM 渲染。"
+            description="自动模式在输出较多时启用 WebGL。选择「开」可从启动时启用，异常时回退到 DOM 渲染。"
           >
-            <SegmentedOptions
+            <SegmentedControl
               label="GPU 加速"
               value={preferences.terminalGpuAcceleration || 'auto'}
               onChange={(value) => onChange('terminalGpuAcceleration', value)}
@@ -958,7 +950,7 @@ export function TerminalSettings({
             label="色彩对比度"
             description="自动补偿低对比度文本的可读性。"
           >
-            <SegmentedOptions
+            <SegmentedControl
               label="色彩对比度"
               value={preferences.terminalContrastMode || 'auto'}
               onChange={(value) => onChange('terminalContrastMode', value)}
@@ -989,12 +981,10 @@ export function TerminalSettings({
         >
           <div className="terminal-scroll-card">
             <div className="terminal-scroll-head">
-              <div>
-                <h3>滚动速度</h3>
-              </div>
+              <h3>滚动速度</h3>
               <button
                 type="button"
-                className="settings-outline terminal-scroll-reset"
+                className="settings-outline" aria-label="重置滚动速度"
                 onClick={() => {
                   onChange('terminalScrollSensitivity', 1);
                   onChange('terminalFastScrollSensitivity', 5);
@@ -1005,68 +995,16 @@ export function TerminalSettings({
                 重置
               </button>
             </div>
-            <div className="terminal-scroll-grid">
-              <label className="terminal-slider-tile">
-                <div className="terminal-slider-meta">
-                  <strong>普通</strong>
-                  <span>{scrollSensitivity.toFixed(2).replace(/\.00$/, '')}x</span>
-                </div>
-                <input
-                  type="range"
-                  min={0.5}
-                  max={5}
-                  step={0.25}
-                  aria-label="普通滚动速度"
-                  value={scrollSensitivity}
-                  onChange={(event) => onChange('terminalScrollSensitivity', Number(event.target.value))}
-                />
-                <div className="terminal-slider-scale" aria-hidden="true">
-                  <span>0.5x</span>
-                  <span>5x</span>
-                </div>
-              </label>
-
-              <label className="terminal-slider-tile">
-                <div className="terminal-slider-meta">
-                  <strong>快速</strong>
-                  <span>{fastScrollSensitivity}x</span>
-                </div>
-                <p>按住修饰键倍率</p>
-                <input
-                  type="range"
-                  min={1}
-                  max={10}
-                  step={1}
-                  aria-label="快速滚动速度"
-                  value={fastScrollSensitivity}
-                  onChange={(event) => onChange('terminalFastScrollSensitivity', Number(event.target.value))}
-                />
-                <div className="terminal-slider-scale" aria-hidden="true">
-                  <span>1x</span>
-                  <span>10x</span>
-                </div>
-              </label>
-
-              <label className="terminal-slider-tile">
-                <div className="terminal-slider-meta">
-                  <strong>平滑过渡</strong>
-                  <span>{smoothScrollDuration}ms</span>
-                </div>
-                <p>0ms 即时响应</p>
-                <input
-                  type="range"
-                  min={0}
-                  max={250}
-                  step={25}
-                  aria-label="平滑滚动时长"
-                  value={smoothScrollDuration}
-                  onChange={(event) => onChange('terminalSmoothScrollDuration', Number(event.target.value))}
-                />
-                <div className="terminal-slider-scale" aria-hidden="true">
-                  <span>0ms</span>
-                  <span>250ms</span>
-                </div>
-              </label>
+            <div className="terminal-scroll-grid" role="group" aria-label="滚动速度">
+              <RangeControl id="terminal-scroll-speed" label="普通滚动速度" description="0.5–5 倍"
+                min={0.5} max={5} step={0.25} value={scrollSensitivity} unit="x"
+                onChange={value => onChange('terminalScrollSensitivity', value)} />
+              <RangeControl id="terminal-fast-scroll-speed" label="快速滚动速度" description="按住修饰键，1–10 倍"
+                min={1} max={10} value={fastScrollSensitivity} unit="x"
+                onChange={value => onChange('terminalFastScrollSensitivity', value)} />
+              <RangeControl id="terminal-scroll-duration" label="平滑滚动时长" description="0–250 ms，0 为即时响应"
+                min={0} max={250} step={25} value={smoothScrollDuration} unit=" ms"
+                onChange={value => onChange('terminalSmoothScrollDuration', value)} />
             </div>
           </div>
 
@@ -1084,7 +1022,7 @@ export function TerminalSettings({
             description="按住 Ctrl 或 Shift 仍可打开菜单。"
             wideControl
           >
-            <SegmentedOptions
+            <SegmentedControl
               label="终端右键行为"
               value={preferences.terminalRightClickBehavior}
               onChange={(value) => onChange('terminalRightClickBehavior', value)}
@@ -1132,7 +1070,7 @@ export function TerminalSettings({
           <SettingRow
             label="终端响铃（Bell）"
           >
-            <SegmentedOptions
+            <SegmentedControl
               label="终端响铃方式"
               value={preferences.terminalBellStyle}
               onChange={(value) => onChange('terminalBellStyle', value)}
@@ -1249,9 +1187,7 @@ export function TerminalSettings({
                   value={customShellDraft}
                   onChange={(event) => setCustomShellDraft(event.target.value)}
                   onBlur={() => onChange('terminalShellPath', customShellDraft.trim().slice(0, 512))}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') event.currentTarget.blur();
-                  }}
+                  onKeyDown={blurOnEnter}
                 />
               </div>
             )}
@@ -1307,12 +1243,7 @@ export function TerminalSettings({
                   setNewEnvKey(event.target.value);
                   if (envError) setEnvError('');
                 }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    commitEnvVar();
-                  }
-                }}
+                onKeyDown={handleEnvKey}
               />
               <input
                 type="text"
@@ -1321,16 +1252,11 @@ export function TerminalSettings({
                 placeholder="变量值（如 vim）"
                 value={newEnvValue}
                 onChange={(event) => setNewEnvValue(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    commitEnvVar();
-                  }
-                }}
+                onKeyDown={handleEnvKey}
               />
               <button
                 type="button"
-                className="settings-outline terminal-env-add-btn"
+                className="settings-outline"
                 disabled={!newEnvKey.trim()}
                 onClick={commitEnvVar}
               >
@@ -1369,18 +1295,16 @@ export function TerminalSettings({
                 }}
               />
               {customScrollbackMode && (
-                <div className="terminal-inline-unit-row">
-                  <Stepper
-                    compact
-                    label="自定义回滚行数"
-                    value={scrollback}
-                    min={1000}
-                    max={100000}
-                    step={1000}
-                    unit=" 行"
-                    onChange={(next) => onChange('terminalScrollback', next)}
-                  />
-                </div>
+                <Stepper
+                  compact
+                  label="自定义回滚行数"
+                  value={scrollback}
+                  min={1000}
+                  max={100000}
+                  step={1000}
+                  unit=" 行"
+                  onChange={(next) => onChange('terminalScrollback', next)}
+                />
               )}
             </div>
           </SettingRow>
@@ -1426,9 +1350,7 @@ export function TerminalSettings({
                   setWordSepDraft(next);
                   onChange('terminalWordSeparator', next);
                 }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') event.currentTarget.blur();
-                }}
+                onKeyDown={blurOnEnter}
               />
               {wordSepDraft !== DEFAULT_TERMINAL_WORD_SEPARATOR && (
                 <button
@@ -1453,7 +1375,7 @@ export function TerminalSettings({
               description="将 Option 映射为 Alt/Meta 键，单侧可保留符号输入。"
               wideControl
             >
-              <SegmentedOptions
+              <SegmentedControl
                 label="Option 作为 Alt"
                 value={preferences.terminalMacOptionMode || (preferences.terminalMacOptionIsMeta ? 'auto' : 'off')}
                 onChange={(value) => {

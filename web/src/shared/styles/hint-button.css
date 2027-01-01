@@ -4,25 +4,27 @@
 .hint-trigger[data-pointer-dismiss]:not(:hover) { interest-delay-start: 999999s; }
 
 .hint-surface {
+  --hint-space: 100vh;
+  box-sizing: border-box;
   position: fixed;
   inset: auto;
   pointer-events: none;
   -webkit-app-region: no-drag;
   width: max-content;
-  max-width: min(360px, 85vw);
+  max-width: min(360px, 85vw, 100vw - 16px);
   container-type: scroll-state;
-  max-height: min(200px, 32vh);
+  max-height: min(200px, 32vh, var(--hint-space));
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar) var(--transparent);
   margin: 0;
-  padding: 5px 9px;
+  padding: var(--space-1-5) var(--space-2-5);
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-popover);
   background: var(--dialog-surface);
   color: var(--text);
-  box-shadow: 0 3px 10px var(--shadow-color), var(--shadow-float);
+  box-shadow: var(--shadow-popover);
   font: var(--weight-regular) var(--text-label)/var(--leading-normal) var(--font);
   text-align: start;
   letter-spacing: normal;
@@ -34,6 +36,77 @@
 
 .hint-surface[data-scrollable] { pointer-events: auto; }
 .hint-body { display: block; }
+.hint-shortcut {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.hint-shortcut kbd {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-inner);
+  background: var(--surface-hover);
+  color: var(--muted);
+  font: var(--weight-medium) var(--text-description)/var(--leading-body) var(--font);
+}
+
+.hint-surface[data-preview] {
+  --hint-preview-width: 300px;
+  --hint-row-width: 100vw;
+  width: min(var(--hint-preview-width), var(--hint-row-width));
+  padding: 0;
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-popover), var(--shadow-float);
+  white-space: normal;
+}
+.hint-preview, .hint-preview-copy { display: block; }
+.hint-preview-copy { padding: var(--space-3) var(--space-3-5); }
+.hint-preview-header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.hint-preview-header strong {
+  min-width: 0;
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+.hint-preview-meta {
+  flex: none;
+  max-width: 50%;
+  text-align: end;
+  margin-left: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.hint-preview-summary {
+  display: -webkit-box;
+  margin-top: var(--space-1-5);
+  overflow: hidden;
+  color: var(--muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.hint-preview-details {
+  display: grid;
+  gap: var(--space-2-5);
+  border-top: 1px solid var(--divider);
+  padding: var(--space-3) var(--space-3-5);
+  color: var(--muted);
+}
+.hint-preview-details > span {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.hint-preview-details svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: var(--space-half);
+  stroke-width: 1.5;
+}
+.hint-preview-details .hint-path { min-width: 0; }
 
 /* Fade only while there is more below, leaving the last line unobscured. */
 @container scroll-state(scrollable: bottom) {
@@ -48,7 +121,10 @@
     pointer-events: none;
   }
 }
-.hint-surface:has(.hint-markdown) { padding: var(--space-2) var(--space-3); }
+.hint-surface:has(.hint-markdown) {
+  padding: var(--space-2-5) var(--space-3);
+  border-radius: var(--radius-panel);
+}
 .hint-markdown {
   display: flow-root;
   white-space: normal;
@@ -60,7 +136,7 @@
 }
 .hint-markdown .hint-paragraph { display: block; white-space: pre-line; }
 .hint-markdown :is(h1, h2, h3, h4, h5, h6, strong) { font-weight: var(--weight-semibold); }
-.hint-markdown > * + * { margin-top: 6px; }
+.hint-markdown > * + * { margin-top: var(--space-1-5); }
 .hint-markdown :is(ul, ol) { padding-inline-start: var(--space-4); }
 .hint-markdown blockquote {
   padding-inline-start: var(--space-2);
@@ -69,7 +145,7 @@
 }
 .hint-markdown .hint-link { color: var(--accent); }
 .hint-markdown :is(code, pre) {
-  padding: 1px var(--space-1);
+  padding: var(--space-px) var(--space-1);
   border-radius: var(--radius-tag);
   background: var(--code-bg);
   font: var(--weight-regular) var(--text-description)/var(--leading-normal) var(--mono);
@@ -79,38 +155,29 @@
 .hint-markdown pre { padding: var(--space-1) var(--space-2); }
 .hint-markdown pre code { padding: 0; background: none; }
 .hint-markdown table { width: 100%; table-layout: fixed; border-collapse: collapse; }
-.hint-markdown :is(th, td) { padding: 2px var(--space-1); border: 1px solid var(--border); }
+.hint-markdown :is(th, td) { padding: var(--space-half) var(--space-1); border: 1px solid var(--border); }
 
 .hint-path {
   display: block;
   color: var(--muted);
   font: var(--weight-regular) var(--text-description)/var(--leading-body) var(--mono);
-  text-wrap: balance;
 }
 .hint-path > b { color: var(--text); font-weight: var(--weight-medium); }
 
 .button-hint[popover] {
   position-area: bottom;
   position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
-  margin: 6px 0 0;
-}
-.button-hint[data-placement="right"] {
-  position-area: right;
-  margin: 0 0 0 6px;
-}
-.button-hint[data-placement="left"] {
-  position-area: left;
-  margin: 0 6px 0 0;
+  margin: var(--menu-gap) 0 0;
 }
 .button-hint[data-placement="above"],
-.button-hint[data-placement="above-end"] { position-area: top; margin: 0 0 6px; }
+.button-hint[data-placement="above-end"] { position-area: top; margin: 0 0 var(--menu-gap); }
 .button-hint[data-placement="above-end"] {
   position-area: block-start span-inline-start;
   justify-self: end;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .button-hint:popover-open {
+  :root:not([data-reduced-motion="true"]) .hint-surface:popover-open {
     transition: opacity var(--transition-fast);
     @starting-style { opacity: 0; }
   }

@@ -15,6 +15,7 @@ const { closeStudioDatabase, getStudioDatabase } = require('../../electron/main/
 const { runtimeToolFilter } = require('../../electron/main/domains/tools/tool-selection.cjs');
 const {
   MAIN_DEFAULT_PROFILE_ID,
+  ROOM_DEFAULT_PROFILE_ID,
   TEMPORARY_DEFAULT_PROFILE_ID,
   deleteToolProfile,
   getToolProfilesSnapshot,
@@ -50,6 +51,8 @@ const {
 const {
   listSubagentProfiles,
   removeSubagentProfile,
+  roleBindingIssue,
+  roleHarness,
   saveSubagentProfile,
 } = require('../../electron/main/domains/subagents/profiles.cjs');
 
@@ -65,7 +68,11 @@ test('tool profiles support create, workspace override, temporary binding, legac
   const initial = getToolProfilesSnapshot(workspaceDir);
   assert.equal(initial.mainProfileId, MAIN_DEFAULT_PROFILE_ID);
   assert.equal(initial.temporaryProfileId, TEMPORARY_DEFAULT_PROFILE_ID);
-  assert.equal(initial.profiles.length, 2);
+  assert.equal(initial.profiles.length, 3);
+  assert.equal(initial.roomProfileId, ROOM_DEFAULT_PROFILE_ID);
+  assert.equal(resolveTemporaryToolProfile(undefined, true).name, '房间默认工具');
+  assert.deepEqual(resolveTemporaryToolProfile(undefined, true).enabled, ['read', 'ls', 'find', 'grep']);
+  assert.throws(() => deleteToolProfile({ id: ROOM_DEFAULT_PROFILE_ID }), /不能删除/);
 
   const created = saveToolProfile({
     cwd: workspaceDir,
@@ -83,6 +90,9 @@ test('tool profiles support create, workspace override, temporary binding, legac
   });
   assert.ok(created.profiles.some((item) => item.id === 'temp-mcp-reader'));
 
+  selectToolProfile({ id: 'temp-mcp-reader', scope: 'room' });
+  assert.equal(resolveTemporaryToolProfile(undefined, true).id, 'temp-mcp-reader');
+  assert.equal(resolveTemporaryToolProfile().id, TEMPORARY_DEFAULT_PROFILE_ID);
   const boundTemp = selectToolProfile({ cwd: workspaceDir, id: 'temp-mcp-reader', scope: 'temporary' });
   assert.equal(boundTemp.temporaryProfileId, 'temp-mcp-reader');
   const resolvedTemp = resolveTemporaryToolProfile();
@@ -137,6 +147,7 @@ test('tool profiles support create, workspace override, temporary binding, legac
   // Deleting custom profile falls back both workspace and temporary bindings.
   const afterDelete = deleteToolProfile({ cwd: workspaceDir, id: 'temp-mcp-reader' });
   assert.equal(afterDelete.temporaryProfileId, TEMPORARY_DEFAULT_PROFILE_ID);
+  assert.equal(afterDelete.roomProfileId, ROOM_DEFAULT_PROFILE_ID);
   assert.equal(afterDelete.workspaceProfileId, '');
 
   // Resetting builtin restores defaults.
@@ -205,6 +216,12 @@ test('permission profiles support CRUD, bindings, preview, temporary evaluation,
   });
   assert.ok(custom.profiles.some((p) => p.id === 'temp-allow-read'));
 
+  selectPermissionProfile({ id: 'temp-allow-read', scope: 'room' });
+  assert.equal(getTemporaryPermissionPolicy(true).tools.bash, 'deny');
+  const roomRead = { name: 'read', arguments: { path: 'README.md' } };
+  assert.equal((await evaluateTemporaryToolCall(roomRead, { cwd: workspaceDir, room: true })).decision, 'allow');
+  assert.equal((await evaluateTemporaryToolCall(roomRead, { cwd: workspaceDir })).decision, 'ask');
+  assert.equal(getPermissionProfilesSnapshot(workspaceDir).temporaryProfileId, DEFAULT_PERMISSION_PROFILE_IDS.ask);
   selectPermissionProfile({ cwd: workspaceDir, id: 'temp-allow-read', scope: 'temporary' });
   assert.equal(getTemporaryPermissionPolicy().tools.bash, 'deny');
 
@@ -225,6 +242,7 @@ test('permission profiles support CRUD, bindings, preview, temporary evaluation,
   assert.equal(getPermissionProfilesSnapshot(workspaceDir).workspaceProfileId, '');
 
   const afterDel = deletePermissionProfile({ cwd: workspaceDir, id: 'temp-allow-read' });
+  assert.equal(afterDel.roomProfileId, DEFAULT_PERMISSION_PROFILE_IDS.ask);
   assert.equal(afterDel.temporaryProfileId, DEFAULT_PERMISSION_PROFILE_IDS.ask);
 
   // Resetting builtin smart profile keeps system default intact.
@@ -299,11 +317,16 @@ test('harness temporary profile selection and subagent profile tool/permission b
   });
   assert.ok(createdHarness.profiles.some((p) => p.id === 'temp-custom-harness'));
 
+  assert.equal(getTemporaryHarnessProfile(true).id, 'studio-room');
+  selectHarnessProfile({ id: 'temp-custom-harness', scope: 'room' });
+  assert.equal(getTemporaryHarnessProfile(true).id, 'temp-custom-harness');
+  assert.equal(getTemporaryHarnessProfile().id, 'studio-temporary');
   const selected = selectHarnessProfile({ id: 'temp-custom-harness', scope: 'temporary' });
   assert.equal(selected.temporaryProfileId, 'temp-custom-harness');
   assert.equal(getTemporaryHarnessProfile().id, 'temp-custom-harness');
 
   const afterDelete = deleteHarnessProfile({ id: 'temp-custom-harness' });
+  assert.equal(afterDelete.roomProfileId, 'studio-room');
   assert.equal(afterDelete.temporaryProfileId, 'studio-temporary');
   assert.equal(getHarnessProfile('').id, afterDelete.globalProfileId);
 
@@ -329,4 +352,53 @@ test('harness temporary profile selection and subagent profile tool/permission b
     DEFAULT_PERMISSION_PROFILE_IDS.ask,
   );
   removeSubagentProfile({ id: role.id, revision: role.revision });
+});
+
+test('renaming a fixed role prompt preserves it across workspaces and deleting it requires detaching the role first', () => {
+  const id = 'architecture-guide';
+  const cwd = path.join(tmpRoot, 'project-a');
+  saveHarnessProfile({ mode: 'create', profile: { id, name: '架构梳理' } });
+  selectHarnessProfile({ id, scope: 'workspace', cwd });
+  const role = saveSubagentProfile({ ...listSubagentProfiles()[0], id: '', name: '架构设计师', harnessId: id }).at(-1);
+  saveHarnessProfile({ mode: 'edit', profile: { id, name: '技术评审' } });
+  assert.equal(roleHarness(role, path.join(tmpRoot, 'project-b')).name, '技术评审');
+  assert.throws(() => deleteHarnessProfile({ id }), /架构设计师.*跟随当前工作区/);
+  assert.equal(getHarnessProfile(cwd).id, id);
+  assert.equal(roleBindingIssue(role, cwd), null);
+  const detached = saveSubagentProfile({ ...role, harnessId: '' }).at(-1);
+  deleteHarnessProfile({ id });
+  assert.equal(roleHarness(detached, cwd).id, getHarnessProfile('').id);
+  removeSubagentProfile(detached);
+});
+
+test('explicitly repairing an imported missing prompt persists without changing permissions, tools, or other roles', () => {
+  const { getTeamBot, saveTeamBot, deleteTeamBot } = require('../../electron/main/domains/team/index.cjs');
+  const { handleTeamBotSave } = require('../../electron/main/domains/team/ipc.cjs');
+  const cwd = path.join(tmpRoot, 'project-c');
+  const id = 'workspace-guide';
+  saveHarnessProfile({ mode: 'create', profile: { id, name: '项目规范' } });
+  selectHarnessProfile({ id, scope: 'workspace', cwd });
+  const role = saveTeamBot({ name: '架构师', engineId: 'pi-studio', harnessId: 'retired-custom',
+    permissionProfileId: DEFAULT_PERMISSION_PROFILE_IDS.ask, toolProfileId: MAIN_DEFAULT_PROFILE_ID,
+    runtimeOverrides: { allowedTools: 'read-only' }, mcpServers: [], skills: [], instructions: '提交架构图' });
+  const other = saveTeamBot({ name: '产品经理', harnessId: role.harnessId });
+  assert.equal(roleBindingIssue(role, cwd).kind, 'harness');
+  assert.throws(() => roleHarness(role, cwd), /提示词方案已不存在/);
+  assert.equal(roleHarness(role, cwd, role.harnessId).id, id);
+  assert.equal(getTeamBot(role.id).harnessId, role.harnessId);
+  const update = { id: role.id, revision: role.revision, name: role.name, harnessId: '' };
+  handleTeamBotSave(update);
+  assert.throws(() => handleTeamBotSave(update), /已经更新/);
+  assert.throws(() => handleTeamBotSave({ name: '新角色', harnessId: role.harnessId }), /提示词方案已不存在/);
+  assert.throws(() => handleTeamBotSave({ ...update, revision: role.revision + 1, harnessId: role.harnessId }), /提示词方案已不存在/);
+  closeStudioDatabase();
+  const repaired = getTeamBot(role.id);
+  assert.deepEqual(repaired, { ...role, harnessId: '', revision: role.revision + 1, updatedAt: repaired.updatedAt });
+  assert.equal(roleBindingIssue(repaired, cwd), null);
+  assert.equal(roleHarness(repaired, cwd).id, id);
+  assert.equal(roleHarness(repaired, path.join(tmpRoot, 'project-d')).id, getHarnessProfile('').id);
+  assert.equal(getTeamBot(other.id).harnessId, role.harnessId);
+  deleteTeamBot(role.id, repaired.revision);
+  deleteTeamBot(other.id, other.revision);
+  deleteHarnessProfile({ id });
 });

@@ -16,7 +16,7 @@ const {
   buildClearOverlayScript,
   buildOverlayVisibilityScript,
 } = require('./overlay.cjs');
-const { hasActiveBrowserSession, subscribeBrowserControl } = require('./queue.cjs');
+const { hasActiveBrowserSession, isBrowserControlPaused, subscribeBrowserControl } = require('./queue.cjs');
 const { getTabWebContents, listBrowserTabs } = require('./tabs.cjs');
 
 let overlayCleanupTimer = null;
@@ -36,10 +36,9 @@ function clearOverlaysAcrossTabs() {
 }
 
 function setThinkingCursorOnTab(tabId) {
-  if (!shouldAnimateOverlay()) return;
+  if (!tabId || isBrowserControlPaused(tabId) || !shouldAnimateOverlay()) return;
   const statusScript = buildAgentCursorStatusScript('AI 思考下一步…');
-  const tabs = listBrowserTabs();
-  const target = (tabId && tabs.find((item) => item.id === tabId)) || tabs.find((item) => item.active) || tabs[0];
+  const target = listBrowserTabs().find((item) => item.id === tabId);
   if (!target) return;
   const contents = getTabWebContents(target);
   if (!contents) return;
@@ -212,7 +211,7 @@ async function highlightBrowserRef(tabId, ref, options = {}) {
       ref: target,
       element: result,
     };
-  }, { action: 'highlight', label: options.label || `标注 ${target}` });
+  }, { action: 'highlight', label: '标注页面元素' });
 }
 
 async function showBrowserCursorAction(tabId, options = {}) {
@@ -244,9 +243,8 @@ async function flashHighlight(id, ref, label, kind = 'move', point) {
   try {
     // Outline the element (without duplicating the old blue badge when our live pill is active).
     const { result } = await runInTab(id, highlightScript(ref, '', true, !point));
-    const readable = result?.name ? `${label}「${result.name.slice(0, 24)}」` : `${label} ${ref}`;
     const position = point ? { x: point.topX, y: point.topY } : { ref };
-    const cursor = await showBrowserCursorAction(id, { ...position, label: readable, kind });
+    const cursor = await showBrowserCursorAction(id, { ...position, label, kind });
     if (!point) await sleep(VISUAL_GLIDE_MS);
     return { element: result, cursor };
   } catch {

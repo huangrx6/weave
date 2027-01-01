@@ -20,7 +20,7 @@ try {
     await mkdir(folder, { recursive: true });
     await writeFile(path.join(folder, 'SKILL.md'), `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n`);
   }
-  ({ app, page } = await launchTestDesktop(workspace, profile, 1320, 820));
+  ({ app, page } = await launchTestDesktop(workspace, profile, 1320, 820, { extraArgs: ['--weave-qa-hidden'] }));
   const errors = [];
   page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
   await page.locator('.spatial-shell').waitFor({ timeout: 25000 });
@@ -121,6 +121,7 @@ try {
   await tip.waitFor();
   await paint();
   assert.equal(await tip.textContent(), label);
+  assert.equal(await tip.locator('kbd').textContent(), label.split(' ').at(-1));
   await page.screenshot({ path: path.join(output, 'short.png'), scale: 'css' });
   await page.keyboard.press('Escape');
   await tip.waitFor({ state: 'detached' });
@@ -146,6 +147,8 @@ try {
   await button.evaluate((node, value) => { node.title = value; }, updated);
   await tip.locator('b').waitFor();
   assert.equal(await tip.textContent(), updated);
+  // Measure after ResizeObserver has handled the new content in this frame.
+  await paint();
   assert.ok(await tip.evaluate(el => el.getBoundingClientRect().right <= innerWidth - 7 && el.scrollWidth <= el.clientWidth));
   const bounds = await tip.boundingBox();
   assert.ok(bounds.y + bounds.height < (await button.boundingBox()).y);

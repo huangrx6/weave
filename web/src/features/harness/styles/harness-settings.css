@@ -1,41 +1,5 @@
 .harness-settings { color: var(--text); font: var(--font-body); }
 .harness-settings .settings-profile-actions { align-items: stretch; }
-.harness-card-meta {
-  display: grid;
-  gap: var(--space-2);
-}
-.harness-binding {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  gap: var(--space-1);
-  min-height: var(--space-5);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--settings-accent-border);
-  border-radius: var(--radius-round);
-  background: var(--settings-accent-soft);
-  color: var(--accent);
-  font: var(--weight-medium) var(--text-caption)/1 var(--font);
-}
-.harness-more { display: inline-flex; align-items: center; gap: var(--space-1); }
-.harness-binding svg { width: var(--icon-xs); height: var(--icon-xs); color: var(--accent); }
-.harness-coverage-bar {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: var(--space-1);
-  padding-top: var(--space-1);
-}
-.harness-coverage-bar > i {
-  display: block;
-  height: var(--space-1);
-  border-radius: var(--radius-round);
-  background: var(--divider);
-}
-.harness-coverage-bar > i.is-on {
-  background: var(--accent);
-}
-
 /* Modular Prompt Patch-Bay & Baseline Deck */
 .harness-workspace { display: grid; gap: var(--space-3); }
 
@@ -104,7 +68,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: var(--button-icon-gap);
   box-sizing: border-box;
   height: var(--control-sm);
   min-height: var(--control-sm);
@@ -222,8 +186,8 @@
   display: grid;
   grid-template-columns: repeat(4, 6px);
   grid-auto-rows: 6px;
-  gap: 3px;
-  padding: 6px;
+  gap: calc(var(--space-1-5) / 2);
+  padding: var(--space-1-5);
   border: 1px solid var(--divider);
   border-radius: var(--radius-control);
   background: var(--settings-page-bg);
@@ -248,7 +212,7 @@
 .harness-deck-edit {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-half);
   color: var(--muted);
   font-size: var(--text-caption);
   transition: color var(--transition-fast);
@@ -258,55 +222,26 @@
 @container settings-preferences (max-width: 620px) {
   .harness-patchbay { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.harness-load-error { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-4) var(--space-5); }
-.harness-load-error p { margin: 0; color: var(--error); overflow-wrap: anywhere; }
 .harness-editor, .harness-policy-editor { min-width: 0; }
 .harness-editor p, .harness-policy-editor p { margin: 0; }
-.harness-profile-dialog .dialog-footer-hint { flex: 1 1 auto; }
-.harness-actions-trigger { min-height: var(--settings-control-height); }
-.harness-actions-trigger svg { width: var(--icon-xs); height: var(--icon-xs); }
-.harness-actions-trigger[aria-expanded="true"] { border-color: var(--border-hover); color: var(--text); }
-.action-menu.harness-actions-menu { width: max-content; min-width: 164px; max-width: calc(100vw - 16px); overflow-y: auto; }
-.harness-actions-menu > button[role="menuitem"] {
-  justify-content: flex-start; gap: var(--space-2); min-height: var(--settings-control-height);
-  padding: var(--space-1) var(--space-3); font: var(--font-label);
-}
-.harness-actions-menu > button:not(.is-danger):not(:disabled) svg { color: var(--muted); }
-.harness-actions-menu > button.is-danger { position: relative; margin-block-start: var(--space-2); color: var(--error); }
-.harness-actions-menu > button.is-danger::before {
-  content: ''; position: absolute; inset-inline: var(--space-2); top: calc(0px - var(--space-1));
-  border-top: 1px solid var(--divider); pointer-events: none;
-}
-.harness-actions-menu > button.is-danger:is(:hover, :focus-visible) { background: var(--error-soft); }
-.harness-stored-id {
-  display: flex; align-items: center; min-height: var(--settings-control-height);
-  color: var(--muted); font-family: var(--mono); overflow-wrap: anywhere;
-}
 .harness-setting-row, .harness-inline-actions {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4);
 }
-.harness-editor-context { margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--divider); }
-.harness-editor-context > div { min-width: 0; }
-.harness-editor-context p { margin-top: var(--space-1); color: var(--muted); overflow-wrap: anywhere; }
-.harness-binding-controls { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); flex: 0 0 auto; max-width: 100%; }
-.harness-binding-controls > button > svg, .harness-more svg { width: var(--icon-sm); height: var(--icon-sm); flex: none; }
 .harness-editor .harness-disclosure + .harness-disclosure { border-top: 1px solid var(--divider); }
 .harness-policy-editor {
-  display: grid;
-  gap: var(--space-2);
-  padding-inline: 0;
+  gap: var(--dialog-field-gap);
 }
 .harness-policy-editor .harness-disclosure {
   border: 1px solid var(--divider);
   border-radius: var(--radius-card);
-  background: var(--surface-subtle);
+  background: var(--surface-section);
   overflow: hidden;
 }
 .harness-policy-editor .harness-disclosure > .pi-accordion-trigger {
   width: 100%;
   min-height: 44px;
   margin: 0;
-  padding: 0 18px;
+  padding: var(--space-2) var(--dialog-gutter);
   font-size: var(--text-label);
   font-weight: var(--weight-semibold);
   color: var(--text);
@@ -318,10 +253,10 @@
   border-end-end-radius: 0;
 }
 .harness-policy-editor .harness-disclosure-body {
-  padding: var(--space-3) 18px var(--space-4);
+  padding: var(--dialog-field-gap) var(--dialog-gutter) var(--dialog-gutter);
 }
 .harness-editor .harness-disclosure > .pi-accordion-trigger {
-  width: calc(100% + var(--space-2) * 2); min-height: var(--settings-row-height); margin: 0 calc(0px - var(--space-2));
+  width: calc(100% + var(--space-2) * 2); min-height: var(--settings-row-height); margin: 0 calc(-1 * var(--space-2));
   padding-inline: var(--space-2); font: var(--font-label); color: var(--text);
 }
 .harness-editor .harness-disclosure[open] > .pi-accordion-trigger { margin-bottom: var(--space-1); }
@@ -337,7 +272,7 @@
     content-visibility var(--settings-dialog-enter) allow-discrete;
 }
 .harness-disclosure[open]::details-content { block-size: auto; }
-.harness-disclosure-body, .harness-override-editor:not([hidden]) {
+.harness-disclosure-body, .harness-override-editor {
   display: grid; min-width: 0; gap: var(--space-3); padding-block: var(--space-1) var(--space-4);
 }
 .harness-disclosure-body p, .harness-override-editor p { color: var(--muted); }
@@ -350,6 +285,16 @@
   min-width: 0; padding: 0; color: var(--text); font: var(--font-label); text-align: start;
 }
 .harness-section-label { display: inline-flex; align-items: center; gap: var(--space-1); border-radius: var(--radius-tag); }
+.harness-section-description { display: none; }
+@container settings-form (min-width: 660px) {
+  .harness-editor .harness-section-label { flex: 0 0 112px; }
+  .harness-editor .harness-section-description {
+    display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    color: var(--muted); font: var(--font-description);
+  }
+  .harness-editor .harness-section-toggle > small { flex: none; margin-inline-start: auto; }
+  .harness-editor .harness-note-summary code { flex: 0 0 22%; }
+}
 .harness-section-row .harness-section-toggle:focus-visible { outline: none; }
 .harness-section-toggle:focus-visible .harness-section-label { outline: 1px solid var(--focus-color); outline-offset: 2px; }
 .harness-section-toggle small, .harness-count { color: var(--muted); font: var(--font-description); }
@@ -357,15 +302,13 @@
   flex: none; width: var(--icon-xs); height: var(--icon-xs); color: var(--muted); transition: transform var(--transition);
 }
 .harness-section-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
-.harness-settings textarea {
-  display: block; width: 100%; min-width: 0; resize: vertical;
-  padding: 10px var(--space-3); border: var(--field-border-width) solid var(--border);
-  border-radius: var(--radius-control); color: var(--text); font: var(--font-body);
-}
-.harness-settings textarea:focus-visible { border-color: var(--focus-color); outline: none; }
+.harness-settings textarea { display: block; width: 100%; color: var(--text); font: var(--font-body); }
 .harness-settings textarea:disabled { color: var(--disabled-text); background: var(--settings-control-bg); }
-.harness-inline-buttons { display: inline-flex; align-items: center; gap: var(--space-3); }
+.harness-inline-buttons { display: inline-flex; align-items: center; gap: var(--action-gap); }
+.harness-editor :is(.harness-inline-actions, .harness-inline-buttons, .harness-default-preview-head) { flex-wrap: wrap; }
+.harness-override-editor > .disclosure-fold { margin-top: calc(-1 * var(--space-3)); }
 .harness-default-preview {
+  margin-top: var(--space-3);
   display: grid;
   gap: var(--space-2);
   padding: var(--space-3);
@@ -395,15 +338,29 @@
 .harness-field > span { color: var(--text); font: var(--font-label); }
 .harness-field small { font: inherit; }
 .harness-field :is(input, .pi-select) { min-width: 0; width: 100%; }
-.harness-policy-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: var(--space-3); }
+.harness-policy-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--dialog-field-gap) var(--dialog-gutter);
+  align-items: start;
+}
+@container settings-form (max-width: 640px) {
+  .harness-policy-fields { grid-template-columns: repeat(auto-fill, minmax(min(186px, 100%), 1fr)); }
+}
+.harness-policy-fields input[type=number] { font-variant-numeric: tabular-nums; }
+.harness-policy-editor .harness-policy-details {
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--divider);
+}
+.harness-policy-editor .harness-policy-details > .pi-accordion-trigger {
+  padding-inline: 0;
+  font: var(--font-label);
+}
+.harness-policy-editor .harness-policy-details .harness-disclosure-body { padding: var(--dialog-field-gap) 0 var(--space-1); }
 .harness-disclosure-body > .harness-setting-row { padding-block: 0; min-height: var(--settings-control-height); }
 .harness-disclosure-body > .harness-setting-row > span { color: var(--text); font: var(--font-label); }
-.harness-policy-details .harness-disclosure-body { padding-bottom: var(--space-1); }
 
-@container settings-form (max-width: 580px) {
-  .harness-editor-context { flex-direction: column; align-items: stretch; }
-  .harness-binding-controls { justify-content: flex-start; }
-}
 @media (prefers-reduced-motion: reduce) {
   .harness-disclosure::details-content, .harness-section-toggle svg { transition: none; }
 }

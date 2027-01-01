@@ -12,10 +12,12 @@
   </head>
   <body>
     <section id="launch-screen" class="launch-screen" role="status" aria-label="正在启动">
-      <div class="launch-wordmark" aria-hidden="true"><span class="loading-weave"><span class="pi-mark"></span><span class="pi-mark"></span><span class="pi-mark"></span></span>Weave</div>
-      <span id="launch-status">正在启动工作台…</span>
+      <canvas aria-hidden="true"></canvas>
+      <div class="launch-wordmark" aria-hidden="true"><span class="pi-mark"></span>eave</div>
+      <span id="launch-status">正在打开工作区</span>
     </section>
     <div id="root" inert></div>
+    <script type="module" src="/src/shell/launch/launch-screen.ts"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

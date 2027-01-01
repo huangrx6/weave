@@ -17,7 +17,6 @@ export type ConversationActionContext = {
   running: boolean;
   loading: boolean;
   hasMessages: boolean;
-  hasChildren: boolean;
   hasExtensions: boolean;
 };
 
@@ -26,12 +25,10 @@ export function conversationActions(ctx: ConversationActionContext, commands: Co
   const actions: ConversationAction[] = [
     { id: 'fork', title: '分叉当前会话', description: '从当前进度建立独立会话', group: 'conversation', keywords: ['fork', 'branch', '分支'], disabledReason: sessionReason || (!ctx.hasMessages ? '会话还没有消息' : ctx.running ? '请等待任务结束或先停止任务' : undefined) },
     { id: 'goal', title: '设置目标', description: '在输入框中填写持续执行的目标', group: 'conversation', keywords: ['goal', '任务', '长期'], disabledReason: ctx.loading ? '正在读取会话' : !ctx.workspace ? '请先选择工作区' : undefined },
-    { id: 'subagents', title: '查看子智能体', description: '运行状态、上下文和执行结果', group: 'conversation', keywords: ['agent', '并行'], disabledReason: sessionReason || (!ctx.hasChildren ? '当前会话还没有子智能体' : undefined) },
-    { id: 'progress', title: '查看进展', description: '查看此会话的目标和任务', group: 'conversation', keywords: ['任务', 'progress'], disabledReason: sessionReason },
     { id: 'request-events', title: '查看调用记录', description: '查看此会话的模型调用、延迟与费用明细', group: 'conversation', keywords: ['trace', '调用', '调用记录', '请求', '事件', '费用', '延迟', '轨迹'], disabledReason: sessionReason },
     { id: 'git', title: '打开 Git', description: '在右侧查看工作树变更', group: 'workspace', keywords: ['版本控制', '分支'], disabledReason: sessionReason || (!ctx.workspace ? '请先选择工作区' : undefined) },
     { id: 'extensions', title: '打开扩展', description: '在插件目录选择并打开工具', group: 'conversation', keywords: ['extension', '指标', '额度'], disabledReason: !ctx.hasExtensions ? '没有可打开的扩展面板' : undefined },
-    { id: 'temporary', title: '临时聊天', description: '新建临时会话', group: 'workspace', keywords: ['temporary', 'chat'] },
+    { id: 'temporary', title: '新聊天', description: '在聊天空间开始普通聊天', group: 'workspace', keywords: ['聊天空间', '临时聊天', '临时对话', 'temporary', 'chat'] },
     { id: 'files', title: '浏览工作区文件', description: '在右侧打开文件面板', group: 'workspace', keywords: ['file', '目录'], disabledReason: !ctx.workspace ? '请先选择工作区' : undefined },
     { id: 'models', title: '模型配置', description: '管理模型来源与可用模型', group: 'workspace', keywords: ['model', 'provider'] },
     { id: 'mcp', title: 'MCP 服务器', description: '管理连接、工具与认证', group: 'workspace', keywords: ['工具', 'oauth', '服务器'] },

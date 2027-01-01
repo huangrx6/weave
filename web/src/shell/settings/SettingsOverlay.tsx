@@ -100,9 +100,6 @@ type WorkspaceNotices = {
 export type SettingsOverlayProps = {
   workspace: string;
   workspaces: PiWorkspace[];
-  onOpenWorktree: (path: string) => Promise<void>;
-  onOpenGitChanges: () => void;
-  onChooseWorkspace: () => void;
   onOpenBrowser: (url?: string) => void;
   onOpenMobileView?: (view: MobileView) => void;
   onOpenLogs: () => void;
@@ -131,14 +128,10 @@ export type SettingsOverlayProps = {
 export function SettingsOverlay({
   workspace,
   workspaces,
-  onOpenWorktree,
-  onOpenGitChanges,
-  onChooseWorkspace,
   onOpenBrowser,
   onOpenMobileView,
   onOpenLogs,
   onOpenConversation,
-  sessionId,
   models: modelOptions,
   defaultModelSelection,
   settings,
@@ -158,7 +151,6 @@ export function SettingsOverlay({
     setSettingsFocus,
     requestEventsFilter,
     setRequestEventsFilter,
-    openRequestEvents,
     openModelPricing,
     agentSection,
     agentRolesSection,
@@ -285,17 +277,7 @@ export function SettingsOverlay({
                   />
                 )}
                 {tab === 'secrets' && <SecretVaultSettings />}
-                {tab === 'git' && <GitSettings
-                  cwd={workspace}
-                  workspaces={workspaces}
-                  preferences={appearance.preferences}
-                  onChange={appearance.onChange}
-                  onOpenWorktree={onOpenWorktree}
-                  onChooseWorkspace={onChooseWorkspace}
-                  onOpenChanges={sessionId ? () => {
-                    void controller.closeSettings({ restoreFocus: false }).then(closed => { if (closed) onOpenGitChanges(); });
-                  } : undefined}
-                />}
+                {tab === 'git' && <GitSettings preferences={appearance.preferences} onChange={appearance.onChange} />}
                 {tab === 'archives' && <ArchivedConversationsSettings {...archives} />}
                 {tab === 'storage' && (
                   <DeviceStorageSettings
@@ -320,7 +302,6 @@ export function SettingsOverlay({
                     section={agentRolesSection || 'bots'}
                     onSectionChange={(section) => void controller.selectAgentRolesSection(section)}
                     workspaces={workspaces}
-                    onOpenSettings={(page) => select(page || 'agents')}
                   />
                 )}
                 {tab === 'agent-profiles' && (
@@ -343,7 +324,6 @@ export function SettingsOverlay({
                     includeRemoved={appearance.preferences.usageIncludeRemovedProjects}
                     onIncludeRemovedChange={value => appearance.onChange('usageIncludeRemovedProjects', value)}
                     onOpenExtensions={() => void controller.selectPluginSection('extensions')}
-                    onOpenRequestEvents={(filter) => openRequestEvents(filter)}
                     onOpenModelPricing={(modelRef) => openModelPricing(modelRef)}
                   />
                 )}
@@ -364,6 +344,7 @@ export function SettingsOverlay({
                   <ModelSettings
                     providers={data.providers}
                     models={modelOptions}
+                    configuredModels={data.customModels}
                     enabledModels={enabledModels}
                     defaultModelSelection={defaultModelSelection}
                     defaultModelBusy={defaultModelBusy}
@@ -380,7 +361,7 @@ export function SettingsOverlay({
                       onModelViewChange: setModelView,
                       onModelQueryChange: setModelQuery,
                       onSelectDefaultModel: controller.selectDefaultModel,
-                      onSelectDefaultThinking: controller.selectDefaultThinking,
+                      onApplyDefault: controller.saveDefaultSelection,
                       onAddProvider: () => void controller.openEditor('provider'),
                       onEditProvider: (id) => void controller.openEditor('provider', id),
                       onSaveProviderInline: (draft) => controller.saveProviderInline(draft),

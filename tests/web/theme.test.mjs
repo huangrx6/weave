@@ -24,15 +24,80 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
-import { normalizePreferences, PALETTE_PRESETS, RADIUS_PRESETS } from '../../web/src/shared/lib/preferences.ts';
+import { normalizePreferences, WEAVE_PALETTE, RADIUS_PRESETS } from '../../web/src/shared/lib/preferences.ts';
 import { applyStudioTheme, studioViewTokens } from '../../sdk/extensions/view-theme.mjs';
 const require = createRequire(import.meta.resolve('vite'));
 const postcss = require('postcss');
 const palette = postcss.parse(fs.readFileSync('web/src/styles/palette.css', 'utf8'));
-const paletteIds = PALETTE_PRESETS.map(preset => preset.id);
+// Retired preferences must render exactly like a fresh install, including at first paint.
+const paletteIds = [WEAVE_PALETTE, 'ocean', 'teal', 'jade', 'gold', 'amber', 'rose', 'berry', 'slate'];
 const sourceFiles = fs.readdirSync('web/src', { recursive: true })
   .filter((file) => /\.(css|tsx|ts)$/.test(file))
   .map((file) => path.join('web/src', file));
+
+test('desktop gaps, including nested and conditional rules, use the shared spacing scale', () => {
+  const issues = [];
+  const files = sourceFiles.filter(f => f.endsWith('.css')).concat(
+    fs.readdirSync('web/menubar/styles').filter(f => f.endsWith('.css')).map(f => 'web/menubar/styles/' + f));
+  // Alignment with native chrome, artwork, anchored controls, scroll targets
+  // and the visually-hidden accessibility pattern are geometry, not a new step.
+  const geometry = new Map([
+    ['.app-strip[data-traffic-lights=true]', 'padding-left'],
+    ['.brand', 'padding'],
+    ['.spatial-brand-tail', 'margin-inline-start'],
+    ['.caret', 'margin-left'],
+    ['.sr-only', 'margin'],
+    ['.extension-content li', 'padding-left'],
+    ['.agent-card-head', 'padding-right'],
+    ['.spatial-drawer.command-palette', 'margin'],
+    ['.spatial-drawer', 'margin'],
+    ['.rw-start', 'padding'],
+    ['.dev-welcome-body', 'margin'],
+    ['.plugin-package-card', 'scroll-margin-top'],
+    ['.plg-workspace .resource-item', 'scroll-margin-block-start'],
+  ]);
+  for (const file of files) {
+    postcss.parse(fs.readFileSync(file, 'utf8')).walkDecls(d => {
+      const { prop, value } = d;
+      const gap = /^(?:grid-)?(?:column-|row-)?gap$/.test(prop);
+      const alias = prop.startsWith('--') && prop.endsWith('-gap') && !file.endsWith('/tokens.css');
+      const inset = /^(?:scroll-)?(?:margin|padding)(?:-|$)/.test(prop);
+      if (!gap && !alias && !inset) return;
+      if (inset && geometry.get(d.parent.selector) === prop) return;
+      // A zero length inside calc() must sometimes retain its unit.
+      const literal = /(?:[1-9]\d*|\d*\.\d+)px\b/.test(value);
+      if (literal || ((gap || alias) && !/^(?:0(?:px)?|inherit)$/.test(value) && !value.includes('var(--'))) {
+        issues.push(`${file}:${d.source.start.line} ${prop}: ${value}`);
+      }
+    });
+  }
+  // React style objects and numeric component options can bypass stylesheets.
+  // Exclude JSX props such as React Flow's dot-grid pitch (gap={18}).
+  for (const file of sourceFiles.filter(file => /\.tsx?$/.test(file))) {
+    const source = fs.readFileSync(file, 'utf8');
+    for (const match of source.matchAll(/[{,]\s*['"]?(?:gap|rowGap|columnGap)['"]?\s*:\s*(?:[1-9]\d*(?:\.\d+)?\b|['"`][1-9]\d*(?:\.\d+)?px\b)/g)) {
+      issues.push(`${file}:${source.slice(0, match.index).split('\n').length} ${match[0].trim()}`);
+    }
+  }
+  assert.deepEqual(issues, []);
+});
+
+test('the native overlays and numeric positioning APIs resolve the renderer spacing steps', () => {
+  const { scopedSpacing } = require(process.cwd() + '/electron/main/domains/appearance/theme.cjs');
+  const native = new Map();
+  postcss.parse(scopedSpacing('.test')).walkDecls(d => native.set(d.prop, d.value));
+  const tokens = new Map();
+  postcss.parse(fs.readFileSync('web/src/styles/tokens.css', 'utf8')).walkDecls(d => tokens.set(d.prop, d.value));
+  for (const [key, value] of tokens) {
+    if (key.startsWith('--space-')) assert.equal(native.get(key), value, key);
+  }
+  const reader = fs.readFileSync('web/src/shared/ui/spacing.ts', 'utf8');
+  for (const [, key] of reader.matchAll(/px\('(--[\w-]+)'\)/g)) {
+    const value = tokens.get(key);
+    const step = value?.match(/^var\((--[\w-]+)\)$/)?.[1] ?? key;
+    assert.match(native.get(step) ?? '', /^\d+px$/, key);
+  }
+});
 
 test('the sandbox theme SDK follows the host palette, scopes exports and clears missing roles', () => {
   const definitions = new Set();
@@ -233,6 +298,17 @@ for (const paletteName of paletteIds) {
       }
       const pairs = [
         ['--text', '--bg'],
+        ['--navigation-text', '--sidebar-bg'],
+        ['--muted', '--sidebar-bg'],
+        ['--muted', '--surface-canvas'],
+        ['--chat-activity-text', '--surface-canvas'],
+        ['--chat-activity-text', '--surface-raised'],
+        ['--live', '--surface-canvas'],
+        ['--live', '--surface-raised'],
+        ['--live', '--surface-hover'],
+        ['--warning', '--surface-canvas'],
+        ['--warning', '--surface-raised'],
+        ['--on-button', '--control-fill'],
         ['--muted', '--surface'],
         ['--faint', '--surface-soft'],
         ['--settings-title', '--settings-page-bg'],
@@ -299,8 +375,8 @@ test('buttons and switches use contrasting foregrounds and distinct interaction 
   for (const name of paletteIds) {
     for (const mode of ['light', 'dark']) {
       const t = tokens(mode, name);
-      assert.equal(t['--switch-on-thumb'], t['--paper-white']);
-      assert.equal(t['--on-button'], t['--paper-white']);
+      assert.equal(t['--switch-on-thumb'], t['--on-button']);
+      assert.equal(t['--on-button'], mode === 'light' ? t['--paper-white'] : '#1c1c1c');
       assert.notEqual(t['--button-bg'], t['--button-hover']);
       assert.notEqual(t['--button-hover'], t['--button-pressed']);
       assert.notEqual(t['--control-hover-bg'], t['--control-pressed-bg']);
@@ -308,15 +384,17 @@ test('buttons and switches use contrasting foregrounds and distinct interaction 
       const distance = tints.map(key => Math.abs(luminance(t[key]) - luminance(t['--surface-raised'])));
       assert.ok(distance[0] > 0 && distance[0] < distance[1] && distance[1] < distance[2],
         `${mode} ${name} card actions should gain emphasis on hover and press`);
-      // Graphical controls share --control-accent directly without whitewash mixing, staying brighter than solid buttons.
+      // Graphical controls share --control-accent directly without whitewash mixing, with inverse emphasis in dark mode.
       assert.equal(t['--control-fill'], t['--control-accent'], `${mode} ${name} --control-fill should stay unified with --control-accent`);
-      assert.ok(luminance(t['--control-fill']) > luminance(t['--button-bg']));
+      assert.equal(luminance(t['--control-fill']) > luminance(t['--button-bg']), mode === 'light');
       for (const surface of ['--switch-on-thumb', '--surface-raised', '--surface-canvas', '--surface-floating']) {
         const [hi, lo] = [luminance(t['--control-fill']), luminance(t[surface])].sort((a, b) => b - a);
         assert.ok((hi + .05) / (lo + .05) >= 3, `${mode} ${name} --control-fill on ${surface}`);
       }
       assert.equal(t['--accent-border'], mode === 'light' ? t['--control-accent'] : t['--accent-dark']);
-      assert.equal(t['--focus-color'], t['--accent-border']);
+      assert.notEqual(t['--focus-color'], t['--accent-border'], 'keyboard focus should not draw a solid accent frame');
+      assert.equal(t['--selected-border'], t['--border-hover']);
+      assert.notEqual(t['--selected-border'], t['--focus-color']);
       for (const role of ['--button-bg', '--button-hover', '--button-border', '--control-accent', '--focus-color', '--accent-border']) {
         // On dark elevated surfaces the brighter border defines the edge, even on hover.
         const surfaces = ['--surface-canvas', '--surface-raised'];
@@ -333,12 +411,71 @@ test('buttons and switches use contrasting foregrounds and distinct interaction 
 test('palette presets keep semantic status colors stable', () => {
   for (const mode of ['light', 'dark']) {
     const base = tokens(mode);
-    assert.equal(base['--theme-swatch'], base['--scheme-ocean'], 'the initial document uses ocean blue');
+    assert.equal(base['--theme-swatch'], base['--theme-accent']);
     for (const paletteName of paletteIds) {
       const current = tokens(mode, paletteName);
-      for (const token of ['--success', '--success-soft', '--error', '--error-soft', '--warning', '--warning-soft', '--info', '--info-soft']) {
+      for (const token of ['--button-bg', '--theme-accent', '--control-fill', '--live', '--success', '--success-soft', '--error', '--error-soft', '--warning', '--warning-soft', '--info', '--info-soft']) {
         assert.equal(current[token], base[token], `${mode} ${paletteName} must not change ${token}`);
       }
+    }
+  }
+});
+
+test('workbench chrome, content and control colors stay neutral in both modes', () => {
+  for (const mode of ['light', 'dark']) {
+    const t = tokens(mode);
+    const neutral = [
+      '--surface-chrome', '--surface-canvas', '--surface-inspector', '--surface-raised',
+      '--surface-floating', '--surface-section', '--surface-inset', '--surface-active', '--surface-hover',
+      '--field-bg', '--field-hover-bg', '--field-focus-border',
+      '--thread-prompt', '--composer-surface', '--segment-track-bg', '--segment-active-bg', '--control-bg', '--control-hover-bg',
+      '--button-bg', '--button-hover', '--button-pressed', '--on-button', '--accent', '--control-accent',
+      '--switch-off', '--switch-thumb', '--switch-on-thumb', '--settings-control-bg', '--settings-card-bg',
+      '--text', '--muted', '--disabled-text', '--navigation-text', '--link-decoration', '--focus-color',
+    ];
+    for (const key of neutral) {
+      assert.equal(new Set(colorChannels(t[key])).size, 1, `${mode} ${key} has a tint: ${t[key]}`);
+    }
+    for (const key of ['--shell-material', '--surface-subtle', '--border', '--divider', '--nav-hover-bg', '--nav-selected-bg']) {
+      const match = t[key].match(/^rgb\((\d+) (\d+) (\d+) \/ [\d.]+%\)$/);
+      assert.ok(match && new Set(match.slice(1)).size === 1, mode + ' ' + key);
+    }
+    assert.notEqual(t['--live'], t['--accent']);
+    const [canvas, bubble] = [luminance(t['--surface-canvas']), luminance(t['--thread-prompt'])];
+    const separation = (Math.max(canvas, bubble) + .05) / (Math.min(canvas, bubble) + .05);
+    assert.ok(separation >= 1.15, mode + ' user bubble should be distinguishable from the reading surface');
+    assert.notEqual(t['--live'], t['--success']);
+    assert.notEqual(t['--live'], t['--warning']);
+    for (const [label, wash] of [['--live', '--live-soft'], ['--warning', '--warning-soft'], ['--muted', '--thread-prompt']]) {
+      const [a, b] = [luminance(t[label]), luminance(t[wash])].sort((x, y) => x - y);
+      assert.ok((b + .05) / (a + .05) >= 4.5, mode + ' ' + label + ' on ' + wash);
+    }
+  }
+});
+
+test('fields share one neutral surface and distinguish the focus edge from its halo', () => {
+  for (const mode of ['light', 'dark']) {
+    const t = tokens(mode);
+    assert.equal(t['--field-focus-bg'], t['--field-bg']);
+    assert.notEqual(t['--field-hover-bg'], t['--field-bg']);
+    const fieldGray = colorChannels(t['--field-bg'])[0];
+    const panelGray = colorChannels(t['--dialog-surface'])[0];
+    assert.ok(Math.abs(fieldGray - panelGray) * 255 >= 8, mode + ' fields must stand apart from the dialog at rest');
+    assert.match(t['--focus-halo'], / [1-9]%, transparent\)$/);
+    assert.equal(t['--field-focus-shadow'], `0 0 0 1px ${t['--focus-halo']}`);
+    const distance = key => Math.abs(luminance(t[key]) - luminance(t['--field-bg']));
+    assert.ok(distance('--field-hover-bg') < distance('--field-focus-border'));
+    assert.ok(distance('--field-focus-border') < distance('--focus-color'));
+    for (const bg of ['--surface-floating', '--surface-raised', '--field-bg']) {
+      const [hi, lo] = [luminance(t['--focus-color']), luminance(t[bg])].sort((a, b) => b - a);
+      assert.ok((hi + .05) / (lo + .05) >= 3, mode + ' keyboard focus on ' + bg);
+    }
+  }
+  for (const name of sourceFiles.filter(name => name.endsWith('.css') && !name.endsWith('palette.css'))) {
+    const css = fs.readFileSync(name, 'utf8');
+    assert.doesNotMatch(css, /border-color:\s*var\(--focus-color\)/, name + ' must use the field focus edge');
+    for (const [, fill] of css.matchAll(/--field-(?:hover-)?bg:\s*([^;]+);/g)) {
+      assert.equal(fill, 'var(--transparent)', name + ' may only clear the fill of a nested input');
     }
   }
 });
@@ -361,9 +498,6 @@ test('the workbench maintains ordered surface elevation tiers across both themes
         '--field-bg',
         '--field-hover-bg',
         '--field-focus-bg',
-        '--field-elevated-bg',
-        '--field-floating-bg',
-        '--field-group-bg',
       ]) {
         assert.match(t[key], /^#[\da-f]{6}$/i, `${mode} ${paletteName} ${key} must be opaque`);
       }
@@ -371,14 +505,15 @@ test('the workbench maintains ordered surface elevation tiers across both themes
       assert.equal(t['--sidebar-bg'], t['--surface-chrome']);
       assert.notEqual(t['--bg'], t['--surface-chrome']);
       assert.notEqual(t['--composer-surface'], t['--surface-canvas']);
-      for (const key of ['--surface', '--surface-soft', '--settings-control-bg', '--inline-code-bg']) {
+      for (const key of ['--surface', '--surface-soft']) {
         assert.equal(t[key], t['--surface-raised'], `${mode} ${paletteName} ${key} must use --surface-raised`);
       }
       for (const key of ['--overlay-surface', '--dialog-surface']) {
         assert.equal(t[key], t['--surface-floating'], `${mode} ${paletteName} ${key} must use --surface-floating`);
       }
-      assert.equal(t['--surface-popover'], mode === 'dark' ? '#222222' : '#ffffff');
-      assert.equal(t['--surface-canvas'], mode === 'dark' ? '#181818' : '#ffffff');
+      assert.equal(t['--surface-popover'], t['--surface-floating']);
+      for (const key of ['--settings-control-bg', '--inline-code-bg']) assert.equal(t[key], t['--field-bg']);
+      assert.equal(t['--surface-canvas'], mode === 'dark' ? '#171717' : '#fafafa');
       assert.equal(t['--settings-card-bg'], t['--studio-surface']);
       assert.equal(t['--settings-nav-bg'], t['--studio-chrome']);
       assert.equal(t['--settings-page-bg'], t['--studio-background']);
@@ -391,18 +526,19 @@ test('the workbench maintains ordered surface elevation tiers across both themes
       const floatingLum = luminance(t['--surface-floating']);
       const sectionLum = luminance(t['--surface-section']);
       const controlLum = luminance(t['--control-bg']);
-      const groupFieldLum = luminance(t['--field-group-bg']);
+      const fieldLum = luminance(t['--field-bg']);
       if (mode === 'light') {
-        assert.equal(t['--surface-canvas'], '#ffffff', 'light canvas must stay crisp white');
+        assert.equal(t['--surface-raised'], '#ffffff', 'light content cards use paper white');
+        assert.ok(raisedLum > canvasLum);
         assert.equal(t['--surface-floating'], '#ffffff', 'light dialogs must stay pure white');
-        assert.ok(chromeLum < inspectorLum && inspectorLum < canvasLum, 'light surfaces must step cleanly from warm sidebar -> inspector -> white canvas');
-        assert.ok(sectionLum < floatingLum && sectionLum < controlLum && sectionLum < groupFieldLum, 'light dialog sections must recess gently beneath pure white dialog, controls, and inputs');
+        assert.ok(chromeLum < inspectorLum && inspectorLum < canvasLum, 'light surfaces must step cleanly from sidebar -> inspector -> canvas');
+        assert.ok(sectionLum < floatingLum && sectionLum < controlLum && fieldLum < sectionLum, 'light dialog sections must recess gently beneath pure white dialog, controls, and inputs');
       } else {
         assert.equal(t['--surface-inspector'], t['--surface-canvas'], 'dark inspector must share the deep canvas fill');
-        assert.equal(t['--surface-floating'], t['--surface-canvas'], 'dark dialogs must share the deep canvas fill');
-        assert.equal(t['--surface-section'], t['--surface-raised'], 'dark dialog sections must match raised card fill');
+        assert.ok(floatingLum > raisedLum, 'dark dialogs must stand clear of raised content');
+        assert.ok(raisedLum < sectionLum && sectionLum < floatingLum, 'dark sections should sit between cards and dialogs');
         assert.ok(
-          canvasLum < chromeLum && canvasLum < raisedLum && sectionLum < groupFieldLum && sectionLum < controlLum,
+          canvasLum < chromeLum && canvasLum < raisedLum && sectionLum < fieldLum && sectionLum < controlLum,
           'dark surfaces must step cleanly: canvas/dialog/inspector -> sidebar & cards/sections -> interactive fields & controls',
         );
       }
@@ -454,11 +590,11 @@ test('the first paint uses the same saved appearance as the application', () => 
 });
 
 
-test('palette swatches retain the original hue while text, outlines and controls adapt to the surface', () => {
+test('one accent follows the active mode in previews, text, outlines and controls', () => {
   for (const name of paletteIds) {
     for (const mode of ['light', 'dark']) {
       const t = tokens(mode, name);
-      assert.equal(t['--theme-swatch'], t[`--scheme-${name}`]);
+      assert.equal(t['--theme-swatch'], t['--theme-accent']);
       assert.equal(t['--button-bg'], t['--action-fill']);
       for (const role of ['--accent', '--accent-foreground', '--data-model-fill']) {
         assert.equal(t[role], t[`--accent-${mode}`], `${mode} ${name} ${role}`);
@@ -515,19 +651,42 @@ test('neutral interaction, control and segmented tokens stay ordered and unified
   }
 });
 
+test('row highlights remain visible against the actual panel in both themes', () => {
+  for (const mode of ['light', 'dark']) {
+    const t = tokens(mode);
+    const direction = mode === 'dark' ? 1 : -1;
+    // Neutral colors have identical channels. Compare rendered gray levels, not CSS strings.
+    const gray = key => colorChannels(t[key])[0] * 255;
+    const overlay = (key, base) => {
+      const match = t[key].match(/^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)%\)$/);
+      assert.ok(match && new Set(match.slice(1, 4)).size === 1, key);
+      return base + (Number(match[1]) - base) * Number(match[4]) / 100;
+    };
+    for (const surface of ['--surface-canvas', '--surface-raised', '--surface-chrome', '--dialog-surface', '--surface-popover', '--surface-inset']) {
+      const base = gray(surface);
+      const hover = overlay('--nav-hover-bg', base);
+      const selected = overlay('--selected-bg', base);
+      assert.ok(direction * (hover - base) >= 15, mode + ' hover on ' + surface);
+      assert.ok(direction * (selected - hover) >= 7, mode + ' selected vs hover on ' + surface);
+    }
+    for (const surface of ['--surface-raised', '--dialog-surface', '--surface-popover']) {
+      assert.ok(direction * (gray('--surface-hover') - gray(surface)) >= 14, mode + ' solid hover on ' + surface);
+    }
+  }
+});
+
 test('all floating popovers, dropdowns, menus, and dialogs share the single --dialog-surface token', () => {
   const checked = [
     ['web/src/styles/app/09-theme-surfaces.css', '.popover-surface'],
     ['web/src/styles/app/05-shell-refinements.css', '.pi-select-menu'],
-    ['web/src/styles/app/06-workbench.css', '.detail-dialog'],
-    ['web/src/styles/app/04-settings.css', '.settings-dialog'],
+    ['web/src/shared/styles/dialog-frame.css', '[data-dialog-size]'],
+    ['web/src/shared/styles/inline-rename.css', '.inline-rename > [role=alert]'],
+    ['web/src/shared/styles/file-preview.css', '.file-preview-find'],
+    ['web/src/shared/styles/dialog-frame.css', 'dialog.settings-dialog[data-layout="sheet"]'],
     ['web/src/styles/app/07-transcript.css', '.composer-picker'],
     ['web/src/shell/styles/spatial.css', '.pi-select-menu.spatial-picker'],
     ['web/src/shell/styles/spatial.css', '.spatial-drawer'],
     ['web/src/shell/styles/spatial.css', '.studio-sidebar-space-menu'],
-    ['web/src/shell/styles/project-launcher.css', '.project-launcher-dialog.settings-dialog'],
-    ['web/src/features/models/styles/model-picker-dialog.css', '.thread-picker'],
-    ['web/src/features/team/styles/team-threads.css', '.t2-ctx-menu'],
     ['web/src/features/team/styles/team-threads.css', '.t2-popover'],
     ['web/src/features/team/styles/team-merge-conflict.css', 'dialog.tmc-modal'],
     ['web/src/features/mobile/styles/mobile-canvas.css', '.rc-perm-popover'],
@@ -535,7 +694,7 @@ test('all floating popovers, dropdowns, menus, and dialogs share the single --di
   for (const [file, selector] of checked) {
     let found = '';
     postcss.parse(fs.readFileSync(file, 'utf8')).walkRules((rule) => {
-      if (rule.selector.trim() !== selector) return;
+      if (!rule.selectors.includes(selector)) return;
       rule.walkDecls((decl) => {
         if (decl.prop === 'background' || decl.prop === 'background-color') {
           found = decl.value.trim();
@@ -544,4 +703,52 @@ test('all floating popovers, dropdowns, menus, and dialogs share the single --di
     });
     assert.equal(found, 'var(--dialog-surface)', `${file} (${selector}) must use var(--dialog-surface)`);
   }
+});
+
+test('centered dialogs use one frame and five responsive size tiers', () => {
+  const frame = postcss.parse(fs.readFileSync('web/src/shared/styles/dialog-frame.css', 'utf8'));
+  const rules = new Map();
+  frame.walkRules(rule => {
+    for (const selector of rule.selectors) {
+      const properties = rules.get(selector) || {};
+      rule.walkDecls(decl => { properties[decl.prop] = decl.value; });
+      rules.set(selector, properties);
+    }
+  });
+  const surface = rules.get('[data-dialog-size]');
+  assert.equal(surface['border-radius'], 'var(--radius-dialog)');
+  assert.equal(surface['box-shadow'], 'var(--shadow-dialog)');
+  assert.equal(surface['max-height'], 'var(--dialog-room-height)');
+  for (const [size, role] of Object.entries({ xs: 'confirm', sm: 'form', md: 'picker', lg: 'editor', xl: 'work' })) {
+    const tier = rules.get(`[data-dialog-size="${size}"]`);
+    assert.equal(tier.width, `var(--dialog-${role}-width)`);
+    assert.equal(tier.height, size === 'xs' || size === 'sm' ? undefined : `var(--dialog-${role}-height)`);
+  }
+});
+
+test('modal lists, inline actions and footer groups share a single line and control sizes', () => {
+  const frame = postcss.parse(fs.readFileSync('web/src/shared/styles/dialog-frame.css', 'utf8'));
+  const styles = selector => {
+    const rule = frame.nodes.find(node => node.type === 'rule' && node.selectors.includes(selector));
+    assert.ok(rule, selector);
+    return Object.fromEntries(rule.nodes.filter(node => node.type === 'decl').map(node => [node.prop, node.value]));
+  };
+  const row = styles('.dialog-list-row');
+  assert.equal(row['min-height'], 'var(--header-height)');
+  assert.equal(row['align-items'], 'center');
+  assert.equal(row['white-space'], 'nowrap');
+  for (const cell of ['.dialog-row-title', '.dialog-row-meta']) {
+    assert.equal(styles(cell)['text-overflow'], 'ellipsis');
+    assert.equal(styles(cell)['min-width'], '0');
+  }
+  const action = styles('.dialog-text-action');
+  assert.equal(action.height, 'var(--icon-button)');
+  assert.deepEqual(action, styles('.dialog-row-actions > button'));
+  const footer = styles('.dialog-frame-footer');
+  for (const group of ['.dialog-footer', ':where([data-dialog-size]) > .detail-footer', '.confirm-actions', '.confirm-desktop-actions']) {
+    assert.deepEqual(styles(group), footer, group);
+  }
+  assert.equal(footer['align-items'], 'center');
+  assert.equal(footer['white-space'], 'nowrap');
+  assert.equal(footer.padding, 'var(--space-2) var(--dialog-gutter)');
 });

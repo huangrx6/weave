@@ -1,13 +1,9 @@
 /**
- * 会话图片画廊：固定尺寸的横向缩略图带与全功能大图预览。
- *
- * 图片块来自 Durable 消息内容，可能是用户附件、工具结果或子 Harness 输出。
- * 缩略图保持相同盒子尺寸并用 contain 完整显示；数量增加时只扩展横向滚动，
- * 不换行撑高对话。大图预览按需加载独立 lightbox，提供缩放、拖拽、全屏、
- * 下载、缩略图导航和键盘操作，视觉仍由 Studio 的主题变量控制。
+ * 用户提问的图片按比例排在文字上方，可换行。工具和回复中的图片使用横向画廊。
+ * 大图预览按需加载，两种布局都只在可用的原图之间切换。
  */
 import { lazy, Suspense, useState } from 'react';
-import { Maximize2 } from 'lucide-react';
+import { ImageOff, Maximize2 } from 'lucide-react';
 import { LoadingState } from '../../../shared/ui/LoadingState';
 import {
   ImageContextMenu,
@@ -18,6 +14,7 @@ import {
 export type ConversationImage = {
   src: string;
   alt?: string;
+  pending?: boolean;
 };
 
 const loadImagePreview = () => import('./ConversationImagePreview');
@@ -32,53 +29,80 @@ export function ConversationImagePreview(props: Parameters<typeof LazyConversati
   </Suspense>;
 }
 
-export function ConversationImageGallery({ images, className = '', inAttachmentStrip = false }: {
+export function ConversationImageGallery({ images, className = '', inPrompt = false }: {
   images: ConversationImage[];
   className?: string;
-  inAttachmentStrip?: boolean;
+  inPrompt?: boolean;
 }) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [contextMenu, setContextMenu] = useState<ImageContextMenuState | null>(null);
-  const [ready, setReady] = useState<Record<number, true>>({});
+  const [contextMenu, setContextMenu] = useState<(ImageContextMenuState & { index: number }) | null>(null);
+  const [decoded, setDecoded] = useState<Record<number, { src: string; ok: boolean }>>({});
 
   if (images.length === 0) return null;
+  const available = (image: ConversationImage, index: number) =>
+    !!image.src && (decoded[index]?.src !== image.src || decoded[index].ok);
+  // A missing original keeps its spot in the message but has no slide.
+  const slides = activeIndex === null ? [] : images.flatMap((image, index) => available(image, index) ? [index] : []);
+  const slideIndex = activeIndex === null ? -1 : slides.indexOf(activeIndex);
 
   return <div className={`conversation-image-gallery ${className}`.trim()}>
     <div
       className="conversation-image-strip"
       role="group"
       aria-label={`${images.length} 张图片`}
-      tabIndex={!inAttachmentStrip && images.length > 1 ? 0 : undefined}
+      tabIndex={!inPrompt && images.length > 1 ? 0 : undefined}
     >
-      {images.map((image, index) => <button
-        key={`${index}-${image.src.slice(-32)}`}
-        type="button"
-        className={`conversation-image-tile${ready[index] ? ' is-ready' : ' is-pending'}`}
-        aria-label={`放大预览图片 ${index + 1}${image.alt ? `：${image.alt}` : ''}`}
-        title="点击放大预览"
-        onFocus={() => { void loadImagePreview(); }}
-        onPointerEnter={() => { void loadImagePreview(); }}
-        onClick={() => setActiveIndex(index)}
-        onContextMenu={(event) => setContextMenu(imageContextMenuState(event, image))}
-      >
-        <img
-          src={image.src}
-          alt={image.alt || ''}
-          loading="lazy"
-          decoding="async"
-          draggable={false}
-          onLoad={() => setReady((current) => (current[index] ? current : { ...current, [index]: true }))}
-        />
-        {!inAttachmentStrip && images.length > 1 && <span className="conversation-image-index" aria-hidden="true">{index + 1}</span>}
-        {!inAttachmentStrip && <span className="conversation-image-expand" aria-hidden="true"><Maximize2 /></span>}
-      </button>)}
+      {images.map((image, index) => {
+        if (!available(image, index)) {
+          const status = image.pending ? '正在加载图片' : '图片不可用';
+          const label = image.alt ? image.alt + ' · ' + status : status;
+          return <span key={index} className={image.pending ? 'prompt-image-loading' : 'prompt-image-missing'}
+            role="img" aria-label={label} title={label}>
+            {!image.pending && <ImageOff aria-hidden="true" />}{status}
+          </span>;
+        }
+        const ready = decoded[index]?.src === image.src;
+        const mark = (ok: boolean) => setDecoded(current => ({ ...current, [index]: { src: image.src, ok } }));
+        return <button
+          key={`${index}-${image.src.slice(-32)}`}
+          type="button"
+          className={`conversation-image-tile${ready ? ' is-ready' : ' is-pending'}`}
+          aria-label={`放大预览图片 ${index + 1}${image.alt ? `：${image.alt}` : ''}`}
+          title="点击放大预览"
+          onFocus={() => { void loadImagePreview(); }}
+          onPointerEnter={() => { void loadImagePreview(); }}
+          onClick={() => setActiveIndex(index)}
+          aria-haspopup="menu" aria-expanded={contextMenu?.index === index} aria-keyshortcuts="Shift+F10"
+          onContextMenu={(event) => setContextMenu({ ...imageContextMenuState(event, image),
+            index, anchor: event.currentTarget, onOpen: () => setActiveIndex(index) })}
+          onKeyDown={event => {
+            if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const { left, bottom } = event.currentTarget.getBoundingClientRect();
+            setContextMenu({ ...image, index, anchor: event.currentTarget, x: left, y: bottom, onOpen: () => setActiveIndex(index) });
+          }}
+        >
+          <img
+            src={image.src}
+            alt={image.alt || ''}
+            loading="lazy"
+            decoding="async"
+            draggable={false}
+            onLoad={() => mark(true)}
+            onError={() => mark(false)}
+          />
+          {!inPrompt && images.length > 1 && <span className="conversation-image-index" aria-hidden="true">{index + 1}</span>}
+          {!inPrompt && <span className="conversation-image-expand" aria-hidden="true"><Maximize2 /></span>}
+        </button>;
+      })}
     </div>
 
-    {activeIndex !== null && <ConversationImagePreview
-      images={images}
-      index={activeIndex}
+    {slideIndex >= 0 && <ConversationImagePreview
+      images={slides.map(i => images[i])}
+      index={slideIndex}
       onClose={() => setActiveIndex(null)}
-      onIndexChange={setActiveIndex}
+      onIndexChange={next => setActiveIndex(slides[next])}
     />}
     {contextMenu && <ImageContextMenu menu={contextMenu} onClose={() => setContextMenu(null)} />}
   </div>;

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Plus, Trash2 } from 'lucide-react';
+import { Check, Plus } from 'lucide-react';
 import { Accordion } from '../../shared/ui/Accordion';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { errorText } from '../../shared/lib/error-text';
@@ -32,8 +32,8 @@ const DECISION_OPTIONS = (Object.keys(PERMISSION_DECISION_LABELS) as PermissionD
   .map((value) => ({ value, label: PERMISSION_DECISION_LABELS[value] }));
 
 const SCOPE_LABELS: Record<PermissionScope, string> = {
-  user: '全局',
-  workspace: '当前工作区',
+  user: '项目默认',
+  workspace: '当前项目',
   session: '当前会话',
 };
 
@@ -60,19 +60,19 @@ const FALLBACK_MODE_CATALOG: PermissionPolicyState['catalog'] = {
     {
       id: 'ask',
       label: '严格确认',
-      description: '读取和检索类只读工具外，写文件、命令执行和未知工具均先确认。',
+      description: '默认逐次确认工具调用，可按文件、命令或会话保存规则。',
       defaultDecision: 'ask',
     },
     {
       id: 'smart',
-      label: '帮我批准（默认）',
-      description: '自动允许只读和工作区内安全操作；跨工作区、外部脚本与高风险动作需要确认。',
+      label: '帮我批准',
+      description: '自动批准已知的低风险工具，其他工具默认需要确认。',
       defaultDecision: 'ask',
     },
     {
       id: 'full',
       label: '完全权限',
-      description: '普通工具、跨工作区操作与脚本直接执行；显式拒绝规则与高危删除保护仍然生效。',
+      description: '默认允许普通工具、跨工作区操作和无法静态确认的脚本。询问与拒绝规则仍生效，部分高危命令仍会被拦截。',
       defaultDecision: 'allow',
     },
   ],
@@ -279,8 +279,8 @@ export function PermissionPolicyFormFields({
       <Accordion className="permission-disclosure permission-overrides" summary="工具覆盖" badge={toolOverrides.length ? `${toolOverrides.length} 条` : '未设置'}>
         <div className="permission-disclosure-body">
           {toolOverrides.length > 0 && <div className="permission-policy-rows">
-            {toolOverrides.map(([pattern, decision]) => <div className="permission-policy-row" key={pattern}>
-              <span className="permission-policy-row-key"><code>{pattern}</code></span>
+            {toolOverrides.map(([pattern, decision]) => <div className="permission-policy-row dialog-list-row" key={pattern}>
+              <span className="permission-policy-row-key dialog-row-title" title={pattern}><code>{pattern}</code></span>
               <Select
                 disabled={busy}
                 label={`${pattern} 的权限决定`}
@@ -290,7 +290,7 @@ export function PermissionPolicyFormFields({
               />
               <button
                 type="button"
-                className="icon-button resource-delete"
+                className="dialog-text-action is-danger-hover"
                 disabled={busy}
                 aria-label={`删除 ${pattern} 的覆盖`}
                 onClick={() => {
@@ -298,7 +298,7 @@ export function PermissionPolicyFormFields({
                   delete tools[pattern];
                   patch({ tools });
                 }}
-              ><Trash2 /></button>
+              >删除</button>
             </div>)}
           </div>}
 
@@ -358,8 +358,8 @@ export function PermissionPolicyFormFields({
                       onChange={(event) => updateRule(rule.id, (current) => ({ ...current, label: event.target.value }))}
                     />
                   </label>
-                  <button type="button" className="icon-button resource-delete" disabled={busy} aria-label="删除规则" onClick={() => removeRule(rule.id)}>
-                    <Trash2 />
+                  <button type="button" className="dialog-text-action is-danger-hover" disabled={busy} aria-label="删除规则" onClick={() => removeRule(rule.id)}>
+                    删除
                   </button>
                 </div>
                 <div className="permission-rule-fields">

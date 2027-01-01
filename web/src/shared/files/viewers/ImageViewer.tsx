@@ -83,17 +83,17 @@ export function ImageViewer({ file }: { file: FilePreviewResult }) {
         <div className="fv-bar-group">
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-label="缩小"
             title="缩小"
             disabled={!zoom || zoom <= minZoom}
             onClick={() => stepZoom(-0.25)}
           >
-            <ZoomOut />
+            <ZoomOut aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="fv-bar-btn fv-zoom-label"
+            className="text-button fv-zoom-label"
             aria-label="切换 100% 原始尺寸"
             title="点击切换原始尺寸 1:1"
             onClick={() => {
@@ -110,43 +110,43 @@ export function ImageViewer({ file }: { file: FilePreviewResult }) {
           </button>
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-label="放大"
             title="放大"
             disabled={!zoom || zoom >= 4}
             onClick={() => stepZoom(0.25)}
           >
-            <ZoomIn />
+            <ZoomIn aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-pressed={mode === 'fit'}
             aria-label="适应窗口"
             title="适应窗口"
             onClick={() => { setMode('fit'); setScale(1); }}
           >
-            <Maximize2 />
+            <Maximize2 aria-hidden="true" />
           </button>
           <span className="fv-bar-divider" aria-hidden="true" />
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-label="顺时针旋转 90 度"
             title="旋转 90°"
             onClick={() => setRotation((deg) => (deg + 90) % 360)}
           >
-            <RotateCw />
+            <RotateCw aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-pressed={checkerboard}
             aria-label="切换透明背景棋盘格"
             title="透明背景网格"
             onClick={() => setCheckerboard((prev) => !prev)}
           >
-            <Grid2x2 />
+            <Grid2x2 aria-hidden="true" />
           </button>
         </div>
       </div>

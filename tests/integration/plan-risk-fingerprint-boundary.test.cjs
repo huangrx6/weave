@@ -221,6 +221,42 @@ test('risk fingerprint covers policyVersion, unmanagedRoots, promptSha256, model
   assert.match(verdict.reason, /安全策略版本已升级/);
 });
 
+test('saving with a checked but stale risk preview cannot confirm changed instructions', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-plan-preview-'));
+  const studio = createStudioDatabase(path.join(dir, 'studio.sqlite'));
+  t.after(() => { studio.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  studio.upsertWorkspace({ cwd: dir });
+  const store = new PlanStore(studio, { storageRoot: dir });
+  for (const projectCwd of [dir, null]) {
+    const input = {
+      name: 'Daily build', projectCwd, prompt: 'Build', schedule: DAILY,
+      permissionPolicy: { mode: 'workspace' }, acknowledgeRisk: true,
+    };
+    // The editor has no workdir before the backend allocates a standalone plan's ID.
+    const preview = computePlanRiskFingerprint({ ...input, workdir: projectCwd || '' }, store.riskOptions());
+    const id = store.save({ ...input, riskAckFingerprint: preview.fingerprint }, START);
+    assert.equal(store.plan(id).status, 'active');
+
+    const edited = { ...input, id, prompt: 'Build and publish' };
+    store.save({ ...edited, riskAckFingerprint: preview.fingerprint }, START + 1);
+    assert.equal(store.plan(id).status, 'needs_confirmation');
+    assert.equal(store.plan(id).next_at, null);
+    const refreshed = computePlanRiskFingerprint({ ...edited, workdir: projectCwd || '' }, store.riskOptions());
+    store.save({ ...edited, riskAckFingerprint: refreshed.fingerprint }, START + 2);
+    assert.equal(store.plan(id).status, 'active');
+    assert.equal(verifyPlanRiskAcknowledgment(store.plan(id), store.riskOptions()).ok, true);
+    // A passive edit preserves consent, but unchecking must revoke even a matching fingerprint.
+    store.save({ ...edited, name: 'Nightly build', acknowledgeRisk: undefined }, START + 3);
+    assert.equal(store.plan(id).status, 'active');
+    store.save({ ...edited, acknowledgeRisk: false, riskAckFingerprint: refreshed.fingerprint }, START + 4);
+    const revoked = store.plan(id);
+    assert.equal(revoked.status, 'needs_confirmation');
+    assert.equal(revoked.next_at, null);
+    assert.equal(revoked.risk_ack_at, null);
+    assert.equal(verifyPlanRiskAcknowledgment(revoked, store.riskOptions()).ok, false);
+  }
+});
+
 test('path boundary enforces realpath sensitive blacklist, readRoots read-only, safe-mode write isolation, and O_NOFOLLOW open-time protection', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-plan-boundary-'));
   const fakeHome = path.join(dir, 'home');

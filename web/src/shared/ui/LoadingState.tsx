@@ -1,4 +1,4 @@
-/** The launch screen renders the same mark before React mounts. */
+/** Section and panel loaders share the three moving strokes of the W. */
 export function LoadingMark() {
   return <span className="loading-weave" aria-hidden="true">
     <span className="pi-mark" /><span className="pi-mark" /><span className="pi-mark" />
@@ -15,14 +15,14 @@ export function LoadingIndicator({ className = '', size }: { className?: string;
 
 type LoadingStateProps = {
   children: string;
-  /** Inline in a row, section inside existing content, panel in an empty pane. */
-  variant?: 'inline' | 'section' | 'panel';
+  /** Inline beside other content, row for a compact centered message, section or panel for larger areas. */
+  variant?: 'inline' | 'row' | 'section' | 'panel';
   className?: string;
 };
 
 export function LoadingState({ children, variant = 'inline', className = '' }: LoadingStateProps) {
   return <span className={`loading-state loading-state--${variant} ${className}`.trim()} role="status">
-    {variant === 'inline' ? <LoadingIndicator /> : <LoadingMark />}
+    {variant === 'inline' || variant === 'row' ? <LoadingIndicator /> : <LoadingMark />}
     <span className="loading-state-label">{children}</span>
   </span>;
 }

@@ -201,8 +201,8 @@ export function UpdateDialog({ snapshot, onClose, onCheck, onDownload, onInstall
   };
 
   return <DetailDialog side icon={ArrowUpCircle} closeLabel="关闭更新窗口" className={`update-dialog is-${snapshot.state}`} onClose={onClose} label="应用更新" dismissable={!installing}>{close => <>
-    <div className="update-body panel-body-scroll">
-      <section className="update-summary">
+    <div className="update-body panel-body-scroll panel-stack">
+      <section className="update-summary panel-block">
         <header className="update-header">
           <div className="update-heading">
             <div className="update-status">
@@ -213,7 +213,6 @@ export function UpdateDialog({ snapshot, onClose, onCheck, onDownload, onInstall
             {subline && <p className="update-subline">{subline}</p>}
             {meta && <p className="update-meta">{meta}</p>}
           </div>
-          <div className="update-satellite" aria-hidden="true" />
         </header>
 
         <div className="update-status-body" key={snapshot.state}>
@@ -252,7 +251,7 @@ export function UpdateDialog({ snapshot, onClose, onCheck, onDownload, onInstall
         </div>
       </section>
 
-      {showRelease && notes.length > 0 && <section className="update-notes" aria-label="发行说明">
+      {showRelease && notes.length > 0 && <section className="update-notes panel-block" aria-label="发行说明">
         <div className="update-notes-head">
           <h3>更新内容</h3>
         </div>

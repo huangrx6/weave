@@ -330,18 +330,28 @@ class WorkspacesRepo {
     return Number(this.db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS value FROM weave_workspaces').get().value) || 0;
   }
 
+  assertWorkspaceRemoteIdle(cwd) {
+    const pending = this.db.prepare(`SELECT 1 FROM weave_team_remote_attempts a
+      JOIN weave_team_threads t ON t.id=a.member_thread_id
+      WHERE a.finished_at IS NULL AND t.workspace=? LIMIT 1`).get(cwd);
+    if (pending) throw new Error('项目内仍有远程派发待确认，请先在成员对话中检查状态。');
+  }
+
   removeWorkspace(cwd) {
     return this.transaction(() => {
+      this.assertWorkspaceRemoteIdle(cwd);
       const count = Number(this.db.prepare('SELECT COUNT(*) AS count FROM weave_conversations WHERE workspace = ?').get(cwd).count);
       if (count > 0) throw new Error('工作区仍有会话，不能删除');
       this.db.prepare('DELETE FROM weave_project_resource_trust WHERE workspace = ?').run(cwd);
       this.db.prepare('DELETE FROM weave_session_layouts WHERE owner = ?').run('draft:' + cwd);
       this.db.prepare("DELETE FROM weave_session_layouts WHERE owner GLOB 'worktree:*' AND json_extract(substr(owner, 10), '$[0]') = ?").run(cwd);
       this.removeProjectExtensionsForWorkspace(cwd);
-      this.db.prepare(`
-        INSERT OR REPLACE INTO weave_usage_project_names(workspace, name)
-        SELECT cwd, name FROM weave_workspaces WHERE cwd = ? AND EXISTS (SELECT 1 FROM weave_usage_daily WHERE workspace = ?)
-      `).run(cwd, cwd);
+      if (this.usageProjectIndex().history.has(cwd)) {
+        this.db.prepare(`
+          INSERT OR REPLACE INTO weave_usage_project_names(workspace, name)
+          SELECT cwd, name FROM weave_workspaces WHERE cwd = ?
+        `).run(cwd);
+      }
       // Removing a workspace detaches and pauses associated plans rather than cascading deletion of plans and run history.
       this.db.prepare(`
         UPDATE weave_plans

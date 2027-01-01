@@ -1,6 +1,6 @@
 'use strict';
 
-const { portraitId, defaultPortrait } = require('../../core/role-portraits.cjs');
+const { portraitId } = require('../../core/role-portraits.cjs');
 const {
   importSubagentProfile, listSubagentProfiles, saveSubagentProfile, THINKING_LEVELS,
 } = require('../subagents/index.cjs');
@@ -69,7 +69,8 @@ function migrateUnifiedAgents(studio) {
       if (v1 && !role) continue;
       const builtin = row.engine_id === 'pi-studio';
       const model = row.model || (builtin ? row.engine_model : '') || '';
-      const avatarId = portraitId(row.avatar_id, '');
+      // Keep this migration deterministic for installations with retired avatar IDs.
+      const avatarId = portraitId(row.avatar_id, 'weave-01');
       const extra = {};
       const runtimeOverrides = migrateOverrides(row.runtime_overrides_json, extra);
       if (!role) {
@@ -78,7 +79,7 @@ function migrateUnifiedAgents(studio) {
         const validModel = !model || model === 'parent' || /^[^\s/]+\/.+$/u.test(model);
         if (!validModel) extra.model = model;
         importSubagentProfile({
-          id: row.id, name: availableName(row.name, names), avatarId: avatarId || defaultPortrait,
+          id: row.id, name: availableName(row.name, names), avatarId,
           description: row.description || row.title || row.name, instructions: row.instructions,
           model: validModel ? model : '', skills, mcpServers, harnessId: row.harness_id,
           toolProfileId: row.tool_profile_id, permissionProfileId: row.permission_profile_id, runtimeOverrides,

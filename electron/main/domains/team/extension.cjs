@@ -3,31 +3,25 @@
 const { toolSchema: Type } = require('../tools/index.cjs');
 const { threadBinding } = require('../../core/conversation-owner.cjs');
 const { getTeamBot, listTeamBots } = require('./team-store.cjs');
+const { assertActiveMember } = require('./team-group-state.cjs');
 const {
-  appendThreadEvent,
-  getBlackboardEntry,
+  appendPeerQuestion,
   getThread,
-  listBlackboardEntries,
   listChildThreads,
-  projectBlackboardForThread,
-  readThreadArtifact,
-  upsertBlackboardEntry,
-  writeThreadArtifact,
+  listThreadEvents,
 } = require('./team-thread-store.cjs');
 const {
   emitTeamChange,
   postThreadEscalation,
   proposeThreadPlan,
+  publishAgentResult,
 } = require('./team-thread-orchestrator.cjs');
 const { listReviewAnnotations, saveReviewAnnotation } = require('./review-annotations.cjs');
+const { readOnlyTurnHook, roomReviewToolHook } = require('./read-only-turn.cjs');
 
 function resolveTeamContext(conversationId) {
   const binding = threadBinding(conversationId);
   return binding ? { thread: getThread(binding.id), answerEventId: binding.answerEventId } : null;
-}
-
-function resolveThreadForConversation(conversationId) {
-  return resolveTeamContext(conversationId)?.thread ?? null;
 }
 
 function requireThreadContext(api) {
@@ -35,7 +29,8 @@ function requireThreadContext(api) {
   if (!thread) {
     throw new Error('当前会话未绑定多智能体线程，无法调用团队协作工具');
   }
-  const bot = thread.botPresetId ? getTeamBot(thread.botPresetId) : null;
+  assertActiveMember(thread);
+  const bot = thread.botPresetId ? getTeamBot(thread.botPresetId, thread.workspace) : null;
   return { thread, bot, answerEventId };
 }
 
@@ -56,21 +51,13 @@ function createStudioTeamExtension(durable) {
     parameters: Type.Object({}),
     replay: 'safe',
     async execute(_args, api) {
-      const { thread, bot } = requireThreadContext(api);
-      const blackboard = projectBlackboardForThread(thread);
+      const { thread, bot, answerEventId } = requireThreadContext(api);
+      const { readAgentContext } = require('./team-room-board.cjs');
+      const { board, blackboard, children } = readAgentContext(thread, answerEventId);
       const annotations = listReviewAnnotations('team_thread', thread.id, { includeResolved: false });
-      const children = thread.kind === 'orchestrator'
-        ? listChildThreads(thread.id).map((c) => ({
-            id: c.id,
-            seqNo: c.seqNo,
-            title: c.title,
-            displayState: c.displayState,
-            branchName: c.branchName,
-            summary: c.resultEnvelope?.summary || '',
-          }))
-        : [];
-      const presets = listTeamBots().map((b) => ({ id: b.id, name: b.name, roleKind: b.roleKind, engineId: b.engineId }));
+      const presets = listTeamBots(thread.workspace).map((b) => ({ id: b.id, name: b.name, roleKind: b.roleKind, engineId: b.engineId }));
       const payload = {
+        ...(board && { board }),
         thread: {
           id: thread.id,
           seqNo: thread.seqNo,
@@ -116,66 +103,34 @@ function createStudioTeamExtension(durable) {
     }),
     replay: 'safe',
     async execute(args, api) {
-      const { thread } = requireThreadContext(api);
-      const rootId = thread.parentThreadId || thread.id;
-      const artifacts = Array.isArray(args.artifacts) ? [...args.artifacts] : [];
-      if (args.artifactFilename && args.artifactContent !== undefined) {
-        const written = writeThreadArtifact(thread.workspace, rootId, args.artifactFilename, args.artifactContent);
-        artifacts.push({
-          ref: written.ref,
-          kind: args.artifactFilename.endsWith('.json') ? 'json' : 'file',
-          desc: args.artifactDesc || args.artifactFilename,
-        });
-      }
-      const entry = upsertBlackboardEntry(rootId, {
-        key: args.key,
-        producerThreadId: thread.id,
-        summary: args.summary,
-        data: args.data || {},
-        artifacts,
-        codeRef: args.codeRef || (thread.branchName ? { branch: thread.branchName, contractFiles: [] } : {}),
-      });
-      emitTeamChange({ workspace: thread.workspace, kind: 'blackboard', id: rootId });
-      return textResult(`已向共享黑板写入交接包 \`${entry.key}\`（${artifacts.length} 个产物引用）。`, entry);
+      const { thread, answerEventId } = requireThreadContext(api);
+      const { text, entry, staged } = publishAgentResult(thread, answerEventId, args);
+      if (!staged) emitTeamChange({ workspace: thread.workspace, kind: 'blackboard', id: entry.rootThreadId });
+      return textResult(text, entry);
     },
   });
 
   const teamReadBlackboard = defineTool({
     name: 'team_read_blackboard',
     label: '按需拉取共享黑板或产物',
-    description: 'Pull-on-Demand：按 key 读取共享黑板完整条目，或按 ref 读取 .weave/threads/<rootId>/artifacts/（开发模式 .weave-dev/）下的原始产物。',
+    description: '按 key 读取交接数据或按 artifactRef 读取附件。任务仅可读取获批输入，汇总仅可读取本批结果。',
     parameters: Type.Object({
       key: Type.Optional(Type.String({ description: '可选：指定黑板条目键名；留空返回全部键索引' })),
       artifactRef: Type.Optional(Type.String({ description: '可选：要按需读取的产物相对路径' })),
     }),
     replay: 'safe',
     async execute(args, api) {
-      const { thread } = requireThreadContext(api);
-      const rootId = thread.parentThreadId || thread.id;
-      if (args.artifactRef) {
-        const file = readThreadArtifact(thread.workspace, rootId, args.artifactRef);
-        return textResult(file.content, file);
-      }
-      if (args.key) {
-        const entry = getBlackboardEntry(rootId, args.key);
-        if (!entry) return textResult(`未找到黑板条目：${args.key}`, { found: false });
-        return textResult(JSON.stringify(entry, null, 2), entry);
-      }
-      const list = listBlackboardEntries(rootId).map((e) => ({
-        key: e.key,
-        summary: e.summary,
-        artifacts: e.artifacts,
-        codeRef: e.codeRef,
-        updatedAt: e.updatedAt,
-      }));
-      return textResult(JSON.stringify(list, null, 2), { entries: list });
+      const { thread, answerEventId } = requireThreadContext(api);
+      const { readAgentBlackboard } = require('./team-room-board.cjs');
+      const { text, details } = readAgentBlackboard(thread, answerEventId, args);
+      return textResult(text, details);
     },
   });
 
   const teamProposePlan = defineTool({
     name: 'team_propose_plan',
-    label: '提交结构化子线程拆解计划',
-    description: '将复杂需求拆解为带依赖关系与最小黑板输入键（inputKeys）的子线程 DAG 计划卡，供人类一键审批派发。',
+    label: '提交分工方案',
+    description: '提交一项或多项任务供用户审批。专业分析也可只交给一名成员，沿用成员的 botPresetId、model 和 isolation，纯分析填 writePaths: []。提交不会立即派发。',
     parameters: Type.Object({
       summary: Type.String({ minLength: 1, maxLength: 1_000 }),
       nodes: Type.Array(Type.Object({
@@ -184,9 +139,11 @@ function createStudioTeamExtension(durable) {
         description: Type.Optional(Type.String({ maxLength: 8_000 })),
         acceptanceCriteria: Type.Optional(Type.String({ maxLength: 4_000 })),
         engineId: Type.Optional(Type.String()),
-        botPresetId: Type.Optional(Type.String()),
+        model: Type.Optional(Type.String()),
+        botPresetId: Type.Optional(Type.String({ description: '工作间每项任务的负责人 ID，原样复制名单中的 botPresetId。仅无角色的已有引擎席位可省略。' })),
         assigneeName: Type.Optional(Type.String()),
         isolation: Type.Optional(Type.String()),
+        writePaths: Type.Optional(Type.Array(Type.String({ maxLength: 512 }), { maxItems: 100 })),
         dependsOnKeys: Type.Optional(Type.Array(Type.String())),
         inputKeys: Type.Optional(Type.Array(Type.String())),
       }), { minItems: 1, maxItems: 24 }),
@@ -194,11 +151,28 @@ function createStudioTeamExtension(durable) {
     replay: 'safe',
     async execute(args, api) {
       const { thread, answerEventId } = requireThreadContext(api);
+      if (thread.roomId && !thread.parentThreadId && answerEventId) {
+        // Parallel calls from one assistant message must not replace the
+        // proposal the user is already reviewing.
+        const pending = listThreadEvents(thread.id).find(e => e.kind === 'plan_proposal'
+          && e.payload.answerEventId === answerEventId && !e.resolved);
+        if (pending) return textResult('本轮方案已提交，请等待用户批准。', { eventId: pending.id });
+        for (const [i, node] of args.nodes.entries()) {
+          const missing = [];
+          if (!node.botPresetId?.trim() && !node.assigneeName?.trim()
+            && !(node.engineId && listChildThreads(thread.id).some(m => !m.botPresetId && m.engineId === node.engineId))) {
+            missing.push('负责人（从名单复制 botPresetId）');
+          }
+          if (!node.description?.trim()) missing.push('任务说明 description');
+          if (!node.acceptanceCriteria?.trim()) missing.push('验收要求 acceptanceCriteria');
+          if (missing.length) throw new Error(`nodes[${i}]「${node.title}」缺少${missing.join('、')}。只补齐该节点缺失的字段，保留原 key、其他字段和节点数量，重新提交完整方案，不要新增任务。`);
+        }
+      }
       const ev = proposeThreadPlan(thread.id, {
         summary: args.summary,
         nodes: args.nodes,
       }, answerEventId);
-      return textResult(`已提交含 ${args.nodes.length} 条子线程的拆解计划审批卡（ID: ${ev.id}），等待人类批准。`, { eventId: ev.id });
+      return textResult(`已提交含 ${args.nodes.length} 项任务的分工计划（ID: ${ev.id}），等待用户批准。`, { eventId: ev.id });
     },
   });
 
@@ -231,17 +205,8 @@ function createStudioTeamExtension(durable) {
     }),
     replay: 'safe',
     async execute(args, api) {
-      const { thread } = requireThreadContext(api);
-      const target = getThread(args.targetThreadId);
-      if (!target || target.workspace !== thread.workspace) {
-        throw new Error('目标线程不存在或不属于同一项目');
-      }
-      const ev = appendThreadEvent(target.id, {
-        kind: 'system_notice',
-        content: `[来自线程 #${thread.seqNo}「${thread.title}」的窄问答] ${String(args.question).trim()}`,
-        payload: { fromThreadId: thread.id, kind: 'peer_question' },
-        resolved: false,
-      });
+      const { thread, answerEventId } = requireThreadContext(api);
+      const { event: ev, target } = appendPeerQuestion(thread, answerEventId, args);
       emitTeamChange({ workspace: thread.workspace, kind: 'thread', id: target.id });
       return textResult(`已向线程 #${target.seqNo} 发送点对点窄问题（事件 ID: ${ev.id}）。`, { eventId: ev.id });
     },
@@ -288,6 +253,7 @@ function createStudioTeamExtension(durable) {
   return defineExtension({
     id: 'builtin:studio-team',
     name: 'studio-team',
+    hooks: [readOnlyTurnHook(durable), roomReviewToolHook(durable)],
     tools: [
       teamReadContext,
       teamPublishResult,
@@ -302,5 +268,4 @@ function createStudioTeamExtension(durable) {
 
 module.exports = {
   createStudioTeamExtension,
-  resolveThreadForConversation,
 };

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ExternalLink, ListTree, Monitor, Plus, RefreshCw, RotateCw, ShieldCheck, Trash2, X } from 'lucide-react';
+import { ExternalLink, ListTree, Monitor, Plus, RefreshCw, RotateCw, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import { PreferenceGroup } from '../../shared/settings/PreferenceGroup';
 import { SettingsEmptyState } from '../../shared/settings/SettingsEmptyState';
 import { SettingsPageHeader } from '../../shared/settings/SettingsPageHeader';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
-import { DetailDialog } from '../../shared/ui/DetailDialog';
+import { DetailDialog, DetailHeader } from '../../shared/ui/DetailDialog';
 import { PageLoading } from '../../shared/ui/PageLoading';
 import { useDeferredEnter } from '../../shared/ui/useDeferredEnter';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
@@ -160,7 +160,6 @@ export function DesktopControlSettings() {
   const [mappingError, setMappingError] = useState('');
   const [mappingQuery, setMappingQuery] = useState('');
   const [activityVisibleCount, setActivityVisibleCount] = useState(ACTIVITY_PAGE_SIZE);
-  const mappingSearchRef = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
   const showToast = useSettingsToast();
   const addButton = useRef<HTMLButtonElement>(null);
@@ -482,11 +481,6 @@ export function DesktopControlSettings() {
     });
   }, [mappings, mappingQuery]);
 
-  useEffect(() => {
-    if (!mappingOpen) return;
-    mappingSearchRef.current?.focus();
-  }, [mappingOpen]);
-
   const permission = status?.permission;
   const isWin32 = status?.platform === 'win32';
   const disabled = Boolean(busy) || !status?.supported;
@@ -610,7 +604,6 @@ export function DesktopControlSettings() {
             <SettingsEmptyState
               variant="inline"
               bare
-              scene="apps"
               title="当前没有应用获得长期授权"
             />
           ) : (
@@ -642,13 +635,15 @@ export function DesktopControlSettings() {
               setPickerOpen(false);
               setQuery('');
             }}>
-              <input ref={searchField} type="search"
-                className="desktop-control-search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="搜索应用名称"
-                aria-label="搜索应用"
-              />
+              <label className="search-field">
+                <Search aria-hidden />
+                <input ref={searchField} type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="搜索应用名称"
+                  aria-label="搜索应用"
+                />
+              </label>
               <div className="desktop-control-picker-list">
                 {filteredInstalled.length === 0 ? (
                   <div className="desktop-control-row">
@@ -704,7 +699,6 @@ export function DesktopControlSettings() {
             <SettingsEmptyState
               variant="inline"
               bare
-              scene="activity"
               title="使用电脑操控后可查看活动记录"
             />
           ) : (
@@ -741,43 +735,25 @@ export function DesktopControlSettings() {
         </PreferenceGroup>
       </div>}
       {mappingOpen && (
-        <DetailDialog className="desktop-mapping-modal" label="本机应用映射" onClose={() => setMappingOpen(false)}>
+        <DetailDialog className="desktop-mapping-modal" size="lg" label="本机应用映射" onClose={() => setMappingOpen(false)}>
           {(close) => <>
-            <div className="detail-header">
-              <div className="detail-heading">
-                <h2>本机应用映射</h2>
-              </div>
-              <div className="dialog-tools">
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label="刷新应用映射"
-                  title="刷新应用映射"
-                  disabled={Boolean(busy)}
-                  onClick={() => void loadMappings(true)}
-                >
-                  <RotateCw className={busy === 'mappings' ? 'spin' : undefined} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label="关闭应用映射"
-                  onClick={close}
-                >
-                  <X />
-                </button>
-              </div>
-            </div>
+            <DetailHeader title="本机应用映射" closeLabel="关闭应用映射" onClose={close}>
+              <button type="button" className="icon-button" aria-label="刷新应用映射" title="刷新应用映射"
+                disabled={Boolean(busy)} onClick={() => void loadMappings(true)}>
+                <RotateCw className={busy === 'mappings' ? 'spin' : undefined} aria-hidden />
+              </button>
+            </DetailHeader>
             <div className="desktop-mapping-toolbar">
-              <input
-                ref={mappingSearchRef}
-                type="search"
-                className="desktop-control-search"
-                value={mappingQuery}
-                onChange={(event) => setMappingQuery(event.target.value)}
-                placeholder={isWin32 ? '搜索显示名、进程名、AppID 或路径…' : '搜索中文名、英文名、Bundle ID 或路径…'}
-                aria-label="搜索应用映射"
-              />
+              <label className="search-field">
+                <Search aria-hidden="true" />
+                <input
+                  type="search"
+                  value={mappingQuery}
+                  onChange={(event) => setMappingQuery(event.target.value)}
+                  placeholder={isWin32 ? '搜索显示名、进程名、AppID 或路径…' : '搜索中文名、英文名、Bundle ID 或路径…'}
+                  aria-label="搜索应用映射"
+                />
+              </label>
               <span className="desktop-mapping-count">共 {filteredMappings.length} 项</span>
             </div>
             {mappingError && <p className="desktop-load-error" role="alert">{mappingError}</p>}
@@ -800,10 +776,10 @@ export function DesktopControlSettings() {
                     {filteredMappings.map((row) => {
                       const isAllowed = row.allowed || allowedIds.has(row.id) || status?.allowAnyApp && !row.blocked;
                       return (
-                        <tr key={row.id} title={row.path}>
-                          <td className="desktop-mapping-cell-name">{row.displayName}</td>
-                          <td className="desktop-mapping-cell-muted">{row.name}</td>
-                          <td className="desktop-mapping-cell-id">{row.bundleId || '—'}</td>
+                        <tr key={row.id} title={row.path} data-overflow-hint>
+                          <td className="desktop-mapping-cell-name" data-hint-text>{row.displayName}</td>
+                          <td className="desktop-mapping-cell-muted" data-hint-text>{row.name}</td>
+                          <td className="desktop-mapping-cell-id" data-hint-text>{row.bundleId || '—'}</td>
                           <td className="desktop-mapping-cell-status">
                             {row.blocked ? (
                               <span className="desktop-control-badge is-warn">受保护</span>
@@ -812,11 +788,11 @@ export function DesktopControlSettings() {
                             ) : (
                               <button
                                 type="button"
-                                className="desktop-mapping-allow-btn"
+                                className="dialog-text-action is-emphasized desktop-mapping-allow-btn"
                                 disabled={Boolean(busy)}
                                 onClick={() => void addMappingApp(row)}
                               >
-                                <Plus aria-hidden="true" />允许
+                                允许
                               </button>
                             )}
                           </td>

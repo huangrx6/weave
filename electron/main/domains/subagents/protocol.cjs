@@ -16,7 +16,7 @@ const {
 const { admitQueuedReporters, admitReporter } = require('./queue.cjs');
 
 const { assignAvatar } = require('./avatars.cjs');
-const { findSubagentProfile } = require('./profiles.cjs');
+const { delegationProfile } = require('./profiles.cjs');
 const { runDefaults, assertBudgetAvailable, refreshBackgroundRole } = require('./role-runtime.cjs');
 const { beforeDeadline, expireSupervision, expiredSubmission, TASK_TIMEOUT } = require('./deadlines.cjs');
 const contracts = new WeakMap();
@@ -245,7 +245,7 @@ function createProtocol(durable) {
                 other.name === name && other.active && other.taskId !== reporter.id && other.submitted && other.reviewRequired
               ));
               if (!submitted && runtime.now() < deadline) {
-                const profile = findSubagentProfile(profileId);
+                const profile = delegationProfile(profileId);
                 const defaults = runDefaults(parent.cwd, profile);
                 if (!defaults.backgroundEnabled) throw new Error('后台子智能体已在 Studio 设置中关闭');
                 const usage = assertBudgetAvailable(runtime.conversationId, defaults, state, profile, runDefaults(parent.cwd));
@@ -536,10 +536,11 @@ async function createReporter({
   const protocol = createProtocol(durable);
   const registry = await tx.doc(protocol.Subagents, parentConversationId);
   if (turnId && turnId <= registry.stoppedThroughTurn) throw new Error('父会话本轮已停止');
+  const agent = Object.hasOwn(registry.agents, name) ? registry.agents[name] : undefined;
+  if (!agent || agent.conversationId !== conversationId) throw new Error('子智能体已失效，请重新查看成员列表');
   const existing = (Object.hasOwn(registry.reporters, requestKey) ? registry.reporters[requestKey] : undefined);
   if (existing) return { ...existing };
-  const agent = Object.hasOwn(registry.agents, name) ? registry.agents[name] : undefined;
-  const profile = findSubagentProfile(agent?.profileId);
+  const profile = delegationProfile(agent.profileId);
   const deadlineAt = Math.min(taskDeadline ?? Infinity, now + runDefaults(workspace, profile).taskTimeoutMs);
   const reviewRequired = !humanOrigin
     && (requestKey.startsWith('supervisor-reply:') || Boolean(turnId && registry.reviewTurnId === turnId));
@@ -574,11 +575,9 @@ async function createReporter({
   ));
   registry.reporters[requestKey] = record;
   pruneReporterRegistrations(registry);
-  if (agent) {
-    agent.lastReporterTaskId = taskId;
-    agent.updatedAt = now;
-    if (!alreadyRunning) agent.lastStatus = 'queued';
-  }
+  agent.lastReporterTaskId = taskId;
+  agent.updatedAt = now;
+  if (!alreadyRunning) agent.lastStatus = 'queued';
   admitQueuedReporters(registry, maximum, now);
   return { ...registry.reporters[requestKey] };
 }
@@ -600,7 +599,7 @@ async function queueSupervisorReply({ tx, durable, parentConversationId, replyTo
   const requestKey = `supervisor-reply:${replyTo}`;
   // Even if the bounded reporter index has been pruned, never send the same reply twice.
   if (current.status === 'replied') return { taskId: current.reporterTaskId || registry.reporters[requestKey]?.taskId || 0 };
-  const profile = findSubagentProfile(agent.profileId);
+  const profile = delegationProfile(agent.profileId);
   const defaults = runDefaults(cwd, profile);
   if (!defaults.backgroundEnabled || !defaults.supervisorEnabled) throw new Error('已关闭后台运行或联系主智能体');
   assertBudgetAvailable(parentConversationId, defaults, registry, profile, runDefaults(cwd));

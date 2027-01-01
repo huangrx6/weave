@@ -5,7 +5,7 @@ import '../styles/message-actions.css';
 import { formatTime } from './message-content';
 
 /** 写入剪贴板；Clipboard API 不可用时退回 execCommand。 */
-async function writeClipboard(text: string): Promise<boolean> {
+export async function writeClipboard(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;

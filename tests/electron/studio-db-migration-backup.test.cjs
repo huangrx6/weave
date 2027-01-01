@@ -100,6 +100,37 @@ test('brand-new databases do not create an empty migration snapshot', () => {
   }
 });
 
+test('v64 upgrade preserves handwritten role notes and creates an empty, opt-in memory store', () => {
+  const filename = path.join(temporary, 'role-v64.sqlite');
+  const roles = [{ id: 'reader', memory: '手写资料', personality: '简洁' }];
+  const previous = createStudioDatabase(filename);
+  try {
+    previous.setSetting('studio.subagentProfiles.v1', roles);
+    previous.db.exec(`
+      DROP TRIGGER role_memories_revoke_edit;
+      DROP TABLE weave_role_memory_receipts;
+      DROP TABLE weave_role_memories;
+      DROP TABLE weave_role_memory_settings;
+      PRAGMA user_version = 64;
+    `);
+  } finally {
+    previous.close();
+  }
+  const studio = createStudioDatabase(filename);
+  try {
+    assert.equal(studio.db.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
+    assert.ok(fs.existsSync(studio.migrationBackupPath));
+    assert.deepEqual(studio.getSetting('studio.subagentProfiles.v1'), roles);
+    for (const table of ['weave_role_memories', 'weave_role_memory_settings', 'weave_role_memory_receipts']) {
+      assert.equal(studio.db.prepare('SELECT count(*) AS n FROM ' + table).get().n, 0);
+    }
+    assert.ok(studio.db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='role_memories_revoke_edit'").get());
+    assert.deepEqual(studio.db.prepare('PRAGMA foreign_key_check').all(), []);
+  } finally {
+    studio.close();
+  }
+});
+
 test('upgrading existing sources keeps their models and leaves quota monitoring opt-in', () => {
   const filename = path.join(temporary, 'provider-v18.sqlite');
   const previous = createStudioDatabase(filename);
@@ -124,11 +155,11 @@ test('v22 sources retain their chat model selection when media catalogs are intr
   try {
     previous.upsertProvider({ id: 'source' });
     previous.upsertModel({ providerId: 'source', modelId: 'vision', supportsImages: true });
-    previous.db.exec('ALTER TABLE weave_model_providers DROP COLUMN media_models; PRAGMA user_version = 22;');
+    previous.db.exec('PRAGMA user_version = 22;');
   } finally { previous.close(); }
   const upgraded = createStudioDatabase(filename);
   try {
-    assert.deepEqual(upgraded.getProvider('source').mediaModels, { speech: [], image: [] });
+    assert.deepEqual(upgraded.getModel('source', 'vision').capabilities, { chat: true });
     assert.ok(upgraded.getModel('source', 'vision').enabled);
   } finally { upgraded.close(); }
 });
@@ -250,4 +281,36 @@ test('new installs have stop budgets while upgrading preserves implicit zero, ex
       assert.deepEqual(saved.projects, previous?.projects || {});
     } finally { db.close(); }
   }
+});
+
+test('v75 unifies media IDs with model rows, preserving overlaps, explicit modes and enablement', () => {
+  const filename = path.join(temporary, 'catalog-v75.sqlite');
+  const previous = createStudioDatabase(filename);
+  try {
+    previous.upsertProvider({ id: 'source' });
+    for (const modelId of ['artist', 'alias', 'gpt-transcribe', 'gpt-live-transcribe']) {
+      previous.upsertModel({ providerId: 'source', modelId, name: 'Saved', enabled: modelId !== 'artist' });
+    }
+    previous.db.exec(`
+      ALTER TABLE weave_model_catalog DROP COLUMN capabilities_json;
+      ALTER TABLE weave_model_catalog ADD COLUMN transcription_mode TEXT NOT NULL DEFAULT 'auto';
+      ALTER TABLE weave_model_providers ADD COLUMN media_models TEXT;
+      UPDATE weave_model_providers SET media_models = '{"speech":["voice"],"image":["voice","artist"]}';
+      UPDATE weave_model_catalog SET transcription_mode = 'file' WHERE model_id = 'alias';
+      UPDATE weave_model_catalog SET transcription_mode = 'none' WHERE model_id = 'gpt-transcribe';
+      PRAGMA user_version = 75;
+    `);
+  } finally { previous.close(); }
+  const db = createStudioDatabase(filename);
+  try {
+    const model = id => db.getModel('source', id);
+    assert.deepEqual(model('voice').capabilities, { speech: true, image: true });
+    assert.deepEqual(model('artist').capabilities, { chat: true, image: true });
+    assert.equal(model('artist').enabled, false);
+    assert.equal(model('artist').name, 'Saved');
+    assert.deepEqual(model('alias').capabilities, { chat: true, transcription: 'file' });
+    assert.deepEqual(model('gpt-live-transcribe').capabilities, { transcription: 'realtime' });
+    assert.equal(model('gpt-transcribe').capabilities.transcription, undefined);
+    assert.equal(db.listModels().length, 5);
+  } finally { db.close(); }
 });

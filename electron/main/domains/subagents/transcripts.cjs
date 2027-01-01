@@ -109,6 +109,28 @@ function childKey(conversationId) {
   return `conversation:${conversationId}`;
 }
 
+// The tool's stdout can be truncated, and a later follow-up can change a
+// child's current status. Keep only the host-provided outcome of this call.
+function subagentTraceReports(result) {
+  const messages = result.details?.messages;
+  if (result.toolName !== 'subagent' || result.isError || !Array.isArray(messages)) return;
+  const rows = new Map();
+  for (const message of messages) {
+    if (message?.version !== 1 || typeof message.childId !== 'string' || !/^[1-9]\d*$/.test(message.childId)
+        || !Number.isSafeInteger(Number(message.childId)) || typeof message.name !== 'string'
+        || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(message.name)) continue;
+    const question = message.kind === 'studio.subagent-question';
+    if (!question && message.kind !== 'studio.subagent-report') continue;
+    const key = childKey(message.childId);
+    if (!rows.has(key) && rows.size >= 100) continue;
+    const status = question ? 'waiting' : message.status;
+    const known = TERMINAL_STATUSES.has(status) || ['pending', 'queued', 'running', 'waiting', 'paused'].includes(status);
+    const runId = typeof message.runId === 'string' && /^[1-9]\d{0,15}$/.test(message.runId) ? message.runId : undefined;
+    rows.set(key, { key, name: message.name, ...(known && { status }), ...(runId && { runId }) });
+  }
+  if (rows.size) return [...rows.values()];
+}
+
 /**
  * Child conversations are owned by a Durable tool task and intentionally do
  * not have a Studio SQLite projection. Resolve their handles through the
@@ -426,6 +448,7 @@ async function subagentTranscript(parentId, childKeyValue, options = {}) {
     messages: page.messages,
     totalMessages: stats.total,
     hasMore: page.hasOlder,
+    nextCursor: page.nextCursor,
     messageStart: page.messages[0]?.sourceIndex ?? 0,
   };
 }
@@ -543,5 +566,6 @@ module.exports = {
   openChildConversation,
   replySubagentSupervisor,
   resolveSubagentStatus,
+  subagentTraceReports,
   subagentTranscript,
 };

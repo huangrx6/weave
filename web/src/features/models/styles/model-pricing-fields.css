@@ -8,3 +8,28 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* The editor keeps the mode and its unit above a row of comparable prices. */
+.model-editor-form .model-pricing-mode { max-width: 280px; }
+.model-editor-form .model-pricing-mode + .settings-field { max-width: 188px; }
+.model-editor-form input[type="number"] { font-variant-numeric: tabular-nums; }
+@container settings-form (min-width: 620px) {
+  .model-editor-form .settings-form-grid:has(> .model-pricing-mode) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container settings-form (620px <= width < 840px) {
+  .model-editor-form .settings-form-grid > .model-pricing-mode:not(:only-child) {
+    grid-column: span 2;
+    max-width: none;
+  }
+  .model-editor-form .model-pricing-mode + .settings-field { grid-column: span 2; }
+}
+@container settings-form (min-width: 840px) {
+  .model-editor-form .model-pricing-fields-note {
+    grid-area: 1 / 3 / 2 / -1;
+    align-self: end;
+    align-content: center;
+    min-height: var(--dialog-field-height);
+  }
+}

@@ -1,227 +1,204 @@
+// Run after the renderer build. WEAVE_RAIL_DEV=1 uses the local Vite server.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { launchTestDesktop } from './fixtures/isolated-desktop.mjs';
+import { DatabaseSync } from 'node:sqlite';
+import { launchProjectDesktop } from './fixtures/isolated-desktop.mjs';
 import { seedSpatialPages } from './fixtures/spatial-pages.mjs';
 import { recordSpatialMotion } from './spatial-motion.mjs';
 
-const output = path.resolve('.qa/rail-motion');
-await mkdir(output, { recursive: true });
-const profile = await mkdtemp(path.join(output, 'profile-'));
+await mkdir('.qa', { recursive: true });
+const output = await mkdtemp(path.resolve('.qa/rail-motion-'));
+const profile = path.join(output, 'profile');
 const workspace = path.join(profile, 'demo');
 const other = path.join(profile, 'other');
-let app;
+let app, stopMotion;
 try {
-  await mkdir(workspace);
-  await mkdir(other);
-  const desktop = await launchTestDesktop(workspace, profile, 1152, 760);
+  await Promise.all([workspace, other].map(dir => mkdir(dir, { recursive: true })));
+  const desktop = await launchProjectDesktop(workspace, profile, 1120, 720, {
+    development: process.env.WEAVE_RAIL_DEV === '1', extraArgs: ['--weave-qa-hidden'],
+  });
   app = desktop.app;
   const { page } = desktop;
   const errors = [];
-  page.on('pageerror', e => errors.push(e.message));
+  page.on('pageerror', error => errors.push(error.message));
   await page.locator('.spatial-shell').waitFor();
   await page.locator('.launch-screen').waitFor({ state: 'hidden' });
-  await seedSpatialPages(page, path.join(profile, 'studio.sqlite'), workspace, other);
-  const stopMotion = process.env.PI_RECORD_RAIL && await recordSpatialMotion(page, output);
-  await page.reload();
-  await page.locator('.spatial-shell').waitFor();
-  await page.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
-  await page.locator('.studio-sidebar-space-menu').getByText('系统设置', { exact: true }).click();
-  const rail = page.locator('.studio-sidebar:visible');
-  const trigger = rail.locator('.studio-sidebar-module');
-  const toggle = rail.locator('.studio-sidebar-toggle');
-  const menu = page.locator('.studio-sidebar-menu');
-  const shot = async name => {
-    await page.waitForTimeout(320);
-    await page.screenshot({ path: path.join(output, name + '.png'), scale: 'css' });
-  };
-  async function verifyMenu(closed) {
-    if (stopMotion) await page.waitForTimeout(400);
-    await trigger.click();
-    await menu.waitFor();
-    await shot(closed ? 'menu-collapsed' : 'menu-expanded');
-    assert.equal(await menu.locator('.studio-sidebar-menu-item').count(), 4);
-    assert.equal(await menu.locator('.studio-sidebar-menu-item[aria-checked=true]:focus').textContent(), '系统设置');
-    if (stopMotion) await page.waitForTimeout(420);
-    await page.keyboard.press('Home');
-    await page.keyboard.press('End');
-    assert.equal(await menu.locator('button:focus').textContent(), '系统设置');
-    await page.keyboard.press('Escape');
-    await menu.waitFor({ state: 'detached' });
-    assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
-    if (stopMotion) await page.waitForTimeout(300);
-  }
-  async function trace(name) {
-    await page.mouse.move(750, 400);
-    const frames = await rail.evaluate(async root => {
-      const rect = sel => root.querySelector(sel).getBoundingClientRect();
-      const samples = [];
-      const list = root.querySelector('.settings-navigation-pages, .spatial-subnav');
-      const heading = list?.querySelector('.nav-section-label, h2');
-      const label = root.querySelector('.settings-nav-row span, .spatial-subnav button span, .spatial-scratch-new span, .t2-thread-tabs span');
-      const sample = () => {
-        const module = rect('.studio-sidebar-module-icon');
-        const button = rect('.studio-sidebar-toggle svg');
-        const first = rect('.settings-nav-row svg, .spatial-subnav button svg, .spatial-scratch-new svg, .t2-thread-tabs svg');
-        const active = root.querySelector('[aria-current=page]')?.getBoundingClientRect();
-        const headingStyle = heading && getComputedStyle(heading);
-        samples.push({ time: performance.now(), width: root.getBoundingClientRect().width,
-          overflow: list && list.scrollWidth - list.clientWidth,
-          scrollbar: list && list.offsetHeight - list.clientHeight,
-          headingText: heading ? Number(headingStyle.opacity) : 0,
-          headingBleed: heading && headingStyle.overflowY === 'visible' && Number(headingStyle.opacity) > 0
-            && heading.scrollHeight > heading.clientHeight,
-          text: Number(getComputedStyle(label).opacity),
-          searchText: root.querySelector('.settings-search input') && Number(getComputedStyle(root.querySelector('.settings-search input')).opacity),
-          activeY: active?.y, search: root.querySelector('.settings-search svg')?.getBoundingClientRect().x,
-          x: module.x, y: module.y, first: first.x, toggleX: button.x, toggleY: button.y,
-          opacity: Number(getComputedStyle(root.querySelector('.studio-sidebar-module-label')).opacity) });
-      };
-      sample();
-      root.querySelector('.studio-sidebar-toggle').click();
-      do {
-        await new Promise(requestAnimationFrame);
-        sample();
-      } while (performance.now() - samples[0].time < 440);
-      return samples;
-    });
-    await writeFile(path.join(output, name + '.json'), JSON.stringify(frames));
-    const end = frames.at(-1);
-    const closed = end.width === 48;
-    console.log(name, frames[0].width, end.width, new Set(frames.map(f => f.width)).size, 'widths');
-    assert.ok(closed !== (frames[0].width === 48));
-    assert.ok(frames.every(f => Math.abs(f.x - f.first) <= 1.5), 'module must follow the nav icons');
-    assert.ok(frames.every(f => !f.search || Math.abs(f.x - f.search) <= 1.5), 'search must follow the nav icons');
-    assert.ok(frames.every(f => Math.abs(f.toggleY - end.toggleY) < 1), 'toggle must not jump vertically');
-    assert.ok(frames.every(f => !f.scrollbar && !f.overflow), 'the list must never produce horizontal overflow');
-    assert.ok(frames.every(f => !f.headingBleed), 'headings must not bleed into the row below');
-    // An opacity below half a channel step rounds to transparent at 8 bits.
-    assert.ok(frames.every(f => f.width >= 164 || Math.max(f.opacity, f.text, f.headingText, f.searchText) < 0.5 / 255),
-      'no partial labels in the icon rail');
-    assert.ok(frames.every((f, i) => !i || (closed ? f.text <= frames[i-1].text : f.text >= frames[i-1].text)),
-      'text never flashes during a one-way transition');
-    if (name === 'settings-end-open') {
-      assert.ok(frames.every(f => f.activeY <= end.activeY + 8), 'last option must not jump back into view at the end');
-      const list = await rail.locator('.settings-navigation-pages').boundingBox();
-      const last = await rail.locator('.settings-nav-row.is-active').boundingBox();
-      assert.ok(list.y + list.height - last.y - last.height >= 7, 'selection stays clear of the faded edge');
+  const database = path.join(profile, 'studio.sqlite');
+  await seedSpatialPages(page, database, workspace, other);
+  const db = new DatabaseSync(database);
+  try {
+    const insert = db.prepare('INSERT INTO weave_workspaces(cwd,name,hidden,position,created_at,updated_at) VALUES(?,?,0,?,?,?)');
+    for (let i = 0; i < 30; i++) {
+      const cwd = path.join(profile, 'project-' + i);
+      await mkdir(cwd);
+      insert.run(cwd, '一个很长的项目名称测试文字对齐和截断-' + i, i + 2, Date.now(), Date.now());
     }
-    assert.ok(frames.some(f => f.opacity > 0 && f.opacity < 1));
-    assert.equal(end.opacity, closed ? 0 : 1);
-    assert.ok(closed ? Math.abs(end.x - end.toggleX) < 1 : Math.abs(end.y - end.toggleY) < 1);
-    await shot(name);
+  } finally { db.close(); }
+
+  if (process.env.PI_RECORD_RAIL) stopMotion = await recordSpatialMotion(page, output);
+  await page.reload();
+  await page.locator('.project-nav').waitFor();
+  await page.locator('.launch-screen').waitFor({ state: 'hidden' });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.evaluate(() => Object.assign(document.documentElement.dataset, { theme: 'light', reducedMotion: 'false' }));
+  const rail = page.locator('.studio-sidebar');
+  const trigger = rail.locator('.studio-sidebar-brand-btn');
+  const toggle = rail.locator('.studio-sidebar-toggle');
+  const grip = rail.locator('.studio-sidebar-grip');
+  const menu = page.locator('.studio-sidebar-space-menu');
+  const projects = rail.locator('.project-nav section[aria-label="项目列表"] > button');
+  const opener = rail.getByRole('button', { name: '搜索项目' });
+  const idle = () => page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
+  const focused = locator => locator.evaluate(el => el === document.activeElement);
+  const settle = locator => locator.evaluate(async el => {
+    await Promise.allSettled(el.getAnimations().map(animation => animation.finished));
+  });
+  const resize = async (w, h) => {
+    await app.evaluate(({ BrowserWindow }, [width, height]) =>
+      BrowserWindow.getAllWindows()[0].setSize(width, height), [w, h]);
+    await page.waitForFunction(width => innerWidth === width, w);
+  };
+  const setClosed = async closed => {
+    const before = await toggle.boundingBox();
+    await toggle.click();
+    await page.locator('.studio-sidebar[data-closed="' + closed + '"]').waitFor({ state: 'attached' });
+    await idle();
+    assert.deepEqual(await toggle.boundingBox(), before);
+    assert.equal(await rail.locator('.studio-sidebar-inner').evaluate(el => el.inert), closed);
+  };
+
+  for (const [key, target] of [['Tab', rail.locator('.cc-launcher')], ['Shift+Tab', toggle], ['Escape', trigger]]) {
+    await trigger.press('ArrowDown');
+    await menu.locator('[aria-checked=true]:focus').waitFor();
+    assert.equal(await menu.getByRole('menuitemradio').count(), 4);
+    await page.keyboard.press('End');
+    assert.equal(await menu.locator(':focus').textContent(), '系统设置');
+    await page.keyboard.press(key);
+    await menu.waitFor({ state: 'hidden' });
+    assert.ok(await focused(target), key + ' should return to the rail');
   }
-  await rail.locator('.settings-nav-row').first().waitFor();
+  await grip.press('Enter');
+  await page.locator('.studio-sidebar[data-closed=true]').waitFor({ state: 'attached' });
+  await idle();
+  assert.ok(await focused(toggle));
+  await setClosed(false);
+  const nav = rail.locator('.project-nav');
+  const scrolled = await nav.evaluate(el => { el.scrollTop = 310; return el.scrollTop; });
+  assert.ok(scrolled > 0);
+  await setClosed(true);
+  await setClosed(false);
+  assert.equal(await nav.evaluate(el => el.scrollTop), scrolled);
+  await nav.evaluate(el => { el.scrollTop = 0; });
+
+  // The same project picker has two openers. Only the active one owns the popover.
+  const checkPicker = async fromRail => {
+    const source = fromRail ? opener : page.locator('.spatial-projects-switch');
+    await source.click();
+    const dialog = page.locator('.spatial-drawer[open]');
+    await dialog.waitFor();
+    await settle(dialog);
+    const box = await dialog.boundingBox(), anchor = await source.boundingBox();
+    const viewport = await page.evaluate(() => [innerWidth, innerHeight]);
+    assert.ok(box.x + box.width <= viewport[0] && box.y + box.height <= viewport[1]);
+    assert.equal(await source.getAttribute('aria-expanded'), 'true');
+    if (fromRail) {
+      const side = await rail.boundingBox();
+      assert.ok(box.x >= side.width && box.x < side.width + 12);
+      assert.ok(box.y <= anchor.y + 1 && box.y + box.height > anchor.y);
+    } else assert.ok(Math.abs(box.x - anchor.x) < 1 && box.y >= anchor.y + anchor.height);
+    const input = dialog.getByRole('combobox');
+    await input.fill('no-such-project');
+    await dialog.getByRole('status').waitFor();
+    assert.deepEqual(await dialog.boundingBox(), box, 'filtering does not move the footer');
+    await dialog.getByRole('button', { name: '清空搜索' }).click();
+    assert.ok(await focused(input));
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert.ok(await focused(source));
+  };
+  await checkPicker(true);
+  await projects.filter({ hasText: 'pi-studio-demo' }).click();
+  await page.locator('.gallery-project-chip').waitFor();
+  await idle();
+  await checkPicker(true);
+  await checkPicker(false);
+  await page.locator('.spatial-board-open').filter({ hasText: '优化空间桌面' }).click();
+  await page.locator('.studio-sidebar[data-rail=thread]').waitFor();
+  await idle();
+  const offset = locator => locator.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return [innerWidth - box.right, box.top, box.width, box.height];
+  });
+  const inbox = page.locator('.spatial-inbox-btn:visible');
+  const panel = page.locator('.spatial-workbench-btn:visible');
+  const toolbar = () => Promise.all([offset(inbox), offset(panel)]);
+  const projectTools = await toolbar();
+  assert.ok(projectTools[0][0] > projectTools[1][0]);
+  const workbench = page.getByRole('button', { name: '摘要', exact: true });
+  await workbench.click();
+  await page.locator('.rw-frame[data-mode=split]').waitFor();
+  await idle();
+  assert.deepEqual(await toolbar(), projectTools, 'split view keeps inbox and panel controls fixed');
+  const branch = page.locator('.spatial-header .statusbar-git-branch');
+  await branch.waitFor();
+  assert.equal(await branch.evaluate(el => el.scrollWidth - el.clientWidth), 0, 'short branch still fits in split mode');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-  await shot('expanded');
-  if (stopMotion) console.log('Start of sidebar recording', Date.now());
-  await verifyMenu(false);
-  await trace('settings-closed');
-  await verifyMenu(true);
-  await trace('settings-open');
-  if (stopMotion) await stopMotion();
-  await toggle.click();
-  await page.waitForTimeout(95);
-  await toggle.evaluate(el => el.click());
-  await page.waitForTimeout(400);
-  assert.equal((await rail.boundingBox()).width, 272);
-  await toggle.click();
-  await page.waitForTimeout(320);
-  await rail.getByRole('button', { name: '搜索设置' }).click();
-  const search = page.getByRole('searchbox', { name: '搜索设置' });
-  assert.equal(await search.evaluate(el => el === document.activeElement), true);
-  await page.keyboard.type('model');
-  await page.waitForTimeout(330);
-  assert.equal(await search.inputValue(), 'model');
-  await page.keyboard.press('Escape');
-  assert.equal(await search.inputValue(), '');
+  await resize(980, 660);
+  await page.locator('.rw-frame[data-mode=detail]').waitFor();
+  assert.deepEqual(await toolbar(), projectTools, 'compact workbench keeps controls fixed');
+  await page.locator('.rw-actions').getByRole('button', { name: '收起右侧面板' }).press('Enter');
+  await workbench.waitFor();
+  await idle();
+  assert.ok(await focused(page.getByRole('button', { name: '展开右侧面板' })));
+
+  // Width preference survives a temporary viewport cap. The first key works from the visible edge.
+  await resize(1152, 740);
+  for (let i = 0; i < 8; i++) await grip.press('ArrowRight');
+  assert.equal((await rail.boundingBox()).width, 380);
+  await resize(980, 660);
+  await page.waitForFunction(() => +document.querySelector('.studio-sidebar-grip').ariaValueMax < 380);
+  const capped = Math.round((await rail.boundingBox()).width);
+  assert.equal(Number(await grip.getAttribute('aria-valuenow')), capped);
+  await resize(1152, 740);
+  assert.equal((await rail.boundingBox()).width, 380);
+  await resize(980, 660);
+  await page.waitForFunction(() => +document.querySelector('.studio-sidebar-grip').ariaValueMax < 380);
+  await grip.press('ArrowLeft');
+  assert.equal((await rail.boundingBox()).width, capped - 16);
+  await grip.dblclick();
+  await grip.press('ArrowRight');
+  const width = (await rail.boundingBox()).width;
+  const sharedTrigger = await trigger.elementHandle();
+  for (const [label, name] of [['系统设置', 'settings'], ['能力中心', 'capabilities'], ['聊天空间', 'scratch'], ['项目空间', 'projects']]) {
+    const before = await trigger.boundingBox();
+    await trigger.click();
+    await menu.getByRole('menuitemradio', { name: label }).click();
+    await page.locator('.studio-sidebar[data-rail=' + name + ']').waitFor();
+    await idle();
+    await menu.waitFor({ state: 'hidden' });
+    if (name === 'scratch') assert.deepEqual(await toolbar(), projectTools, 'chat and project use identical controls');
+    if (name === 'projects') assert.deepEqual(await offset(inbox), projectTools[0], 'project index keeps the inbox in place');
+    assert.ok(await sharedTrigger.evaluate(el => el.isConnected));
+    assert.deepEqual(await trigger.boundingBox(), before);
+    assert.equal((await rail.boundingBox()).width, width);
+    await setClosed(true);
+    await setClosed(false);
+  }
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await toggle.click();
-  assert.equal((await rail.boundingBox()).width, 48);
-  await rail.getByRole('button', { name: '搜索设置' }).click();
-  assert.equal(await page.getByRole('searchbox', { name: '搜索设置' }).evaluate(el => el === document.activeElement), true);
+  await setClosed(true);
+  await setClosed(false);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.evaluate(() => { document.documentElement.dataset.reducedMotion = 'true'; });
-  await toggle.click();
-  assert.equal((await rail.boundingBox()).width, 48);
-  await toggle.click();
-  assert.equal((await rail.boundingBox()).width, 272);
-  await page.evaluate(() => { document.documentElement.dataset.reducedMotion = 'false'; });
-  const grip = rail.locator('.studio-sidebar-grip');
-  await grip.focus();
-  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
-  await page.waitForTimeout(360);
-  assert.equal((await rail.boundingBox()).width, 208);
-  await trace('settings-min-closed');
-  await trace('settings-min-open');
-  const handle = await grip.boundingBox();
-  await page.mouse.move(handle.x + handle.width / 2, handle.y + 36);
-  await page.mouse.down();
-  await page.mouse.move(handle.x + 200, handle.y + 36, { steps: 6 });
-  await page.mouse.up();
-  assert.equal((await rail.boundingBox()).width, 380);
-  await trace('settings-max-closed');
-  await trace('settings-max-open');
-  await grip.dblclick();
-  await page.waitForTimeout(360);
-  assert.equal((await rail.boundingBox()).width, 272);
-  await rail.locator('.settings-nav-row').last().click();
-  await page.waitForTimeout(360);
-  await trace('settings-end-closed');
-  await trace('settings-end-open');
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(win => win.webContents.getURL().includes('index.html')).setContentSize(900, 640));
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
-  for (const [label, name] of [['能力中心', 'capabilities'], ['临时对话', 'scratch'], ['项目空间', 'thread']]) {
-    await trigger.click();
-    await menu.getByRole('menuitemradio', { name }).click();
-    if (name === 'thread') {
-      await page.locator('.spatial-folder-open').filter({ hasText: 'pi-studio-demo' }).click();
-      await page.locator('.spatial-board-card').filter({ hasText: '检查工作区磁盘占用' }).click();
-    }
-    await page.locator('.studio-sidebar[data-rail=' + name + ']:visible').waitFor();
-    await page.waitForTimeout(550);
-    await trace(name + '-toggle');
-    await trace(name + '-back');
-  }
-  // Switch through the popover menu, including a return to the most recent thread.
-  // Both the sidebar and its focus target should survive the entire round trip.
-  assert.equal((await rail.boundingBox()).width, 272);
-  const sharedRail = await rail.elementHandle();
-  const sharedTrigger = await trigger.elementHandle();
-  await grip.press('ArrowRight');
-  await page.waitForFunction(() => document.querySelector('.studio-sidebar').getBoundingClientRect().width === 288);
-  const switchModule = async (label, name, width) => {
-    const start = await trigger.boundingBox();
-    await trigger.click();
-    await menu.waitFor();
-    if (label === '最近会话') {
-      await shot('recent-' + width);
-      await menu.locator('.studio-sidebar-menu-recent').click();
-    } else {
-      await menu.getByRole('menuitemradio', { name: label }).click();
-    }
-    await page.locator('.studio-sidebar[data-rail=' + name + ']').waitFor();
-    await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
-    await menu.waitFor({ state: 'detached' });
-    assert.equal(await page.locator('.studio-sidebar').count(), 1);
-    assert.equal(await sharedRail.evaluate(el => el.isConnected), true);
-    assert.equal(await sharedTrigger.evaluate(el => el.isConnected), true);
-    assert.deepEqual(await trigger.boundingBox(), start);
-    assert.equal((await rail.boundingBox()).width, width);
-  };
-  await switchModule('临时对话', 'scratch', 288);
-  await switchModule('能力中心', 'capabilities', 288);
-  await switchModule('系统设置', 'settings', 288);
-  await switchModule('最近会话', 'thread', 288);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await toggle.click();
-  await switchModule('系统设置', 'settings', 48);
-  await switchModule('最近会话', 'thread', 48);
-  await toggle.click();
-  assert.equal((await rail.boundingBox()).width, 288);
-  console.log('Shared rail, footer and custom width stayed in place across modules');
+  await setClosed(true);
+  await setClosed(false);
   assert.deepEqual(errors, []);
+  console.log('Sidebar and workbench focus, anchored search, resize, cross-space navigation and reduced motion passed');
 } finally {
-  await app?.close();
-  await rm(profile, { recursive: true, force: true });
+  try { await stopMotion?.(); } finally {
+    try { await app?.close(); } finally {
+      await rm(stopMotion ? profile : output, { recursive: true, force: true });
+      if (stopMotion) console.log(output);
+    }
+  }
 }

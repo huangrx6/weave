@@ -68,6 +68,7 @@ async function clickPointerTarget(contents, selectorExpr, { tabId = '', buttonNa
   const useCdp = !useDomEvents && canUseCdpInput(contents);
   const buttonIndex = buttonName === 'right' ? 2 : buttonName === 'middle' ? 1 : 0;
   return withAgentInputFlag(contents, async () => {
+    assertNotPaused(tabId);
     if (!useCdp) onInput?.('unknown');
     const locate = async fixedPoint => {
       const result = await executeActionScript(contents, `(() => {
@@ -216,7 +217,7 @@ async function clickBrowserRef(tabId, ref, options = {}) {
       },
       snapshot: await maybeSnapshot(entry, options.snapshot),
     };
-  }, { action: 'click', label: `${actionLabel} ${target}` });
+  }, { action: 'click', label: `${actionLabel}页面元素` });
 }
 
 async function hoverBrowserRef(tabId, ref, options = {}) {
@@ -277,7 +278,7 @@ async function hoverBrowserRef(tabId, ref, options = {}) {
       element: { ok: true, tag: result.tag, name: result.name, x, y },
       snapshot: await maybeSnapshot(entry, options.snapshot),
     };
-  }, { action: 'hover', label: `悬停 ${target}` });
+  }, { action: 'hover', label: '悬停查看页面元素' });
 }
 
 async function dragBrowserRefs(tabId, sourceRef, targetRef, options = {}) {
@@ -313,7 +314,7 @@ async function dragBrowserRefs(tabId, sourceRef, targetRef, options = {}) {
     if (!result?.ok) throw new Error(result?.error || '拖拽失败');
     await showBrowserCursorAction(id, {
       ref: toRef,
-      label: `拖到「${result.targetName || toRef}」`,
+      label: '拖至目标位置',
       kind: 'drag',
     });
     if (shouldAnimateOverlay()) await sleep(VISUAL_GLIDE_MS);
@@ -354,7 +355,7 @@ async function dragBrowserRefs(tabId, sourceRef, targetRef, options = {}) {
       targetRef: toRef,
       snapshot: await maybeSnapshot(entry, options.snapshot),
     };
-  }, { action: 'drag', label: `拖拽 ${fromRef} → ${toRef}` });
+  }, { action: 'drag', label: '拖动页面元素' });
 }
 
 module.exports = {

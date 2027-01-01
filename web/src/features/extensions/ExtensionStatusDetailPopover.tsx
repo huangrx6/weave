@@ -1,6 +1,7 @@
 /**
  * 统一的扩展详情弹层（如底栏的实时指标）。
  */
+import { readPopoverSpacing } from '../../shared/ui/spacing';
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { StudioMetricsPanel } from '../usage/StudioMetricsPanel';
@@ -89,9 +90,8 @@ export function ExtensionStatusDetailPopover({
     };
     const alignWithTrigger = () => {
       const trigger = findTrigger();
+      const { gap, inset, edge, canvasInset } = readPopoverSpacing();
       if (topLayer) {
-        const inset = 12;
-        const gap = 8;
         const rect = trigger?.getBoundingClientRect();
         const popoverWidth = popover.offsetWidth || 340;
         if (placement === 'statusbar' || trigger?.closest('.studio-status-bar')) {
@@ -121,10 +121,9 @@ export function ExtensionStatusDetailPopover({
       const containerRect = container.getBoundingClientRect();
       const triggerRect = trigger.getBoundingClientRect();
       if (placement === 'header') {
-        const inset = 10;
-        const canvasBounds = resolveContentCanvasBounds(container, inset);
-        const rightOffset = Math.max(inset, containerRect.right - triggerRect.right);
-        const maxRight = Math.max(inset, container.clientWidth - popover.offsetWidth - inset);
+        const canvasBounds = resolveContentCanvasBounds(container, canvasInset);
+        const rightOffset = Math.max(canvasInset, containerRect.right - triggerRect.right);
+        const maxRight = Math.max(canvasInset, container.clientWidth - popover.offsetWidth - canvasInset);
         popover.style.right = `${Math.min(rightOffset, maxRight)}px`;
         const availableHeight = Math.floor(canvasBounds.bottom - canvasBounds.top);
         if (availableHeight >= 180) {
@@ -132,7 +131,7 @@ export function ExtensionStatusDetailPopover({
         }
       } else {
         const left = triggerRect.left - containerRect.left;
-        popover.style.left = `${Math.max(8, Math.min(left, container.clientWidth - popover.offsetWidth - 8))}px`;
+        popover.style.left = `${Math.max(edge, Math.min(left, container.clientWidth - popover.offsetWidth - edge))}px`;
       }
     };
     alignWithTrigger();

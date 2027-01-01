@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Weave 文档 — 概览与快速开始</title>
-  <meta name="description" content="第一次使用 Weave，可以先让它读懂一个项目，再尝试改动。以下步骤带你从安装到核对第一条回答。">
+  <meta name="description" content="安装 Weave、连接模型，用模板创建周报助手。了解普通聊天、Bot 私聊、房间和项目空间的用法。">
   <link rel="icon" type="image/svg+xml" href="assets/weave-mark.svg">
   <link rel="stylesheet" href="styles/docs.css">
 </head>
@@ -60,7 +60,7 @@
           </section>
         </noscript>
       </nav>
-      <p class="search-empty" id="searchEmpty">没有匹配的章节。试试“主题色”“插件”“Harness”或“pi-relay”。</p>
+      <p class="search-empty" id="searchEmpty">没有匹配的章节。试试「周报助手」「房间」「模型」或「项目」。</p>
     </aside>
 
     <main class="docs-main">
@@ -68,16 +68,16 @@
         <header class="article-hero">
           <div class="page-breadcrumb"><span>Weave Docs</span><span>/</span><span>01 · 开始使用</span></div>
           <h1>使用、扩展与实现手册</h1>
-          <p class="article-lead">第一次使用 Weave，可以先让它读懂一个项目，再尝试改动。以下步骤带你从安装到核对第一条回答。</p>
+          <p class="article-lead">第一次用 Weave？先在聊天空间写一份周报。只想问个问题，点「新聊天」就能开始。</p>
           <dl class="article-meta">
             <div><dt>最新下载</dt><dd><a href="https://github.com/huangrx6/weave/releases/latest">查看发行版 ↗</a></dd></div>
-            <div><dt>执行引擎</dt><dd>Pi Durable 1.5.2</dd></div>
+            <div><dt>快速开始</dt><dd><a href="#quickstart">创建周报助手</a></dd></div>
             <div><dt>支持平台</dt><dd>macOS · Windows x64 · iOS/Android</dd></div>
             <div><dt>开源协议</dt><dd>MIT</dd></div>
           </dl>
           <div class="page-toc" aria-label="本页目录">
             <a href="#overview">Weave 是什么</a>
-            <a href="#quickstart">第一次运行</a>
+            <a href="#quickstart">创建周报助手</a>
             <a href="#interface">界面与导航地图</a>
             <a href="#topics">按任务查阅手册</a>
           </div>
@@ -89,19 +89,25 @@
             <h2 id="overview-title">Weave 是什么</h2>
           </header>
           <div class="doc-copy">
-            <p>Weave 把本地项目、AI 对话和 Git 变更放在同一个桌面窗口。在「对话」中跟进新回复，在「画板」中按轮次回看同一段对话。两个视图共享输入、执行记录和审批状态。</p>
-            <p>项目文件保存在自己的电脑上。使用云端模型、外部执行器或远程主机时，先确认哪些项目内容可以交给所选服务。</p>
+            <p>Weave 是一个桌面 AI 工作台。日常提问、写周报或请几位助手一起讨论，都可以在<a href="workbench.html#chat-space">聊天空间</a>完成，无需创建项目。需要查看代码、比较方案或核对文件改动时，切到<a href="workbench.html#workspaces">项目空间</a>。</p>
+            <p>聊天记录保存在本机。使用云端模型时，回答问题所需的消息、附件和相关偏好会发给你选的模型服务。首次试用可以先用下面的示例材料。</p>
           </div>
         </section>
 
         <section class="doc-section" id="quickstart">
           <header class="section-heading">
             <span class="section-kicker">02 / Quick Start</span>
-            <h2 id="quickstart-title">第一次运行</h2>
+            <h2 id="quickstart-title">创建周报助手</h2>
           </header>
           <div class="doc-copy">
-            <ol><li>在 <a href="https://github.com/huangrx6/weave/releases/latest">GitHub Releases</a> 按平台选择安装包。Apple 芯片 Mac 使用 arm64 的 DMG，Windows x64 使用安装程序。旧发行版的文件名可能保留原名。</li><li>打开系统设置，添加模型来源，配置凭据并启用一个模型。先确认它能响应简单请求。</li><li>添加一个熟悉的项目，确认当前分支和工作目录，选择内置 Weave 与只读权限。</li><li>输入「找出启动入口和测试命令，列出依据的文件路径，只读不修改」。在对话中检查读取记录，再打开代码变更确认没有意外修改。</li></ol>
-            <p>如果首次运行失败，先区分模型连接错误、工具权限不足和工作目录不正确。<a href="models-harness.html#usage-logs">查看诊断步骤</a>。</p>
+            <p>在<a href="https://github.com/huangrx6/weave/releases/latest">下载页</a>选择安装包，Apple 芯片 Mac 选 arm64 的 DMG，Windows x64 选安装程序。打开 Weave，在聊天空间点「新聊天」。</p>
+            <ol>
+              <li>如果输入框旁显示「连接模型」，点开后选择服务，按提示填写 API Key。点「检查连接」，选一个聊天模型，再点「保存并返回聊天」。<a href="models-harness.html#models">找不到模型？</a></li>
+              <li>点输入框下方的「周报助手」。模板已填好名称和职责，点「创建并聊天」。已有一位同名的可用助手时，点模板就能继续和它聊。</li>
+              <li>发送「这周访谈了 4 位读者，收到 12 条建议，其中 2 条待确认。下周回访。帮我整理成 150 字以内的周报。」</li>
+            </ol>
+            <p>核对数字和下周计划，直接追问「把待确认的建议数量放在问题一栏」。喜欢这次的格式？选中回答里的几行，点「记住这种写法」，核对写法要求后点「确认记住」。</p>
+            <p>Bot 就是可以反复使用的助手。下周点「Bot」里周报助手旁的「…」，选「新对话」，用新材料写下一份。想改文章或练英语，在「新聊天」里点「写作搭档」或「口语陪练」。也可以<a href="workbench.html#chat-space">找回以前的聊天</a>，或<a href="workbench.html#group-chat">邀请其他助手核对周报</a>。</p>
           </div>
         </section>
 
@@ -111,7 +117,13 @@
             <h2 id="interface-title">界面与导航地图</h2>
           </header>
           <div class="doc-copy">
-            <ul><li><strong>项目空间</strong>　切换项目，找到进行中和已回复的任务。打开任务后，在画板、对话、代码变更与终端之间切换。</li><li><strong>系统设置</strong>　配置外观、模型、角色、权限与运行策略。</li><li><strong>能力中心</strong>　管理插件、扩展、技能与 MCP，检查执行日程、远程主机和移动端配对。</li></ul>
+            <p>点窗口左上角的「Weave」切换空间。回来时可以接着上次的聊天或项目继续。</p>
+            <ul>
+              <li><strong>聊天空间</strong>　直接提问，在「设置 → Bot」管理助手，或点「新建房间」邀请多位助手。</li>
+              <li><strong>项目空间</strong>　切换项目，找到进行中的任务，查看画板、文件变更和终端。</li>
+              <li><strong>系统设置</strong>　配置外观、模型、Bot、权限与运行策略。</li>
+              <li><strong>能力中心</strong>　管理插件、扩展、技能与 MCP，检查执行日程、远程主机和移动端配对。</li>
+            </ul>
             <p>手册截图来自开发版，实际菜单与可用能力随安装版本和平台变化。</p>
             <figure class="doc-shot">
               <img src="assets/screens/projects-light.png" width="1440" height="870" loading="lazy" alt="在项目空间选择本地项目">
@@ -126,7 +138,15 @@
             <h2 id="topics-title">按任务查阅手册</h2>
           </header>
           <div class="doc-copy">
-            <ul><li><a href="workbench.html">工作台</a>　按轮次回看对话、比较方案并核对文件</li><li><a href="models-harness.html">模型与角色</a>　调整指令、权限和运行策略</li><li><a href="automation-remote.html">计划与远程</a>　安排重复任务、连接主机、配对手机</li><li><a href="plugins-ecosystem.html">能力中心</a>　使用官方插件、MCP 和技能</li><li><a href="plugin-dev.html">扩展开发</a>　编写清单、界面和工具，校验发布包</li><li><a href="architecture.html">架构与开发</a>　了解数据边界，运行源码与测试</li></ul>
+            <ul>
+              <li><a href="workbench.html#chat-space">聊天空间</a>　管理助手和记忆，在群里点名、引用和回看原话</li>
+              <li><a href="workbench.html#workspaces">项目空间</a>　按轮次回看对话、比较方案并核对文件</li>
+              <li><a href="models-harness.html">模型与 Bot</a>　调整指令、权限和运行策略</li>
+              <li><a href="automation-remote.html">计划与远程</a>　安排重复任务、连接主机、配对手机</li>
+              <li><a href="plugins-ecosystem.html">能力中心</a>　使用官方插件、MCP 和技能</li>
+              <li><a href="plugin-dev.html">扩展开发</a>　编写清单、界面和工具，校验发布包</li>
+              <li><a href="architecture.html">架构与开发</a>　了解数据边界，运行源码与测试</li>
+            </ul>
           </div>
         </section>
 

@@ -4,7 +4,7 @@
  * No native layout, bridge, frames or device memory are measured here.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import React from 'react';
@@ -39,7 +39,7 @@ function load(file) {
   if (cache.has(file)) return cache.get(file);
   const local = createRequire(file);
   const source = readFileSync(file, 'utf8');
-  const code = file.endsWith('.tsx')
+  const code = /\.tsx?$/.test(file)
     ? ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS,
       jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText
     : babel.transformSync(source, { filename: file, configFile: false, babelrc: false,
@@ -48,7 +48,11 @@ function load(file) {
   cache.set(file, exports);
   const resolve = id => {
     if (id in modules) return modules[id];
-    if (id.startsWith('.')) return load(local.resolve(id));
+    if (id.startsWith('.')) {
+      // Metro resolves extensionless TypeScript imports from remote/client-ui.
+      const base = path.resolve(path.dirname(file), id);
+      return load([base + '.ts', base + '.tsx'].find(existsSync) ?? local.resolve(id));
+    }
     return local(id);
   };
   new Function('require', 'exports', '__DEV__', code)(resolve, exports, false);

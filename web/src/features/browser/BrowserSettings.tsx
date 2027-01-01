@@ -673,7 +673,7 @@ export function BrowserSettings({ onOpenBrowser }: { onOpenBrowser?: (url?: stri
           {/* 3. 会话环境与 Cookie */}
           <PreferenceGroup
             title="浏览器环境"
-            description="控制中心使用默认环境。线程和临时对话各自独立，需要已有登录状态时，在地址栏旁选择环境，仅授权当前网站。"
+            description="控制中心使用默认环境。线程和聊天空间各自独立，需要已有登录状态时，在地址栏旁选择环境，仅授权当前网站。"
             actions={(
               <button type="button" className="settings-outline" disabled={disabled} onClick={() => setProfileDialogOpen(true)}>
                 <Plus aria-hidden="true" />添加环境
@@ -855,7 +855,6 @@ export function BrowserSettings({ onOpenBrowser }: { onOpenBrowser?: (url?: stri
               {policies.length === 0 ? (
                 <SettingsEmptyState
                   variant="inline" bare
-                  scene="permissions"
                   title="此处仅显示设置了自定义权限的网站"
                 />
               ) : (
@@ -1005,6 +1004,7 @@ export function BrowserSettings({ onOpenBrowser }: { onOpenBrowser?: (url?: stri
 
       {profileDialogOpen && (
         <SettingsDialog
+          size="xs"
           title="添加浏览器环境"
           action="创建环境"
           busyAction="正在创建…"

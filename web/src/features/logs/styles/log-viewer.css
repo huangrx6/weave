@@ -1,44 +1,13 @@
-dialog.log-viewer-dialog {
-  width: var(--dialog-work-width);
-  height: var(--dialog-work-height);
-  container: log-viewer / inline-size;
-  max-width: none;
-  max-height: none;
-  margin: auto;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-dialog);
-  box-shadow: var(--shadow-dialog);
-  background: var(--dialog-surface);
-  color: var(--text);
-  overflow: hidden;
-}
+dialog.log-viewer-dialog { container: log-viewer / inline-size; }
 
 dialog.log-viewer-dialog[open] {
   display: flex;
   flex-direction: column;
 }
 
-dialog.log-viewer-dialog::backdrop {
-  background: var(--scrim);
-  backdrop-filter: blur(4px);
-}
-
-/* Row 1: Clean Title Bar */
 .log-viewer-header {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  min-height: var(--dialog-header-height);
-  padding: var(--dialog-header-inset) var(--space-4);
   border-bottom: 1px solid var(--divider);
-  background: var(--dialog-surface);
-  flex: none;
-  -webkit-app-region: no-drag;
-}
-
-.log-viewer-header :is(button, a, input, [role="button"]) {
   -webkit-app-region: no-drag;
 }
 
@@ -52,8 +21,8 @@ dialog.log-viewer-dialog::backdrop {
 .log-viewer-title-icon {
   display: inline-grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: var(--icon-button);
+  height: var(--icon-button);
   border-radius: var(--radius-inner);
   border: 1px solid var(--divider);
   background: var(--surface-soft);
@@ -64,14 +33,6 @@ dialog.log-viewer-dialog::backdrop {
 .log-viewer-title-icon > svg {
   width: var(--icon-sm);
   height: var(--icon-sm);
-}
-
-.log-viewer-title {
-  margin: 0;
-  font-size: var(--text-subtitle);
-  font-weight: var(--weight-semibold);
-  color: var(--text);
-  letter-spacing: -0.01em;
 }
 
 .log-viewer-count {
@@ -87,14 +48,13 @@ dialog.log-viewer-dialog::backdrop {
   font-variant-numeric: tabular-nums;
 }
 
-/* Row 2: Unified Recessed Filter Bar (all controls 30px height, 8px radius) */
 .log-viewer-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-5);
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--dialog-gutter);
   border-bottom: 1px solid var(--divider);
   background: var(--surface-soft);
   flex: none;
@@ -104,9 +64,9 @@ dialog.log-viewer-dialog::backdrop {
 .log-viewer-levels {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  height: var(--control-sm);
-  padding: 2px;
+  gap: var(--space-half);
+  height: var(--dialog-field-height);
+  padding: var(--space-half);
   border: 1px solid var(--divider);
   border-radius: var(--radius-control);
   background: var(--bg);
@@ -116,14 +76,14 @@ dialog.log-viewer-dialog::backdrop {
 .log-viewer-level-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-1);
   height: 100%;
-  padding: 0 10px;
+  padding: 0 var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-inner);
   background: transparent;
   color: var(--muted);
-  font-size: var(--text-caption);
+  font-size: var(--text-label);
   font-weight: var(--weight-medium);
   white-space: nowrap;
   cursor: pointer;
@@ -164,63 +124,11 @@ dialog.log-viewer-dialog::backdrop {
   min-width: 0;
 }
 
-.log-viewer-search {
-  position: relative;
-  display: flex;
-  align-items: center;
+.log-viewer-filters-right .log-viewer-search {
   flex: 1 1 180px;
-  max-width: 260px;
-  min-width: 120px;
-}
-
-.log-viewer-search > svg {
-  position: absolute;
-  left: 9px;
-  width: var(--icon-xs);
-  height: var(--icon-xs);
-  color: var(--muted);
-  pointer-events: none;
-}
-
-.log-viewer-search > input {
-  width: 100%;
-  height: var(--control-sm);
-  padding: 0 var(--space-6) 0 28px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--bg);
-  color: var(--text);
-  font-size: var(--text-caption);
-}
-
-.log-viewer-search > input::-webkit-search-cancel-button {
-  -webkit-appearance: none;
-}
-
-.log-viewer-search > input:focus {
-  outline: none;
-  border-color: var(--focus-color);
-}
-
-.log-viewer-search-clear {
-  position: absolute;
-  right: 4px;
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border-radius: var(--radius-tag);
-  color: var(--muted);
-}
-
-.log-viewer-search-clear:hover {
-  color: var(--text);
-}
-
-.log-viewer-search-clear > svg {
-  width: var(--icon-xs);
-  height: var(--icon-xs);
+  max-width: 280px;
+  min-width: min(140px, 100%);
+  padding-inline-end: var(--space-1);
 }
 
 .log-viewer-filters-right .pi-select {
@@ -235,18 +143,19 @@ dialog.log-viewer-dialog::backdrop {
 
 .log-viewer-filters-right .pi-select-trigger {
   width: 100%;
-  height: var(--control-sm);
-  padding: 0 var(--space-2) 0 10px;
-  border-color: var(--border);
-  border-radius: var(--radius-control);
-  background: var(--bg);
-  font-size: var(--text-caption);
+  height: var(--dialog-field-height);
+  padding: 0 var(--space-2) 0 var(--space-2-5);
+  border-radius: var(--radius-field);
+  font-size: var(--text-label);
   white-space: nowrap;
 }
 
 .log-viewer-banner {
   margin: 0;
-  padding: var(--space-2) var(--space-5);
+  padding: var(--space-2) var(--dialog-gutter);
+  max-height: min(20%, calc(4lh + var(--space-4)));
+  overflow: auto;
+  overflow-wrap: anywhere;
   background: var(--error-soft);
   border-bottom: 1px solid var(--error-border);
   color: var(--error);
@@ -287,7 +196,6 @@ dialog.log-viewer-dialog::backdrop {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
 }
 
 .log-viewer-item {
@@ -297,7 +205,7 @@ dialog.log-viewer-dialog::backdrop {
 }
 
 .log-viewer-item.is-active {
-  background: var(--surface-soft);
+  background: var(--selected-bg);
 }
 
 .log-viewer-item.is-active::before {
@@ -320,16 +228,7 @@ dialog.log-viewer-dialog::backdrop {
 }
 
 .log-viewer-item-summary {
-  width: 100%;
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: 10px var(--space-4) 10px var(--space-5);
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
+  padding-inline: var(--dialog-gutter);
 }
 
 .log-viewer-item:not(.is-active) .log-viewer-item-summary:hover {
@@ -339,7 +238,6 @@ dialog.log-viewer-dialog::backdrop {
 .log-viewer-dot {
   width: 7px;
   height: 7px;
-  margin-top: 5px;
   border-radius: var(--radius-round);
   background: var(--faint);
   flex: none;
@@ -357,55 +255,8 @@ dialog.log-viewer-dialog::backdrop {
   background: var(--accent);
 }
 
-.log-viewer-row-body {
-  display: grid;
-  gap: 3px;
-  flex: 1;
-  min-width: 0;
-}
-
-.log-viewer-row-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.log-viewer-row-sub {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.log-viewer-event {
-  font-family: var(--mono);
-  font-size: var(--text-caption);
-  font-weight: var(--weight-medium);
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.log-viewer-time {
-  font-family: var(--mono);
-  font-size: var(--text-caption);
-  color: var(--faint);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  flex: none;
-}
-
-.log-viewer-msg {
-  font-size: var(--text-caption);
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.log-viewer-time { font-variant-numeric: tabular-nums; flex: none; }
+.log-viewer-msg { flex: 1 1 38%; }
 
 .log-viewer-badges {
   display: inline-flex;
@@ -415,7 +266,7 @@ dialog.log-viewer-dialog::backdrop {
 }
 
 .log-viewer-fatal-tag {
-  padding: 1px 6px;
+  padding: var(--space-px) var(--space-1-5);
   border-radius: var(--radius-tag);
   background: var(--error-soft);
   color: var(--error);
@@ -424,7 +275,7 @@ dialog.log-viewer-dialog::backdrop {
 }
 
 .log-viewer-repeat-tag {
-  padding: 1px 6px;
+  padding: var(--space-px) var(--space-1-5);
   border-radius: var(--radius-tag);
   background: var(--surface-active);
   color: var(--text-2);
@@ -446,7 +297,7 @@ dialog.log-viewer-dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-1) var(--dialog-gutter);
   border-bottom: 1px solid var(--divider);
   flex: none;
 }
@@ -454,8 +305,7 @@ dialog.log-viewer-dialog::backdrop {
 .log-viewer-inspector-meta {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -490,25 +340,10 @@ dialog.log-viewer-dialog::backdrop {
   color: var(--muted);
 }
 
-.log-viewer-scope {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-tag);
-  border: 1px solid var(--divider);
-  background: var(--dialog-surface);
-  color: var(--muted);
-  font-size: var(--text-caption);
-  white-space: nowrap;
-}
-
 .log-viewer-inspector-summary {
   display: grid;
   gap: var(--space-1);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--divider);
-  flex: none;
+  margin-bottom: var(--dialog-field-gap);
 }
 
 .log-viewer-inspector-summary strong {
@@ -534,41 +369,14 @@ dialog.log-viewer-dialog::backdrop {
   font-variant-numeric: tabular-nums;
 }
 
-.log-viewer-inspector-json {
+.log-viewer-inspector-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--dialog-field-gap) var(--dialog-gutter);
 }
-
-.log-viewer-json-card {
-  padding: var(--space-3);
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-control);
-  background: var(--bg);
-}
-
-/* Grounded Footer */
-.log-viewer-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  height: 38px;
-  padding: 0 var(--space-5);
-  border-top: 1px solid var(--divider);
-  background: var(--dialog-surface);
-  font-size: var(--text-caption);
-  color: var(--muted);
-  flex: none;
-}
-
-.log-viewer-footer-safe {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
+.log-viewer-inspector-body .pi-json-viewer { overscroll-behavior: auto; }
 
 .log-viewer-footer-safe > svg {
   width: var(--icon-xs);
@@ -581,17 +389,19 @@ dialog.log-viewer-dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
+  flex: none;
+  white-space: nowrap;
 }
 
 .log-viewer-esc-hint {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-1);
   color: var(--faint);
 }
 
 .log-viewer-esc-hint kbd {
-  padding: 1px 5px;
+  padding: var(--space-px) var(--space-1);
   border: 1px solid var(--divider);
   border-radius: var(--radius-tag);
   background: var(--surface-soft);
@@ -603,16 +413,22 @@ dialog.log-viewer-dialog::backdrop {
 @container log-viewer (max-width: 880px) {
   .log-viewer-toolbar, .log-viewer-filters-right { flex-wrap: wrap; }
   .log-viewer-filters-right { flex-basis: 100%; justify-content: flex-start; }
-  .log-viewer-search { max-width: none; }
+  .log-viewer-filters-right .log-viewer-search { max-width: none; }
 }
 @container log-viewer (max-width: 720px) {
   .log-viewer-levels { max-width: 100%; overflow-x: auto; }
   .log-viewer-split {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
   }
   .log-viewer-stream {
     border-right: 0;
     border-bottom: 1px solid var(--divider);
   }
+}
+@container log-viewer (max-width: 420px) {
+  .log-viewer-filters-right .log-viewer-search { flex-basis: 100%; }
+  .log-viewer-filters-right .pi-select { flex: 1 1 0; }
+  .log-viewer-esc-hint { display: none; }
+  .log-viewer-item-summary:has(.log-viewer-badges) .log-viewer-msg { display: none; }
 }

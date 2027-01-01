@@ -2,20 +2,23 @@
 
 const { normalizeThinkingLevels, modelSources } = require('../../models/index.cjs');
 const { getEngineSpec } = require('./catalog.cjs');
-const { modelIds } = require('./model-options.cjs');
+const { isModelId } = require('./model-options.cjs');
 const { MODEL_SOURCES } = require('./model-sources.cjs');
 
 function engineModelCatalog(engine, discovery, configured, preference = {}, runtime = {}) {
   const spec = getEngineSpec(engine);
   const source = MODEL_SOURCES.get(engine) || {};
   const engineLevels = source.effort ? normalizeThinkingLevels(spec.reasoningLevels) : [];
-  const official = runtime.officialCatalog || [];
-  const publicProviders = source.providers || [];
+  // A gateway can reuse an official model ID with different capabilities.
+  // Never add reference rows or infer API limits for these deployments.
+  const custom = discovery.custom || !!preference.connection?.baseUrl;
+  const official = custom ? [] : runtime.officialCatalog || [];
+  const publicProviders = custom ? [] : source.providers || [];
   const providers = new Map(official.map(p => [p.id, p]));
-  const publicCatalogs = (runtime.metadataCatalogs || []).filter(catalog => catalog !== official);
+  const publicCatalogs = custom ? [] : (runtime.metadataCatalogs || []).filter(catalog => catalog !== official);
   const cache = new Map(publicCatalogs.flat().map(p => [p.id, p]));
   const defaultModel = preference.defaultModel || discovery.defaultModel || '';
-  const ids = new Set(modelIds([defaultModel, ...configured, ...discovery.ids]));
+  const ids = new Set((discovery.live ? discovery.ids : [defaultModel, ...configured, ...discovery.ids]).filter(isModelId));
   const explicit = new Set(ids);
   const configuredOptions = new Map((discovery.configuredOptions || []).map(item => [item.id, item]));
   const providerForId = new Map();
@@ -29,9 +32,10 @@ function engineModelCatalog(engine, discovery, configured, preference = {}, runt
         if (source.prefix && !model.id.startsWith(source.prefix)) continue;
         const namespace = source.qualified ? providerId : source.namespace;
         const id = namespace ? namespace + '/' + model.id : model.id;
-        if (!modelIds([id]).length) continue;
+        if (!isModelId(id)) continue;
         if (!providerForId.has(id)) providerForId.set(id, providerId);
-        if (!discovery.options.size && !discovery.restricted) ids.add(id);
+        if (!discovery.options.size && !discovery.restricted && !discovery.unavailable &&
+            (!explicit.size || source.bundled)) ids.add(id);
       }
     }
   }

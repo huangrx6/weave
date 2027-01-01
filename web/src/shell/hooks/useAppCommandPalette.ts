@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { ComposerCommand } from '../../types/chat-types';
 import type { PiSessionSummary, PiWorkspace } from '../layout/app-types';
-import type { SidebarAction } from '../sidebar/SidebarActions';
+import type { SidebarAction } from './useSidebarActions';
 import type { Preferences } from '../../shared/lib/preferences';
 import {
   conversationActions,
@@ -24,7 +24,6 @@ type AppCommandPaletteDependencies = {
   stateLoading: boolean;
   sessionLoading: boolean;
   messageCount: number;
-  subagentCount: number;
   extensionCount: number;
   prompt: string;
   conversationNavigationRef: MutableRefObject<{
@@ -41,9 +40,7 @@ type AppCommandPaletteDependencies = {
   openTerminalTab: (reuse: boolean) => void;
   stopFocusedGeneration: () => void;
   focusConversation: () => void;
-  openAgentOverview: () => void;
   openExtensions: () => void;
-  openProgress: () => void;
   openRequestEvents: () => void;
   openGit: () => void;
   openTemporaryChat: () => void;
@@ -72,7 +69,6 @@ export function useAppCommandPalette({
   stateLoading,
   sessionLoading,
   messageCount,
-  subagentCount,
   extensionCount,
   prompt,
   conversationNavigationRef,
@@ -86,9 +82,7 @@ export function useAppCommandPalette({
   openTerminalTab,
   stopFocusedGeneration,
   focusConversation,
-  openAgentOverview,
   openExtensions,
-  openProgress,
   openRequestEvents,
   openGit,
   openTemporaryChat,
@@ -194,7 +188,6 @@ export function useAppCommandPalette({
     running: turnActive || compactionActive,
     loading: stateLoading || sessionLoading,
     hasMessages: messageCount > 0,
-    hasChildren: subagentCount > 0,
     hasExtensions: extensionCount > 0,
   }, actionCommands);
 
@@ -220,9 +213,7 @@ export function useAppCommandPalette({
         focusConversation();
         sendPromptFromExtension(prompt.trimStart().startsWith('/goal ') ? prompt : `/goal ${prompt}`, false);
         break;
-      case 'subagents': openAgentOverview(); break;
       case 'extensions': openExtensions(); break;
-      case 'progress': openProgress(); break;
       case 'request-events': openRequestEvents(); break;
       case 'git': openGit(); break;
       case 'temporary': openTemporaryChat(); break;

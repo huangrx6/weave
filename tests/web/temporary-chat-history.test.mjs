@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createEmptyModelSelection } from '../../web/src/types/model-types.ts';
 import {
-  loadTemporaryRecord, peekTemporary, prepareTemporaryHistory,
-  retainTemporaryCanvas, sendTemporary, temporaryState, updateTemporary,
+  addTemporaryImages, evictTemporaryChat, loadTemporaryRecord, peekTemporary, prepareTemporaryHistory,
+  readChatModel, retainTemporaryCanvas, sendTemporary, temporaryState, updateTemporary,
 } from '../../web/src/features/temporary-chat/temporary-chat-store.ts';
 
 const selection = {...createEmptyModelSelection(), modelRef: 'demo/model'};
@@ -11,6 +11,38 @@ const stored = {
   modelRef: 'demo/old', thinkingLevel: 'high',
   messages: [{role: 'user', timestamp: 12, content: [{type: 'text', text: '第一条消息'}]}],
 };
+
+test('unavailable Bot and saved models offer a local switch until the catalog is empty', async () => {
+  const requests = [];
+  let available = true;
+  globalThis.window = { piApi: {
+    temporaryModel: async request => { requests.push(request); throw Error('模型不可用'); },
+    models: async () => ({ models: available ? [{ id: selection.modelRef }] : [] }),
+  }};
+  const bot = await readChatModel('new-chat', 'assistant');
+  assert.equal(bot.needsModelSetup, false);
+  assert.equal(bot.selection.unavailable, true);
+  assert.deepEqual(requests[0], { chatId: 'new-chat', botId: 'assistant' });
+  available = false;
+  const old = await readChatModel('history', 'assistant', stored);
+  assert.equal(old.needsModelSetup, true);
+  assert.equal(old.selection.modelRef, stored.modelRef);
+  assert.deepEqual(requests[1], { chatId: 'history', botId: 'assistant',
+    modelRef: stored.modelRef, thinkingLevel: stored.thinkingLevel });
+  window.piApi.temporaryModel = async () => selection;
+  const restored = await readChatModel('new-chat', 'assistant', bot.selection);
+  assert.equal(restored.needsModelSetup, false);
+  assert.equal(restored.selection, selection);
+});
+
+test('following a room member ignores the last delivered model and effort while forwarding the current audience', async () => {
+  const requests = [];
+  globalThis.window = { piApi: { temporaryModel: async request => { requests.push(request); return selection; } } };
+  const settings = { modelMode: 'follow', roomReadOnly: true };
+  const current = await readChatModel('room', undefined, { ...stored, settings }, ['editor']);
+  assert.deepEqual(requests[0], { chatId: 'room', botId: undefined, settings, recipientIds: ['editor'] });
+  assert.equal(current.selection, selection);
+});
 
 test('restoring temporary history can retry and display messages when the saved model is unavailable', async () => {
   const id = 'retry-history';
@@ -88,4 +120,42 @@ test('a late read from a closed view cannot overwrite a reopened chat', async ()
   await reading;
   assert.deepEqual(peekTemporary(id).messages, []);
   leaveAgain();
+});
+
+test('pending images block partial sends and cannot cross a deleted draft', async t => {
+  const id = 'import-images';
+  const model = { ...selection, supportsImages: true };
+  let attempts = 0, complete;
+  globalThis.window = { piApi: {
+    onTemporary: () => () => {},
+    temporaryPrompt: async () => { attempts++; },
+    temporaryClose: async () => {},
+  }};
+  const previous = globalThis.FileReader;
+  globalThis.FileReader = class {
+    readAsDataURL() {
+      complete = () => {
+        this.result = 'data:image/png;base64,YQ==';
+        this.onload();
+      };
+    }
+  };
+  t.after(() => {
+    if (previous) globalThis.FileReader = previous;
+    else delete globalThis.FileReader;
+  });
+  const leave = retainTemporaryCanvas(id);
+  temporaryState(id, model);
+  updateTemporary(id, { draft: '不要只发送文字' });
+  const importing = addTemporaryImages(id, [new File(['a'], 'image.png', { type: 'image/png' })]);
+  await sendTemporary(id);
+  assert.equal(attempts, 0);
+  assert.equal(peekTemporary(id).draft, '不要只发送文字');
+  evictTemporaryChat(id);
+  const reopened = temporaryState(id, model);
+  complete();
+  await importing;
+  assert.equal(peekTemporary(id), reopened);
+  assert.deepEqual(reopened.images, []);
+  leave();
 });

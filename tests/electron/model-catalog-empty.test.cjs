@@ -111,3 +111,19 @@ test('an empty custom provider stays configurable until its first model is added
   });
   assert.deepEqual((await availableModels()).quotaProviders, [{ id: 'zhipu', name: 'Zhipu' }]);
 });
+
+test('media remain manageable without becoming chat models or the fallback default', async () => {
+  const db = getStudioDatabase();
+  db.upsertProvider({ id: 'media', baseUrl: 'http://localhost:12345/v1' });
+  db.upsertModel({ providerId: 'media', modelId: 'gpt-transcribe' });
+  db.upsertModel({ providerId: 'media', modelId: 'alias', capabilities: { image: true, speech: true } });
+  db.setSetting('studio.models.defaultModelRef', 'media/alias');
+  await rebuildStudioModels();
+  const catalog = await availableModels();
+  assert.ok(catalog.enabled.includes('media/alias'));
+  assert.ok(!catalog.models.some(item => item.provider === 'media'));
+  assert.ok(!catalog.defaultSelection.modelRef.startsWith('media/'));
+  db.upsertModel({ providerId: 'media', modelId: 'alias', capabilities: { image: true, chat: true } });
+  await rebuildStudioModels();
+  assert.ok((await availableModels()).models.some(item => item.id === 'media/alias'));
+});

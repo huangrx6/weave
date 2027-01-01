@@ -1,15 +1,14 @@
 import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
+import { Select } from '../../shared/ui/Select';
 import { PageLoading } from '../../shared/ui/PageLoading';
-import { FeatureEmptyState } from '../../shared/ui/StudioArtwork';
+import { FeatureEmptyState } from '../../shared/ui/FeatureEmptyState';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   BookmarkPlus,
   Copy,
   Edit3,
-  FolderGit2,
   Plus,
   Search,
-  Sparkles,
   Trash2,
   UserPlus,
 } from 'lucide-react';
@@ -27,7 +26,7 @@ import type {
   TeamEngineInfo,
   TeamExecutionHost,
 } from '../../types/team';
-import { ROLE_KIND_LABEL } from './team-display';
+import { TeamRoleCard } from './TeamRoleCard';
 import {
   TEAM_BOT_TEMPLATES,
   TEAM_BOT_TEMPLATE_CATEGORIES,
@@ -35,16 +34,15 @@ import {
   botToTemplateDraft,
   type TeamBotTemplateCategory,
 } from './team-bot-templates';
-import { ROLE_WATERMARK_TEXT, resolveBotCardTone } from './team-card-tones';
 import { TeamBotAvatar } from './TeamBotAvatar';
 import { TeamBotTemplateEditorModal } from './TeamBotTemplateEditorModal';
 import { TeamTemplateDetailDrawer } from './TeamPresetDrawer';
-import { TeamEngineBadge } from './TeamEngineBadge';
+import { ENGINE_META, TeamEngineBadge } from './TeamEngineBadge';
 import { BotEditorDialog } from './TeamMembersView';
-import { TeamWorkspaceShell } from './TeamStage';
 import { useTeamPresets } from './useTeamPresets';
 
 type SourceFilter = 'all' | 'custom' | 'builtin';
+const categoryOptions = TEAM_BOT_TEMPLATE_CATEGORIES.map(({ id, label }) => ({ value: id, label }));
 
 type TemplateEditorState = {
   mode: 'create' | 'edit' | 'from_bot' | 'clone';
@@ -65,8 +63,9 @@ function ExtractFromBotDialog({
 
   return (
     <SettingsDialog
-      title="从智能体提取模板"
-      description="选择一个已配置的 Bot，系统会复制其头像、引擎、模型、权限与角色指令，供你微调后保存为可复用模板。"
+      size="sm"
+      title="从 Bot 提取模板"
+      description="选择一个Bot，复用其头像、职责、工作方式和引擎配置。性格、用户偏好和项目记录不会写入模板。"
       action="提取为模板"
       busy={false}
       loading={false}
@@ -82,25 +81,24 @@ function ExtractFromBotDialog({
       <ChoiceGroup className="tm-extract-list" role="radiogroup" aria-label="选择要提取为模板的 Bot">
         {bots.map((bot) => {
           const active = bot.id === selectedBot?.id;
+          const engineId = bot.engineId || 'pi-studio';
+          const model = engineId === 'pi-studio' ? bot.model : bot.engineModel;
+          const engine = [ENGINE_META[engineId]?.shortName || '需重新绑定', model].filter(Boolean).join(' · ');
           return (
             <button
               key={bot.id}
               type="button"
               role="radio"
               aria-checked={active}
-              className={'tm-extract-item' + (active ? ' is-selected' : '')}
+              className={'tm-extract-item dialog-list-row' + (active ? ' is-selected' : '')}
+              title={[bot.name, bot.title || bot.description, engine].filter(Boolean).join(' · ')}
               onClick={() => setSelectedId(bot.id)}
               onDoubleClick={() => onSelect(bot)}
             >
-              <TeamBotAvatar id={bot.avatarId} />
-              <span className="tm-extract-copy">
-                <strong>{bot.name}</strong>
-                <small>{bot.title || bot.description || '选中后点击下方「提取为模板」'}</small>
-              </span>
-              <TeamEngineBadge
-                engineId={bot.engineId || 'pi-studio'}
-                engineModel={bot.engineId && bot.engineId !== 'pi-studio' ? bot.engineModel : bot.model}
-              />
+              <TeamBotAvatar id={bot.avatarId} name={bot.name} />
+              <span className="tm-extract-copy dialog-row-title">{bot.name}</span>
+              {(bot.title || bot.description) && <span className="dialog-row-meta tm-extract-description">{bot.title || bot.description}</span>}
+              <span className="dialog-row-meta" title={engine}>{engine}</span>
             </button>
           );
         })}
@@ -112,13 +110,11 @@ function ExtractFromBotDialog({
 export function TeamTemplatesView({
   workspaces,
   onOpenMembers,
-  embedded = false,
   renderToolbar,
 }: {
   workspaces: PiWorkspace[];
   onOpenMembers?: () => void;
-  embedded?: boolean;
-  renderToolbar?: (actions?: ReactNode, count?: number) => ReactNode;
+  renderToolbar: (actions?: ReactNode) => ReactNode;
 }) {
   const toast = useToast();
   const { data: overview, loading: loadingOverview, error: overviewError, reload: reloadOverview } = useTeamPresets();
@@ -133,6 +129,8 @@ export function TeamTemplatesView({
   const confirmation = useActionConfirmation();
   const [categoryFilter, setCategoryFilter] = useState<TeamBotTemplateCategory>('all');
   const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  const emptyLibrary = sourceFilter === 'custom' && !customTemplates.length && !query.trim() && categoryFilter === 'all';
 
   const [templateEditor, setTemplateEditor] = useState<TemplateEditorState | null>(null);
   const [inspectingTemplateId, setInspectingTemplateId] = useState<string | null>(null);
@@ -175,7 +173,9 @@ export function TeamTemplatesView({
 
   useEffect(() => {
     const unsub = window.piApi?.onTeamStateChanged?.((event) => {
-      void loadTemplates(true);
+      if (!event?.streaming && !event?.reviewProgress && (!event?.kind || event.kind === 'template')) {
+        void loadTemplates(true);
+      }
       if (event?.kind === 'settings') {
         void loadResources();
       }
@@ -209,16 +209,6 @@ export function TeamTemplatesView({
 
   const enginePrefs = overview?.settings?.engines || {};
 
-  const enabledEngines = useMemo(
-    () => engines.filter((e) => e.id === 'pi-studio' || enginePrefs[e.id]?.enabled !== false),
-    [engines, enginePrefs],
-  );
-
-  const preferredEngineId = useMemo(() => {
-    const externalReady = enabledEngines.find((e) => e.group !== 'custom' && e.id !== 'pi-studio' && e.available);
-    return externalReady?.id || 'pi-studio';
-  }, [enabledEngines]);
-
   const existingBots = overview?.bots || [];
 
   async function handleSaveTemplate(input: TeamBotTemplateInput) {
@@ -231,7 +221,7 @@ export function TeamTemplatesView({
     if (tpl.builtin) return;
     const accepted = await confirmation.confirm({
       title: `删除自定义模板「${tpl.name}」？`,
-      description: '删除后将永久移除该模板配置，无法恢复；已基于此模板创建的 Bot 不受影响。',
+      description: '删除后无法恢复。已使用此模板创建的 Bot 不受影响。',
       confirmLabel: '删除模板',
       tone: 'danger',
     });
@@ -263,7 +253,6 @@ export function TeamTemplatesView({
         executionHostId: tpl.executionHostId || 'local',
         capabilityMode: tpl.capabilityMode || 'cli_native',
         enableTeamMcp: tpl.enableTeamMcp !== false,
-        defaultIsolation: tpl.defaultIsolation,
         tags: tpl.tags,
         description: tpl.description,
         instructions: tpl.instructions,
@@ -274,7 +263,7 @@ export function TeamTemplatesView({
   async function handleCreateBotFromTemplate(input: TeamBotInput) {
     await window.piApi.teamSaveBot(input);
     await reloadOverview(true);
-    toast.success(`已基于模板创建智能体「${input.name}」`);
+    toast.success(`已基于模板创建 Bot「${input.name}」`);
   }
 
   const effectiveError = templateError || overviewError;
@@ -287,31 +276,22 @@ export function TeamTemplatesView({
         </button>
       </div>
     );
-    return embedded ? (
+    return (
       <div className="agents-roles-pane">
-        {renderToolbar?.()}
+        {renderToolbar()}
         {errNode}
       </div>
-    ) : (
-      <TeamWorkspaceShell art="templates">{errNode}</TeamWorkspaceShell>
     );
   }
 
   if ((loadingTemplates && !customTemplates.length) || (loadingOverview && !overview)) {
     return (
-      <div className={embedded ? 'agents-roles-pane' : undefined}>
-        {embedded && renderToolbar?.()}
+      <div className="agents-roles-pane">
+        {renderToolbar()}
         <PageLoading onRetry={() => { void loadTemplates(false); void reloadOverview(); }}>正在读取模板库…</PageLoading>
       </div>
     );
   }
-
-  const statusPill = (
-    <span className="tm-status-pill" data-tone={customTemplates.length > 0 ? 'accent' : 'neutral'}>
-      <Sparkles size={12} aria-hidden="true" />
-      {customTemplates.length > 0 ? `${customTemplates.length} 个自定义模板` : `${TEAM_BOT_TEMPLATES.length} 个官方蓝图就绪`}
-    </span>
-  );
 
   const actions = (
     <>
@@ -322,7 +302,7 @@ export function TeamTemplatesView({
           onClick={() => setExtractPickerOpen(true)}
         >
           <BookmarkPlus size={14} aria-hidden="true" />
-          从智能体提取
+          从 Bot 提取
         </button>
       )}
       <button
@@ -341,7 +321,7 @@ export function TeamTemplatesView({
       {/* Filter & Search Bar */}
       <section className="tm-template-toolbar" aria-label="筛选模板">
         <div className="tm-template-toolbar-left">
-          <ChoiceGroup className="tm-segmented" role="tablist" aria-label="按来源筛选">
+          <ChoiceGroup className="settings-segments" role="tablist" aria-label="按来源筛选">
             {([
               { id: 'all', label: `全部 (${allTemplates.length})` },
               { id: 'custom', label: `我的模板 (${customTemplates.length})` },
@@ -352,7 +332,6 @@ export function TeamTemplatesView({
                 type="button"
                 role="tab"
                 aria-selected={sourceFilter === item.id}
-                className={sourceFilter === item.id ? 'is-active' : ''}
                 onClick={() => setSourceFilter(item.id)}
               >
                 {item.label}
@@ -360,25 +339,15 @@ export function TeamTemplatesView({
             ))}
           </ChoiceGroup>
 
-          <ChoiceGroup className="tm-segmented" role="tablist" aria-label="按岗位筛选">
-            {TEAM_BOT_TEMPLATE_CATEGORIES.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                role="tab"
-                aria-selected={categoryFilter === cat.id}
-                className={categoryFilter === cat.id ? 'is-active' : ''}
-                onClick={() => setCategoryFilter(cat.id)}
-              >
-                {cat.label}
-              </button>
-            ))}
-          </ChoiceGroup>
+          <Select className="tm-template-category" label="按岗位筛选" value={categoryFilter}
+            options={categoryOptions} onChange={value => setCategoryFilter(value as TeamBotTemplateCategory)} />
         </div>
 
-        <label className="tm-template-search">
+        <label className="search-field tm-template-search">
           <Search size={14} aria-hidden="true" />
           <input
+            ref={searchRef}
+            type="search"
             value={query}
             placeholder="搜索模板名、标签或指令…"
             aria-label="搜索模板"
@@ -388,151 +357,110 @@ export function TeamTemplatesView({
       </section>
 
       {/* Template Grid or Filtered Empty State */}
-      <section className="team-section" aria-label="智能体模板列表">
+      <section className="team-section" aria-label="Bot 模板列表">
         {filteredTemplates.length > 0 ? (
-          <div className="tm-char-grid">
-            {filteredTemplates.map((tpl) => {
-              const tone = resolveBotCardTone(tpl.roleKind);
-              return (
-                <article
-                  key={tpl.id}
-                  className="tm-char-card is-template is-clickable"
-                  data-tone={tone}
-                  tabIndex={0}
-                  aria-label={`查看模板 ${tpl.name} 详情`}
-                  onClick={() => setInspectingTemplateId(tpl.id)}
-                  onKeyDown={(e) => {
-                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                      e.preventDefault();
-                      setInspectingTemplateId(tpl.id);
-                    }
-                  }}
-                >
-                  <div className="tm-char-stage">
-                    <span className="tm-char-watermark" aria-hidden="true">
-                      {ROLE_WATERMARK_TEXT[tpl.roleKind]}
-                    </span>
-                    <div className="tm-char-stage-top">
-                      <span className="tm-char-role-pill">
-                        {ROLE_KIND_LABEL[tpl.roleKind]}
-                      </span>
-                      <div className="tm-char-actions" onClick={(e) => e.stopPropagation()}>
-                        <span className={'tm-template-origin' + (tpl.builtin ? '' : ' is-custom')}>
-                          {tpl.builtin ? '内置' : '自定义'}
-                        </span>
-                        {tpl.builtin ? (
-                          <button
-                            type="button"
-                            className="tm-char-action-btn"
-                            title="复制定制"
-                            aria-label={`复制定制 ${tpl.name}`}
-                            onClick={() => void handleDuplicateTemplate(tpl)}
-                          >
-                            <Copy size={13} />
-                          </button>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              className="tm-char-action-btn"
-                              title="编辑模板"
-                              aria-label={`编辑模板 ${tpl.name}`}
-                              onClick={() => setTemplateEditor({ mode: 'edit', initial: tpl })}
-                            >
-                              <Edit3 size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              className="tm-char-action-btn"
-                              title="复制模板"
-                              aria-label={`复制模板 ${tpl.name}`}
-                              onClick={() => void handleDuplicateTemplate(tpl)}
-                            >
-                              <Copy size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              className="tm-char-action-btn is-danger"
-                              title="删除模板"
-                              aria-label={`删除模板 ${tpl.name}`}
-                              onClick={() => void handleDeleteTemplate(tpl)}
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                    <div className="tm-char-halo" aria-hidden="true" />
-                    <div className="tm-char-portrait">
-                      <TeamBotAvatar id={tpl.avatarId} />
-                    </div>
-                  </div>
-
-                  <div className="tm-char-body">
-                    <div className="tm-char-identity">
-                      <h3 className="tm-char-name">{tpl.name}</h3>
-                      <span className="tm-char-title">{tpl.title || TEMPLATE_CATEGORY_LABEL[tpl.category]}</span>
-                    </div>
-                    <p className="tm-char-bio">{tpl.description || '尚未填写模板简介'}</p>
-
-                    <div className="tm-char-tags">
-                      {tpl.engineId ? (
-                        <TeamEngineBadge
-                          engineId={tpl.engineId}
-                          engineModel={tpl.engineModel || undefined}
-                        />
-                      ) : (
-                        <span className="team-pill">通用官方 CLI</span>
-                      )}
-                      {tpl.tags.slice(0, 2).map((tag) => (
-                        <span key={tag} className="team-pill">{tag}</span>
-                      ))}
-                    </div>
-
-                    <div className="tm-char-footer">
-                      <span className="tm-char-spec">
-                        <FolderGit2 size={12} aria-hidden="true" />
-                        {tpl.defaultIsolation === 'workspace' ? '共享工作区' : '隔离 Worktree'}
-                      </span>
+          <ul className="tm-char-grid">
+            {filteredTemplates.map(tpl => (
+              <TeamRoleCard key={tpl.id} role={tpl} selected={inspectingTemplateId === tpl.id}
+                onOpen={() => setInspectingTemplateId(tpl.id)}
+                actions={<>
+                  <span className={'tm-template-origin' + (tpl.builtin ? '' : ' is-custom')}>
+                    {tpl.builtin ? '内置' : '自定义'}
+                  </span>
+                  {tpl.builtin ? (
+                    <button
+                      type="button"
+                      className="icon-button is-compact"
+                      title="复制定制"
+                      aria-label={`复制定制 ${tpl.name}`}
+                      onClick={() => void handleDuplicateTemplate(tpl)}
+                    >
+                      <Copy size={13} />
+                    </button>
+                  ) : (
+                    <>
                       <button
                         type="button"
-                        className="tm-char-cta"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setCreatingFromTemplate(tpl);
-                        }}
+                        className="icon-button is-compact"
+                        title="编辑模板"
+                        aria-label={`编辑模板 ${tpl.name}`}
+                        onClick={() => setTemplateEditor({ mode: 'edit', initial: tpl })}
                       >
-                        <UserPlus size={13} aria-hidden="true" />
-                        创建智能体
+                        <Edit3 size={13} />
                       </button>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+                      <button
+                        type="button"
+                        className="icon-button is-compact"
+                        title="复制模板"
+                        aria-label={`复制模板 ${tpl.name}`}
+                        onClick={() => void handleDuplicateTemplate(tpl)}
+                      >
+                        <Copy size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button is-compact is-danger-hover"
+                        title="删除模板"
+                        aria-label={`删除模板 ${tpl.name}`}
+                        onClick={() => void handleDeleteTemplate(tpl)}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </>
+                  )}
+                </>}
+                tags={<>
+                  {tpl.engineId ? (
+                    <TeamEngineBadge
+                      engineId={tpl.engineId}
+                      engineModel={tpl.engineModel || undefined}
+                    />
+                  ) : (
+                    <span className="team-pill">通用模板</span>
+                  )}
+                  {tpl.tags.slice(0, 2).map((tag) => (
+                    <span key={tag} className="team-pill">{tag}</span>
+                  ))}
+                </>}
+                footer={<>
+                  <span className="tm-char-spec">{TEMPLATE_CATEGORY_LABEL[tpl.category]}</span>
+                  <button type="button" className="tm-char-cta" onClick={() => setCreatingFromTemplate(tpl)}>
+                    <UserPlus size={13} aria-hidden />
+                    创建 Bot
+                  </button>
+                </>}
+              />
+            ))}
+          </ul>
         ) : (
-          <FeatureEmptyState scene="templates" heading="h3"
-            title={sourceFilter === 'custom' && !query ? '把趁手的配置，沉淀为可复用的范本' : '没有匹配的模板'}
-            description={sourceFilter === 'custom' && !query ? undefined : '试试其他来源或岗位分类。'}>
-            {existingBots.length > 0 && (
+          <FeatureEmptyState heading="h3"
+            title={emptyLibrary ? '还没有自己的模板' : '没有匹配的模板'}
+            description={emptyLibrary ? '新建模板，或保存现有Bot 的配置。' : '试试其他关键词、来源或岗位。'}>
+            {!emptyLibrary && (
+              <button type="button" className="secondary-button" onClick={() => {
+                setQuery('');
+                setCategoryFilter('all');
+                setSourceFilter('all');
+                searchRef.current?.focus();
+              }}>清除筛选</button>
+            )}
+            {emptyLibrary && existingBots.length > 0 && (
               <button
                 type="button"
                 className="secondary-button"
                 onClick={() => setExtractPickerOpen(true)}
               >
                 <BookmarkPlus size={14} aria-hidden="true" />
-                从智能体提取
+                从 Bot 提取
               </button>
             )}
-            {onOpenMembers && existingBots.length === 0 && (
+            {emptyLibrary && onOpenMembers && existingBots.length === 0 && (
               <button
                 type="button"
                 className="secondary-button"
                 onClick={onOpenMembers}
               >
-                查看智能体预设
+                查看Bot
               </button>
             )}
           </FeatureEmptyState>
@@ -577,6 +505,7 @@ export function TeamTemplatesView({
           mode={templateEditor.mode}
           initial={templateEditor.initial}
           engines={engines}
+          hosts={hosts}
           onSave={handleSaveTemplate}
           onClose={() => setTemplateEditor(null)}
         />
@@ -587,7 +516,6 @@ export function TeamTemplatesView({
           cwd={workspaces[0]?.cwd || ''}
           bot={null}
           template={creatingFromTemplate}
-          initialEngineId={creatingFromTemplate.engineId || preferredEngineId}
           resources={resources}
           engines={engines.filter((e) => (
             e.id === 'pi-studio'
@@ -595,6 +523,7 @@ export function TeamTemplatesView({
             || enginePrefs[e.id]?.enabled !== false
           ))}
           hosts={hosts}
+          onHostsChanged={setHosts}
           teamSettings={overview?.settings}
           onSave={handleCreateBotFromTemplate}
           onClose={() => setCreatingFromTemplate(null)}
@@ -604,23 +533,10 @@ export function TeamTemplatesView({
     </>
   );
 
-  if (embedded) {
-    return (
-      <div className="agents-roles-pane">
-        {renderToolbar?.(actions)}
-        {content}
-      </div>
-    );
-  }
-
   return (
-    <TeamWorkspaceShell
-      art="templates"
-      count={allTemplates.length}
-      statusPill={statusPill}
-      actions={actions}
-    >
+    <div className="agents-roles-pane">
+      {renderToolbar(actions)}
       {content}
-    </TeamWorkspaceShell>
+    </div>
   );
 }

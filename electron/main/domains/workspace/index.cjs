@@ -4,6 +4,9 @@
 const { defineLazyFacade } = require('../../core/domain-facade.cjs');
 
 module.exports = defineLazyFacade({}, [
+  [() => require('./save-file-as.cjs'), ['saveChosenFile']],
+  [() => require('./project-root.cjs'), ['isProjectRoot']],
+  [() => require('./workspace-language-worker.cjs'), ['languageStatus', 'onLanguageStatus', 'releaseLanguage']],
   [() => require('./workspace-settings.cjs'), [
     'deleteWorkspaceScopedSettings',
   ]],
@@ -12,6 +15,7 @@ module.exports = defineLazyFacade({}, [
     'SEARCH_IGNORED_DIRS',
     'readAbsoluteFile',
     'workspaceFile',
+    'writeFileText',
   ]],
   [() => require('./file-change-events.cjs'), [
     'publishFileChanges',

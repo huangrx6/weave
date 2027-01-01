@@ -8,8 +8,8 @@ export type FileOpenWith = {
   reveal: MenuAction;
 };
 
-function ApplicationsMenu({ anchor, id, openWith, onBack, onClose }: {
-  anchor: HTMLButtonElement; id: string; openWith: FileOpenWith; onBack: () => void; onClose: () => void;
+export function ApplicationsMenu({ anchor, id, openWith, onBack, onClose }: {
+  anchor: HTMLButtonElement; id: string; openWith: FileOpenWith; onBack?: () => void; onClose: () => void;
 }) {
   const [apps, setApps] = useState<MenuAction[]>([]);
   const [message, setMessage] = useState('正在读取应用…');
@@ -27,9 +27,10 @@ function ApplicationsMenu({ anchor, id, openWith, onBack, onClose }: {
   }, [loadApplications]);
   return <ActionMenu anchor={anchor} placement="below" align="end" className="file-actions-menu" id={id}
     label="打开方式" initialFocus="default" onClose={onClose} items={[
-      { label: '返回文件操作', navigation: 'back', run: onBack },
-      { id: 'default', label: '用默认应用打开', dividerBefore: true, run: openWith.openDefault },
+      ...(onBack ? [{ label: '返回文件操作', navigation: 'back' as const, run: onBack }] : []),
+      { id: 'default', label: '用默认应用打开', dividerBefore: !!onBack, run: openWith.openDefault },
       ...(apps.length ? apps : [{ label: message, disabled: true, run() {} }]),
+      ...(onBack ? [] : [{ ...openWith.reveal, dividerBefore: true }]),
     ]} />;
 }
 

@@ -21,7 +21,7 @@ let currentState = {
   recent: [],
   unreadCount: 0,
   theme: 'system',
-  palette: 'ocean',
+  palette: 'weave',
   radii: DEFAULT_RADII,
 };
 
@@ -52,7 +52,7 @@ function applyAppearance({ theme, palette, radii } = {}) {
     ? window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
     : theme;
   document.documentElement.dataset.theme = resolved;
-  document.documentElement.dataset.palette = palette || 'ocean';
+  document.documentElement.dataset.palette = palette || 'weave';
   const values = radii && typeof radii === 'object' ? { ...DEFAULT_RADII, ...radii } : DEFAULT_RADII;
   for (const key of ['tag', 'control', 'card', 'panel', 'round']) {
     const value = Number(values[key]);

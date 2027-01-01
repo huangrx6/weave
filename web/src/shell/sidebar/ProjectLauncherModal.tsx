@@ -16,7 +16,7 @@ import { LoadingState } from '../../shared/ui/LoadingState';
 import { isComposingKey } from '../../shared/lib/keyboard-navigation';
 import { compactWorkspaceParent } from '../../shared/lib/workspace-path';
 import { ProjectCoverPicker } from './ProjectCoverPicker';
-import { projectArtwork, type ProjectCover } from '../spatial/project-covers';
+import type { ProjectCover } from '../spatial/project-covers';
 import { useToast } from '../../shared/ui/Toast';
 import type { PiWorkspace } from '../layout/app-types';
 import type { RemoteHost, RemoteWorkspace } from '../../types/remote-hosts';
@@ -66,7 +66,7 @@ export function ProjectLauncherModal({
   activeWorkspace: string;
   covers: ReadonlyMap<string, ProjectCover>;
   editing?: PiWorkspace;
-  onSaveCover: (cwd: string, cover: ProjectCover) => void;
+  onSaveCover: (cwd: string, cover?: ProjectCover) => void;
   onClose: () => void;
   onChooseLocalFolder: (cwd: string) => void;
   onSelectLocalWorkspace: (cwd: string) => void;
@@ -81,11 +81,7 @@ export function ProjectLauncherModal({
   const [hosts, setHosts] = useState<RemoteHost[] | null>(null);
   const [platform, setPlatform] = useState<string>(() => window.piApi.platform || 'darwin');
   const [selectedTarget, setSelectedTarget] = useState('local');
-  const [cover, setCover] = useState(() => {
-    if (editing) return covers.get(editing.cwd) ?? projectArtwork[0];
-    const used = new Set(covers.values());
-    return projectArtwork.find(art => !used.has(art)) ?? projectArtwork[0];
-  });
+  const [cover, setCover] = useState(() => editing ? covers.get(editing.cwd) : undefined);
   const [picking, setPicking] = useState(false);
 
   const [hostWorkspaces, setHostWorkspaces] = useState<RemoteWorkspace[] | null>(null);
@@ -211,15 +207,9 @@ export function ProjectLauncherModal({
     try {
       const cwd = await window.piApi.chooseWorkspace();
       if (!cwd) return;
-      // Native selection registers the folder. Opening an existing project keeps its cover.
-      let saved = true;
-      if (!covers.has(cwd)) {
-        try { onSaveCover(cwd, cover); } catch { saved = false; }
-      }
       await dismiss(() => {
         onClose();
         onChooseLocalFolder(cwd);
-        if (!saved) toast.warning('项目已添加，配图未能保存。请从项目卡片重新选择。');
       });
     } catch (cause) { toast.error(cause); }
     finally { setPicking(false); }
@@ -233,7 +223,7 @@ export function ProjectLauncherModal({
     <>
       <dialog
         ref={dialogRef}
-        className="native-dialog-motion settings-dialog project-launcher-dialog" data-editing={!!editing}
+        className="native-dialog-motion settings-dialog project-launcher-dialog" data-dialog-size={editing ? 'md' : 'lg'} data-editing={!!editing}
         aria-labelledby={titleId}
         onCancel={(event) => {
           event.preventDefault();
@@ -245,7 +235,7 @@ export function ProjectLauncherModal({
         onKeyDown={handleDialogKeyDown}
       >
         <div className="project-launcher-shell">
-          <header className="project-launcher-header">
+          <header className="project-launcher-header dialog-frame-header">
             <h2 id={titleId}>{editing ? '更换项目配图' : '添加项目'}</h2>
             {editing && <div className="project-launcher-edit-name" title={editing.cwd}>
               <strong>{editing.name}</strong>
@@ -258,7 +248,7 @@ export function ProjectLauncherModal({
               <div className="project-launcher-rail-scroll">
                 <button
                   type="button"
-                  className={`project-launcher-env-row${selectedTarget === 'local' ? ' is-selected' : ''}`}
+                  className={`project-launcher-env-row dialog-list-row${selectedTarget === 'local' ? ' is-selected' : ''}`}
                   aria-current={selectedTarget === 'local' ? 'true' : undefined}
                   disabled={bindBusy || picking} onClick={() => setSelectedTarget('local')}
                 >
@@ -266,7 +256,7 @@ export function ProjectLauncherModal({
                     <Laptop />
                   </span>
                   <span className="project-launcher-env-text">
-                    <strong>{machineTitle}</strong>
+                    <strong className="dialog-row-title" title={machineTitle}>{machineTitle}</strong>
                   </span>
                 </button>
 
@@ -277,22 +267,22 @@ export function ProjectLauncherModal({
                   <div className="project-launcher-rail-hosts">
                     {hosts.map((host) => {
                       const active = selectedTarget === host.id;
+                      const status = host.lastStatus === 'reachable' && host.lastLatencyMs !== null
+                        ? `${host.lastLatencyMs}ms` : hostStatusLabel(host.lastStatus);
+                      const details = `${host.host} · ${status}`;
                       return (
                         <button
                           key={host.id}
                           type="button"
-                          className={`project-launcher-env-row${active ? ' is-selected' : ''}`}
+                          className={`project-launcher-env-row dialog-list-row${active ? ' is-selected' : ''}`}
+                          title={`${host.name} · ${details}`}
                           aria-current={active ? 'true' : undefined}
                           disabled={bindBusy || picking} onClick={() => setSelectedTarget(host.id)}
                         >
                           <span className={`remote-status-dot is-${host.lastStatus}`} aria-hidden="true" />
                           <span className="project-launcher-env-text">
-                            <strong>{host.name}</strong>
-                            <span>
-                              {host.lastStatus === 'reachable' && host.lastLatencyMs !== null
-                                ? `${host.host} · ${host.lastLatencyMs}ms`
-                                : `${host.host} · ${hostStatusLabel(host.lastStatus)}`}
-                            </span>
+                            <strong className="dialog-row-title">{host.name}</strong>
+                            <span className="dialog-row-meta">{status}</span>
                           </span>
                         </button>
                       );
@@ -301,7 +291,7 @@ export function ProjectLauncherModal({
                 )}
                 <button
                   type="button"
-                  className="project-launcher-rail-action"
+                  className="project-launcher-rail-action dialog-text-action"
                   onClick={() => setAddHostOpen(true)}
                 >
                   <Plus aria-hidden="true" />
@@ -312,7 +302,8 @@ export function ProjectLauncherModal({
               <div className="project-launcher-rail-foot">
                 <button
                   type="button"
-                  className="project-launcher-rail-action"
+                  aria-label="导入 SSH 配置" title="导入 SSH 配置"
+                  className="project-launcher-rail-action dialog-text-action"
                   onClick={() => setImportOpen(true)}
                 >
                   <FileDown aria-hidden="true" />
@@ -320,7 +311,8 @@ export function ProjectLauncherModal({
                 </button>
                 <button
                   type="button"
-                  className="project-launcher-rail-action"
+                  aria-label="主机管理中心" title="主机管理中心"
+                  className="project-launcher-rail-action dialog-text-action"
                   onClick={() => {
                     void dismiss(() => {
                       onClose();
@@ -338,7 +330,22 @@ export function ProjectLauncherModal({
               <div className="project-launcher-stage-body" key={selectedTarget}>
                 {!selectedHost ? (
                   <>
-                    <ProjectCoverPicker value={cover} onChange={setCover} />
+                    {editing ? <ProjectCoverPicker value={cover} onChange={setCover} /> : (
+                      <div className="project-launcher-stage-identity">
+                        {!workspaces.length && <svg className="project-launcher-empty-art" viewBox="0 0 160 96" fill="none" aria-hidden="true">
+                          <path d="M4 67q21 5 26-17m100-8q16 0 24-19" stroke="currentColor" strokeDasharray="3 4" opacity=".45" />
+                          <g transform="rotate(-7 80 48)">
+                            <path d="M36 73V26q0-6 6-6h25l9 9h40q6 0 6 6v38Z" fill="currentColor" opacity=".55" />
+                            <rect x="48" y="23" width="64" height="43" rx="4" fill="var(--dialog-surface)" stroke="currentColor" strokeWidth="2" transform="rotate(10 80 45)" />
+                            <path d="M36 73l6-27q1-5 6-5h77q5 0 4 5l-6 27q-1 6-7 6H42q-7 0-6-6Z" fill="currentColor" />
+                            <path d="M75 60h14m-7-7v14" stroke="var(--dialog-surface)" strokeLinecap="round" strokeWidth="3" />
+                          </g>
+                          <path d="M17 27h10m-5-5v10m109 42h8m-4-4v8" stroke="var(--warning)" strokeWidth="2.5" strokeLinecap="round" />
+                        </svg>}
+                        <div className="project-launcher-stage-title-row"><h3>打开本机文件夹</h3></div>
+                        <p className="project-launcher-stage-sub">选择工作目录，在项目中开始对话。</p>
+                      </div>
+                    )}
                     {!editing && workspaces.length > 0 && (
                       <div className="project-launcher-group">
                         <div className="project-launcher-group-head">
@@ -346,12 +353,12 @@ export function ProjectLauncherModal({
                         </div>
                         <div className="project-launcher-rows">
                           {workspaces.map(item => (
-                            <button type="button" key={item.cwd} className="project-launcher-row" title={item.cwd}
+                            <button type="button" key={item.cwd} className="project-launcher-row dialog-list-row" title={item.cwd}
                               disabled={picking} onClick={() => void dismiss(() => { onClose(); onSelectLocalWorkspace(item.cwd); })}>
-                              <img src={covers.get(item.cwd)?.src} alt="" draggable={false} />
-                              <span className="project-launcher-row-name">{item.name}</span>
+                              {covers.has(item.cwd) && <img src={covers.get(item.cwd)?.src} alt="" draggable={false} />}
+                              <span className="project-launcher-row-name dialog-row-title">{item.name}</span>
                               {item.cwd === activeWorkspace && <span className="project-launcher-row-badge">当前</span>}
-                              <span className="project-launcher-row-path">{compactWorkspaceParent(item.cwd, item.name, workspaces)}</span>
+                              <span className="project-launcher-row-path dialog-row-meta">{compactWorkspaceParent(item.cwd, item.name, workspaces)}</span>
                               <ChevronRight aria-hidden="true" />
                             </button>
                           ))}
@@ -377,7 +384,7 @@ export function ProjectLauncherModal({
                         {selectedHostHardware && <span>{selectedHostHardware}</span>}
                       </p>
                     </div>
-                    <div className="project-launcher-path-bar">
+                    <div className="field-frame project-launcher-path-bar">
                       <FolderOpen className="project-launcher-path-icon" aria-hidden="true" />
                       <input aria-label="服务器目录路径"
                         type="text"
@@ -396,7 +403,7 @@ export function ProjectLauncherModal({
                       />
                       <button
                         type="button"
-                        className="project-launcher-path-submit"
+                        className="project-launcher-path-submit primary-button"
                         disabled={bindBusy || !remotePath.trim()}
                         onClick={() => { void handleOpenRemotePath(); }}
                       >
@@ -409,7 +416,7 @@ export function ProjectLauncherModal({
                     <div className="project-launcher-remote-bar">
                       <button
                         type="button"
-                        className="project-launcher-quick-btn"
+                        className="project-launcher-quick-btn dialog-text-action"
                         onClick={() => {
                           void dismiss(() => {
                             onClose();
@@ -451,7 +458,7 @@ export function ProjectLauncherModal({
                             <button
                               key={ws.id}
                               type="button"
-                              className="project-launcher-row"
+                              className="project-launcher-row dialog-list-row" title={ws.remotePath}
                               onClick={() => {
                                 void dismiss(() => {
                                   onClose();
@@ -461,9 +468,9 @@ export function ProjectLauncherModal({
                             >
                               <FolderOpen className="project-launcher-row-icon" aria-hidden="true" />
                               <span className="project-launcher-row-main">
-                                <span className="project-launcher-row-name">{ws.name}</span>
+                                <span className="project-launcher-row-name dialog-row-title">{ws.name}</span>
                               </span>
-                              <span className="project-launcher-row-path">{ws.remotePath}</span>
+                              <span className="project-launcher-row-path dialog-row-meta">{ws.remotePath}</span>
                             </button>
                           ))}
                         </div>
@@ -472,10 +479,9 @@ export function ProjectLauncherModal({
                   </>
                 )}
               </div>
-              {!selectedHost && <footer className="project-launcher-footer">
-                {!editing && <span>添加后可在项目卡片上更换配图</span>}
-                <button type="button" className="spatial-secondary-btn" onClick={closeModal} disabled={picking}>取消</button>
-                <button type="button" className="spatial-primary-btn project-launcher-primary-strip"
+              {!selectedHost && <footer className="project-launcher-footer dialog-frame-footer">
+                <button type="button" className="secondary-button" onClick={closeModal} disabled={picking}>取消</button>
+                <button type="button" className="primary-button project-launcher-primary-strip"
                   disabled={picking || (editing && cover === covers.get(editing.cwd))} onClick={() => void submitLocal()}>
                   {!editing && <FolderPlus aria-hidden="true" />}
                   {editing ? '保存配图' : picking ? '选择中…' : '选择文件夹并添加'}

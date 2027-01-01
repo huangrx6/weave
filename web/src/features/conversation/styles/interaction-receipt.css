@@ -1,0 +1,52 @@
+.interaction-receipt {
+  --reply-inset: var(--space-3);
+  --reply-icon-gap: var(--space-3);
+  --reply-bar-height: calc(var(--space-10) + 2 * var(--space-3));
+  background: var(--surface-subtle);
+}
+
+.interaction-receipt .reply-card-icon {
+  width: calc(var(--space-10) * 1.5);
+  height: var(--space-10);
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-inner);
+  background: var(--surface);
+}
+
+.interaction-receipt-source > svg {
+  width: var(--icon-xs);
+  height: var(--icon-xs);
+  margin-inline-end: var(--space-1);
+  vertical-align: text-bottom;
+}
+
+.interaction-receipt .reply-card-icon > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.interaction-receipt .reply-card-title {
+  font-weight: var(--weight-medium);
+}
+
+.interaction-receipt-title,
+.interaction-receipt-source {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.interaction-receipt-source {
+  font-size: var(--chat-text-detail);
+  font-weight: var(--weight-regular);
+  color: var(--text-2);
+}
+
+@container reply (width < 330px) {
+  .interaction-receipt .reply-card-icon { display: none; }
+}

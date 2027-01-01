@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
+import { Disclosure } from '../../shared/ui/useDisclosure';
 import { Accordion } from '../../shared/ui/Accordion';
 import type { HarnessProfile, HarnessSectionDefinition, HarnessSectionId } from '../../types/harness-types';
 
@@ -25,12 +26,13 @@ export function HarnessPromptSections({ definitions, draft, onToggle, onOverride
             <button type="button" className="harness-section-toggle settings-row-link" aria-expanded={expanded}
               aria-controls={editorId} onClick={() => setEditing(expanded ? null : id)}>
               <span className="harness-section-label">{label}<ChevronRight className="settings-row-link-indicator" aria-hidden="true" /></span>
+              {!expanded && <span className="harness-section-description" aria-hidden="true">{description}</span>}
               {value.trim() && <small>已覆盖</small>}
             </button>
             <button type="button" className={`switch ${enabled ? 'is-on' : ''}`} role="switch"
               aria-label={label} aria-checked={enabled} onClick={() => onToggle(id, !enabled)}><span /></button>
           </div>
-          <div id={editorId} className="harness-override-editor" hidden={!expanded}>
+          <Disclosure open={expanded} id={editorId}><div className="harness-override-editor">
             <p>{description}</p>
             <textarea aria-label={`${label}覆盖内容`} placeholder="留空使用默认内容" rows={3} maxLength={32_768}
               disabled={!enabled} value={value} onChange={event => onOverride(id, event.target.value)} />
@@ -46,7 +48,7 @@ export function HarnessPromptSections({ definitions, draft, onToggle, onOverride
                   onClick={() => onOverride(id, '')}>恢复此段默认</button>
               </div>
             </div>
-            {showingDefault && defaultContent && <div className="harness-default-preview">
+            {defaultContent && <Disclosure open={showingDefault}><div className="harness-default-preview">
               <div className="harness-default-preview-head">
                 <span>内置默认提示词原文</span>
                 <button type="button" className="settings-text-button" disabled={!enabled}
@@ -55,8 +57,8 @@ export function HarnessPromptSections({ definitions, draft, onToggle, onOverride
                 </button>
               </div>
               <pre>{defaultContent}</pre>
-            </div>}
-          </div>
+            </div></Disclosure>}
+          </div></Disclosure>
         </div>;
       })}
     </div>

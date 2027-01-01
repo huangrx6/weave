@@ -76,8 +76,7 @@ const {
 } = require('./settings/runtime-policy.cjs');
 
 const THEMES = new Set(['light', 'dark', 'system']);
-const DEFAULT_PALETTE = 'ocean';
-const PALETTES = new Set([DEFAULT_PALETTE, 'teal', 'jade', 'gold', 'amber', 'rose', 'berry', 'slate']);
+const DEFAULT_PALETTE = 'weave';
 const RADIUS_PRESETS = Object.freeze({
   square: Object.freeze({ tag: 0, control: 0, card: 0, panel: 0, round: 0 }),
   compact: Object.freeze({ tag: 2, control: 4, card: 6, panel: 8, round: 999 }),
@@ -102,11 +101,11 @@ const DEFAULT_CONVERSATION_TITLE_SETTINGS = Object.freeze({
 });
 
 function normalizeTheme(value) {
-  return THEMES.has(value) ? value : 'light';
+  return THEMES.has(value) ? value : 'system';
 }
 
-function normalizePalette(value) {
-  return PALETTES.has(value) ? value : DEFAULT_PALETTE;
+function normalizePalette() {
+  return DEFAULT_PALETTE;
 }
 
 function normalizeMenuBarEnabled(value) {
@@ -184,7 +183,7 @@ function saveConversationTitleSettings(input = {}) {
 }
 
 function getTheme() {
-  return readSettingWithRecovery(KEYS.theme, 'light', normalizeTheme);
+  return readSettingWithRecovery(KEYS.theme, 'system', normalizeTheme);
 }
 
 function getPalette() {
@@ -296,7 +295,7 @@ module.exports = {
   LOG_MAX_TOTAL_MB,
   LOG_RETENTION_DAYS,
   MAX_DEBUG_DURATION_MS,
-  PALETTES,
+  DEFAULT_PALETTE,
   RADIUS_PRESETS,
   RADIUS_STYLES,
   DEFAULT_VISUAL_STYLE,

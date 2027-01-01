@@ -144,7 +144,7 @@ export function ExtensionInstallDialog({
   function back() { session.back(); setAccepted(false); setInputError(null); }
 
   return <SettingsDialog
-    wide
+    size="md"
     className="plugin-form-dialog"
     title={committed ? '扩展已安装' : preview ? '确认扩展安装' : '安装扩展'}
     closeLabel={committed ? '关闭' : '取消'}
@@ -170,23 +170,25 @@ export function ExtensionInstallDialog({
         <div className="extension-scope-cards">
           <button
             type="button"
-            className={scope === 'user' ? 'is-selected' : ''}
+            className={`dialog-list-row${scope === 'user' ? ' is-selected' : ''}`}
             aria-pressed={scope === 'user'}
             onClick={() => setScope('user')}
           >
             <Globe2 />
-            <span><strong>全局扩展</strong><small>可在所有工作区使用</small></span>
+            <span className="dialog-row-title">全局扩展</span>
+            <small className="dialog-row-meta">可在所有工作区使用</small>
             {scope === 'user' && <Check />}
           </button>
           <button
             type="button"
-            className={scope === 'project' ? 'is-selected' : ''}
+            className={`dialog-list-row${scope === 'project' ? ' is-selected' : ''}`}
             aria-pressed={scope === 'project'}
             disabled={!cwd}
             onClick={() => setScope('project')}
           >
             <FolderOpen />
-            <span><strong>当前工作区</strong><small>{workspaceName || '请先选择一个工作区'}</small></span>
+            <span className="dialog-row-title">当前工作区</span>
+            <small className="dialog-row-meta" title={workspaceName}>{workspaceName || '请先选择一个工作区'}</small>
             {scope === 'project' && <Check />}
           </button>
         </div>
@@ -227,28 +229,31 @@ export function ExtensionInstallDialog({
         >
           <button
             type="button"
-            className="extension-source-picker"
+            className="extension-source-picker dialog-list-row"
             aria-label="选择扩展开发目录"
             title="目录必须包含 pi-studio.extension.json"
             onClick={() => { setInputError(null); void session.pick('directory'); }}
           >
             <span className="extension-source-picker-icon" aria-hidden="true"><FolderOpen /></span>
-            <span><strong>开发目录</strong><small>含 pi-studio.extension.json</small></span>
+            <span className="dialog-row-title">开发目录</span>
+            <small className="dialog-row-meta">含 pi-studio.extension.json</small>
           </button>
           <button
             type="button"
-            className="extension-source-picker"
+            className="extension-source-picker dialog-list-row"
             aria-label="选择扩展安装包"
             title="选择 .pi-extension.zip"
             onClick={() => { setInputError(null); void session.pick('package'); }}
           >
             <span className="extension-source-picker-icon" aria-hidden="true"><FileArchive /></span>
-            <span><strong>安装包</strong><small>.pi-extension.zip 归档</small></span>
+            <span className="dialog-row-title">安装包</span>
+            <small className="dialog-row-meta">.pi-extension.zip 归档</small>
           </button>
-          {source && <div className="extension-selected-source">
+          {source && <div className="extension-selected-source dialog-list-row">
             <PackageCheck />
-            <span><strong>{fileName(source)}</strong><small title={source}>{source}</small></span>
-            <button type="button" className="settings-text-button" onClick={() => session.clearSource()}>更换</button>
+            <span className="dialog-row-title" title={fileName(source)}>{fileName(source)}</span>
+            <code className="dialog-row-meta" title={source}>{source}</code>
+            <button type="button" className="dialog-text-action" onClick={() => session.clearSource()}>更换</button>
           </div>}
         </div> : <div
           id="extension-remote-source-panel"
@@ -309,13 +314,15 @@ export function ExtensionInstallDialog({
       </dl>
       <section className="extension-permission-preview">
         <div className="extension-preview-section-head">
-          <div><h4>权限</h4><p>Agent contribution 和声明式 UI 能力受 Studio 契约限制；可执行扩展仍拥有受信任的主进程 Node 能力。</p></div>
+          <h4>权限</h4>
           <span>{preview.permissions.length} 项</span>
         </div>
+        <p className="extension-preview-explanation">Agent contribution 和声明式 UI 能力受 Studio 契约限制；可执行扩展仍拥有受信任的主进程 Node 能力。</p>
         {addedPermissions.length > 0 ? <div className="extension-permission-list">
-          {addedPermissions.map((permission) => <div key={permission}>
+          {addedPermissions.map((permission) => <div key={permission} className="dialog-list-row">
             <ShieldCheck />
-            <span><strong>{PERMISSION_LABELS[permission] || permission}</strong><code>{permission}</code></span>
+            {PERMISSION_LABELS[permission] && <strong>{PERMISSION_LABELS[permission]}</strong>}
+            <code>{permission}</code>
             <em>新增</em>
           </div>)}
         </div> : <div className="extension-preview-empty">本次没有新增权限。</div>}
@@ -330,30 +337,24 @@ export function ExtensionInstallDialog({
         <div className="extension-preview-section-head">
           <div><h4>依赖 <InfoHint label="缺失依赖会阻止安装；启用与信任状态在扩展设置中继续检查。" /></h4></div>
         </div>
-        {preview.requires.map((requirement) => <div
-          className={missingDependencies.includes(requirement) ? 'is-missing' : ''}
-          key={requirement}
-        >
-          {missingDependencies.includes(requirement) ? <AlertTriangle /> : <Check />}
-          <code>{requirement}</code>
-          <span>
-            {missingDependencies.includes(requirement)
-              ? '未安装'
-              : preview.addedRequirements.includes(requirement)
-                ? '新增依赖'
-                : '已安装'}
-          </span>
-        </div>)}
+        {preview.requires.map((requirement) => {
+          const missing = missingDependencies.includes(requirement);
+          return <div className="dialog-list-row" key={requirement}>
+            {missing ? <AlertTriangle /> : <Check />}
+            <code>{requirement}</code>
+            <span className={missing ? 'is-missing' : undefined}>
+              {missing ? '未安装' : preview.addedRequirements.includes(requirement) ? '新增依赖' : '已安装'}
+            </span>
+          </div>;
+        })}
       </section>}
 
       {preview.providerAccess.length > 0 && <section className="extension-permission-preview">
         <div className="extension-preview-section-head">
-          <div>
-            <h4>模型来源凭证访问</h4>
-            <p>扩展只能通过 <code>activate(context).providerCredentials.read()</code> 按以下 ID 读取当前来源的 API Key，不能枚举、修改或导出其他来源。</p>
-          </div>
+          <h4>模型来源凭证访问</h4>
           <span>{addedProviderAccess.length} 个新增</span>
         </div>
+        <p className="extension-preview-explanation">扩展只能通过 <code>activate(context).providerCredentials.read()</code> 按以下 ID 读取当前来源的 API Key，不能枚举、修改或导出其他来源。</p>
         <div className="extension-provider-access-list">
           {preview.providerAccess.map((providerId) => <code key={providerId}>{providerId}{addedProviderAccess.includes(providerId) ? '（新增）' : '（继续使用）'}</code>)}
         </div>
@@ -419,7 +420,7 @@ export function ExtensionInstallDialog({
         项目扩展可在设置中审查并信任。
       </p>}
 
-      {!committed && <button type="button" className="settings-text-button extension-preview-back" disabled={busy} onClick={back}>
+      {!committed && <button type="button" className="dialog-text-action extension-preview-back" disabled={busy} onClick={back}>
         返回修改来源
       </button>}
     </div>}

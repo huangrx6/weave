@@ -4,26 +4,67 @@ Weave 以 MIT 许可证发布（见 [LICENSE](./LICENSE)）。安装包内含下
 它们各自保留原作者的版权与许可证。每个组件的完整许可文本随包内
 `node_modules/<组件>/LICENSE` 或表中列出的资源文件一同分发。本文件按许可证汇总全文。
 
-共 75 个运行时组件：MIT：54 个、Apache-2.0：10 个、ISC：5 个、BSD-3-Clause：3 个、BlueOak-1.0.0：1 个、Python-2.0：1 个、Unlicense：1 个。
+共 159 个运行时组件：MIT：88 个、Apache-2.0：46 个、BSD-3-Clause：15 个、ISC：5 个、Unlicense：2 个、0BSD：1 个、BlueOak-1.0.0：1 个、Python-2.0：1 个。
 
 本文件由 `pnpm run release:notices` 根据 `pnpm list --prod` 的依赖图和渲染包引用生成，请勿手工编辑。
 
 | 组件 | 版本 | 许可证 | 包内许可文件 |
 | --- | --- | --- | --- |
-| `@dagrejs/dagre` | 3.1.3 | MIT | LICENSE |
-| `@dagrejs/graphlib` | 4.0.6 | MIT | LICENSE |
-| `@earendil-works/chord` | 1.10.0 | MIT | — |
-| `@earendil-works/pi-ai` | 1.10.0 | MIT | — |
-| `@earendil-works/pi-codemode` | 1.10.0 | MIT | — |
-| `@earendil-works/pi-durable` | 1.10.0 | MIT | — |
+| `@anthropic-ai/sdk` | 0.129.0 | MIT | LICENSE |
+| `@aws-sdk/client-bedrock-runtime` | 3.1127.0 | Apache-2.0 | LICENSE |
+| `@aws-sdk/core` | 3.978.5 | Apache-2.0 | LICENSE |
+| `@aws-sdk/credential-provider-env` | 3.972.76 | Apache-2.0 | LICENSE |
+| `@aws-sdk/credential-provider-http` | 3.972.78 | Apache-2.0 | — |
+| `@aws-sdk/credential-provider-ini` | 3.973.21 | Apache-2.0 | LICENSE |
+| `@aws-sdk/credential-provider-login` | 3.972.83 | Apache-2.0 | — |
+| `@aws-sdk/credential-provider-node` | 3.972.82 | Apache-2.0 | LICENSE |
+| `@aws-sdk/credential-provider-node` | 3.972.88 | Apache-2.0 | LICENSE |
+| `@aws-sdk/credential-provider-process` | 3.972.76 | Apache-2.0 | LICENSE |
+| `@aws-sdk/credential-provider-sso` | 3.973.20 | Apache-2.0 | LICENSE |
+| `@aws-sdk/credential-provider-web-identity` | 3.972.82 | Apache-2.0 | LICENSE |
+| `@aws-sdk/eventstream-handler-node` | 3.972.38 | Apache-2.0 | LICENSE |
+| `@aws-sdk/middleware-eventstream` | 3.972.33 | Apache-2.0 | LICENSE |
+| `@aws-sdk/middleware-websocket` | 3.972.58 | Apache-2.0 | LICENSE |
+| `@aws-sdk/nested-clients` | 3.997.50 | Apache-2.0 | — |
+| `@aws-sdk/signature-v4-multi-region` | 3.996.49 | Apache-2.0 | LICENSE |
+| `@aws-sdk/token-providers` | 3.1127.0 | Apache-2.0 | LICENSE |
+| `@aws-sdk/token-providers` | 3.1155.0 | Apache-2.0 | LICENSE |
+| `@aws-sdk/types` | 3.975.0 | Apache-2.0 | LICENSE |
+| `@aws-sdk/xml-builder` | 3.972.41 | Apache-2.0 | LICENSE |
+| `@aws/lambda-invoke-store` | 0.3.0 | Apache-2.0 | LICENSE |
+| `@babel/runtime` | 7.29.10 | MIT | LICENSE |
+| `@earendil-works/chord` | 1.12.0 | MIT | — |
+| `@earendil-works/pi-ai` | 1.12.0 | MIT | — |
+| `@earendil-works/pi-codemode` | 1.12.0 | MIT | — |
+| `@earendil-works/pi-durable` | 1.12.0 | MIT | — |
 | `@earendil-works/pi-images` | 0.1.1 | MIT | LICENSE |
-| `@earendil-works/pi-mcp` | 1.10.0 | MIT | — |
-| `@earendil-works/pi-schema` | 1.10.0 | MIT | — |
-| `@earendil-works/pi-telemetry` | 1.10.0 | MIT | — |
-| `@noble/ciphers` | 2.4.0 | MIT | LICENSE |
-| `@noble/curves` | 2.4.0 | MIT | LICENSE |
-| `@noble/hashes` | 2.4.0 | MIT | LICENSE |
+| `@earendil-works/pi-mcp` | 1.12.0 | MIT | — |
+| `@earendil-works/pi-schema` | 1.12.0 | MIT | — |
+| `@earendil-works/pi-telemetry` | 1.12.0 | MIT | — |
+| `@google/genai` | 3.6.1 | Apache-2.0 | LICENSE |
+| `@noble/ciphers` | 2.5.0 | MIT | LICENSE |
+| `@noble/curves` | 2.5.2 | MIT | LICENSE |
+| `@noble/hashes` | 2.5.1 | MIT | LICENSE |
+| `@protobufjs/aspromise` | 1.1.2 | BSD-3-Clause | LICENSE |
+| `@protobufjs/base64` | 1.1.2 | BSD-3-Clause | LICENSE |
+| `@protobufjs/codegen` | 2.0.5 | BSD-3-Clause | LICENSE |
+| `@protobufjs/eventemitter` | 1.1.1 | BSD-3-Clause | LICENSE |
+| `@protobufjs/fetch` | 1.1.1 | BSD-3-Clause | LICENSE |
+| `@protobufjs/float` | 1.0.2 | BSD-3-Clause | LICENSE |
+| `@protobufjs/path` | 1.1.2 | BSD-3-Clause | LICENSE |
+| `@protobufjs/pool` | 1.1.0 | BSD-3-Clause | LICENSE |
+| `@protobufjs/utf8` | 1.1.2 | BSD-3-Clause | LICENSE |
 | `@silvia-odwyer/photon` | 0.3.3 | Apache-2.0 | LICENSE.md |
+| `@smithy/core` | 3.37.0 | Apache-2.0 | LICENSE |
+| `@smithy/credential-provider-imds` | 4.5.2 | Apache-2.0 | LICENSE |
+| `@smithy/fetch-http-handler` | 5.8.0 | Apache-2.0 | LICENSE |
+| `@smithy/node-http-handler` | 4.12.1 | Apache-2.0 | LICENSE |
+| `@smithy/node-http-handler` | 4.13.0 | Apache-2.0 | LICENSE |
+| `@smithy/signature-v4` | 5.7.4 | Apache-2.0 | LICENSE |
+| `@smithy/types` | 4.19.0 | Apache-2.0 | LICENSE |
+| `@stablelib/base64` | 1.0.1 | MIT | LICENSE |
+| `@types/node` | 22.20.5 | MIT | LICENSE |
+| `@types/retry` | 0.12.0 | MIT | LICENSE |
 | `@vscode/ripgrep` | 1.18.0 | MIT | LICENSE |
 | `@vscode/ripgrep-darwin-arm64` | 1.18.0 | MIT | LICENSE |
 | `@vscode/ripgrep-darwin-x64` | 1.18.0 | MIT | LICENSE |
@@ -37,81 +78,112 @@ Weave 以 MIT 许可证发布（见 [LICENSE](./LICENSE)）。安装包内含下
 | `@vscode/ripgrep-win32-arm64` | 1.18.0 | MIT | —（仅随对应平台安装包分发） |
 | `@vscode/ripgrep-win32-ia32` | 1.18.0 | MIT | —（仅随对应平台安装包分发） |
 | `@vscode/ripgrep-win32-x64` | 1.18.0 | MIT | —（仅随对应平台安装包分发） |
-| `ajv` | 8.20.0 | MIT | LICENSE |
+| `agent-base` | 7.1.4 | MIT | LICENSE |
+| `agent-base` | 9.0.0 | MIT | LICENSE |
+| `ajv` | 8.21.0 | MIT | LICENSE |
 | `argparse` | 2.0.1 | Python-2.0 | LICENSE |
 | `asn1` | 0.2.6 | MIT | LICENSE |
+| `base64-js` | 1.5.1 | MIT | LICENSE |
 | `bcrypt-pbkdf` | 1.0.2 | BSD-3-Clause | LICENSE |
+| `bignumber.js` | 9.3.1 | MIT | LICENCE.md |
+| `bowser` | 2.14.1 | MIT | LICENSE |
+| `buffer-equal-constant-time` | 1.0.1 | BSD-3-Clause | LICENSE.txt |
 | `builder-util-runtime` | 9.7.0 | MIT | LICENSE |
 | `cross-spawn` | 7.1.2 | MIT | LICENSE |
+| `data-uri-to-buffer` | 4.0.1 | MIT | — |
 | `debug` | 4.4.3 | MIT | LICENSE |
 | `diff` | 8.0.4 | BSD-3-Clause | LICENSE |
+| `ecdsa-sig-formatter` | 1.0.11 | Apache-2.0 | LICENSE |
 | `electron-updater` | 6.8.11 | MIT | LICENSE |
-| `fast-deep-equal` | 3.1.3 | MIT | LICENSE |
+| `extend` | 3.0.2 | MIT | LICENSE |
+| `fast-deep-equal` | 3.1.5 | MIT | LICENSE |
+| `fast-sha256` | 1.3.0 | Unlicense | LICENSE |
 | `fast-uri` | 3.1.9 | BSD-3-Clause | LICENSE |
+| `fetch-blob` | 3.2.0 | MIT | LICENSE |
+| `formdata-polyfill` | 4.0.10 | MIT | LICENSE |
 | `fs-extra` | 10.1.0 | MIT | LICENSE |
+| `gaxios` | 7.3.1 | Apache-2.0 | LICENSE |
+| `gcp-metadata` | 8.1.2 | Apache-2.0 | LICENSE |
+| `google-auth-library` | 10.9.1 | Apache-2.0 | LICENSE |
+| `google-logging-utils` | 1.1.3 | Apache-2.0 | LICENSE |
 | `graceful-fs` | 4.2.11 | ISC | LICENSE |
+| `has-flag` | 4.0.0 | MIT | license |
+| `http-proxy-agent` | 9.1.0 | MIT | LICENSE |
+| `https-proxy-agent` | 7.0.6 | MIT | LICENSE |
+| `https-proxy-agent` | 9.1.0 | MIT | LICENSE |
 | `isexe` | 2.0.0 | ISC | LICENSE |
 | `js-yaml` | 4.3.2 | MIT | LICENSE |
+| `json-bigint` | 1.0.0 | MIT | LICENSE |
+| `json-schema-to-ts` | 3.1.1 | MIT | LICENSE |
 | `json-schema-traverse` | 1.0.0 | MIT | LICENSE |
 | `jsonfile` | 6.2.1 | MIT | LICENSE |
+| `jwa` | 2.0.1 | MIT | LICENSE |
+| `jws` | 4.0.1 | MIT | LICENSE |
 | `lazy-val` | 1.0.5 | MIT | — |
 | `lodash.escaperegexp` | 4.1.2 | MIT | LICENSE |
 | `lodash.isequal` | 4.5.0 | MIT | LICENSE |
+| `long` | 5.3.2 | Apache-2.0 | LICENSE |
+| `ms` | 2.1.3 | MIT | license.md |
 | `nan` | 2.30.0 | MIT | LICENSE.md |
 | `node-addon-api` | 7.1.1 | MIT | LICENSE.md |
+| `node-domexception` | 1.0.0 | MIT | LICENSE |
+| `node-fetch` | 3.3.2 | MIT | LICENSE.md |
 | `node-pty` | 1.1.0 | MIT | LICENSE |
+| `openai` | 7.59.0 | Apache-2.0 | LICENSE |
+| `p-retry` | 4.6.2 | MIT | license |
+| `partial-json` | 0.1.7 | MIT | LICENSE |
 | `path-key` | 3.1.1 | MIT | license |
+| `protobufjs` | 7.6.6 | BSD-3-Clause | LICENSE |
+| `proxy-agent-negotiate` | 1.1.0 | MIT | — |
 | `quickjs-wasi` | 3.6.2 | MIT | LICENSE |
 | `require-from-string` | 2.0.2 | MIT | license |
+| `retry` | 0.13.1 | MIT | License |
+| `safe-buffer` | 5.2.1 | MIT | LICENSE |
 | `safer-buffer` | 2.1.2 | MIT | LICENSE |
 | `sax` | 1.6.1 | BlueOak-1.0.0 | LICENSE.md |
-| `semver` | 7.7.4 | ISC | LICENSE |
+| `semver` | 7.8.6 | ISC | LICENSE |
 | `shebang-command` | 2.0.0 | MIT | license |
 | `shebang-regex` | 3.0.0 | MIT | license |
-| `sherpa-onnx-darwin-arm64` | 2.0.3 | Apache-2.0 | — |
-| `sherpa-onnx-darwin-x64` | 2.0.3 | Apache-2.0 | — |
-| `sherpa-onnx-linux-arm64` | 2.0.3 | Apache-2.0 | —（仅随对应平台安装包分发） |
-| `sherpa-onnx-linux-x64` | 2.0.3 | Apache-2.0 | —（仅随对应平台安装包分发） |
-| `sherpa-onnx-node` | 2.0.3 | Apache-2.0 | — |
-| `sherpa-onnx-win-arm64` | 2.0.3 | Apache-2.0 | —（仅随对应平台安装包分发） |
-| `sherpa-onnx-win-ia32` | 2.0.3 | Apache-2.0 | —（仅随对应平台安装包分发） |
-| `sherpa-onnx-win-x64` | 2.0.3 | Apache-2.0 | —（仅随对应平台安装包分发） |
+| `sherpa-onnx-darwin-arm64` | 2.0.4 | Apache-2.0 | — |
+| `sherpa-onnx-darwin-x64` | 2.0.4 | Apache-2.0 | — |
+| `sherpa-onnx-linux-arm64` | 2.0.4 | Apache-2.0 | —（仅随对应平台安装包分发） |
+| `sherpa-onnx-linux-x64` | 2.0.4 | Apache-2.0 | —（仅随对应平台安装包分发） |
+| `sherpa-onnx-node` | 2.0.4 | Apache-2.0 | — |
+| `sherpa-onnx-win-arm64` | 2.0.4 | Apache-2.0 | —（仅随对应平台安装包分发） |
+| `sherpa-onnx-win-ia32` | 2.0.4 | Apache-2.0 | —（仅随对应平台安装包分发） |
+| `sherpa-onnx-win-x64` | 2.0.4 | Apache-2.0 | —（仅随对应平台安装包分发） |
+| `smol-toml` | 1.9.1 | BSD-3-Clause | LICENSE |
 | `ssh2` | 1.17.0 | MIT | LICENSE |
+| `standardwebhooks` | 1.1.1 | MIT | — |
+| `supports-color` | 8.1.1 | MIT | license |
 | `tiny-typed-emitter` | 2.1.0 | MIT | LICENSE |
+| `ts-algebra` | 2.0.0 | MIT | LICENSE |
+| `tslib` | 2.8.1 | 0BSD | LICENSE.txt |
 | `tweetnacl` | 0.14.5 | Unlicense | LICENSE |
 | `typescript` | 5.9.3 | Apache-2.0 | LICENSE.txt |
+| `undici` | 8.14.1 | MIT | LICENSE |
+| `undici-types` | 6.21.0 | MIT | LICENSE |
 | `universalify` | 2.0.1 | MIT | LICENSE |
+| `web-streams-polyfill` | 3.3.3 | MIT | LICENSE |
 | `which` | 2.0.2 | ISC | LICENSE |
-| `ws` | 8.22.0 | MIT | LICENSE |
-| `yaml` | 2.9.0 | ISC | LICENSE |
+| `ws` | 8.23.4 | MIT | LICENSE |
+| `yaml` | 2.9.1 | ISC | LICENSE |
 | `zod` | 4.6.7 | MIT | LICENSE |
 
 ## 许可证全文
 
 ### MIT
 
-以下文本取自 `@dagrejs/dagre` 的许可文件。
+以下文本取自 `@anthropic-ai/sdk` 的许可文件。
 
 ```text
-Copyright (c) 2012-2014 Chris Pettitt
+Copyright 2023 Anthropic, PBC.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ### ISC
@@ -136,37 +208,34 @@ THIS SOFTWARE.
 
 ### BSD-3-Clause
 
-以下文本取自 `diff` 的许可文件。
+以下文本取自 `@protobufjs/aspromise` 的许可文件。
 
 ```text
-BSD 3-Clause License
-
-Copyright (c) 2009-2015, Kevin Decker <kpdecker@gmail.com>
-All rights reserved.
+Copyright (c) 2016, Daniel Wirtz  All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
+modification, are permitted provided that the following conditions are
+met:
 
-1. Redistributions of source code must retain the above copyright notice, this
-   list of conditions and the following disclaimer.
+* Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer in the
+  documentation and/or other materials provided with the distribution.
+* Neither the name of its author, nor the names of its contributors
+  may be used to endorse or promote products derived from this software
+  without specific prior written permission.
 
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-
-3. Neither the name of the copyright holder nor the names of its
-   contributors may be used to endorse or promote products derived from
-   this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
@@ -179,7 +248,7 @@ Apache License
 
 Version 2.0, January 2004
 
-http://www.apache.org/licenses/ 
+http://www.apache.org/licenses/
 
 TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
@@ -555,9 +624,28 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
+### 0BSD
+
+以下文本取自 `tslib` 的许可文件。
+
+```text
+Copyright (c) Microsoft Corporation.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+```
+
 ### Unlicense
 
-以下文本取自 `tweetnacl` 的许可文件。
+以下文本取自 `fast-sha256` 的许可文件。
 
 ```text
 This is free and unencumbered software released into the public domain.

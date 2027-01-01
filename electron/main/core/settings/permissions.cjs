@@ -9,9 +9,11 @@ const {
 } = require('./permission-policy.cjs');
 const {
   KEYS,
+  assertBotProfileUnused,
   RESERVED_OBJECT_KEYS,
   clone,
   canonicalWorkspaceKey,
+  resolveWorkspaceScopeKey,
   normalizeWorkspaceScope,
   assertWorkspaceScope,
 } = require('./store.cjs');
@@ -151,8 +153,8 @@ function builtinPermissionProfiles(userPolicy) {
   return {
     [DEFAULT_PERMISSION_PROFILE_IDS.smart]: {
       id: DEFAULT_PERMISSION_PROFILE_IDS.smart,
-      name: '帮我批准（默认）',
-      description: '只自动允许明确的只读工具；风险或未知工具仍会确认。',
+      name: '帮我批准',
+      description: '自动批准已知的低风险工具，其他工具默认需要确认。',
       builtin: true,
       icon: null,
       policy: userPolicy?.preset === 'smart'
@@ -162,7 +164,7 @@ function builtinPermissionProfiles(userPolicy) {
     [DEFAULT_PERMISSION_PROFILE_IDS.ask]: {
       id: DEFAULT_PERMISSION_PROFILE_IDS.ask,
       name: '严格确认',
-      description: '所有工具调用逐次确认，适合临时对话或高敏感操作。',
+      description: '默认逐次确认工具调用，已设置的规则仍然生效。',
       builtin: true,
       icon: null,
       policy: userPolicy?.preset === 'ask'
@@ -172,7 +174,7 @@ function builtinPermissionProfiles(userPolicy) {
     [DEFAULT_PERMISSION_PROFILE_IDS.full]: {
       id: DEFAULT_PERMISSION_PROFILE_IDS.full,
       name: '完全权限',
-      description: '普通工具直接执行，仅拦截高危命令与显式规则。',
+      description: '默认允许普通工具和跨工作区操作，仍遵守询问、拒绝规则和高危命令限制。',
       builtin: true,
       icon: null,
       policy: userPolicy?.preset === 'full'
@@ -238,6 +240,7 @@ function getPermissionProfilesStore() {
       mainProfileId: initialMainProfileIdForUserPolicy(policyStore.user),
       workspaceProfiles: {},
       temporaryProfileId: DEFAULT_PERMISSION_PROFILE_IDS.ask,
+      roomProfileId: DEFAULT_PERMISSION_PROFILE_IDS.ask,
       profiles: builtins,
     };
   }
@@ -326,10 +329,29 @@ function getPermissionProfilesStore() {
     mainProfileId,
     workspaceProfiles,
     temporaryProfileId,
+    roomProfileId: typeof raw.roomProfileId === 'string' && Object.hasOwn(profiles, raw.roomProfileId)
+      ? raw.roomProfileId : DEFAULT_PERMISSION_PROFILE_IDS.ask,
     profiles,
   };
   if (needsHealPersist) {
     db.setSetting(KEYS.permissionProfiles, resolved);
+  }
+  // 旧版本会保存内置文案。只替换对应方案中仍为原文的字段。
+  if (smartProfile.id === DEFAULT_PERMISSION_PROFILE_IDS.smart) {
+    const smart = builtins[smartProfile.id];
+    if (smartProfile.name === '帮我批准（默认）') smartProfile.name = smart.name;
+    if (smartProfile.description === '只自动允许明确的只读工具；风险或未知工具仍会确认。') {
+      smartProfile.description = smart.description;
+    }
+  }
+  if (askProfile.id === DEFAULT_PERMISSION_PROFILE_IDS.ask
+    && (askProfile.description === '所有工具调用逐次确认，适合临时对话或高敏感操作。'
+      || askProfile.description === '所有工具调用逐次确认，适合聊天空间或高敏感操作。')) {
+    askProfile.description = builtins[askProfile.id].description;
+  }
+  if (fullProfile.id === DEFAULT_PERMISSION_PROFILE_IDS.full
+    && fullProfile.description === '普通工具直接执行，仅拦截高危命令与显式规则。') {
+    fullProfile.description = builtins[fullProfile.id].description;
   }
   return resolved;
 }
@@ -338,12 +360,14 @@ function getPermissionProfilesSnapshot(cwd = '') {
   const store = getPermissionProfilesStore();
   const workspace = canonicalWorkspaceKey(cwd);
   const workspaceProfileId = workspace ? store.workspaceProfiles[workspace] || '' : '';
+  const owner = workspace && !workspaceProfileId ? resolveWorkspaceScopeKey(workspace) : '';
   return {
     version: store.version,
     mainProfileId: store.mainProfileId,
     workspaceProfileId,
-    activeMainProfileId: workspaceProfileId || store.mainProfileId,
+    activeMainProfileId: workspaceProfileId || store.workspaceProfiles[owner] || store.mainProfileId,
     temporaryProfileId: store.temporaryProfileId,
+    roomProfileId: store.roomProfileId,
     profiles: Object.values(store.profiles)
       .sort((left, right) => Number(right.builtin) - Number(left.builtin) || left.name.localeCompare(right.name))
       .map(clone),
@@ -357,9 +381,9 @@ function getPermissionProfileById(id) {
   return store.profiles[id] ? clone(store.profiles[id]) : undefined;
 }
 
-function getTemporaryPermissionPolicy() {
+function getTemporaryPermissionPolicy(room = false) {
   const store = getPermissionProfilesStore();
-  const profile = store.profiles[store.temporaryProfileId] || store.profiles[DEFAULT_PERMISSION_PROFILE_IDS.ask];
+  const profile = store.profiles[room ? store.roomProfileId : store.temporaryProfileId] || store.profiles[DEFAULT_PERMISSION_PROFILE_IDS.ask];
   return clone(profile.policy);
 }
 
@@ -443,7 +467,7 @@ function savePermissionProfile(input = {}) {
 function selectPermissionProfile(payload = {}) {
   const input = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
   const scope = input.scope;
-  if (!['global', 'workspace', 'inherit', 'temporary'].includes(scope)) {
+  if (!['global', 'workspace', 'inherit', 'temporary', 'room'].includes(scope)) {
     throw new Error('权限方案应用范围无效');
   }
   const requestedCwd = typeof input.cwd === 'string' ? input.cwd.trim() : '';
@@ -467,7 +491,9 @@ function selectPermissionProfile(payload = {}) {
       throw new Error('指定的权限方案不存在');
     }
     const chosen = store.profiles[id];
-    if (scope === 'temporary') {
+    if (scope === 'room') {
+      store.roomProfileId = id;
+    } else if (scope === 'temporary') {
       store.temporaryProfileId = id;
     } else if (scope === 'workspace') {
       store.workspaceProfiles[workspace] = id;
@@ -480,7 +506,7 @@ function selectPermissionProfile(payload = {}) {
       savePermissionPolicyStore(policyStore);
     }
     db.setSetting(KEYS.permissionProfiles, store);
-    return getPermissionProfilesSnapshot(scope === 'global' ? '' : workspace || requestedCwd);
+    return getPermissionProfilesSnapshot(workspace);
   });
 }
 
@@ -536,6 +562,7 @@ function deletePermissionProfile(payload = {}) {
     if (!PERMISSION_PROFILE_ID.test(id) || !Object.hasOwn(store.profiles, id)) {
       throw new Error('指定的权限方案不存在');
     }
+    assertBotProfileUnused(db, id, 'permissionProfileId', '权限方案');
     delete store.profiles[id];
     const policyStore = getPermissionPolicyStore();
     let policyChanged = false;
@@ -552,6 +579,7 @@ function deletePermissionProfile(payload = {}) {
       db.setSetting(KEYS.permissionMode, policyStore.user.preset);
       policyChanged = true;
     }
+    if (store.roomProfileId === id) store.roomProfileId = DEFAULT_PERMISSION_PROFILE_IDS.ask;
     if (store.temporaryProfileId === id) {
       store.temporaryProfileId = DEFAULT_PERMISSION_PROFILE_IDS.ask;
     }

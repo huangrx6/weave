@@ -1,4 +1,3 @@
-import { artwork } from './helpers/studio-artwork.mjs';
 import { Accordion } from './helpers/accordion.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -23,7 +22,6 @@ const card = ({ item }) => React.createElement('article', { 'data-extension': it
 const sectionApi = compile('../../web/src/features/extensions/InstalledExtensionsSection.tsx', {
   '../../shared/ui/DetailDialog': { DetailDialog: () => null },
   '../../shared/settings/SettingsEmptyState': compile('../../web/src/shared/settings/SettingsEmptyState.tsx', {
-    '../ui/StudioArtwork': artwork,
   }),
   '../../shared/lib/error-text': { errorText: String },
   '../../shared/ui/LoadingState': { LoadingState: () => null },
@@ -38,7 +36,9 @@ const displayOrder = { items: [], order: [], saving: false, onSave: async () => 
 const cardApi = compile('../../web/src/features/extensions/InstalledExtensionCard.tsx', {
   './ExtensionStatusIcon': { ExtensionStatusIcon: icon },
   './ExtensionIdentityIcon': compile('../../web/src/features/extensions/ExtensionIdentityIcon.tsx', {
-    '../../shared/ui/PackageIcon': compile('../../web/src/shared/ui/PackageIcon.tsx'),
+    '../../shared/ui/PluginMark': compile('../../web/src/shared/ui/PluginMark.tsx', {
+      './PackageIcon': compile('../../web/src/shared/ui/PackageIcon.tsx'),
+    }),
     '../../shared/ui/studio-icons': compile('../../web/src/shared/ui/studio-icons.ts'),
   }),
   './extension-presentation': compile('../../web/src/features/extensions/extension-presentation.ts'),

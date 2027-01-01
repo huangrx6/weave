@@ -98,9 +98,11 @@ export function PublisherTrustSettings() {
     </DetailDialog>}
 
     {pending && <SettingsDialog
+      size="xs"
       title="撤销发布者公钥？"
       description={`撤销后，${pending.publisher} 使用此指纹签名的扩展将不能继续安装。这个操作不可恢复。`}
       action="撤销公钥"
+      destructive
       busy={busy}
       loading={false}
       error={null}

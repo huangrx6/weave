@@ -21,6 +21,17 @@ const call = (id, name, args = {}) => ({ type: 'toolCall', id, name, arguments: 
 const result = (id, content, isError = false) => [id, { role: 'toolResult', toolCallId: id, content, isError }];
 const tinyPng = { type: 'image', mimeType: 'image/png', data: 'AQID' };
 
+test('a visible checklist replaces successful task updates, keeping pending calls, failures and unrelated tools', () => {
+  const entries = ['done', 'failed', 'pending', 'edit'].map(key => ({
+    kind: 'tool', key, call: call(key, key === 'edit' ? 'edit' : 'todo'), live: key === 'pending',
+  }));
+  const source = [{ kind: 'activity', key: 'progress', entries }];
+  const results = new Map([result('done', []), result('failed', [], true), result('edit', [])]);
+  assert.deepEqual(buildNarrativeBlocks(source, results)[0].entries, entries.slice(1));
+  assert.deepEqual(buildNarrativeBlocks(source)[0].entries, entries);
+  assert.deepEqual(buildNarrativeBlocks([{ ...source[0], entries: [entries[0]] }], results), []);
+});
+
 test('a failed task update never uses a successful completion label or a thinking glyph', () => {
   const results = new Map([result('sync', [text('未保存')], true)]);
   const entry = { kind: 'tool', key: 'sync', call: call('sync', 'todo', { action: 'sync' }), live: false };

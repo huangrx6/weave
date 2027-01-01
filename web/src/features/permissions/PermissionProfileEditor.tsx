@@ -1,9 +1,10 @@
 import { useId, useState } from 'react';
-import { Check, ChevronUp } from 'lucide-react';
+import { ChevronUp } from 'lucide-react';
 import { ActionMenu } from '../../shared/ui/ActionMenu';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { InfoHint } from '../../shared/ui/InfoHint';
 import { SettingsDialog } from '../../shared/settings/SettingsDialog';
+import { SettingsProfileBinding, type ProfileBindingScope } from '../../shared/settings/SettingsProfileLibrary';
 import { useSettingsDraftGuard } from '../../shared/settings/SettingsDraftGuard';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import type { ModalDismiss } from '../../shared/ui/useModalDialog';
@@ -16,8 +17,6 @@ import type {
 import { permissionDraftError } from './permission-policy-editor';
 import { PermissionPolicyFormFields } from './PermissionPolicyFormFields';
 
-export type PermissionProfileBindingScope = 'workspace' | 'global' | 'inherit' | 'temporary';
-
 function cloneProfile(profile: PermissionProfile): PermissionProfile {
   return JSON.parse(JSON.stringify(profile)) as PermissionProfile;
 }
@@ -27,6 +26,7 @@ export function PermissionProfileEditor({
   source,
   snapshot,
   catalog,
+  projectOverride,
   cwd,
   busy,
   onSave,
@@ -40,10 +40,11 @@ export function PermissionProfileEditor({
   source: PermissionProfile;
   snapshot: PermissionProfilesSnapshot;
   catalog?: PermissionPolicyState['catalog'];
+  projectOverride: boolean;
   cwd: string;
   busy: boolean;
   onSave: (payload: { mode: 'create' | 'edit'; profile: PermissionProfilePatch }, dismiss: ModalDismiss) => Promise<void>;
-  onApply: (id: string, scope: PermissionProfileBindingScope) => Promise<void>;
+  onApply: (id: string, scope: ProfileBindingScope) => Promise<void>;
   onReset: (id: string, dismiss: ModalDismiss) => Promise<void>;
   onDelete: (id: string, dismiss: ModalDismiss) => Promise<void>;
   onCopy: (profile: PermissionProfile) => void;
@@ -58,7 +59,6 @@ export function PermissionProfileEditor({
   const [draft, setDraft] = useState<PermissionProfile>(() => cloneProfile(initial));
   const [manualId, setManualId] = useState<string | null>(null);
   const [fallbackId] = useState(() => creating ? 'perm-' + crypto.randomUUID().slice(0, 8) : '');
-  const [scope, setScope] = useState<'workspace' | 'global' | 'temporary'>(cwd ? 'workspace' : 'global');
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null);
   const menuId = useId();
 
@@ -85,15 +85,6 @@ export function PermissionProfileEditor({
     }
   }
   const canSave = (creating || dirty) && Boolean(id && draft.name.trim()) && !idIssue;
-
-  const scopeId = scope === 'global'
-    ? snapshot.mainProfileId
-    : scope === 'temporary'
-      ? snapshot.temporaryProfileId
-      : snapshot.workspaceProfileId;
-  const applied = scopeId === initial.id;
-  const boundId = scopeId || snapshot.mainProfileId;
-  const boundName = snapshot.profiles.find(item => item.id === boundId)?.name || boundId;
 
   function handleSave(dismiss: ModalDismiss) {
     if (!canSave) return;
@@ -126,7 +117,7 @@ export function PermissionProfileEditor({
   async function handleDelete(dismiss: ModalDismiss) {
     if (!initial.builtin && await confirmation.confirm({
       title: '删除权限方案？',
-      description: `删除「${initial.name}」后，引用它的项目线程工作区、临时对话或子智能体会自动回退。`,
+      description: `使用此方案的项目、聊天或房间将恢复默认设置。如果 Bot 指定了「${initial.name}」，请先在 Bot 设置中更换方案。`,
       confirmLabel: '删除方案',
       tone: 'danger',
     })) {
@@ -136,8 +127,7 @@ export function PermissionProfileEditor({
 
   return <>
     <SettingsDialog layout="page"
-      confirmSave={!creating && policyChanged && { title: '更新权限方案？', description: '引用此方案的工作区或会话会使用新的权限规则。', confirmLabel: '更新规则' }}
-      wide
+      confirmSave={!creating && policyChanged && { title: '更新权限方案？', description: '引用此方案的项目、聊天和 Bot 都会使用新规则。', confirmLabel: '更新规则' }}
       className="permission-profile-dialog"
       title={creating ? '新建权限方案' : `编辑权限方案 · ${initial.name}`}
       action={creating ? '创建方案' : '保存方案'}
@@ -149,7 +139,9 @@ export function PermissionProfileEditor({
       onSubmit={handleSave}
       onRequestClose={async dismiss => {
         if (!dirty || await confirmation.confirm({
-          title: '放弃未保存的权限方案更改？',
+          title: '放弃更改？',
+          description: creating ? '新建的权限方案尚未保存，放弃后将丢失填写的内容。' : `「${initial.name}」的本次修改将丢失。`,
+          cancelLabel: '继续编辑',
           confirmLabel: '放弃更改',
           tone: 'danger',
         })) {
@@ -159,7 +151,7 @@ export function PermissionProfileEditor({
       footerHint={!creating && (dismiss => <>
         <button
           type="button"
-          className="settings-outline harness-actions-trigger"
+          className="dialog-text-action"
           aria-label="更多方案操作"
           aria-haspopup="menu"
           aria-expanded={Boolean(menuAnchor)}
@@ -173,7 +165,7 @@ export function PermissionProfileEditor({
           id={menuId}
           anchor={menuAnchor}
           placement="above"
-          className="harness-actions-menu"
+          className="settings-profile-menu"
           onClose={() => setMenuAnchor(null)}
           items={[
             { label: '复制为新方案', disabled: dirty, run: () => onCopy(initial) },
@@ -183,7 +175,7 @@ export function PermissionProfileEditor({
         />}
       </>)}
     >
-      <div className="settings-form-sections permission-profile-editor">
+      <div className="settings-form-sections permission-policy permission-profile-editor">
         <section className="settings-form-section">
           <h3>基本信息与绑定</h3>
           <div className="profile-identity-grid">
@@ -193,7 +185,7 @@ export function PermissionProfileEditor({
                 required
                 maxLength={80}
                 value={draft.name}
-                placeholder="例如，只读审阅策略 / 临时沙箱确认"
+                placeholder="例如，只读审阅 / 敏感操作确认"
                 onChange={event => setDraft(current => ({ ...current, name: event.target.value }))}
               />
             </label>
@@ -210,7 +202,7 @@ export function PermissionProfileEditor({
                 aria-invalid={Boolean(idIssue)}
                 placeholder="strict-review"
                 onChange={event => setManualId(event.target.value)}
-              /> : <code className="harness-stored-id">{id}</code>}
+              /> : <code className="settings-profile-id">{id}</code>}
             </div>
             <label className="profile-identity-field profile-identity-desc">
               <span>说明</span>
@@ -223,47 +215,8 @@ export function PermissionProfileEditor({
             </label>
           </div>
 
-          {!creating && <div className="harness-setting-row harness-editor-context">
-            <div>
-              <span>应用范围</span>
-              <p>当前：{boundName}{scope === 'workspace' && !scopeId ? '（继承全局）' : ''}</p>
-            </div>
-            <div className="harness-binding-controls">
-              <div className="settings-segments" role="group" aria-label="权限方案应用范围">
-                {(['workspace', 'global', 'temporary'] as const).map(item => (
-                  <button
-                    key={item}
-                    type="button"
-                    aria-pressed={scope === item}
-                    disabled={item === 'workspace' && !cwd}
-                    onClick={() => setScope(item)}
-                  >
-                    {item === 'workspace' ? '当前工作区' : item === 'global' ? '项目线程默认' : '临时对话'}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="settings-outline"
-                disabled={dirty || applied || busy}
-                title={dirty ? '请先保存方案修改' : undefined}
-                onClick={() => void onApply(id, scope)}
-              >
-                {applied && <Check aria-hidden="true" />}
-                {applied ? '已应用' : scope === 'global' ? '设为项目线程默认' : scope === 'temporary' ? '设为临时对话' : '应用到工作区'}
-              </button>
-              {scope === 'workspace' && applied && (
-                <button
-                  type="button"
-                  className="settings-text-button"
-                  disabled={dirty || busy}
-                  onClick={() => void onApply(id, 'inherit')}
-                >
-                  恢复继承
-                </button>
-              )}
-            </div>
-          </div>}
+          {!creating && <SettingsProfileBinding label="权限方案应用范围" id={id} snapshot={snapshot}
+            projectOverride={projectOverride} dirty={dirty} busy={busy} onApply={onApply} />}
         </section>
 
         <PermissionPolicyFormFields

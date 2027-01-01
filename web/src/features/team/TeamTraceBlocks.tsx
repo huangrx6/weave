@@ -1,41 +1,32 @@
+import { ActivityStageSlot } from '../../shared/ui/ActivityStageSlot';
 import { visibleRoomTraceSteps, type RoomToolCallItem, type RoomTraceStep } from './room-trace-text';
-import { useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
-import { FileKindIcon } from '../../shared/files/FileKindIcon';
+import { formatDurationMs } from './team-display';
+import { roomActionSummary, roomProgress, type RoomWorkRun } from './room-progress';
+import { isSubagentStep } from './direct-subagent-run';
+import { DirectSubagentRun } from './DirectSubagentRun';
+import { ThreadCompaction } from './ThreadCompaction';
+import { afterDisclosureResize, Disclosure, useDisclosure } from '../../shared/ui/useDisclosure';
+import { roomToolFinding } from './room-tool-finding';
+import { commandReferences, roomCommandPurpose, previewRoomCommand, type RoomCommandPreview } from './room-command-preview';
+import { Fragment, memo, useId, useMemo, useRef, useState } from 'react';
+import { Activity, BookOpen, ChevronDown, ChevronRight, ChevronUp, CircleX, FileSliders, FolderTree, GitBranch, Logs } from 'lucide-react';
+import { MarkdownPathLink } from '../../shared/markdown/MarkdownPathLink';
+import { localMotionEnabled } from '../../shared/lib/motion';
 import { Markdown } from '../../shared/markdown/Markdown';
 import type { ChatMessage } from '../../types/chat-types';
-
-type TeamTranscriptMessage = {
-  id?: string;
-  role: string;
-  content?: unknown;
-  text?: string;
-  thinking?: string;
-  toolName?: string;
-  toolCallId?: string;
-  isError?: boolean;
-  details?: { patch?: unknown; diff?: unknown };
-  toolCalls?: Array<{ id?: string; name?: string; arguments?: Record<string, unknown> }>;
-};
+import { interactionAction, interactionHistory, type InteractionOwner } from '../conversation/transcript/interaction-history';
+import { InteractionReceipt } from '../conversation/transcript/InteractionReceipt';
 import { ActivityDetails } from '../conversation/tasks/ActivityDetails';
 import { taskToolLabel } from '../conversation/tasks/todo-status';
 import { countPatchLines } from '../conversation/tasks/tool-edit-diff';
 import {
-  type StepIconKind,
+  formatTurnDuration, type StepIconKind,
 } from '../conversation/transcript/narrative-stream-model';
 import { StepGlyph } from '../conversation/transcript/StepGlyph';
 import type { ActivityEntry } from '../conversation/transcript/turn-content';
 import '../conversation/styles/narrative-workstream.css';
 import '../conversation/styles/execution-trace.css';
-
-const browserActions: Record<string, string> = {
-  browser_open: '打开网页', browser_navigate: '网页导航', browser_tabs: '管理标签页',
-  browser_snapshot: '读取页面结构', browser_screenshot: '网页截图', browser_click: '点击网页元素',
-  browser_hover: '悬停网页元素', browser_type: '填写网页', browser_select: '选择选项',
-  browser_wait: '等待网页', browser_press: '网页按键', browser_scroll: '滚动网页',
-  browser_network: '查看网络请求', browser_console: '查看控制台', browser_inspect: '检查网页元素',
-  browser_batch: '批量操作网页', browser_drag: '拖动网页元素', browser_viewport: '调整浏览区域',
-};
+import './styles/room-workstream.css';
 
 export function cleanToolOutputText(raw?: string): string {
   return String(raw || '')
@@ -141,29 +132,11 @@ function compactRelativeFileLabel(filePath: string, cwd?: string): string {
   return basenameOf(display);
 }
 
-function splitFileDisplay(label: string): { dir: string; name: string } {
-  const slash = label.lastIndexOf('/');
-  if (slash < 0) return { dir: '', name: label };
-  return { dir: label.slice(0, slash + 1), name: label.slice(slash + 1) };
-}
-
 function compactText(value: unknown, limit = 72): string {
   if (typeof value !== 'string') return '';
   const clean = value.trim().replace(/\s+/g, ' ');
   if (!clean) return '';
   return clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean;
-}
-
-function summarizeArgs(args: unknown): string {
-  if (!args || typeof args !== 'object') return '';
-  const record = args as Record<string, unknown>;
-  for (const key of ['filePath', 'file_path', 'path', 'command', 'cmd', 'pattern', 'query', 'url', 'message']) {
-    const val = record[key];
-    if (typeof val === 'string' && val.trim()) {
-      return val.trim().replace(/\s+/g, ' ').slice(0, 160);
-    }
-  }
-  return '';
 }
 
 function extractArgFilePath(args?: Record<string, unknown>): string {
@@ -191,11 +164,12 @@ interface ParsedToolDisplay {
   fileLabel?: string;
   detail?: string;
   command?: string;
+  preview?: RoomCommandPreview;
   isWrite?: boolean;
 }
 
 /**
- * Parse tool metadata from Pi Durable, stream-json CLIs, and ACP titles
+ * Parse tool metadata from Pi Durable, stream-json CLIs, and historical tool titles
  * (e.g. `File apps/apple/.../Foo.swift`, `git status -sb ...`, `read`, `bash`)
  * into Conversation-equivalent icon, prefix, file label, and command text.
  */
@@ -206,11 +180,22 @@ export function parseRoomToolDisplay(
 ): ParsedToolDisplay {
   const rawName = String(tc.name || 'tool').trim();
   const lower = rawName.toLowerCase();
+  const action = interactionAction(lower);
+  if (action) return {
+    icon: lower.startsWith('browser_') ? 'web' : 'desktop',
+    prefix: (isRunning ? '正在' : tc.status === 'completed' ? '已' : '') + action,
+  };
   const toolKind = String(tc.toolKind || '').toLowerCase();
   const args = tc.arguments;
   const argPath = extractArgFilePath(args);
   const argCmd = extractArgCommand(args);
   const cleanedSummary = cleanToolCommandSummary(tc.summary);
+  if (lower === 'file_change' || lower === 'web_search' || lower === 'collab_tool_call') {
+    const action = lower === 'file_change' ? { icon: 'edit', prefix: '文件变更' } as const
+      : lower === 'web_search' ? { icon: 'web', prefix: '网页搜索' } as const
+      : { icon: 'agent', prefix: '智能体协作' } as const;
+    return { ...action, detail: compactText(cleanedSummary || args?.query, 64) || undefined };
+  }
   if (lower === 'todo') {
     return {
       icon: 'task',
@@ -241,7 +226,7 @@ export function parseRoomToolDisplay(
   } else if (lower.includes('subagent') || lower.includes('team_')) {
     icon = 'agent';
   } else {
-    // 2. ACP `kind` or human-readable `title` heuristics
+    // 2. Historical `kind` or human-readable `title` heuristics
     const readTitleMatch = rawName.match(/^(?:file|read|reading|view|viewing|open|opening|读取|查看)\s+(.+)$/i);
     const writeTitleMatch = rawName.match(/^(?:write|writing|create|creating|new file|创建|写入)\s+(.+)$/i);
     const editTitleMatch = rawName.match(/^(?:edit|editing|update|updating|modify|modifying|patch|patching|delete|deleting|编辑|修改)\s+(.+)$/i);
@@ -322,13 +307,25 @@ export function parseRoomToolDisplay(
   }
 
   if (icon === 'command') {
+    const preview = command && !tc.patch ? previewRoomCommand(command) : undefined;
+    // Link only an explicit single-file read, never a shell fragment or glob.
+    const path = preview?.kind === 'read' && /^(?:cat|head|tail) (?:-n \d+ )?([\w./-]+)$/u.exec(command)?.[1];
+    if (path && !path.startsWith('-')) return { icon, command, preview, filePath: path,
+      fileLabel: compactRelativeFileLabel(path, cwd), prefix: isRunning ? '正在读取' : tc.status === 'completed' ? '已读取' : '读取' };
+    if (preview) return { icon, command, preview, prefix: preview.prefix, detail: preview.detail };
     const cleanCmd = command ? stripShellBoilerplate(command) : '';
+    if (/^python[0-9.]*\s+-?\s*<</.test(cleanCmd)) {
+      return { icon, command, prefix: isRunning ? '正在运行脚本' : '运行脚本', detail: 'Python' };
+    }
     const intent = cleanCmd ? classifyShellIntent(cleanCmd, isRunning) : '';
+    const description = compactText(args?.description, 56);
+    const references = commandReferences(cleanCmd);
+    const label = cleanCmd.replace(/^(?:echo|printf)\s+(?:"[^"]*"|'[^']*'|[^;&|]+)\s*(?:&&|;)\s*/, '');
     return {
       icon,
-      prefix: intent,
+      prefix: intent || '执行命令',
       command: command || undefined,
-      detail: compactText(cleanCmd || '执行命令', intent ? 66 : 78),
+      detail: description || references || compactText(label, 44),
     };
   }
 
@@ -349,14 +346,18 @@ export function parseRoomToolDisplay(
   if (icon === 'web') {
     return {
       icon,
-      prefix: browserActions[lower] || (lower.startsWith('browser_') ? '浏览器操作'
-        : isRunning ? '正在访问' : tc.status === 'failed' ? '访问网页' : '已访问'),
+      prefix: lower.startsWith('browser_') ? '浏览器操作'
+        : isRunning ? '正在访问' : tc.status === 'failed' ? '访问网页' : '已访问',
       detail: compactText(args?.url || args?.query || args?.ref || args?.selector
         || (args?.networkIdle ? '网络空闲' : '') || detail || cleanedSummary, 64) || undefined,
     };
   }
 
   if (icon === 'agent') {
+    if (lower === 'subagent' && isSubagentStep({ ...tc, kind: 'tool' })) return { icon, prefix: '分工详情' };
+    if (lower === 'team_propose_plan') {
+      return { icon, prefix: isRunning ? '正在提交分工计划' : '提交分工计划', detail: compactText(args?.summary || cleanedSummary, 64) };
+    }
     return {
       icon,
       prefix: isRunning ? '正在协作' : '协作调用',
@@ -425,269 +426,6 @@ function buildToolActivityDetailsInput(
   return { entry, result };
 }
 
-function extractTextFromContent(content: unknown): string {
-  if (typeof content === 'string') return content.trim();
-  if (!Array.isArray(content)) return '';
-  return content
-    .map((block) => (block && typeof block === 'object' && (block as { type?: string }).type === 'text'
-      ? String((block as { text?: string }).text || '')
-      : ''))
-    .filter(Boolean)
-    .join('\n')
-    .trim();
-}
-
-export interface StructuredTranscriptTurn {
-  role: 'user' | 'assistant';
-  text: string;
-  thinking: string;
-  toolCalls: RoomToolCallItem[];
-  steps: RoomTraceStep[];
-}
-
-/**
- * Group raw Pi Durable / external CLI transcript messages (`user`, `assistant`, `toolResult`)
- * into clean turns where `toolResult` outputs attach to their matching `toolCall`
- * and chronological `steps` preserve interleaved thinking & tool execution order.
- */
-export function groupStructuredTranscript(messages: TeamTranscriptMessage[]): StructuredTranscriptTurn[] {
-  const turns: StructuredTranscriptTurn[] = [];
-  let currentAssistant: StructuredTranscriptTurn | null = null;
-  const toolIndex = new Map<string, RoomToolCallItem>();
-  const stepToolIndex = new Map<string, Extract<RoomTraceStep, { kind: 'tool' }>>();
-  let thoughtSeq = 0;
-  let textSeq = 0;
-
-  const appendTextStep = (target: StructuredTranscriptTurn, clean: string, explicitId = '') => {
-    target.text = target.text ? `${target.text}\n\n${clean}` : clean;
-    const prevStep = target.steps[target.steps.length - 1];
-    if (prevStep && prevStep.kind === 'text') {
-      prevStep.text = `${prevStep.text}\n\n${clean}`;
-    } else {
-      textSeq += 1;
-      target.steps.push({
-        kind: 'text',
-        id: explicitId || `text-${textSeq}`,
-        text: clean,
-      });
-    }
-  };
-
-  const ensureAssistant = () => {
-    if (!currentAssistant) {
-      currentAssistant = { role: 'assistant', text: '', thinking: '', toolCalls: [], steps: [] };
-      turns.push(currentAssistant);
-    }
-    return currentAssistant;
-  };
-
-  for (const raw of messages || []) {
-    if (!raw || typeof raw !== 'object') continue;
-    if (raw.role === 'user') {
-      const text = extractTextFromContent(raw.content);
-      if (text) {
-        currentAssistant = null;
-        toolIndex.clear();
-        stepToolIndex.clear();
-        turns.push({ role: 'user', text, thinking: '', toolCalls: [], steps: [] });
-      }
-      continue;
-    }
-
-    if (raw.role === 'toolResult') {
-      const rec = raw as TeamTranscriptMessage;
-      const output = cleanToolOutputText(extractTextFromContent(raw.content)).slice(-2000);
-      const rawPatch = typeof rec.details?.patch === 'string' && rec.details.patch.trim()
-        ? rec.details.patch
-        : (typeof rec.details?.diff === 'string' && rec.details.diff.trim() ? rec.details.diff : '');
-      const id = rec.toolCallId ? String(rec.toolCallId) : '';
-      const existing = id ? toolIndex.get(id) : undefined;
-      const existingStep = id ? stepToolIndex.get(id) : undefined;
-      if (existing || existingStep) {
-        const nextStatus = rec.isError ? 'failed' : 'completed';
-        if (existing) {
-          if (output) existing.output = output;
-          if (rawPatch) existing.patch = rawPatch;
-          existing.status = nextStatus;
-        }
-        if (existingStep) {
-          if (output) existingStep.output = output;
-          if (rawPatch) existingStep.patch = rawPatch;
-          existingStep.status = nextStatus;
-        }
-      } else if (output || rawPatch) {
-        const target = ensureAssistant();
-        const item: RoomToolCallItem = {
-          id: id || `tool-res-${target.toolCalls.length + 1}`,
-          name: String(rec.toolName || 'tool'),
-          ...(rawPatch ? { patch: rawPatch } : {}),
-          ...(output ? { output } : {}),
-          status: rec.isError ? 'failed' : 'completed',
-        };
-        target.toolCalls.push(item);
-        target.steps.push({ kind: 'tool', ...item });
-      }
-      continue;
-    }
-
-    if (raw.role === 'assistant') {
-      const target = ensureAssistant();
-      const rawContent: unknown = raw.content;
-      if (typeof rawContent === 'string') {
-        const clean = rawContent.trim();
-        if (clean) appendTextStep(target, clean);
-      } else if (Array.isArray(rawContent)) {
-        for (const block of rawContent) {
-          if (!block || typeof block !== 'object') continue;
-          const b = block as Record<string, unknown>;
-          if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
-            const clean = b.text.trim();
-            appendTextStep(target, clean, typeof b.id === 'string' ? b.id : '');
-          } else if (b.type === 'thinking' && !b.redacted && typeof b.thinking === 'string' && b.thinking.trim()) {
-            const clean = b.thinking.trim();
-            target.thinking = target.thinking ? `${target.thinking}\n\n${clean}` : clean;
-            const prevStep = target.steps[target.steps.length - 1];
-            if (prevStep && prevStep.kind === 'thinking') {
-              prevStep.text = `${prevStep.text}\n\n${clean}`;
-            } else {
-              thoughtSeq += 1;
-              target.steps.push({
-                kind: 'thinking',
-                id: typeof b.id === 'string' && b.id ? b.id : `think-${thoughtSeq}`,
-                text: clean,
-              });
-            }
-          } else if (b.type === 'toolCall' && typeof b.name === 'string') {
-            const id = String(b.id || `${b.name}-${target.toolCalls.length + 1}`);
-            const output = typeof b.output === 'string' ? cleanToolOutputText(b.output).slice(-2000) : '';
-            const patch = typeof b.patch === 'string' && b.patch.trim() ? b.patch : '';
-            const status = b.status === 'running' || b.status === 'failed' ? b.status : 'completed';
-            const rawArgs = b.arguments && typeof b.arguments === 'object' && !Array.isArray(b.arguments)
-              ? (b.arguments as Record<string, unknown>)
-              : undefined;
-            const toolKind = typeof b.kind === 'string' && b.kind.trim() ? b.kind.trim() : undefined;
-            const summary = summarizeArgs(rawArgs);
-            const existing = toolIndex.get(id);
-            if (existing) {
-              existing.name = b.name;
-              if (toolKind) existing.toolKind = toolKind;
-              if (summary) existing.summary = summary;
-              if (rawArgs && Object.keys(rawArgs).length > 0) existing.arguments = rawArgs;
-              if (patch) existing.patch = patch;
-              if (output) existing.output = output;
-              existing.status = status;
-            } else {
-              const item: RoomToolCallItem = {
-                id,
-                name: b.name,
-                ...(toolKind ? { toolKind } : {}),
-                summary,
-                ...(rawArgs && Object.keys(rawArgs).length > 0 ? { arguments: rawArgs } : {}),
-                ...(patch ? { patch } : {}),
-                ...(output ? { output } : {}),
-                status,
-              };
-              toolIndex.set(id, item);
-              target.toolCalls.push(item);
-            }
-            const existingStep = stepToolIndex.get(id);
-            if (existingStep) {
-              existingStep.name = b.name;
-              if (toolKind) existingStep.toolKind = toolKind;
-              if (summary) existingStep.summary = summary;
-              if (rawArgs && Object.keys(rawArgs).length > 0) existingStep.arguments = rawArgs;
-              if (patch) existingStep.patch = patch;
-              if (output) existingStep.output = output;
-              existingStep.status = status;
-            } else {
-              const stepItem: Extract<RoomTraceStep, { kind: 'tool' }> = {
-                kind: 'tool',
-                id,
-                name: b.name,
-                ...(toolKind ? { toolKind } : {}),
-                summary,
-                ...(rawArgs && Object.keys(rawArgs).length > 0 ? { arguments: rawArgs } : {}),
-                ...(patch ? { patch } : {}),
-                ...(output ? { output } : {}),
-                status,
-              };
-              stepToolIndex.set(id, stepItem);
-              target.steps.push(stepItem);
-            }
-          }
-        }
-      }
-    }
-  }
-
-  return turns.filter((t) => Boolean(t.text || t.thinking || t.toolCalls.length || t.steps.length));
-}
-
-function summarizeRoomWorkstream(
-  steps: readonly RoomTraceStep[],
-  isStreaming: boolean,
-  cwd?: string,
-): { icon: StepIconKind | 'summary'; title: string; meta?: string; failedCount: number } {
-  let thinkingCount = 0;
-  let readCount = 0;
-  let editCount = 0;
-  let commandCount = 0;
-  let searchCount = 0;
-  let taskCount = 0;
-  let otherCount = 0;
-  let failedCount = 0;
-
-  for (const step of steps) {
-    if (step.kind === 'text') continue;
-    if (step.kind === 'thinking') {
-      thinkingCount += 1;
-      continue;
-    }
-    if (step.status === 'failed') failedCount += 1;
-    const parsed = parseRoomToolDisplay(step, false, cwd);
-    if (parsed.icon === 'read') readCount += 1;
-    else if (parsed.icon === 'edit') editCount += 1;
-    else if (parsed.icon === 'command') commandCount += 1;
-    else if (parsed.icon === 'search') searchCount += 1;
-    else if (parsed.icon === 'task') taskCount += 1;
-    else otherCount += 1;
-  }
-
-  const workTotal = thinkingCount + readCount + editCount + commandCount + searchCount + taskCount + otherCount;
-  const toolTotal = workTotal - thinkingCount;
-  if (workTotal === 0) {
-    return { icon: 'summary', title: '进展说明', meta: `${steps.length} 段`, failedCount };
-  }
-  if (toolTotal === 0 && thinkingCount > 0) {
-    return {
-      icon: 'thinking',
-      title: isStreaming ? '正在思考' : '思考过程',
-      meta: thinkingCount > 1 ? `${thinkingCount} 段` : undefined,
-      failedCount,
-    };
-  }
-
-  const parts: string[] = [];
-  if (thinkingCount > 0) parts.push('思考');
-  if (readCount > 0) parts.push(`读取 ${readCount} 个文件`);
-  if (searchCount > 0) parts.push(`搜索 ${searchCount} 次`);
-  if (editCount > 0) parts.push(`修改 ${editCount} 处`);
-  if (commandCount > 0) parts.push(`执行 ${commandCount} 条命令`);
-  if (taskCount > 0) parts.push(`更新任务 ${taskCount} 次`);
-  if (otherCount > 0) parts.push(`${otherCount} 个工具步骤`);
-
-  const visible = parts.length > 3
-    ? [`共 ${workTotal} 步`, ...parts.slice(0, 2)]
-    : parts;
-
-  return {
-    icon: 'summary',
-    title: isStreaming ? '正在执行' : '执行过程',
-    meta: visible.length > 0 ? visible.join(' · ') : `${workTotal} 步`,
-    failedCount,
-  };
-}
-
 export function resolveRoomLiveLabel(input: {
   steps?: readonly RoomTraceStep[];
   toolCalls?: readonly RoomToolCallItem[];
@@ -708,36 +446,31 @@ export function resolveRoomLiveLabel(input: {
 
   for (let i = steps.length - 1; i >= 0; i -= 1) {
     const step = steps[i];
+    if (step.kind === 'compaction' && step.status === 'running') return '正在压缩上下文';
     if (step.kind === 'tool' && step.status === 'running') {
       const parsed = parseRoomToolDisplay(step, true, input.cwd);
       if (parsed.icon === 'command') {
-        const cmd = compactText(parsed.command || parsed.detail, 42);
-        return cmd ? `正在执行 ${cmd}` : '正在执行命令';
+        const purpose = roomCommandPurpose(parsed.command || '', step.arguments?.description, parsed.preview);
+        if (purpose) return purpose;
+        if (parsed.preview) return '正在' + parsed.prefix;
+        return parsed.prefix.startsWith('正在') ? parsed.prefix : '正在运行命令';
       }
-      if (parsed.filePath) {
-        const name = basenameOf(parsed.filePath);
-        return `${parsed.prefix} ${name}`.trim();
-      }
-      if (parsed.detail) {
-        return `${parsed.prefix} ${compactText(parsed.detail, 34)}`.trim();
-      }
+      if (parsed.icon === 'other') return '正在调用工具';
       return parsed.prefix || '正在调用工具';
     }
   }
 
   const tail = steps[steps.length - 1];
+  // The streaming body is split off from the journal. Its first token
+  // supersedes the previous activity label without folding the journal.
+  if (input.hasText || tail?.kind === 'text') {
+    return '正在回复';
+  }
   if (tail?.kind === 'thinking') {
     return '正在思考';
   }
-  if (tail?.kind === 'text') {
-    return '正在生成回复';
-  }
   if (tail?.kind === 'tool') {
     return '正在思考下一步';
-  }
-
-  if (input.hasText) {
-    return '正在生成回复';
   }
 
   return input.idleLabel || '正在等待成员响应';
@@ -754,8 +487,9 @@ function ThinkingStepRow({
   expanded: boolean;
   onToggle: () => void;
 }) {
+  const fold = useDisclosure(expanded);
   return (
-    <li className={`narrative-step is-thinking${isLive ? ' is-running' : ''}${expanded ? ' is-expanded' : ''}`}>
+    <li className={`narrative-step is-thinking${expanded ? ' is-expanded' : ''}`}>
       <div className="narrative-step-line">
         <button
           type="button"
@@ -763,46 +497,56 @@ function ThinkingStepRow({
           aria-expanded={expanded}
           onClick={onToggle}
         >
-          <span className="narrative-icon is-thinking" aria-hidden="true">
-            <StepGlyph kind="thinking" />
-          </span>
-          <span className="narrative-step-copy">
-            <span className="narrative-step-prefix">{isLive ? '正在思考' : '思考过程'}</span>
-            {isLive && <span className="narrative-running-dot" aria-hidden="true" />}
-          </span>
+          <span className="narrative-icon is-thinking" aria-hidden="true"><StepGlyph kind="thinking" /></span>
+          <span className="narrative-step-copy"><span className="narrative-step-prefix">思考过程</span></span>
           <ChevronDown className="narrative-step-chevron" aria-hidden="true" />
         </button>
       </div>
 
-      {expanded && (
-        <div className="narrative-step-body is-thought-surface">
-          <div className="narrative-thought-md">
-            <Markdown codeChrome={false} streaming={isLive}>{step.text}</Markdown>
+      <div {...fold.props}>
+        {fold.present && (
+          <div className="narrative-step-body is-thought-surface">
+            <div className="narrative-thought-md">
+              <Markdown codeChrome={false} streaming={isLive}>{step.text}</Markdown>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </li>
   );
 }
 
-function ToolStepRow({
-  step,
-  isStreaming,
-  cwd,
-  expanded,
-  onToggle,
-}: {
+// IPC snapshots recreate earlier steps on each delta. Compare the flat fields
+// and arguments only. Nested values fall back to rendering without walking or
+// serializing a potentially large payload.
+function sameFields(left?: Record<string, unknown>, right?: Record<string, unknown>) {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  const keys = Object.keys(left);
+  const next = Object.keys(right);
+  return keys.length === next.length && keys.every((key, i) => key === next[i] && Object.is(left[key], right[key]));
+}
+
+const ToolStepRow = memo(function ToolStepRow({ step, isStreaming, cwd, standalone }: {
   step: Extract<RoomTraceStep, { kind: 'tool' }>;
   isStreaming: boolean;
   cwd?: string;
-  expanded: boolean;
-  onToggle: () => void;
+  standalone?: { open: boolean; onToggle: () => void };
 }) {
+  const [localOpen, setLocalOpen] = useState(false);
+  const expanded = standalone?.open ?? localOpen;
   const isRunning = isStreaming && step.status === 'running';
   const parsed = useMemo(() => parseRoomToolDisplay(step, isRunning, cwd), [step, isRunning, cwd]);
-  const useFileIcon = Boolean((parsed.icon === 'read' || parsed.icon === 'edit') && parsed.filePath);
-  const splitFile = parsed.fileLabel ? splitFileDisplay(parsed.fileLabel) : null;
+  const glyph = parsed.preview?.kind ?? parsed.icon;
+  const file = (glyph === 'read' || glyph === 'edit') && parsed.filePath;
   const cleanedOutput = cleanToolOutputText(step.output);
+  const finding = roomToolFinding(step, parsed.command);
+  const purpose = !file && parsed.command && roomCommandPurpose(parsed.command, step.arguments?.description, parsed.preview);
+  // Where the outcome already describes the check, show it only once.
+  const resultLabel = step.status === 'completed' && parsed.icon === 'command' && finding;
+  const label = resultLabel || purpose || parsed.prefix;
+  const detail = resultLabel || (purpose && (!parsed.preview || parsed.preview.kind === 'inspect'))
+    ? '' : parsed.detail;
   const diffCounts = useMemo(
     () => (parsed.icon === 'edit' && step.patch ? countPatchLines(step.patch) : null),
     [parsed.icon, step.patch],
@@ -816,9 +560,10 @@ function ToolStepRow({
     || (step.arguments && Object.keys(step.arguments).length > 0),
   );
 
+  const fold = useDisclosure(hasDetails && expanded);
   const activityInput = useMemo(
-    () => (expanded ? buildToolActivityDetailsInput(step, parsed, isRunning) : null),
-    [expanded, step, parsed, isRunning],
+    () => (fold.present ? buildToolActivityDetailsInput(step, parsed, isRunning) : null),
+    [fold.present, step, parsed, isRunning],
   );
 
   return (
@@ -829,30 +574,21 @@ function ToolStepRow({
           className="narrative-step-trigger"
           aria-expanded={hasDetails ? expanded : undefined}
           disabled={!hasDetails}
-          onClick={onToggle}
+          onClick={standalone?.onToggle ?? (() => setLocalOpen(value => !value))}
+          aria-label={file ? label + ' ' + basenameOf(file) + (step.status === 'failed' ? '，失败' : '')
+            + (expanded ? '，收起调用详情' : '，查看调用详情') : undefined}
         >
-          <span className={`narrative-icon is-${parsed.icon}${useFileIcon ? ' has-file-icon' : ''}`} aria-hidden="true">
-            {useFileIcon && parsed.filePath ? (
-              <>
-                <FileKindIcon path={parsed.filePath} className="narrative-file-icon" />
-                {parsed.icon === 'edit' && step.status !== 'failed' && <span className="narrative-edit-dot" />}
-              </>
-            ) : (
-              <StepGlyph kind={parsed.icon} />
-            )}
+          <span className={`narrative-icon is-${glyph}`} aria-hidden="true">
+            <ToolGlyph display={parsed} />
           </span>
           <span className="narrative-step-copy">
-            {parsed.prefix && <span className="narrative-step-prefix">{parsed.prefix}</span>}
-            {splitFile ? (
-              <span className="narrative-file-label" title={parsed.filePath || parsed.fileLabel}>
-                {splitFile.dir && <span className="narrative-file-dir">{splitFile.dir}</span>}
-                <span className="narrative-file-name">{splitFile.name}</span>
-              </span>
-            ) : parsed.detail ? (
-              <span className={`narrative-step-detail${parsed.icon === 'command' ? ' is-mono' : ''}`} title={parsed.command || parsed.detail}>
-                {parsed.detail}
+            {label && <span className="narrative-step-prefix">{label}</span>}
+            {detail ? (
+              <span className={`narrative-step-detail${glyph === 'command' ? ' is-mono' : ''}`} title={detail}>
+                {detail}
               </span>
             ) : null}
+            {finding && !resultLabel && <span className="room-tool-finding">{finding}</span>}
             {diffCounts && (diffCounts.added > 0 || diffCounts.removed > 0) && (
               <span className="narrative-diff-counts" aria-label={`新增 ${diffCounts.added} 行，删除 ${diffCounts.removed} 行`}>
                 {diffCounts.added > 0 && <span className="is-add">+{diffCounts.added}</span>}
@@ -864,38 +600,122 @@ function ToolStepRow({
           {step.status === 'failed' && <span className="narrative-failure">失败</span>}
           {hasDetails && <ChevronDown className="narrative-step-chevron" aria-hidden="true" />}
         </button>
+        {file && <span className="room-step-file" title={file}>
+          <MarkdownPathLink path={file}>{basenameOf(file)}</MarkdownPathLink>
+        </span>}
       </div>
 
-      {hasDetails && expanded && activityInput && (
-        <div className="narrative-step-body">
-          <ActivityDetails entry={activityInput.entry} result={activityInput.result} />
-        </div>
-      )}
+      <div {...fold.props}>
+        {activityInput && (
+          <div className="narrative-step-body">
+            <ActivityDetails entry={activityInput.entry} result={activityInput.result} />
+          </div>
+        )}
+      </div>
     </li>
+  );
+}, (prev, next) => {
+  if (prev.standalone !== next.standalone || prev.cwd !== next.cwd || prev.isStreaming !== next.isStreaming) return false;
+  if (prev.step === next.step) return true;
+  const { arguments: args, ...fields } = prev.step;
+  const { arguments: nextArgs, ...nextFields } = next.step;
+  return sameFields(fields, nextFields) && sameFields(args, nextArgs);
+});
+
+function ToolGlyph({ display }: { display: ParsedToolDisplay }) {
+  const kind = display.preview?.kind ?? display.icon;
+  if (display.prefix.includes('Git')) return <GitBranch className="step-glyph" />;
+  if (display.prefix.includes('进程')) return <Activity className="step-glyph" />;
+  if (display.prefix === '查看日志') return <Logs className="step-glyph" />;
+  if (kind === 'inspect') return <FolderTree className="step-glyph" />;
+  if (kind === 'read' && /\.(?:ya?ml|toml|ini|properties|conf)\b/.test(display.detail || '')) {
+    return <FileSliders className="step-glyph" />;
+  }
+  return kind === 'read' ? <BookOpen className="step-glyph" /> : <StepGlyph kind={kind} />;
+}
+
+function WorkRun({ run, open, onToggle, isStreaming, cwd }: {
+  run: RoomWorkRun;
+  open: boolean;
+  onToggle: () => void;
+  isStreaming: boolean;
+  cwd?: string;
+}) {
+  const listId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [showThoughts, setShowThoughts] = useState(false);
+  const [thoughtId, setThoughtId] = useState<string>();
+  const canSimplify = run.tools > 0 && run.steps.length > run.tools;
+  const summary = useMemo(() => {
+    // While calls are running the label only describes those calls.
+    const active = isStreaming && run.steps.some(step => step.kind === 'tool' && step.status === 'running');
+    return roomActionSummary(run.steps.flatMap(step => {
+      if (step.kind !== 'tool' || (active && step.status !== 'running')) return [];
+      const parsed = parseRoomToolDisplay(step, active, cwd);
+      const kind = parsed.preview?.kind ?? parsed.icon;
+      const target = parsed.filePath && kind !== 'search' ? basenameOf(parsed.filePath) : parsed.detail;
+      return [{ kind: kind === 'thinking' ? 'other' as const : kind, target, file: parsed.filePath, status: step.status }];
+    }), isStreaming);
+  }, [run, isStreaming, cwd]);
+  const label = run.tools ? summary.label : '思考过程';
+  const stats = run.tools ? `${run.tools} 次工具调用${run.failed ? ' · ' + run.failed + ' 次失败' : ''}` : '';
+  const fold = useDisclosure(open);
+  const entries = fold.present && canSimplify && !showThoughts
+    ? run.steps.filter(step => step.kind === 'tool') : run.steps;
+
+  return (
+    <div className="narrative-group">
+      <div className="narrative-stream-summary">
+        <button className="narrative-group-trigger" type="button" ref={trigger} data-active={summary.active || undefined}
+          aria-label={stats ? label + '，' + stats : label} title={stats || undefined}
+          aria-expanded={open} aria-controls={listId} onClick={onToggle}>
+          {!run.tools ? <StepGlyph kind="thinking" /> : summary.kind === 'inspect' ? <FolderTree aria-hidden />
+            : summary.kind === 'read' ? <BookOpen aria-hidden /> : <StepGlyph kind={summary.kind} />}
+          <span className="narrative-group-title">{label}</span>
+          {run.failed > 0 && <span className="narrative-failure">{run.failed} 次失败</span>}
+          <ChevronDown className="narrative-chevron" aria-hidden="true" />
+        </button>
+        {open && canSimplify && (
+          <button className="room-trace-density" type="button" aria-controls={listId}
+            onClick={() => setShowThoughts(value => !value)}>
+            {showThoughts ? '仅看工具' : '逐条查看'}
+          </button>
+        )}
+      </div>
+      <div {...fold.props} id={listId}>
+        {fold.present && (
+          <div className="narrative-branch">
+            <ol className="narrative-step-list">
+              {entries.map(step => step.kind === 'thinking' ? (
+                <ThinkingStepRow key={step.id} step={step} isLive={isStreaming && step === run.steps.at(-1)}
+                  expanded={thoughtId === step.id}
+                  onToggle={() => setThoughtId(value => value === step.id ? undefined : step.id)} />
+              ) : (
+                <ToolStepRow key={step.id} step={step} isStreaming={isStreaming} cwd={cwd} />
+              ))}
+            </ol>
+            {entries.length >= 6 && (
+              <button type="button" className="narrative-collapse-foot" onClick={() => {
+                trigger.current?.focus({ preventScroll: true });
+                trigger.current?.scrollIntoView({ block: 'nearest', behavior: localMotionEnabled() ? 'smooth' : 'instant' });
+                onToggle();
+              }}>
+                <ChevronUp aria-hidden="true" />
+                收起详情
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
-type WorkstreamTimelineGroup =
-  | { kind: 'note'; key: string; text: string }
-  | { kind: 'steps'; key: string; steps: Array<{ step: Exclude<RoomTraceStep, { kind: 'text' }>; index: number }> };
-
-/**
- * Unified Conversation-style workstream block for Team group chat & task live transcript.
- * Reuses Conversation's exact `.narrative-stream` / `.narrative-branch` / `.narrative-step` /
- * `.narrative-journal-timeline` and `ActivityDetails` visual system, staying open throughout
- * live execution and preserving chronological thinking, tool, and intermediate narration order.
- */
+/** Show live updates in order. Once an answer is available, keep the same
+ * ordered journal behind a single disclosure, including failed calls. */
 export function TeamWorkstreamBlock({
-  steps: rawSteps,
-  thinking,
-  toolCalls,
-  isStreaming,
-  hasText,
-  hasTaskSummary,
-  cwd,
-  mentionNames,
-  controlledOpen,
-  onOpenChange,
+  steps: rawSteps, thinking, toolCalls, isStreaming, hasText, hasTaskSummary, cwd,
+  durationMs, summarize, stageOwner,
 }: {
   steps?: readonly RoomTraceStep[];
   thinking: string;
@@ -903,292 +723,123 @@ export function TeamWorkstreamBlock({
   isStreaming: boolean;
   hasText: boolean;
   hasTaskSummary?: boolean;
-  elapsedSec?: number;
+  durationMs?: number;
   cwd?: string;
-  mentionNames?: readonly string[];
-  controlledOpen?: boolean | null;
-  onOpenChange?: (open: boolean) => void;
+  summarize: boolean;
+  stageOwner?: InteractionOwner;
 }) {
-  const [groupExpandedOverride, setGroupExpandedOverride] = useState<boolean | null>(null);
-  const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
-  const contentId = useId();
-  const summaryButton = useRef<HTMLButtonElement>(null);
+  // Opening a live step should not pre-expand the completed history.
+  const folded = summarize && !isStreaming && hasText;
+  const receiptId = useId();
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  const live = useState<string[]>([]);
+  const history = useState<string[]>([]);
+  const [openIds, setOpenIds] = folded ? history : live;
+  // Keep inspected rows in place as new calls arrive, including during a
+  // close/reopen. The settled history always groups the full sequence again.
+  const [inspected, setInspected] = useState<ReadonlySet<string>>();
+  const standalone = folded ? undefined : inspected;
+  const parts = useMemo(() => roomProgress(
+    visibleRoomTraceSteps(rawSteps, thinking, toolCalls, isStreaming, hasText, hasTaskSummary),
+    standalone,
+  ), [rawSteps, thinking, toolCalls, isStreaming, hasText, hasTaskSummary, standalone]);
+  const activity = useMemo(() => interactionHistory(parts.flatMap(part =>
+    part.kind === 'work' ? part.steps.filter(step => step.kind === 'tool') : [],
+  )), [parts]);
+  if (!parts.length) return null;
 
-  const steps = useMemo(
-    () => visibleRoomTraceSteps(rawSteps, thinking, toolCalls, isStreaming, hasText, hasTaskSummary),
-    [rawSteps, thinking, toolCalls, isStreaming, hasText, hasTaskSummary],
-  );
+  const hasNotes = parts.some(part => part.kind === 'text');
+  const toggle = (id: string) => setOpenIds(ids => ids.includes(id)
+    ? ids.filter(value => value !== id) : [...ids, id]);
+  const toggleStandalone = (id: string) => {
+    if (!folded && !standalone?.has(id)) setInspected(ids => new Set(ids).add(id));
+    toggle(id);
+  };
 
-  type StepEntry = { step: Exclude<RoomTraceStep, { kind: 'text' }>; index: number };
-  type ClusteredItem =
-    | { kind: 'single'; entry: StepEntry }
-    | { kind: 'cluster'; key: string; entries: StepEntry[]; label: string };
-
-  const clusterStepEntries = (entries: StepEntry[]): ClusteredItem[] => {
-    const isReadOnlyTool = (entry: StepEntry): boolean => {
-      if (entry.step.kind !== 'tool') return false;
-      if (entry.step.status === 'running' || entry.step.status === 'failed') return false;
-      const d = parseRoomToolDisplay(entry.step, false, cwd);
-      return d.icon === 'read' || d.icon === 'search' || d.icon === 'web';
-    };
-    const out: ClusteredItem[] = [];
-    let i = 0;
-    while (i < entries.length) {
-      if (!isReadOnlyTool(entries[i])) {
-        out.push({ kind: 'single', entry: entries[i] });
-        i += 1;
-        continue;
-      }
-      // Gather consecutive read/search tools (absorbing short transitional thinking between them).
-      const run: StepEntry[] = [entries[i]];
-      let j = i + 1;
-      while (j < entries.length) {
-        const cand = entries[j];
-        if (isReadOnlyTool(cand)) {
-          run.push(cand);
-          j += 1;
-        } else if (
-          cand.step.kind === 'thinking'
-          && cand.index !== steps.length - 1
-          && j + 1 < entries.length
-          && isReadOnlyTool(entries[j + 1])
-        ) {
-          run.push(cand);
-          j += 1;
-        } else {
-          break;
+  const runs = parts.filter(part => part.kind === 'work');
+  const target = stageOwner && activity && runs.find(run =>
+    run.steps.some(step => step.kind === 'tool' && step.id === activity.calls.at(-1)?.id));
+  const stream = (
+    <section className={`narrative-stream room-workstream${isStreaming ? ' is-live' : ''}`} aria-label="执行进展">
+      {parts.map(part => {
+        if (part.kind === 'text') {
+          return (
+            <div className="narrative-journal-note" key={part.id}>
+              <Markdown>{part.text}</Markdown>
+            </div>
+          );
         }
-      }
-      const toolCount = run.filter(r => r.step.kind === 'tool').length;
-      if (toolCount >= 3) {
-        let reads = 0;
-        let searches = 0;
-        let webs = 0;
-        for (const r of run) {
-          if (r.step.kind !== 'tool') continue;
-          const d = parseRoomToolDisplay(r.step, false, cwd);
-          if (d.icon === 'read') reads += 1;
-          else if (d.icon === 'search') searches += 1;
-          else if (d.icon === 'web') webs += 1;
+        if (part.kind === 'compaction') {
+          return <ThreadCompaction key={part.id} manual={part.manual}
+            status={part.status === 'running' && !isStreaming ? 'pending' : part.status} />;
         }
-        const parts: string[] = [];
-        if (reads > 0) parts.push(`查阅 ${reads} 个文件`);
-        if (searches > 0) parts.push(`检索 ${searches} 次`);
-        if (webs > 0) parts.push(`联网 ${webs} 次`);
-        out.push({
-          kind: 'cluster',
-          key: `cluster-${run[0].step.id}`,
-          entries: run,
-          label: parts.join(' · ') || `查阅 ${toolCount} 项`,
-        });
-      } else {
-        for (const r of run) out.push({ kind: 'single', entry: r });
-      }
-      i = j;
-    }
-    return out;
-  };
-
-  const timelineGroups = useMemo<WorkstreamTimelineGroup[]>(() => {
-    const groups: WorkstreamTimelineGroup[] = [];
-    for (let i = 0; i < steps.length; i += 1) {
-      const step = steps[i];
-      if (step.kind === 'text') {
-        groups.push({ kind: 'note', key: step.id, text: step.text });
-        continue;
-      }
-      const prev = groups[groups.length - 1];
-      if (prev && prev.kind === 'steps') {
-        prev.steps.push({ step, index: i });
-      } else {
-        groups.push({ kind: 'steps', key: `group-${step.id}`, steps: [{ step, index: i }] });
-      }
-    }
-    return groups;
-  }, [steps]);
-
-  if (steps.length === 0) return null;
-
-  const hasNotes = timelineGroups.some((g) => g.kind === 'note');
-  const toggleStep = (key: string) => {
-    setExpandedSteps((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const renderWorkStep = (step: Exclude<RoomTraceStep, { kind: 'text' }>, index: number) => {
-    const isTail = index === steps.length - 1;
-    if (step.kind === 'thinking') {
-      const isLiveThinking = isStreaming && !hasText && isTail;
-      const stateKey = step.id;
-      return (
-        <ThinkingStepRow
-          key={step.id}
-          step={step}
-          isLive={isLiveThinking}
-          expanded={!!expandedSteps[stateKey]}
-          onToggle={() => toggleStep(stateKey)}
-        />
-      );
-    }
-    return (
-      <ToolStepRow
-        key={step.id}
-        step={step}
-        isStreaming={isStreaming}
-        cwd={cwd}
-        expanded={Boolean(expandedSteps[step.id])}
-        onToggle={() => toggleStep(step.id)}
-      />
-    );
-  };
-
-  // Single work step renders directly without a redundant collapsible wrapper, matching NarrativeWorkstream.
-  if (steps.length === 1 && steps[0].kind !== 'text') {
-    const step = steps[0];
-    if (step.kind === 'thinking') {
-      const isLiveThinking = isStreaming && !hasText;
-      const stateKey = step.id;
-      const expanded = controlledOpen !== undefined && controlledOpen !== null
-        ? controlledOpen
-        : !!expandedSteps[stateKey];
-      return (
-        <section className={`narrative-stream${isStreaming ? ' is-live' : ''}`} aria-label="执行进展">
-          <div className="narrative-group is-flat">
-            <ul className="narrative-flat-list">
-              <ThinkingStepRow
-                key={step.id}
-                step={step}
-                isLive={isLiveThinking}
-                expanded={expanded}
-                onToggle={() => {
-                  if (onOpenChange) onOpenChange(!expanded);
-                  else toggleStep(stateKey);
-                }}
-              />
+        const open = openIds.includes(part.id);
+        const first = part.steps[0];
+        if (isSubagentStep(first)) {
+          return <DirectSubagentRun key={part.id} steps={part.steps} open={open} isStreaming={isStreaming}
+            onToggle={() => toggle(part.id)} renderTool={step =>
+              <ToolStepRow key={step.id} step={step} isStreaming={isStreaming} cwd={cwd} />} />;
+        }
+        if (part.steps.length === 1 && first.kind === 'tool') {
+          const display = parseRoomToolDisplay(first, isStreaming && first.status === 'running', cwd);
+          if (display.filePath && (display.icon === 'read' || display.icon === 'edit' || display.preview?.kind === 'read')) {
+            return <ul key={part.id} className="narrative-flat-list">
+              <ToolStepRow step={first} isStreaming={isStreaming} cwd={cwd}
+                standalone={{ open, onToggle: () => toggleStandalone(part.id) }} />
+            </ul>;
+          }
+        }
+        // Standalone thoughts stay out of live narration but can be opened in history.
+        if (!folded && hasNotes && !part.tools && !open && !standalone?.has(part.id)) return null;
+        if (part.steps.length === 1 && first.kind === 'thinking') {
+          return (
+            <ul className="narrative-flat-list" key={part.id}>
+              <ThinkingStepRow step={first} isLive={isStreaming && !hasText && part === parts.at(-1)}
+                expanded={open} onToggle={() => toggleStandalone(part.id)} />
             </ul>
-          </div>
-        </section>
-      );
-    }
-    const expanded = controlledOpen !== undefined && controlledOpen !== null
-      ? controlledOpen
-      : Boolean(expandedSteps[step.id]);
-    return (
-      <section className={`narrative-stream${isStreaming ? ' is-live' : ''}`} aria-label="执行进展">
-        <div className="narrative-group is-flat">
-          <ul className="narrative-flat-list">
-            <ToolStepRow
-              key={step.id}
-              step={step}
-              isStreaming={isStreaming}
-              cwd={cwd}
-              expanded={expanded}
-              onToggle={() => {
-                if (onOpenChange) onOpenChange(!expanded);
-                else toggleStep(step.id);
-              }}
-            />
-          </ul>
-        </div>
-      </section>
-    );
-  }
-
-  // Keep the workstream open throughout live streaming (identical to Conversation's
-  // NarrativeProcessJournal); collapse automatically only once the turn settles with a final answer.
-  const defaultOpen = isStreaming || !hasText;
-  const effectiveOverride = controlledOpen !== undefined ? controlledOpen : groupExpandedOverride;
-  const groupOpen = effectiveOverride !== null ? effectiveOverride : defaultOpen;
-  const toggleGroupOpen = () => {
-    const next = !groupOpen;
-    if (onOpenChange) onOpenChange(next);
-    else setGroupExpandedOverride(next);
-  };
-  const summary = summarizeRoomWorkstream(steps, isStreaming, cwd);
-  const isRunning = isStreaming;
-
-  return (
-    <section className={`narrative-stream${hasNotes ? ' is-journal-stream' : ''}${isStreaming ? ' is-live' : ''}`} aria-label="执行进展">
-      <div className={`narrative-group${groupOpen ? ' is-open' : ''}${isRunning ? ' is-running' : ''}`}>
-        <div className="narrative-stream-summary">
-          <button
-            type="button"
-            className="narrative-group-trigger"
-            ref={summaryButton}
-            aria-controls={contentId}
-            aria-expanded={groupOpen}
-            onClick={toggleGroupOpen}
-          >
-            <span className={`narrative-icon is-${summary.icon}`} aria-hidden="true">
-              <StepGlyph kind={summary.icon} />
-            </span>
-            <span className="narrative-group-title">{summary.title}</span>
-            {summary.meta && <span className="narrative-stream-count">{summary.meta}</span>}
-            {summary.failedCount > 0 && <span className="narrative-failure">{summary.failedCount} 次失败</span>}
-            {isRunning && <span className="narrative-running-dot" aria-hidden="true" />}
-            <ChevronDown className="narrative-chevron" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className={`narrative-branch${hasNotes ? ' is-journal' : ''}`} id={contentId} hidden={!groupOpen}>
-          {groupOpen && (
-            <>
-              <div className="narrative-journal-timeline">
-                {timelineGroups.map((group) => (
-                  group.kind === 'note' ? (
-                    <div className="narrative-journal-note" key={group.key}>
-                      <Markdown mentionNames={mentionNames}>{group.text}</Markdown>
-                    </div>
-                  ) : (
-                    <ol className="narrative-step-list" key={group.key}>
-                      {clusterStepEntries(group.steps).map((item) => {
-                        if (item.kind === 'single') {
-                          return renderWorkStep(item.entry.step, item.entry.index);
-                        }
-                        const clusterOpen = Boolean(expandedSteps[item.key]);
-                        return (
-                          <li key={item.key} className={`narrative-step narrative-tool-step${clusterOpen ? ' is-open' : ''}`}>
-                            <button
-                              type="button"
-                              className="narrative-step-trigger"
-                              aria-expanded={clusterOpen}
-                              onClick={() => toggleStep(item.key)}
-                            >
-                              <span className="narrative-icon is-search" aria-hidden="true">
-                                <StepGlyph kind="search" />
-                              </span>
-                              <span className="narrative-step-detail" title={item.label}>{item.label}</span>
-                              <ChevronDown className="narrative-chevron" aria-hidden="true" />
-                            </button>
-                            {clusterOpen && (
-                              <ol className="narrative-step-list narrative-cluster-list">
-                                {item.entries.map(({ step, index }) => renderWorkStep(step, index))}
-                              </ol>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  )
-                ))}
-              </div>
-
-              {!isStreaming && hasText && steps.length >= 6 && (
-                <button
-                  type="button"
-                  className="narrative-collapse-foot"
-                  onClick={() => {
-                    summaryButton.current?.focus();
-                    toggleGroupOpen();
-                  }}
-                >
-                  <ChevronUp aria-hidden="true" />
-                  <span>收起过程</span>
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      </div>
+          );
+        }
+        return <Fragment key={part.id}>
+          {part === target && activity && stageOwner && <ActivityStageSlot {...stageOwner} calls={activity.calls} />}
+          <WorkRun run={part} open={open} onToggle={() => toggle(part.id)}
+            isStreaming={isStreaming && part === parts.at(-1)} cwd={cwd} />
+        </Fragment>;
+      })}
     </section>
   );
+  if (!folded) return stream;
+  const count = runs.reduce((n, run) => n + run.tools, 0);
+  const failed = runs.reduce((n, run) => n + run.failed, 0) +
+    parts.filter(part => part.kind === 'compaction' && part.status === 'failed').length;
+  if (activity) return <div className="thread-work-history">
+    <InteractionReceipt history={activity} failed={failed} duration={formatTurnDuration(durationMs)}
+      expanded={receiptOpen} controls={receiptId} onToggle={() => {
+        if (!receiptOpen) {
+          // One click exposes the actual actions, even in a mixed execution journal.
+          setOpenIds(runs.filter(run => run.steps.some(step =>
+            step.kind === 'tool' && interactionAction(step.name))).map(run => run.id));
+        }
+        setReceiptOpen(value => !value);
+      }} />
+    <Disclosure id={receiptId} open={receiptOpen}>{stream}</Disclosure>
+  </div>;
+  const duration = durationMs && durationMs > 0 ? formatDurationMs(durationMs) : '';
+  const calls = count > 0 ? `${count} 次工具调用` : '';
+  const stats = [calls, failed > 0 && `${failed} 次失败`, duration && `耗时 ${duration}`].filter(Boolean).join(' · ');
+  return <details className="thread-work-history" onToggle={event => {
+    const panel = event.currentTarget;
+    if (!panel.open && openIds.length) {
+      afterDisclosureResize(panel, () => {
+        if (panel.isConnected && !panel.open) setOpenIds([]);
+      });
+    }
+  }}>
+    <summary className="thread-disclosure" title={stats || undefined}
+      aria-label={stats ? `执行过程，${stats}` : '执行过程'}>
+      <span className="thread-work-duration">{formatTurnDuration(durationMs) || '执行过程'}</span>
+      {failed > 0 && <span className="thread-disclosure-failure"><CircleX aria-hidden />{failed}</span>}
+      <ChevronRight aria-hidden />
+    </summary>
+    {stream}
+  </details>;
 }

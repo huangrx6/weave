@@ -12,7 +12,6 @@
 
 const { randomUUID } = require('node:crypto');
 const {
-  CLOUD_SPEECH_MODEL_PRESETS,
   SPEECH_LANGUAGES,
   getLocalModelSpec,
   isLocalRuntimeAvailable,
@@ -27,6 +26,8 @@ const {
   getSpeechSettings,
   listLocalModelRows,
   listVocabulary,
+  cloudSpeechProtocol,
+  requireCloudSpeechModel,
   saveSpeechSettings,
   suggestWorkspaceTerms,
   updateVocabularyEntry,
@@ -34,7 +35,8 @@ const {
 const { analyzePcm16 } = require('./wav.cjs');
 const { buildAsrPrompt, extractRepoHints, postProcessTranscript } = require('./post-process.cjs');
 const { cleanupTranscriptText } = require('./ai-cleanup.cjs');
-const { listCloudSpeechProviders, testCloudSpeechConnection, transcribeWithCloud } = require('./cloud-transcriber.cjs');
+const { LIVE_RATE, previewTail, startLiveTranscription } = require('./live-transcriber.cjs');
+const { listCloudSpeechProviders, resolveCloudProviderCredentials, testCloudSpeechConnection, transcribeWithCloud } = require('./cloud-transcriber.cjs');
 const {
   abortAllDownloads,
   cancelLocalModelDownload,
@@ -52,7 +54,6 @@ const {
 
 const MAX_SESSION_DURATION_MS = 10 * 60 * 1000; // 10 分钟硬上限
 const SESSION_WATCHDOG_MS = MAX_SESSION_DURATION_MS + 30_000;
-const MAX_PCM_BYTES = 16_000 * 2 * (MAX_SESSION_DURATION_MS / 1000); // ~19.2 MB
 const RECENT_HISTORY_LIMIT = 5;
 
 let activeSession = null;
@@ -81,6 +82,7 @@ function clearSessionWatchdog() {
 
 function clearSessionBuffers(session) {
   if (!session) return;
+  session.live?.cancel();
   for (const chunk of session.chunks) {
     if (Buffer.isBuffer(chunk)) chunk.fill(0);
   }
@@ -114,7 +116,8 @@ async function getSpeechState({ workspacePath = '' } = {}) {
 
   const activeCloudReady = settings.engine === 'cloud'
     && Boolean(settings.cloudProviderId)
-    && cloudProviders.some((p) => p.id === settings.cloudProviderId && p.ready);
+    && cloudProviders.some((p) => p.id === settings.cloudProviderId && p.ready)
+    && cloudSpeechProtocol(settings.cloudProviderId, settings.cloudModelId) !== 'none';
   const activeLocalReady = settings.engine === 'local'
     && Boolean(settings.localModelId)
     && localModels.some((m) => m.id === settings.localModelId && m.installed && m.runtimeReady);
@@ -129,7 +132,6 @@ async function getSpeechState({ workspacePath = '' } = {}) {
     localRuntimeAvailable: isLocalRuntimeAvailable(),
     localDiskUsageBytes,
     cloudProviders,
-    cloudModelPresets: CLOUD_SPEECH_MODEL_PRESETS,
     vocabulary,
     suggestedTerms: suggestWorkspaceTerms(workspacePath),
     repoHints: extractRepoHints(workspacePath),
@@ -137,8 +139,9 @@ async function getSpeechState({ workspacePath = '' } = {}) {
   };
 }
 
-function startSpeechSession({ workspacePath = '', sampleRate = 16_000, ownerWindowId = 0 } = {}) {
+function startSpeechSession({ workspacePath = '', sampleRate = 16_000, ownerWindowId = 0 } = {}, sendPreview) {
   const settings = getSpeechSettings();
+  let realtime = false;
   if (!settings.enabled) {
     throw new Error('语音听写尚未开启，请先在「设置 → 语音」中启用。');
   }
@@ -151,8 +154,8 @@ function startSpeechSession({ workspacePath = '', sampleRate = 16_000, ownerWind
     if (!spec || !row || row.status !== 'ready' || !resolveInstalledModelFiles(spec, row.installDir)) {
       throw new Error('请先在「设置 → 语音」下载并启用一个本地语音模型。');
     }
-  } else if (!settings.cloudProviderId) {
-    throw new Error('尚未选择云端语音服务来源，请先在「设置 → 语音」中配置。');
+  } else {
+    realtime = requireCloudSpeechModel(settings.cloudProviderId, settings.cloudModelId).protocol === 'realtime';
   }
 
   if (activeSession) {
@@ -161,10 +164,20 @@ function startSpeechSession({ workspacePath = '', sampleRate = 16_000, ownerWind
     activeSession = null;
   }
 
+  const id = randomUUID();
+  const preview = text => sendPreview?.(id, text);
   const session = {
-    id: randomUUID(),
+    id,
+    preview,
+    settings,
     workspacePath: typeof workspacePath === 'string' ? workspacePath : '',
-    sampleRate: Number.isFinite(Number(sampleRate)) && Number(sampleRate) >= 8000 && Number(sampleRate) <= 48000
+    live: realtime ? startLiveTranscription({
+      credentials: resolveCloudProviderCredentials(settings.cloudProviderId, settings.cloudModelId),
+      modelId: settings.cloudModelId,
+      language: settings.language,
+      onPreview: preview,
+    }) : null,
+    sampleRate: realtime ? LIVE_RATE : Number.isFinite(Number(sampleRate)) && Number(sampleRate) >= 8000 && Number(sampleRate) <= 48000
       ? Math.round(Number(sampleRate))
       : 16_000,
     ownerWindowId: Number(ownerWindowId) || 0,
@@ -195,6 +208,8 @@ function startSpeechSession({ workspacePath = '', sampleRate = 16_000, ownerWind
 
   return {
     sessionId: session.id,
+    sampleRate: session.sampleRate,
+    realtime,
     maxDurationMs: MAX_SESSION_DURATION_MS,
     silenceTimeoutSec: settings.silenceTimeoutSec,
   };
@@ -214,11 +229,14 @@ function appendSpeechAudioChunk({ sessionId, chunk }) {
   if (!buf || buf.length === 0) {
     return { accepted: true, capped: activeSession.capped, totalBytes: activeSession.totalBytes };
   }
-  if (activeSession.totalBytes + buf.length > MAX_PCM_BYTES) {
+  const maxBytes = activeSession.sampleRate * 2 * (MAX_SESSION_DURATION_MS / 1000);
+  if (activeSession.totalBytes + buf.length > maxBytes) {
     activeSession.capped = true;
     return { accepted: false, capped: true, totalBytes: activeSession.totalBytes };
   }
-  activeSession.chunks.push(Buffer.from(buf));
+  const copy = Buffer.from(buf);
+  activeSession.chunks.push(copy);
+  activeSession.live?.append(copy);
   activeSession.totalBytes += buf.length;
   return { accepted: true, capped: false, totalBytes: activeSession.totalBytes };
 }
@@ -241,8 +259,6 @@ async function finishSpeechSession({ sessionId, skipAiCleanup = false } = {}) {
   clearSessionWatchdog();
 
   const pcmBuffer = session.chunks.length > 0 ? Buffer.concat(session.chunks) : Buffer.alloc(0);
-  clearSessionBuffers(session);
-
   try {
     const analysis = analyzePcm16(pcmBuffer, session.sampleRate);
     if (analysis.durationMs < 200 || analysis.activeSpeechMs < 100) {
@@ -257,7 +273,7 @@ async function finishSpeechSession({ sessionId, skipAiCleanup = false } = {}) {
       };
     }
 
-    const settings = getSpeechSettings();
+    const { settings } = session;
     const vocab = effectiveVocabulary(session.workspacePath);
     const repoHints = extractRepoHints(session.workspacePath);
     const prompt = buildAsrPrompt({
@@ -279,6 +295,8 @@ async function finishSpeechSession({ sessionId, skipAiCleanup = false } = {}) {
           saveSpeechSettings({ useGpu: false });
         },
       });
+    } else if (session.live) {
+      transcribed = await session.live.finish();
     } else {
       transcribed = await transcribeWithCloud({
         pcmBuffer,
@@ -316,6 +334,7 @@ async function finishSpeechSession({ sessionId, skipAiCleanup = false } = {}) {
     if (settings.aiCleanupEnabled && !skipAiCleanup) {
       const cleanupController = new AbortController();
       activeCleanupController = cleanupController;
+      session.preview(previewTail(processed.text));
       emitRuntimeEvent({ type: 'session-phase', sessionId: session.id, phase: 'cleaning' });
       try {
         const cleaned = await cleanupTranscriptText({
@@ -351,6 +370,7 @@ async function finishSpeechSession({ sessionId, skipAiCleanup = false } = {}) {
     recordRecentHistory(result);
     return result;
   } finally {
+    clearSessionBuffers(session);
     if (Buffer.isBuffer(pcmBuffer)) pcmBuffer.fill(0);
   }
 }

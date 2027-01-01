@@ -10,21 +10,27 @@ import ts from 'typescript';
 import * as helpers from '../../web/src/shared/files/file-preview.ts';
 
 const require = createRequire(import.meta.url);
-const source = fs.readFileSync(new URL('../../web/src/shared/files/FilePreview.tsx', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, {
-  compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText;
+function compileShared(path) {
+  const source = fs.readFileSync(new URL('../../web/src/shared/' + path, import.meta.url), 'utf8');
+  return ts.transpileModule(source, {
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+}
+const compiled = compileShared('files/FilePreview.tsx');
+// Exercise the actual fallback without requiring the enhanced renderer or a browser.
+const basic = { exports: {}, require: id => id === './markdown-copy' ? require('../../web/src/shared/markdown/markdown-copy.ts') : require(id) };
+vm.runInNewContext(compileShared('markdown/BasicMarkdown.tsx'), basic);
 
 // Render the actual component with React; count expensive helper calls rather
 // than asserting implementation text or relying on machine-dependent timings.
 function fixture() {
   const calls = { json: 0, fence: 0, table: 0 };
-  const markdownChrome = [];
   const sourceViews = [];
   const context = {
     exports: {},
     require(id) {
       if (id.endsWith('.css')) return {};
+      if (id === '../lib/keyboard-navigation') return require('../../web/src/shared/lib/keyboard-navigation.ts');
       if (id === './editor-state') return require('../../web/src/shared/files/editor-state.ts');
       if (id === 'react') return { ...React, lazy: () => props => {
         sourceViews.push(props);
@@ -45,10 +51,7 @@ function fixture() {
         markdownCodeFence(text, language) { calls.fence++; return helpers.markdownCodeFence(text, language); },
         parseDelimitedPreview(text, delimiter) { calls.table++; return helpers.parseDelimitedPreview(text, delimiter); },
       };
-      if (id === '../markdown/Markdown') return { Markdown: ({ children, codeChrome }) => {
-        markdownChrome.push(codeChrome ?? true);
-        return React.createElement('pre', null, children);
-      } };
+      if (id === '../markdown/Markdown') return { MarkdownDocument: basic.exports.default };
       if (id === './FileKindIcon') return {
         FileKindIcon: ({ path }) => React.createElement('span', { 'data-path': path }),
         FileFormatIcon: ({ format }) => React.createElement('span', { 'data-format': format }),
@@ -60,7 +63,6 @@ function fixture() {
   vm.runInNewContext(compiled, context);
   return {
     calls,
-    markdownChrome,
     sourceViews,
     render(path, text, overrides = {}, props = {}) {
       return renderToStaticMarkup(React.createElement(context.exports.FilePreview, {
@@ -86,12 +88,12 @@ test('a pending file read replaces the empty prompt, and a refresh keeps the cur
   assert.match(pending, /正在读取文件/);
   assert.doesNotMatch(pending, /选择一个文件/);
   assert.match(render('notes.md', '', {}, { file: null }), /选择一个文件/);
-  assert.match(render('notes.md', '# Current text', {}, { loading: true }), /# Current text/);
+  assert.match(render('notes.md', '# Current text', {}, { loading: true }), /<h1>Current text<\/h1>/);
 });
 
 test('each format runs only its required text preparation', () => {
-  const { calls, markdownChrome, render, sourceViews } = fixture();
-  assert.match(render('notes.md', '# Heading'), /# Heading/);
+  const { calls, render, sourceViews } = fixture();
+  assert.match(render('notes.md', '# Heading'), /<h1>Heading<\/h1>/);
   assert.match(render('page.html', '<h1>Heading</h1>'), /sandbox=""/);
   assert.match(render('picture.png', '', { kind: 'image', dataUrl: 'data:image/png;base64,AA==' }), /<img/);
   assert.deepEqual(calls, { json: 0, fence: 0, table: 0 });
@@ -100,8 +102,28 @@ test('each format runs only its required text preparation', () => {
   render('script.ts', 'const value = 2;');
   assert.equal(sourceViews.at(-1).path, 'script.ts');
   assert.equal(sourceViews.at(-1).text, 'const value = 2;');
-  assert.deepEqual(markdownChrome, [true]);
   assert.deepEqual(calls, { json: 0, fence: 0, table: 1 });
+});
+
+test('a basic document preview renders Markdown without fetching media or navigating, and source stays intact', () => {
+  const { render, sourceViews } = fixture();
+  const header = '---\nname: example\n---\n';
+  const text = header + [
+    '# 技术图', '## 操作步骤', '- 使用 `list` 查看[示例](examples/README.md)',
+    '| 名称 |\n| --- |\n| 示例 |', '```sh\necho demo\n```',
+    '![图例](https://example.invalid/image.png)', '<script>bad()</script>',
+  ].join('\n\n');
+  const markdownPreview = value => value.slice(header.length);
+  const html = render('SKILL.md', text, {}, { markdownPreview });
+  assert.match(html, /<h1>技术图<\/h1>/);
+  assert.match(html, /<h2>操作步骤<\/h2>/);
+  assert.match(html, /<li>使用 <code>list<\/code> 查看示例<\/li>/);
+  assert.match(html, /<td>示例<\/td>/);
+  assert.match(html, /<pre><code class="language-sh">echo demo/);
+  assert.match(html, /图例/);
+  assert.doesNotMatch(html, /name: example|<a |<img |<script|bad\(\)/);
+  render('SKILL.md', text, {}, { markdownPreview, sourceOnOpen: true });
+  assert.equal(sourceViews.at(-1).text, text);
 });
 
 test('JSON still formats valid content and preserves invalid content with a visible warning', () => {

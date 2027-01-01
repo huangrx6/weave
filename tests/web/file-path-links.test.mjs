@@ -9,6 +9,7 @@ import test from 'node:test';
 
 const { localHrefPath, pathToken, resolvePathToken, trimPathPunctuation } = await import('../../web/src/shared/files/file-path-links.ts');
 const rehypeLocalPaths = (await import('../../web/src/shared/markdown/rehype-local-paths.ts')).default;
+const { openMarkdownFile } = await import('../../web/src/shared/markdown/markdown-actions.ts');
 
 test('links deliverable paths in the shapes the model writes', () => {
   for (const value of [
@@ -55,6 +56,50 @@ test('resolves relative tokens against the conversation cwd', () => {
   assert.equal(resolvePathToken('~/x.md', '/repo'), '~/x.md');
 });
 
+test('local file URLs keep their validated target before Markdown sanitizes the href', () => {
+  for (const [href, target] of [
+    ['file:///repo/web/src/App.tsx#L5', '/repo/web/src/App.tsx'],
+    ['file://other-host/repo/app.tsx', undefined],
+    ['https://example.com/app.tsx', undefined],
+  ]) {
+    const link = { type: 'element', tagName: 'a', properties: { href }, children: [] };
+    rehypeLocalPaths()({ type: 'root', children: [link] });
+    assert.equal(link.properties.dataPath, target);
+  }
+});
+
+test('local links use the active preview and member worktree, respecting system and HTML choices', async t => {
+  const calls = [];
+  const cwd = '/worktrees/member';
+  const file = resolvePathToken('web/src/main.tsx', cwd);
+  const actions = {
+    cwd,
+    openLink: url => calls.push(['browser', url]),
+    openLocalFile: (path, root) => calls.push(['preview', path, root]),
+    openFile: () => assert.fail('unexpected fallback'),
+  };
+  const original = globalThis.window;
+  t.after(() => {
+    if (original === undefined) delete globalThis.window;
+    else globalThis.window = original;
+  });
+  let target = 'workbench';
+  globalThis.window = { piApi: {
+    browserAdvancedSettings: async () => ({ localLinkOpenTarget: target }),
+    openWith: async input => calls.push(['system', input]),
+  } };
+  await openMarkdownFile(actions, file);
+  await openMarkdownFile(actions, cwd + '/index.html');
+  target = 'system';
+  await openMarkdownFile(actions, file);
+  globalThis.window.piApi.openWith = async () => { throw new Error('no application'); };
+  await openMarkdownFile(actions, file);
+  assert.deepEqual(calls, [
+    ['preview', file, cwd], ['browser', cwd + '/index.html'],
+    ['system', { cwd, path: file, source: 'external' }], ['preview', file, cwd],
+  ]);
+});
+
 test('Windows file links retain their drive and resolve relative to the conversation', () => {
   const cwd = 'C:\\Studio\\project';
   const document = 'D:\\My Documents\\周报.md';
@@ -81,6 +126,20 @@ test('an explicit link keeps its target when its code label also matches a local
   assert.equal(link.children[0], code);
 });
 
+test('table cells preserve short paths and separators in text and in one inline code span', () => {
+  const text = value => ({ type: 'text', value });
+  const code = value => ({ type: 'element', tagName: 'code', properties: {}, children: [text(value)] });
+  const children = [text('web/src/App.tsx、SpatialStudioShell.tsx，remote-hosts/ '),
+    code('preload/index.cjs、ipc/index.cjs'), text(' '), code('run a.ts, b.ts')];
+  const content = node => node.value ?? node.children.map(content).join('');
+  const cell = { type: 'element', tagName: 'td', properties: {}, children };
+  const before = content(cell);
+  rehypeLocalPaths()({ type: 'root', children: [cell] });
+  assert.equal(content(cell), before);
+  assert.deepEqual(cell.children.filter(node => node.tagName === 'a').map(node => node.properties.dataPath),
+    ['web/src/App.tsx', 'SpatialStudioShell.tsx', 'remote-hosts/', 'preload/index.cjs', 'ipc/index.cjs']);
+});
+
 test('the rehype plugin links inline code and prose, never code blocks', () => {
   const text = (value) => ({ type: 'text', value });
   const code = (value) => ({ type: 'element', tagName: 'code', properties: {}, children: [text(value)] });
@@ -104,6 +163,9 @@ test('the rehype plugin links inline code and prose, never code blocks', () => {
   // `main.tsx?` keeps the file and drops the prose question mark.
   assert.deepEqual(links.map((link) => link.properties.dataPath), ['travel/一周旅游计划.md', 'notes/a.txt', 'main.tsx']);
   assert.equal(links[0].children[0].tagName, 'code', 'inline code keeps its element');
+  const label = links[0].children[0].children;
+  assert.equal(label[1].tagName, 'wbr');
+  assert.equal(label.map(node => node.value).join(''), links[0].properties.dataPath);
   // Code blocks stay verbatim.
   const pre = tree.children[1];
   assert.equal(pre.children[0].tagName, 'code');

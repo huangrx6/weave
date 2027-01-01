@@ -1,8 +1,8 @@
-import { TabIndicator } from '../../shared/ui/TabIndicator';
+import { SettingsTabs } from '../../shared/settings/SettingsTabs';
 import { changePanelSelection } from '../../shared/lib/studio-transition';
 import { FileName, PathLabel } from '../../shared/files/PathLabel';
 import { PageLoading } from '../../shared/ui/PageLoading';
-import { FeatureEmptyState } from '../../shared/ui/StudioArtwork';
+import { FeatureEmptyState } from '../../shared/ui/FeatureEmptyState';
 import {
   Activity,
   AlertTriangle,
@@ -22,7 +22,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { errorText } from '../../shared/lib/error-text';
 import { LoadingState } from '../../shared/ui/LoadingState';
 import { useToast } from '../../shared/ui/Toast';
@@ -83,6 +83,7 @@ export function PlanRuns({
   const [statusFilter, setStatusFilter] = useState<PlanRunStatusFilter>('all');
   const [query, setQuery] = useState('');
   const [drawerRunId, setDrawerRunId] = useState<string>('');
+  const tabId = useId();
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('report');
   const [auditFilter, setAuditFilter] = useState<AuditFilter>('all');
   const [details, setDetails] = useState<PlanRunDetails | null>(null);
@@ -222,7 +223,7 @@ export function PlanRuns({
   if (!items.length && !filter) {
     return (
       <PlanStageFrame title="运行记录">
-        <FeatureEmptyState heading="h2" scene="runs" title="每一次运转，都会在此留痕">
+        <FeatureEmptyState heading="h2" title="还没有运行记录">
           {onBackToPlans && <button type="button" className="secondary-button" onClick={onBackToPlans}>
             <Calendar aria-hidden="true" />查看执行日程
           </button>}
@@ -297,33 +298,19 @@ export function PlanRuns({
               )}
             </div>
 
-            <div className="plan-run-drawer-tabs panel-tabs" role="tablist" aria-label="运行详情视图">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={drawerTab === 'report'}
-                onClick={() => changePanelSelection(drawerTab, 'report', setDrawerTab)}
-              >
-                <FileText size={14} aria-hidden="true" />
-                <span>执行报告</span>
-                {activeRun.artifacts.length > 0 && (
-                  <span className="plan-run-tab-count">{activeRun.artifacts.length} 产物</span>
-                )}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={drawerTab === 'audit'}
-                onClick={() => changePanelSelection(drawerTab, 'audit', setDrawerTab)}
-              >
-                <ShieldAlert size={14} aria-hidden="true" />
-                <span>动作审计</span>
-                <span className={`plan-run-tab-count${(actionSummary.blocked + actionSummary.unknown) > 0 ? ' is-warning' : ''}`}>
-                  {actionSummary.total}
-                </span>
-              </button>
-              <TabIndicator />
-            </div>
+            <SettingsTabs panel className="plan-run-drawer-tabs" id={tabId} label="运行详情视图"
+              value={drawerTab} onChange={setDrawerTab} tabs={[
+                { value: 'report', label: <>
+                  <FileText aria-hidden="true" /><span>执行报告</span>
+                  {activeRun.artifacts.length > 0 && <span className="plan-run-tab-count">{activeRun.artifacts.length} 产物</span>}
+                </> },
+                { value: 'audit', label: <>
+                  <ShieldAlert aria-hidden="true" /><span>动作审计</span>
+                  <span className={actionSummary.blocked + actionSummary.unknown > 0 ? 'plan-run-tab-count is-warning' : 'plan-run-tab-count'}>
+                    {actionSummary.total}
+                  </span>
+                </> },
+              ]} />
           </header>
 
           <div key={activeRun.id} className="plan-run-drawer-body">
@@ -332,7 +319,7 @@ export function PlanRuns({
             )}
 
             {drawerTab === 'report' && (
-              <div className="plan-run-drawer-panel" role="tabpanel">
+              <div className="plan-run-drawer-panel" role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${drawerTab}`} tabIndex={0}>
                 {activeRun.status === 'needs_review' && (
                   <div className="plan-run-banner" role="status">
                     <AlertTriangle size={16} />
@@ -461,7 +448,7 @@ export function PlanRuns({
             )}
 
             {drawerTab === 'audit' && (
-              <div className="plan-run-drawer-panel" role="tabpanel">
+              <div className="plan-run-drawer-panel" role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${drawerTab}`} tabIndex={0}>
                 {activeActions.length === 0 ? (
                   <div className="plan-audit-empty">
                     <ShieldCheck size={18} aria-hidden="true" />
@@ -600,7 +587,6 @@ export function PlanRuns({
           variant="inline"
           role="status"
           className="plan-runs-empty-filter"
-          scene="search"
           title="暂无匹配记录"
           description="可调整上方状态或搜索条件。"
         />

@@ -1,30 +1,36 @@
 import { useEffect, useState } from 'react';
-import server from './assets/covers/server.webp';
 import orbit from '../../shared/assets/orbit.webp';
-import jobs from './assets/covers/jobs.webp';
 import files from '../../shared/assets/files.webp';
-import bridge from './assets/covers/bridge.webp';
 
-export type HostCoverPresetId = 'monolith' | 'aurora' | 'ember' | 'glacier' | 'emerald';
+const covers = import.meta.glob<string>('./assets/covers/*.webp', { eager: true, import: 'default' });
 
-export type HostCoverPreset = {
-  id: HostCoverPresetId;
-  label: string;
-  src: string;
-};
+// Preset ids are persisted per host, independent of the artwork.
+export const HOST_COVER_PRESETS = [
+  { id: 'monolith', label: '服务器', src: covers['./assets/covers/server.webp'] },
+  { id: 'aurora', label: '卫星', src: orbit },
+  { id: 'ember', label: '齿轮', src: covers['./assets/covers/jobs.webp'] },
+  { id: 'glacier', label: '文件夹', src: files },
+  { id: 'emerald', label: '吊桥', src: covers['./assets/covers/bridge.webp'] },
+  { id: 'terminal', label: '终端', src: covers['./assets/covers/terminal.webp'] },
+  { id: 'router', label: '路由器', src: covers['./assets/covers/router.webp'] },
+  { id: 'globe', label: '地球仪', src: covers['./assets/covers/globe.webp'] },
+  { id: 'cloud', label: '云端', src: covers['./assets/covers/cloud.webp'] },
+  { id: 'database', label: '数据库', src: covers['./assets/covers/database.webp'] },
+  { id: 'shield', label: '安全盾', src: covers['./assets/covers/shield.webp'] },
+  { id: 'tower', label: '信号塔', src: covers['./assets/covers/tower.webp'] },
+  { id: 'container', label: '集装箱', src: covers['./assets/covers/container.webp'] },
+  { id: 'walkie', label: '对讲机', src: covers['./assets/covers/walkie.webp'] },
+  { id: 'lighthouse', label: '灯塔', src: covers['./assets/covers/lighthouse.webp'] },
+  { id: 'rocket', label: '火箭', src: covers['./assets/covers/rocket.webp'] },
+  { id: 'tape', label: '磁带机', src: covers['./assets/covers/tape.webp'] },
+] as const;
+
+export type HostCoverPreset = typeof HOST_COVER_PRESETS[number];
+export type HostCoverPresetId = HostCoverPreset['id'];
 
 export type HostCoverChoice =
   | { kind: 'preset'; id: HostCoverPresetId }
   | { kind: 'custom'; url: string; dataUrl?: string };
-
-// Preset ids are persisted per host, independent of the artwork.
-export const HOST_COVER_PRESETS: readonly HostCoverPreset[] = [
-  { id: 'monolith', label: '服务器', src: server },
-  { id: 'aurora', label: '卫星', src: orbit },
-  { id: 'ember', label: '齿轮', src: jobs },
-  { id: 'glacier', label: '文件夹', src: files },
-  { id: 'emerald', label: '吊桥', src: bridge },
-];
 
 const STORAGE_KEY = 'pi-studio:remote-host-covers:v1';
 const CHANGE_EVENT = 'pi-studio:remote-host-covers-changed';
@@ -68,7 +74,7 @@ function writeCoverMap(next: Record<string, HostCoverChoice>) {
   }
 }
 
-export function getHostCover(hostId: string): HostCoverChoice | null {
+export function getHostCover(hostId?: string): HostCoverChoice | null {
   if (!hostId) return null;
   const map = readCoverMap();
   return map[hostId] || null;
@@ -95,26 +101,12 @@ export async function deleteHostCover(hostId: string): Promise<void> {
   }
 }
 
-export function defaultPresetForHost(
-  hostId: string,
-  fallbackIndex = 0,
-): HostCoverPreset {
-  const presets = HOST_COVER_PRESETS;
-  if (!hostId) return presets[fallbackIndex % presets.length];
-  let hash = 0;
-  for (let i = 0; i < hostId.length; i += 1) {
-    hash = ((hash << 5) - hash + hostId.charCodeAt(i)) | 0;
-  }
-  const idx = Math.abs(hash) % presets.length;
-  return presets[idx];
-}
-
 export function resolveHostCover(hostId: string, coverMap: Record<string, HostCoverChoice>) {
   const saved = coverMap[hostId];
   const src = customCoverSrc(saved);
   if (src) return { src, isCustom: true };
   const preset = saved?.kind === 'preset' ? HOST_COVER_PRESETS.find(p => p.id === saved.id) : undefined;
-  return { src: (preset ?? defaultPresetForHost(hostId)).src, isCustom: false };
+  return { src: preset?.src || '', isCustom: false };
 }
 
 export function useHostCoverMap(): Record<string, HostCoverChoice> {

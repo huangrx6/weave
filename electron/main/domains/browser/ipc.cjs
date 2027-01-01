@@ -9,6 +9,7 @@ const { prepareEnvironment, bindEnvironment, isBoundGuest, revokeProfile, cleara
 const { getBrowserPreferences } = require('./service/settings.cjs');
 const { readBatchTimeline, subscribeBatchTimeline } = require('./service/batch-timeline.cjs');
 const { getBrowserTab, getTabWebContents } = require('./service/tabs.cjs');
+const { requestBrowserControl } = require('./service/queue.cjs');
 const {
   autofillBrowserPassword,
   cancelBrowserDownload,
@@ -49,7 +50,6 @@ const {
   revealBrowserDownload,
   revealBrowserPassword,
   scanLocalChromeExtensions,
-  setBrowserControlPaused,
   setBrowserEvaluateEnabled,
   setBrowserExtensionsEnabled,
   setBrowserPreferences,
@@ -249,7 +249,11 @@ function registerBrowserIpc() {
   ipcMain.handle('pi:browser-control-pause', (event, payload) => {
     assertBrowserHost(event);
     const paused = payload?.paused !== false;
-    return setBrowserControlPaused(paused, payload?.tabId);
+    const tabId = payload?.tabId;
+    if (tabId && !getBrowserTab(tabId)) throw new Error('当前浏览器标签已关闭');
+    const stop = payload?.stop === true;
+    if (stop && (!tabId || !paused)) throw new Error('停止操作需要指定当前浏览器标签');
+    return requestBrowserControl(paused, tabId, { stop });
   });
 
   ipcMain.handle('pi:browser-site-policies', (event) => {

@@ -292,6 +292,7 @@ export function PluginSettings({
       catalog={catalog}
       loading={catalogLoading}
       error={catalogError}
+      onRetry={refreshCatalog}
       busy={locked}
       catalogUnavailable={catalogUnavailable}
       preparingId={operation === 'prepare' ? preparingId : ''}

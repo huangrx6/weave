@@ -35,7 +35,7 @@
 | 任务 | 去哪里 |
 | --- | --- |
 | 回看一轮执行，沿原来的思路继续 | [画板与对话](https://huangrx6.github.io/weave/workbench.html#conversations)展示同一份消息和执行记录。执行记录来自 Pi Durable。 |
-| 给实现、审查和调研分配不同职责 | [角色管理](https://huangrx6.github.io/weave/models-harness.html#subagents)保存指令、模型、技能、工具与执行方式。内置引擎与外部 CLI 各自有权限边界。 |
+| 给实现、审查和调研分配不同职责 | [Bot 管理](https://huangrx6.github.io/weave/models-harness.html#subagents)保存指令、模型、技能、工具与执行方式。内置引擎与外部 CLI 各自有权限边界。 |
 | 让例行任务按计划运行 | 在[执行日程](https://huangrx6.github.io/weave/automation-remote.html)安排任务，通过运行记录排查失败。需要跨设备时可连接 SSH 主机或配对手机。 |
 | 为项目添加工具 | [能力中心](https://huangrx6.github.io/weave/plugins-ecosystem.html)管理插件、MCP、技能与扩展。官方插件独立维护在 [weave-plugins](https://github.com/huangrx6/weave-plugins)。 |
 
@@ -60,7 +60,7 @@
 
 两个长期分支各有用途。[`dev`](https://github.com/huangrx6/weave/tree/dev) 用于日常开发和联调，[`main`](https://github.com/huangrx6/weave/tree/main) 保留已集成的代码。合入前可[对比两个分支](https://github.com/huangrx6/weave/compare/main...dev)。要复现某个安装包的行为，请以 [Releases](https://github.com/huangrx6/weave/releases) 中对应的标签为准。
 
-使用 Node.js 22.19.0 或更高版本，以及 [package.json](./package.json) 指定的 pnpm 版本。
+推荐使用 [.nvmrc](./.nvmrc) 指定的 Node.js 24.24.0 和 [package.json](./package.json) 锁定的 pnpm 版本。桌面原生模块的构建工具支持 Node.js 22.22.2 以上的 22.x、24.15.0 以上的 24.x，以及 26.0.0 及以上版本。
 
 ```sh
 git clone --branch dev https://github.com/huangrx6/weave.git
@@ -68,6 +68,8 @@ cd weave
 pnpm install --frozen-lockfile
 pnpm run dev
 ```
+
+开发版默认使用 `127.0.0.1:5180`。换端口可运行 `pnpm dev --port 5181`，也可以设置环境变量 `WEAVE_DEV_PORT=5181`，命令行参数优先。端口被占用时启动会停止。切换端口前请先退出正在运行的 Weave 开发版，同一份开发数据只允许一个桌面实例。只启动前端可用 `pnpm run web --port 5181`。
 
 `electron/main/` 承载应用生命周期、运行时与业务域，`electron/preload/` 提供隔离桥接。桌面界面在 `web/src/`，远程协议、中继和移动端在 `remote/`，公开手册及官网在 `website/`。详见[架构说明](https://huangrx6.github.io/weave/architecture.html)和[开发约定](./AGENTS.md)。
 

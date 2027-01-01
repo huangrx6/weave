@@ -23,7 +23,7 @@
 .skill-detail-path-line {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   min-width: 0;
   color: var(--faint);
 }
@@ -78,14 +78,14 @@
   min-height: 0;
   margin: 0 var(--panel-inset) var(--drawer-gutter);
   overflow: hidden;
-  background: var(--studio-background);
+  background: var(--settings-card-bg);
 }
 .skill-detail-body.is-single-file { grid-template-columns: minmax(0, 1fr); }
 .skill-file-tree { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--divider); }
 .skill-files-toggle { display: none; }
 .skill-tree-toolbar { display: flex; align-items: center; gap: var(--space-1); height: 34px; min-height: 34px; flex: none; padding: 0 calc(var(--skill-gutter) - var(--space-2)); border-bottom: 1px solid var(--divider); }
 .skill-tree-toolbar > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: var(--text-caption) var(--mono); }
-.skill-tree-list { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; overflow: auto; padding: var(--space-2) calc(var(--skill-gutter) - var(--space-2)); }
+.skill-tree-list { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-half); overflow: auto; padding: var(--space-2) calc(var(--skill-gutter) - var(--space-2)); }
 .skill-tree-list .file-row { min-height: 32px; font-size: var(--text-description); }
 .skill-tree-list .file-row:not(.is-active):hover { background: var(--nav-hover-bg); }
 .skill-tree-list .file-row.is-active { background: var(--accent-tint); color: var(--accent); }
@@ -139,13 +139,8 @@
 }
 
 .skill-detail-hero .skill-summary-row {
-  min-height: 44px;
-  padding-inline-start: 70px;
-  background: url('../../plugins/assets/skills.webp') no-repeat left center / 60px auto;
+  min-height: var(--control);
   font: var(--font-label);
 }
 .skill-detail-hero :is(.skill-detail-status-pill,.skill-detail-desc) { font-size: var(--text-label); }
 .skill-detail-hero .skill-detail-desc { color: var(--text-2); }
-@container studio-detail (max-width: 420px) {
-  .skill-detail-hero .skill-summary-row { background: none; padding-inline-start: 0; min-height: var(--control); }
-}

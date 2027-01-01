@@ -8,44 +8,42 @@
   inherits: false;
 }
 
-@property --session-glow-x {
-  syntax: '<percentage>';
-  initial-value: 16%;
-  inherits: false;
-}
-
-@property --session-glow-alpha {
-  syntax: '<number>';
-  initial-value: 0;
-  inherits: false;
-}
-
-@property --session-beam-x {
-  syntax: '<percentage>';
-  initial-value: 16%;
-  inherits: true;
-}
-
 /* Shared dimensions and surfaces for the whole desktop workspace. */
 :root {
+  --petal-shape: path("M6 3 Q9 -2 11 2 C14 8 9 13 6 16 C1 12 -1 7 1 2 Q3 -2 6 3Z");
+  --star-shape: polygon(50% 0, 61% 37%, 100% 50%, 61% 63%, 50% 100%, 39% 63%, 0 50%, 39% 37%);
   --window-zoom: 1;
   --pi-glow-angle: 0deg;
-  --session-glow-x: 16%;
-  --session-glow-alpha: 0;
-  --session-beam-x: 16%;
-  /* 间距：以 4px 为基础，1–6 依次为 4/8/12/16/20/24，8/10 为 32/40；数字是档位名
-  而不是像素数。布局内边距、卡片间距和表单行距都从这里取。
-   */
-
+  /* 布局按 4px 步进。1px 留给接缝，2px 用于紧邻图标，4px 用于短标签。
+     半档主要给紧凑控件和内容内衬，常规行、区块、分组依次用 12、16、20 或 24px。
+     菜单栏与独立窗口也直接加载此文件。浮层定位读取下方的固定长度。 */
+  --space-px: 1px;
+  --space-half: 2px;
   --space-1: 4px;
+  --space-1-5: 6px;
   --space-2: 8px;
+  --space-2-5: 10px;
   --space-3: 12px;
+  --space-3-5: 14px;
   --space-4: 16px;
+  --space-4-5: 18px;
   --space-5: 20px;
   --space-6: 24px;
   --space-7: 28px;
   --space-8: 32px;
+  --space-9: 36px;
   --space-10: 40px;
+  --button-icon-gap: var(--space-1-5);
+  --action-gap: var(--space-2);
+  --popover-gap: var(--space-2);
+  --popover-inset: var(--space-3);
+  --menu-gap: var(--space-1-5);
+  /* 22/16 与 24/18 两组开关和滑块的直径差都为 6px。 */
+  --switch-inset: calc(var(--space-1-5) / 2);
+  --companion-overhang: 44px;
+  --reference-gap: .35em;
+  --theme-sample-gap: 8%;
+  --quota-cell-gap: 3.5%;
   /* 光学外溢量：用于带悬停底块的无框按钮与折叠触发器，配合负外边距让常态文字严格对齐内容基准线。 */
   --optical-bleed-x: var(--space-2);
   /* 圆角：六档基础阶梯 + 五个全局语义角色，统一管理全应用几何语言。
@@ -62,6 +60,7 @@
   --field-border-width: 1px;
   --radius-card: 10px;
   --radius-panel: 12px;
+  --radius-bubble: 16px;
   --radius-round: 999px;
 
   /* 语义圆角角色：按组件类别一处绑定，避免同一工具栏混用胶囊与方圆角。 */
@@ -87,8 +86,6 @@
   --icon-button-lg: 32px;
   --icon-button-compact: 24px;
   /* 插件的横向插画和方形图标共用同一个标题栏位置。 */
-  --plugin-art-width: 72px;
-  --plugin-art-height: 48px;
   /* Shared by the conversation and settings. A saved drag width is clamped
      to these bounds at the current window size. */
   --sidebar-min-width: 252px;
@@ -97,7 +94,6 @@
   --sidebar-menu-width: 256px;
   --sidebar-preferred-width: calc(var(--sidebar-rail-width) + var(--sidebar-menu-width));
   --sidebar-nav-height: var(--space-8);
-  --sidebar-project-height: var(--control-sm);
   --sidebar-session-height: var(--space-7);
   /* The workbench should support code and file inspection without taking over
      the conversation. Users can still resize it from the splitter; this is
@@ -112,6 +108,7 @@
   --page-list: max(var(--page-padding), (100% - var(--page-list-width)) / 2);
   --content: var(--page-content-width);
   --content-gutter: var(--space-2); /* Exposed canvas edges and inset workbench surfaces. */
+  --list-row-padding-x: var(--space-3-5);
   /* 轨迹页保持稳定的外框，点击记录后在框内打开右侧详情。 */
   --session-view-width: var(--page-list-width);
   /* 对话与设置共用正文列宽和左右留白，窄窗与分栏都在此收紧。 */
@@ -119,12 +116,18 @@
   --header-height: 44px;
   /* 单行标题栏与主窗对齐，多行按内容增高。读写型弹窗随可用视口扩展。 */
   --dialog-header-height: var(--header-height);
-  --dialog-header-inset: 7px;
+  --dialog-header-inset: calc((var(--dialog-header-height) - var(--icon-button)) / 2 - var(--field-border-width));
+  --dialog-gutter: var(--space-4);
+  --dialog-action-height: var(--space-8);
+  --dialog-field-height: var(--control);
+  --dialog-field-gap: var(--space-3);
+  --dialog-section-gap: var(--space-5);
+  --dialog-title-font: var(--weight-semibold) var(--text-body)/var(--leading-tight) var(--font);
   /* Size from the available window, never the number of results. Prefer 3:2.
      Relax that ratio for narrow or short windows to keep controls reachable. */
   --dialog-room-width: calc(100vw - var(--space-8));
   --dialog-room-height: calc(100dvh - var(--space-8));
-  --dialog-rail-inset: 14px;
+  --dialog-rail-inset: var(--dialog-gutter);
   --dialog-ratio: 1.5;
   --dialog-tall-limit: min(var(--dialog-room-height), max(580px, 88dvh));
   --dialog-span: min(var(--dialog-room-width), max(800px, var(--dialog-tall-limit) * var(--dialog-ratio)));
@@ -140,13 +143,9 @@
   --dialog-form-height: min(800px, var(--dialog-tall-limit));
   --titlebar-filter: blur(1.5px);
   --toolbar-height: 36px;
-  /* 自定义背景的运行时默认值；BackgroundLayer 会按用户偏好覆盖这三个变量。 */
+  /* 壁纸媒体首帧默认值与 DEFAULT_PREFERENCES 一致。 */
   --background-media-opacity: 68%;
   --background-media-blur: 0px;
-  /* 独立作用于窗口四周留白的壁纸遮罩强度（0–1）。 */
-  --background-media-scrim: .3;
-  /* 窗口内壁纸可见度（0–1）：由设置里的「窗口内可见度」在运行时覆盖。 */
-  --wallpaper-inside: 0;
   /* 通用滑杆由 React 内联覆盖为实际百分比；默认值供静态主题检查与首帧降级。 */
   --range-progress: 0%;
   /* 动效：常规控件 transition 统一 160ms ease；侧栏与工作台使用稍长的
@@ -164,19 +163,19 @@
   --motion-switch: 200ms cubic-bezier(.22, 1, .36, 1);
   --motion-press: 110ms cubic-bezier(.2, 0, 0, 1);
   /* 加载提示共用尺寸与动效。行内状态保留一行，独立区域为内容预留空间。 */
-  --loading-icon-size: var(--icon-sm);
+  --loading-icon-size: var(--icon-md);
   --loading-panel-icon-size: var(--icon-xl);
   --loading-page-icon-size: 48px;
-  --loading-cycle: 1.44s;
-  --loading-stagger: 120ms;
+  --loading-cycle: 1.04s;
+  --loading-stagger: 90ms;
   --loading-section-height: 96px;
-  --loading-delay: 160ms;
+  --loading-delay: 130ms;
   --loading-spin-duration: 1s;
   --settings-group-gap: var(--space-6);
   --settings-section-gap: var(--settings-group-gap);
   --settings-heading-gap: var(--space-3);
   --settings-field-gap: var(--space-2);
-  --settings-panel-padding: 18px;
+  --settings-panel-padding: var(--space-4-5);
   --settings-row-padding-x: var(--settings-panel-padding);
   --settings-group-inset: var(--settings-row-padding-x);
   --settings-row-gap: var(--space-3);
@@ -190,6 +189,8 @@
   --settings-art-size-compact: 96px;
   --settings-motion-out: cubic-bezier(.16, 1, .3, 1);
   --settings-motion-in: cubic-bezier(.32, 0, .67, 0);
+  --role-switch-spring: linear(0, .055 3%, .22 8%, .53 16%, .76 24%, .91 32%, .985 41%, 1.017 51%, 1.018 56%, 1.009 68%, .998 82%, 1);
+  --role-switch-duration: 330ms;
   --settings-page-enter: 180ms;
   --settings-dialog-enter: 180ms;
   --settings-dialog-exit: 120ms;
@@ -202,6 +203,7 @@
 }
 
 :root[data-reduced-motion="true"] {
+  --role-switch-duration: 0ms;
   --motion-enter: 0ms;
   --motion-popover: 0ms;
   --motion-expand: 0ms;
@@ -219,6 +221,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   :root {
+    --role-switch-duration: 0ms;
     --motion-press: 0ms;
     --studio-sheet-duration: 0ms;
     --studio-enter-duration: 0ms;
@@ -243,4 +246,9 @@
     --settings-art-size: 104px;
     --settings-art-size-compact: 80px;
   }
+}
+
+/* Stacked fields and picker rows need vertical room in portrait windows. */
+@media (max-width: 680px) and (orientation: portrait) {
+  :root { --dialog-picker-height: min(var(--dialog-room-height), 540px); }
 }

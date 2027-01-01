@@ -16,8 +16,81 @@ export interface TemporaryMountedPlugin {
   iconDataUrl?: string;
 }
 
+export interface ChatGroupMember {
+  /** Present on a later contribution by the same member within a question. */
+  replyIndex?: number;
+  /** Zero-based index of the originating contribution in this turn. */
+  replyToIndex?: number;
+  /** The single synthesis of a collaborative review or discussion. */
+  summary?: boolean;
+  disagreement?: boolean;
+  work?: { title: string; from?: string };
+  id: string;
+  name: string;
+  avatarId?: string;
+  unavailable?: string;
+}
+
+/** Same-group reference to one public message. The host resolves the historical author. */
+export interface ChatQuote {
+  requestId: string;
+  speakerId?: string;
+  replyIndex?: number;
+  speakerName?: string;
+  text: string;
+}
+
+export interface ChatGroup {
+  revision: number;
+  members: ChatGroupMember[];
+}
+
+/** Missing switches inherit the host's policy. Chat overrides can only narrow it. */
+export interface ChatSettings {
+  modelMode?: 'follow' | 'fixed';
+  toolsDisabled?: boolean;
+  skillsDisabled?: boolean;
+  mcpDisabled?: boolean;
+  memoryDisabled?: boolean;
+  alwaysAsk?: boolean;
+  roomReadOnly?: boolean;
+}
+
+export interface ChatResourceRequest {
+  chatId?: string;
+  botId?: string;
+  recipientIds?: string[];
+  settings?: ChatSettings;
+  discussion?: boolean;
+  noTools?: boolean;
+  mountedPlugins?: string[];
+}
+
+export interface ChatResourcePreview {
+  capabilities: ComposerCapability[];
+  toolProfile?: string;
+  tools: string[];
+  mcp: string[];
+  memoryEnabled: boolean;
+  permission: string;
+  harness: string;
+  reason?: string;
+}
+
+export interface ChatModelChoice {
+  settings?: ChatSettings;
+  modelRef?: string;
+  thinkingLevel?: ThinkingLevel;
+}
+
 export interface TemporaryChatSummary {
   id: string;
+  settings?: ChatSettings;
+  pinnedAt?: number;
+  group?: ChatGroup;
+  botId?: string;
+  botName?: string;
+  botMissing?: boolean;
   title: string;
   titleSource?: string;
   archived?: boolean;
@@ -173,6 +246,17 @@ export type UploadedAttachment = {
 
 /** 会话中的一条消息。assistant 消息可能被合并成一轮展示，见 ChatMessage.tsx。 */
 export type ChatMessage = {
+  chatRequestId?: string;
+  chatQuote?: ChatQuote;
+  /** In a discussion only admitted speakers appear, in admission order. */
+  chatDiscussion?: boolean;
+  chatHandoffs?: boolean;
+  /** Durable stop after at least one member has completed a reply. */
+  chatDiscussionStopped?: boolean;
+  /** Historical snapshots, including members that have since left. */
+  chatRecipients?: ChatGroupMember[];
+  chatSpeaker?: ChatGroupMember;
+  textFiles?: { name: string; text: string }[];
   /** 消息角色；toolResult 不会渲染成独立气泡，而是折叠进对应工具调用。 */
   role: 'user' | 'assistant' | 'toolResult';
   /** 内容块列表，顺序即模型的输出顺序。 */
@@ -195,7 +279,7 @@ export type ChatMessage = {
   model?: string;
   /** 模型来源（provider id）。 */
   provider?: string;
-  /** token 用量原始数据；前端只透传，不解析。 */
+  /** 提供方的原始用量。上下文和回复摘要通过 usageTokens 读取。 */
   usage?: unknown;
   /** 本轮使用的推理等级。 */
   thinkingLevel?: string;

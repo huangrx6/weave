@@ -1,3 +1,5 @@
+import type { SubagentStatus } from '../../types/subagent-types.ts';
+
 export interface RoomToolCallItem {
   id: string;
   name: string;
@@ -6,10 +8,19 @@ export interface RoomToolCallItem {
   arguments?: Record<string, unknown>;
   patch?: string;
   output?: string;
+  subagents?: { key: string; name: string; status?: SubagentStatus; runId?: string }[];
   status?: 'running' | 'completed' | 'failed';
 }
 
+export type RoomCompaction = {
+  kind: 'compaction';
+  id: string;
+  status: 'running' | 'completed' | 'failed' | 'cancelled' | 'skipped' | 'pending';
+  manual: boolean;
+};
+
 export type RoomTraceStep =
+  | RoomCompaction
   | {
       kind: 'thinking';
       id: string;
@@ -40,7 +51,7 @@ export function visibleRoomTraceSteps(
     return steps.filter((step) => {
       if (!step) return false;
       if (step.kind === 'thinking' || step.kind === 'text') return Boolean(step.text?.trim());
-      return Boolean(step.name) && includeTool(step);
+      return step.kind === 'compaction' || (Boolean(step.name) && includeTool(step));
     }).map((step, i) => step.id ? step : { ...step, id: step.kind + ':' + i });
   }
   const fallback: RoomTraceStep[] = [];
@@ -135,6 +146,13 @@ function visibleAssistantText(text: string, state: { fence: string; reasoningEnd
   return visible.join('\n');
 }
 
+// A late compression receipt can follow the final text without starting a new reply.
+function answerEnd(steps: readonly { kind?: string }[]) {
+  let end = steps.length;
+  while (end && steps[end - 1]?.kind === 'compaction') end--;
+  return end;
+}
+
 // A separately recorded answer can start inside a private block. Recover
 // only the open tag from its matching trace prefix. Never join fragments,
 // carry Markdown fences or forward prior public progress across work steps.
@@ -142,7 +160,7 @@ function visibleFinalText(text: string, steps: readonly { kind?: string; text?: 
   if (typeof text !== 'string' || !text) return '';
   const state = { fence: '', reasoningEnd: '' };
   let rest = text.trim();
-  let start = steps.length;
+  let start = answerEnd(steps);
   while (rest && start && steps[start - 1]?.kind === 'text') {
     const part = steps[--start].text;
     const chunk = typeof part === 'string' ? part.trim() : '';
@@ -194,7 +212,7 @@ export function partitionRoomTraceSteps(
         if (cleaned.trim()) steps.push({ ...step, text: cleaned });
       } else if (step.kind === 'thinking') {
         if (step.text?.trim()) steps.push(step);
-      } else if (step.name) {
+      } else if (step.kind === 'compaction' || step.name) {
         steps.push(step);
       }
     }
@@ -205,7 +223,8 @@ export function partitionRoomTraceSteps(
   // them. The recorded final message owns only its matching suffix of steps.
   if (settled && typeof options?.finalContent === 'string') {
     const trailingText = visibleFinalText(options.finalContent, rawSteps).trim();
-    let end = steps.length;
+    const boundary = answerEnd(steps);
+    let end = boundary;
     let rest = trailingText;
     while (rest && end > 0) {
       const step = steps[end - 1];
@@ -213,7 +232,7 @@ export function partitionRoomTraceSteps(
       rest = rest.slice(0, -step.text.trim().length).trimEnd();
       end--;
     }
-    return { processSteps: steps.slice(0, end), trailingText, hasInterleavedText };
+    return { processSteps: steps.slice(0, end).concat(steps.slice(boundary)), trailingText, hasInterleavedText };
   }
   if (!hasInterleavedText) {
     return {
@@ -225,7 +244,7 @@ export function partitionRoomTraceSteps(
 
   let lastWorkIndex = -1;
   for (let i = steps.length - 1; i >= 0; i -= 1) {
-    if (steps[i].kind === 'thinking' || steps[i].kind === 'tool') {
+    if (steps[i].kind !== 'text') {
       lastWorkIndex = i;
       break;
     }
@@ -246,7 +265,9 @@ export function partitionRoomTraceSteps(
   // Self-heal legacy persisted turns where earlier tool calls were appended after the final answer
   // (leaving no trailing text after the last tool, while the sole/final text step holds the reply).
   const trimmedFallback = fallbackText.trim();
-  if (options?.settled && !trailingText && trimmedFallback) {
+  // Current turns also store all progress in fallbackText. They can end with
+  // a tool, so matching that text alone cannot identify a final answer.
+  if (options?.settled && !trailingText && trimmedFallback && processSteps.some(step => step.kind === 'text' && !step.id)) {
     let lastTextIndex = -1;
     for (let i = processSteps.length - 1; i >= 0; i -= 1) {
       if (processSteps[i].kind === 'text') {

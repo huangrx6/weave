@@ -66,8 +66,9 @@ function resolveHelperAppPath(options = {}) {
   return '';
 }
 
-function sendSocketRequest(socketPath, payload, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+function sendSocketRequest(socketPath, payload, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, signal) {
   return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const socket = net.createConnection({ path: socketPath });
     let settled = false;
     let dispatched = false;
@@ -77,6 +78,7 @@ function sendSocketRequest(socketPath, payload, timeoutMs = DEFAULT_REQUEST_TIME
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
       socket.destroy();
       if (err) {
         err.dispatched = dispatched;
@@ -89,6 +91,14 @@ function sendSocketRequest(socketPath, payload, timeoutMs = DEFAULT_REQUEST_TIME
       error.code = 'ETIMEDOUT';
       finish(error);
     }, timeoutMs);
+
+    // One socket per request. A half close tells the native batch to stop at
+    // the next safe boundary, while keeping its acknowledgement readable.
+    function cancel() {
+      if (!dispatched) finish(Object.assign(new Error('已取消待发送的操作。'), { code: 'desktop_interrupted' }));
+      else if (payload.op === 'stage_act') socket.end();
+    }
+    signal?.addEventListener('abort', cancel, { once: true });
 
     function parseReply(line) {
       if (!line) {
@@ -103,6 +113,7 @@ function sendSocketRequest(socketPath, payload, timeoutMs = DEFAULT_REQUEST_TIME
     }
 
     socket.on('connect', () => {
+      if (settled || signal?.aborted) return;
       dispatched = true;
       socket.write(`${JSON.stringify(payload)}\n`);
     });
@@ -245,7 +256,9 @@ function createComputerUseHelperClient(deps = {}) {
   }
 
   async function call(op, extra = {}, options = {}) {
+    options.signal?.throwIfAborted();
     const active = options.restart ? await restart() : await ensureStarted();
+    options.signal?.throwIfAborted();
     const timeoutMs = Number(options.timeoutMs || DEFAULT_REQUEST_TIMEOUT_MS);
     const canPostInput = ['exec', 'stage_act'].includes(op) || (op === 'ax_target' && Boolean(extra.axAction));
     try {
@@ -253,17 +266,20 @@ function createComputerUseHelperClient(deps = {}) {
         active.socketPath,
         { token: active.token, op, ...extra },
         timeoutMs,
+        options.signal,
       );
     } catch (err) {
       // Losing the reply can happen after the helper has already posted a key or click.
       if (canPostInput && err.dispatched !== false) throw unknownExecutionOutcome(err);
+      options.signal?.throwIfAborted();
       if (op === 'permissions' || op === 'capture_window' || op === 'stage_status' || op === 'stage_window'
         || (canPostInput && err.dispatched === false)) {
         cleanupSessionFiles(active);
         if (session === active) session = null;
         const fresh = await ensureStarted();
+        options.signal?.throwIfAborted();
         try {
-          return await requestOverSocket(fresh.socketPath, { token: fresh.token, op, ...extra }, timeoutMs);
+          return await requestOverSocket(fresh.socketPath, { token: fresh.token, op, ...extra }, timeoutMs, options.signal);
         } catch (retryError) {
           if (canPostInput && retryError.dispatched !== false) throw unknownExecutionOutcome(retryError);
           throw retryError;
@@ -297,6 +313,7 @@ function createComputerUseHelperClient(deps = {}) {
       timeoutMs,
     }, {
       timeoutMs: timeoutMs + 5000,
+      signal: options.signal,
     });
 
     if (!response || typeof response.ok !== 'boolean' || response.code === 'ETIMEDOUT') {
@@ -342,13 +359,13 @@ function createComputerUseHelperClient(deps = {}) {
     return response;
   }
 
-  async function accessibility(op, target, options = {}) {
+  async function accessibility(op, target, options = {}, signal) {
     const response = await call(op, {
       ...options,
       appName: target.name,
       bundleId: target.bundleId,
       appPath: target.path,
-    }, { timeoutMs: 6000 });
+    }, { timeoutMs: 6000, signal });
     if (!response || typeof response.ok !== 'boolean') {
       if (options.axAction) throw unknownExecutionOutcome(new Error('Missing accessibility acknowledgement'));
       throw new Error('未收到有效的辅助功能回执。');
@@ -381,7 +398,7 @@ function createComputerUseHelperClient(deps = {}) {
       appName: String(options.appName || ''),
       bundleId: String(options.bundleId || ''),
       appPath: String(options.appPath || options.path || ''),
-    }, { timeoutMs });
+    }, { timeoutMs, signal: options.signal });
     if (!response || !response.ok) {
       const error = new Error(String(response?.error || 'Failed to stage window on virtual display').trim());
       error.code = response?.code || 'stage_move_failed';
@@ -396,6 +413,7 @@ function createComputerUseHelperClient(deps = {}) {
   async function stageRelease(options = {}) {
     const response = await call('stage_release', {
       windowId: Number(options.windowId || 0),
+      ...(options.pid != null ? { pid: Number(options.pid) } : {}),
       focus: options.focus === true,
       teardownIfEmpty: options.teardownIfEmpty !== false,
     }, { timeoutMs: 8000 });
@@ -429,7 +447,7 @@ function createComputerUseHelperClient(deps = {}) {
       maxEdge: Number(options.maxEdge || 1440),
       restoreFocus: options.restoreFocus !== false,
       observedBounds: options.observedBounds,
-    }, { timeoutMs });
+    }, { timeoutMs, signal: options.signal });
     if (!response || typeof response.ok !== 'boolean') {
       const error = new Error(response?.error || 'Missing virtual stage execution acknowledgement');
       error.code = response?.code || 'desktop_helper_reply_invalid';

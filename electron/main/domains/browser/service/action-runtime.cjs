@@ -317,6 +317,7 @@ function executeActionScript(contents, script) {
 
 function runInTab(tabId, script) {
   const entry = resolveBrowserTab(tabId);
+  assertNotPaused(entry.id);
   const contents = getTabWebContents(entry);
   if (!contents) throw new Error('浏览器标签尚未就绪');
   return executeActionScript(contents, script).then((result) => {
@@ -343,6 +344,7 @@ function withTabAction(tabId, actionClass, work, meta = {}) {
         tabId: live.id,
         action: meta.action || actionClass,
         label: meta.label || '',
+        batch: batch?.active && batch.tabId === live.id,
       });
     try {
       if (actionClass === 'act') getTabWebContents(live, { frames: true });
@@ -357,6 +359,7 @@ function withTabAction(tabId, actionClass, work, meta = {}) {
 
 async function maybeSnapshot(entry, enabled, options = ACTION_SNAPSHOT_OPTIONS) {
   if (enabled === false) return undefined;
+  assertNotPaused(entry.id);
   const contents = getTabWebContents(entry);
   if (!contents) return undefined;
   try {

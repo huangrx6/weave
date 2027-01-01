@@ -1,4 +1,3 @@
-import { artwork } from './helpers/studio-artwork.mjs';
 import { Accordion } from './helpers/accordion.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -30,7 +29,6 @@ function compile(path, stubs) {
       if (id.endsWith('/visual-style')) return { useVisualStyle: () => 'sculpture', readVisualStyle: () => 'sculpture' };
       if (id.endsWith('/PluginStage')) return compile('plugins/PluginStage.tsx', { react: React, '../../shared/ui/InfoHint': { InfoHint: () => null } });
       if (id.endsWith('/SettingsEmptyState')) return compile('../shared/settings/SettingsEmptyState.tsx', {});
-      if (id.endsWith('/StudioArtwork')) return artwork;
       if (id in stubs) return stubs[id];
       return require(id);
     },
@@ -66,7 +64,7 @@ test('archive with no sessions hides a useless search and count, leaving one exp
   }));
   assert.doesNotMatch(empty, /archive-search/);
   assert.doesNotMatch(empty, />0 个归档会话</);
-  assert.equal((empty.match(/data-scene="archives"/g) || []).length, 1);
+  assert.doesNotMatch(empty, /<img|studio-artwork/);
   assert.match(empty, /归档的会话会保留在这里，可随时恢复/);
 
   const populated = renderToStaticMarkup(React.createElement(ArchivedConversationsSettings, {
@@ -177,12 +175,15 @@ test('zero usage hides empty charts and zero-value workbench behind one first-ru
   const { UsageSettings } = compile('usage/UsageSettings.tsx', {
     '../../shared/ui/LoadingState': compile('../shared/ui/LoadingState.tsx', {}),
     react: React,
-    'lucide-react': EmptyIcons,
+    'lucide-react': require('lucide-react'),
+    '../../shared/ui/HintButton': { HintButton: () => null },
     '../../shared/ui/DatePicker': { DatePicker: () => null },
-    '../../shared/ui/Select': { Select: () => null },
-    '../../shared/ui/InfoHint': { InfoHint: ({ label }) => React.createElement('span', null, label) },
+    '../../shared/ui/Select': { Select: ({ label }) => React.createElement('button', null, label) },
     '../../shared/settings/SettingsPageHeader': { SettingsPageHeader: Header },
-    './UsageSparkline': { UsageSparkline: () => null },
+    './UsageTrend': { UsageTrend: () => null },
+    './UsageBreakdown': { UsageBreakdown: () => null },
+    './UsageInsights': { UsageInsights: () => null },
+    './request-events-presentation': {},
     '../models/ProviderIcon': { ProviderIcon: () => null },
     './usage-presentation': {
       ALL_MODELS: 'all', dayFromToday: () => '2026-11-06', dayKey: () => '2026-11-06',
@@ -192,8 +193,13 @@ test('zero usage hides empty charts and zero-value workbench behind one first-ru
     },
     './use-usage-resource': { useUsageResource: () => resource },
   });
-  const html = renderToStaticMarkup(React.createElement(UsageSettings, { active: true }));
-  assert.match(html, /data-scene="usage"/);
+  const html = renderToStaticMarkup(React.createElement(UsageSettings, { active: true, onOpenModelPricing() {} }));
+  const header = html.match(/<header>.*?<\/header>/s)[0];
+  assert.match(header, /用量时间范围.*按项目筛选使用量/);
+  assert.equal(header.match(/<button/g).length, 2);
+  assert.match(html, /<footer.*模型价格.*刷新用量.*<\/footer>/s);
+  assert.doesNotMatch(html, /显示币种|包括已移除项目|更多用量选项/);
+  assert.doesNotMatch(html, /<img|studio-artwork/);
   assert.match(html, /开始对话后，这里会显示按本地日期汇总的 Token 和请求/);
   assert.doesNotMatch(html, /usage-hero/);
   assert.doesNotMatch(html, /usage-heatmap/);
@@ -202,18 +208,17 @@ test('zero usage hides empty charts and zero-value workbench behind one first-ru
   assert.doesNotMatch(html, /这个时间范围内没有模型请求/);
 });
 
-test('settings illustrations replace stacked cards without changing compact rows or duplicating accessible names', () => {
+test('empty states keep their accessible text and actions without decorative art', () => {
   const { SettingsEmptyState } = compile('../shared/settings/SettingsEmptyState.tsx', {});
-  for (const scene of ['archives', 'models', 'usage', 'request-events', 'secrets', 'search', 'history', 'downloads']) {
-    const variant = scene === 'models' ? 'stage' : 'panel';
-    const html = renderToStaticMarkup(React.createElement(SettingsEmptyState, { variant, scene, title: '空状态' }));
-    assert.match(html, /<img [^>]*src="[^"]+\.webp"/, scene);
-    assert.match(html, /alt="" aria-hidden="true"/);
-    assert.doesNotMatch(html, /studio-artwork-paper/);
+  for (const variant of ['inline', 'stage', 'panel']) {
+    const html = renderToStaticMarkup(React.createElement(SettingsEmptyState, {
+      variant, title: '暂无结果', role: 'status', description: '试试其他关键词',
+      actions: React.createElement('button', null, '清除筛选'),
+    }));
+    assert.match(html, /role="status"/);
+    assert.equal(html.split('暂无结果').length, 2);
+    assert.match(html, /试试其他关键词/);
+    if (variant !== 'inline') assert.match(html, /<button>清除筛选/);
+    assert.doesNotMatch(html, /studio-artwork|<img|<svg/);
   }
-  const row = renderToStaticMarkup(React.createElement(SettingsEmptyState, {
-    variant: 'inline', scene: 'secrets', title: '密码库不可用',
-  }));
-  assert.match(row, /data-size="glyph"/);
-  assert.doesNotMatch(row, /studio-artwork-paper|<img/);
 });

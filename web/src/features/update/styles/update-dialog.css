@@ -1,31 +1,14 @@
 /* The drawer owns the reading width and the fixed footer in both modes. */
-.update-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-6);
-  font: var(--font-label);
-}
+.update-body { font: var(--font-label); }
 .update-body :is(p, h2, h3, h4, ul, ol) { margin: 0; overflow-wrap: anywhere; }
-.update-summary {
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--surface-raised);
-  padding: 0 var(--space-5) var(--space-4);
-}
 .update-header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) min(36%, 175px);
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   align-items: center;
-  padding-block: var(--space-5);
+  padding-bottom: var(--block-inset);
 }
 .update-heading { min-width: 0; display: grid; gap: var(--space-1); }
-.update-satellite {
-  width: 100%;
-  aspect-ratio: 1.6;
-  background: url('../../../shared/assets/orbit.webp') center / contain no-repeat;
-}
 .update-status {
   color: var(--accent);
   display: flex;
@@ -113,7 +96,7 @@
 .update-flow .is-done::before {
   width: 6px;
   height: 10px;
-  margin-inline: 3px;
+  margin-inline: calc(var(--space-1-5) / 2);
   border: solid currentColor;
   border-width: 0 2px 2px 0;
   border-radius: 0;
@@ -130,7 +113,7 @@
 }
 .update-notes-body strong { color: var(--text); font-weight: var(--weight-semibold); }
 .update-notes-body code {
-  padding: 1px 4px;
+  padding: var(--space-px) var(--space-1);
   border-radius: var(--radius-tag);
   background: var(--inline-code-bg);
   font: var(--font-code);
@@ -158,10 +141,6 @@
 .update-notes-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
 .update-notes-toggle .is-flipped { transform: rotate(180deg); }
 .update-footer { justify-content: flex-end; }
-@container studio-detail (max-width: 400px) {
-  .update-summary { padding-inline: var(--space-3); }
-  .update-header { grid-template-columns: minmax(0, 1fr) 30%; }
-}
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-reduced-motion="true"]) {
     .update-progress-track span { transition: transform var(--transition-fast); }

@@ -128,7 +128,7 @@ function usageAnalyticsSnapshot(options = {}) {
   const window = resolveUsageWindow({ days: options.days }, now);
   const days = window.days ?? DEFAULT_DAYS;
   const sinceDay = window.sinceDay;
-  const scope = { workspace: options.workspace, includeRemoved: options.includeRemoved };
+  const scope = { projectIndex: db.usageProjectIndex(), workspace: options.workspace, includeRemoved: options.includeRemoved };
   const period = { ...scope, sinceDay };
   const daily = db.usageDaily(period);
   const range = db.usageTotals(period);
@@ -192,7 +192,7 @@ function usageAnalyticsSnapshot(options = {}) {
     daily: daily.map((entry) => ({ ...entry, cost: roundCost(entry.cost) })),
     dailyModels,
     filterModels: filterModelList,
-    projects: db.usageProjects(),
+    projects: scope.projectIndex.projects,
     currency: readUsageCurrencySettings(db),
   };
 }
@@ -209,7 +209,7 @@ function usageModelMix(options = {}) {
   const now = Number.isFinite(options.now) ? Number(options.now) : Date.now();
   const window = resolveUsageWindow(options, now);
   const { describe } = usageNaming(db);
-  const period = { ...window, workspace: options.workspace, includeRemoved: options.includeRemoved };
+  const period = { ...window, projectIndex: db.usageProjectIndex(), workspace: options.workspace, includeRemoved: options.includeRemoved };
   const totals = db.usageTotals(period);
   const models = db.usageModels(period).map((entry) => ({
     ...entry,

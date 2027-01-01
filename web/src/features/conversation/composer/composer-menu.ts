@@ -7,6 +7,9 @@ export type ComposerMenuState = {
   query: string;
   start: number;
   end: number;
+  /** Browsing leaves the draft untouched. Back restores the directory or search that led here. */
+  directory?: string;
+  fileParent?: ComposerMenuState;
   capabilityType?: CapabilityType;
   mcpServer?: { id: string; name: string; parentQuery: string };
 };

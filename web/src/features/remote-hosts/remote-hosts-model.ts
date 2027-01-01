@@ -26,13 +26,6 @@ export const REMOTE_HOST_RISK_OPTIONS: ReadonlyArray<{ value: RemoteHostRiskTier
   { value: 'prod', label: '生产环境' },
 ];
 
-export const REMOTE_HOST_AUTH_OPTIONS: ReadonlyArray<{ value: RemoteHostAuthMethod; label: string }> = [
-  { value: 'agent', label: '本机已登录密钥（自动免密）' },
-  { value: 'key-file', label: '选择本地密钥文件' },
-  { value: 'key-vault', label: '粘贴密钥内容（加密保存）' },
-  { value: 'password', label: '账号密码登录' },
-];
-
 /** Phase 1 keeps Windows SSH Agent disabled until verified on Windows CI. */
 export function isAgentAuthSupported(platform: string): boolean {
   return platform !== 'win32';

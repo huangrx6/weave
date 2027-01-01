@@ -6,7 +6,7 @@
 /* 1. 独立主卡片空状态（stage） */
 .empty-state-stage {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: var(--space-4) var(--space-6);
   padding: var(--space-5) var(--settings-group-inset);
@@ -34,14 +34,14 @@
 .empty-state-copy p {
   margin: 0;
   color: var(--muted);
-  font: var(--font-description);
+  font: var(--font-label);
 }
 
 .empty-state-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--action-gap);
   margin-top: var(--space-3);
 }
 
@@ -71,17 +71,12 @@
   background: transparent;
 }
 
-.empty-state-inline > .studio-artwork[data-size=glyph] {
-  width: var(--icon-md);
-  color: var(--muted);
-}
-
 .empty-state-inline-copy {
   flex: 1 1 12rem;
   min-width: 0;
   display: grid;
   justify-items: start;
-  gap: 2px;
+  gap: var(--space-half);
 }
 
 .empty-state-inline-copy strong {
@@ -91,13 +86,13 @@
 
 .empty-state-inline.is-single-line .empty-state-inline-copy strong {
   color: var(--muted);
-  font: var(--font-description);
+  font: var(--font-label);
 }
 
 .empty-state-inline-copy p {
   margin: 0;
   color: var(--muted);
-  font: var(--font-description);
+  font: var(--font-label);
 }
 
 /* 3. 主内容卡片内居中空状态（panel）：用于用量、调用记录等整块空白数据区 */
@@ -108,17 +103,8 @@
   justify-content: center;
   text-align: center;
   gap: var(--space-3);
-  min-height: 248px;
+  min-height: 180px;
   padding: var(--space-10) var(--space-6);
-}
-
-.empty-state-panel > .settings-illustration {
-  width: clamp(100px, 15cqi, 132px);
-  margin-bottom: var(--space-1);
-}
-
-.empty-state-stage > .settings-illustration {
-  width: clamp(112px, 20cqi, 164px);
 }
 
 .empty-state-panel-copy {
@@ -140,7 +126,7 @@
 .empty-state-panel-copy p {
   margin: 0;
   color: var(--muted);
-  font: var(--font-description);
+  font: var(--font-label);
   line-height: var(--leading-body);
 }
 
@@ -149,23 +135,11 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: var(--action-gap);
   margin-top: var(--space-2);
 }
 
 @container settings-preferences (max-width: 560px) {
-  .empty-state-stage {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-4);
-  }
-
-  .empty-state-stage > .settings-illustration {
-    grid-row: 1;
-    justify-self: center;
-    width: 100px;
-  }
-
-  .empty-state-copy { justify-items: center; text-align: center; }
   .empty-state-panel { padding: var(--space-6) var(--space-4); }
 }
 

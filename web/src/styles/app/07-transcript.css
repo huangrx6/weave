@@ -14,30 +14,77 @@
   contain-intrinsic-size: none;
 }
 
-.assistant-content { max-width: 100%; min-width: 0; font-size: var(--chat-font-size); line-height: var(--chat-line-height); overflow-wrap: anywhere; }
-:is(.t2-msg-markdown, .t2-msg-user-text-inner) > .markdown { font-size: var(--chat-font-size); }
-/* A long live reply may have separate frozen and streaming Markdown roots. */
-:is(.assistant-content, .assistant-response, .t2-msg-markdown) > .markdown + .markdown { margin-top: var(--space-3); }
-:is(.assistant-content, .assistant-response, .t2-msg-markdown) > .markdown + .markdown:has(> :is(h1, h2):first-child) {
-  margin-top: var(--space-6);
+.assistant-content { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+
+/* Public progress and answers share one reading rhythm across chat surfaces.
+   Leave tool payloads, nested lists and file preview typography alone. */
+:is(.assistant-content, .assistant-response, .t2-msg-markdown, .t2-msg-user-text-inner,
+    .narrative-journal-note, .collab-result) > .markdown {
+  font: var(--chat-prose);
+  color: var(--text-1);
+  & > :is(p, ul, ol):not(:last-child) { margin-block-end: var(--chat-paragraph-gap); }
+  & > p, & > :is(ul, ol) > li { text-wrap: pretty; }
+  & > h1 { font-size: var(--chat-title-size); }
+  & > h2 { font-size: var(--chat-heading-size); }
+
+  /* A streamed answer can split the same passage into two Markdown roots. */
+  & + .markdown { margin-top: var(--chat-paragraph-gap); }
+  & + .markdown:has(> :is(h1, h2):first-child) { margin-top: var(--space-6); }
+
+  /* Inline references can wrap even after inspection turns them into links. */
+  & a.md-path-link {
+    display: inline;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    vertical-align: baseline;
+    font: inherit;
+    color: var(--link);
+    text-decoration: underline var(--text-3);
+  }
+  & a.md-path-link:is(:hover, :focus-visible) { text-decoration-color: currentColor; }
+  & a.md-path-link .md-path-icon { display: none; }
+  & a.md-path-link .md-path-label {
+    direction: inherit;
+    white-space: normal;
+    overflow: visible;
+  }
+
+  /* A long column outside the scrollport still sets the height of every
+     visible cell in its row. Aim for four lines of prose, with a readable
+     upper bound. Short labels keep their natural width. */
+  & .markdown-table-scroll, & table { width: 100%; }
+  & .markdown-table-scroll { container-type: inline-size; }
+  & :is(th, td) { min-width: 4em; padding-inline: var(--space-2); }
+  & .markdown-cell {
+    display: block;
+    /* Even on a narrow pane a single cell should fit without panning. */
+    --cell-limit: calc(100cqi - 2 * var(--space-2));
+    min-width: calc-size(max-content, min(size, var(--cell-limit), clamp(14em, size / 4, 42em)));
+  }
+  @supports not (min-width: calc-size(max-content, size)) {
+    & :is(th, td) { min-width: 6.5em; }
+    & td:has(code, a) { min-width: 14em; }
+  }
+  & :is(th, td) code { padding: 0; background: transparent; }
 }
 
 /* 会话图片：固定盒子、完整等比显示，图片多时横向滚动而不撑高正文。 */
 .conversation-image-gallery { min-width: 0; width: 100%; max-width: 100%; margin: var(--space-2) 0; }
-.t2-msg-user-images .conversation-image-gallery { margin: 0; }
 .conversation-image-strip {
   display: flex;
   align-items: stretch;
-  gap: 8px;
+  gap: var(--space-2);
   width: 100%;
   max-width: 100%;
-  padding: 1px;
+  padding: var(--space-px);
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-inline: contain;
   scroll-snap-type: x proximity;
 }
-.conversation-image-strip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-control); }
+.conversation-image-strip:focus-visible { outline: 1.5px solid var(--focus-color); outline-offset: 2px; border-radius: var(--radius-control); }
 .conversation-image-tile {
   position: relative;
   display: grid;
@@ -75,7 +122,7 @@
   left: 6px;
   min-width: 18px;
   height: 18px;
-  padding: 0 5px;
+  padding: 0 var(--space-1-5);
   border-radius: var(--radius-round);
   color: var(--text);
   background: var(--overlay-surface);
@@ -159,8 +206,8 @@
 }
 .studio-lightbox.yarl__root {
   /* hiddenInset 窗口控制位于左上角；计数器从其后开始，避免与交通灯叠放。 */
-  --studio-lightbox-top-inset: 16px;
-  --studio-lightbox-edge-inset: 16px;
+  --studio-lightbox-top-inset: var(--space-4);
+  --studio-lightbox-edge-inset: var(--space-4);
   --studio-lightbox-counter-left: calc(var(--studio-lightbox-edge-inset) + var(--traffic-light-gutter, 0px));
   --yarl__portal_zindex: 1000;
   --yarl__color_backdrop: var(--image-preview-scrim);
@@ -170,7 +217,7 @@
   --yarl__button_filter: none;
   /* 图标尺寸只走全局图标令牌：这里不再单独写 18px。 */
   --yarl__icon_size: var(--icon-md);
-  --yarl__button_padding: 8px;
+  --yarl__button_padding: var(--space-2);
   --yarl__toolbar_padding: 0;
   --yarl__counter_filter: none;
   --yarl__slide_title_color: var(--image-preview-title-fg);
@@ -194,7 +241,7 @@
   display: inline-block;
   max-width: min(56ch, 100%);
   margin-inline: auto;
-  padding: 5px 14px;
+  padding: var(--space-1) var(--space-3-5);
   border: 1px solid var(--border);
   border-radius: var(--radius-round);
   background: var(--overlay-surface);
@@ -221,8 +268,8 @@
 .studio-lightbox .yarl__toolbar {
   top: var(--studio-lightbox-top-inset);
   right: var(--studio-lightbox-edge-inset);
-  gap: 2px;
-  padding: 4px;
+  gap: var(--space-half);
+  padding: var(--space-1);
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
@@ -265,13 +312,13 @@
   color: var(--text);
   background: var(--surface-hover);
 }
-.studio-lightbox .yarl__button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.studio-lightbox .yarl__button:focus-visible { outline: 1.5px solid var(--focus-color); outline-offset: 2px; }
 .studio-lightbox .yarl__button:disabled { opacity: .38; }
 .studio-lightbox .yarl__navigation_prev,
 .studio-lightbox .yarl__navigation_next {
   width: 40px;
   height: 40px;
-  padding: 10px;
+  padding: var(--space-2-5);
   border-color: var(--border);
   background: var(--overlay-surface);
   backdrop-filter: blur(16px);
@@ -290,7 +337,7 @@
   top: var(--studio-lightbox-top-inset);
   left: var(--studio-lightbox-counter-left);
   margin: 0;
-  padding: 0 12px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-round);
   color: var(--text);
@@ -317,7 +364,7 @@
 }
 .studio-lightbox .yarl__slide_description { color: var(--image-preview-muted-fg); font: var(--text-description)/var(--leading-normal) var(--font); }
 .studio-lightbox .yarl__thumbnails_container {
-  padding: 10px 16px 12px;
+  padding: var(--space-2-5) var(--space-4) var(--space-3);
   border-top: 1px solid var(--border);
   background: var(--image-preview-thumbnails-bg);
   backdrop-filter: blur(18px);
@@ -343,7 +390,7 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-control);
 }
-.studio-lightbox .yarl__thumbnails_thumbnail:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.studio-lightbox .yarl__thumbnails_thumbnail:focus-visible { outline: 1.5px solid var(--focus-color); outline-offset: 2px; }
 .studio-lightbox-hint {
   position: absolute;
   z-index: 2;
@@ -351,8 +398,8 @@
   bottom: 18px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 12px;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
   transform: translateX(-50%);
   border: 1px solid var(--border);
   border-radius: var(--radius-round);
@@ -372,18 +419,18 @@
 @media (max-width: 720px) {
   .conversation-image-tile { flex-basis: min(132px, 100%); width: 132px; height: 94px; }
   .studio-lightbox.yarl__root {
-    --studio-lightbox-top-inset: 10px;
-    --studio-lightbox-edge-inset: 10px;
+    --studio-lightbox-top-inset: var(--space-2-5);
+    --studio-lightbox-edge-inset: var(--space-2-5);
   }
-  .studio-lightbox .yarl__toolbar { gap: 1px; padding: 3px; }
+  .studio-lightbox .yarl__toolbar { gap: var(--space-px); padding: var(--space-1); }
   .studio-lightbox .yarl__button { width: 32px; height: 32px; padding: 0; }
-  .studio-lightbox .yarl__counter { padding: 0 10px; line-height: 30px; }
+  .studio-lightbox .yarl__counter { padding: 0 var(--space-2-5); line-height: 30px; }
   .studio-lightbox .yarl__navigation_prev { left: 8px; }
   .studio-lightbox .yarl__navigation_next { right: 8px; }
-  .studio-lightbox .yarl__thumbnails_container { padding: 8px 10px 12px; }
+  .studio-lightbox .yarl__thumbnails_container { padding: var(--space-2) var(--space-2-5) var(--space-3); }
   .studio-lightbox-hint { display: none; }
 }
-.message-error { margin-top: 12px; padding: 9px 11px; border: 1px solid var(--error-border); border-radius: var(--radius-tag); background: var(--error-soft); color: var(--error); font-size: var(--text-description); }
+.message-error { margin-top: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--error-border); border-radius: var(--radius-tag); background: var(--error-soft); color: var(--error); font-size: var(--text-description); }
 
 /* Composer command and file picker. */
 /* 输入框内的命令/文件选择器：锚定 composer 上方，z-index 40，最大高度 370px，
@@ -392,25 +439,26 @@
 
 .composer-wrap { position: relative; width: 100%; max-width: var(--content); margin: 0 auto; }
 .composer-wrap > .composer { max-width: none; }
-.composer-picker { position: absolute; z-index: 40; left: 0; right: 0; bottom: calc(100% + 8px); display: flex; flex-direction: column; max-height: 370px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--dialog-surface); box-shadow: var(--shadow-popover); }
-.composer-picker.is-below { bottom: auto; top: calc(100% + 8px); }
-.composer-picker-head { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 9px 12px 7px; color: var(--faint); font-size: var(--text-caption); }
+.composer-picker { position: absolute; z-index: 40; left: 0; right: 0; bottom: calc(100% + var(--popover-gap)); display: flex; flex-direction: column; max-height: 370px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--dialog-surface); box-shadow: var(--shadow-popover); }
+.composer-picker.is-below { bottom: auto; top: calc(100% + var(--popover-gap)); }
+.composer-picker-head { display: flex; align-items: center; justify-content: space-between; flex: none; padding: var(--space-2) var(--space-3); color: var(--faint); font-size: var(--text-caption); }
 .composer-picker-head > span:first-child { color: var(--muted); font-weight: var(--weight-semibold); letter-spacing: .02em; }
 .composer-picker-back { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1); border-radius: var(--radius-tag); color: var(--muted); font-weight: var(--weight-semibold); }
 .composer-picker-back:hover { background: var(--surface-hover); color: var(--text); }
 .composer-picker-back > svg, .composer-option-next { width: var(--icon-sm); height: var(--icon-sm); color: var(--faint); }
-.composer-picker-scroll { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; overflow-y: auto; overscroll-behavior: contain; padding: 0 5px 5px; }
+.composer-picker-scroll { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-half); overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--space-1) var(--space-1); }
 .composer-reference-categories { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-2); border-bottom: 1px solid var(--divider); }
 .composer-reference-categories button { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border-radius: var(--radius-tag); color: var(--muted); font-size: var(--text-label); }
 .composer-reference-categories button > span { color: var(--faint); font-family: var(--mono); }
-.composer-reference-categories button:hover, .composer-reference-categories button[aria-pressed=true] { background: var(--tint-neutral); color: var(--text); }
+.composer-reference-categories button:hover { background: var(--nav-hover-bg); color: var(--text); }
+.composer-reference-categories button[aria-pressed=true] { background: var(--selected-bg); color: var(--text); }
 .composer-reference-categories button[aria-pressed=true] > span { color: var(--accent); }
 .composer-option-origin { max-width: 37%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--text-caption); }
-.composer-picker-group { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; padding-top: 4px; }
-.composer-picker-label { display: flex; align-items: center; gap: 5px; padding: 4px 7px 3px; color: var(--faint); font-size: var(--text-label); letter-spacing: .06em; text-transform: uppercase; }
-.composer-picker-label > span { display: inline-grid; place-items: center; min-width: 16px; height: 15px; padding: 0 4px; border-radius: var(--radius-tag); background: var(--surface-soft); color: var(--faint); font-size: var(--text-caption); letter-spacing: 0; }
-.composer-option { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 7px; border-radius: var(--radius-tag); text-align: left; }
-.composer-option.is-active { background: var(--surface-hover); }
+.composer-picker-group { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-half); padding-top: var(--space-1); }
+.composer-picker-label { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); color: var(--faint); font-size: var(--text-label); letter-spacing: .06em; text-transform: uppercase; }
+.composer-picker-label > span { display: inline-grid; place-items: center; min-width: 16px; height: 15px; padding: 0 var(--space-1); border-radius: var(--radius-tag); background: var(--surface-soft); color: var(--faint); font-size: var(--text-caption); letter-spacing: 0; }
+.composer-option { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 36px; padding: var(--space-1) var(--space-2); border-radius: var(--radius-tag); text-align: left; }
+.composer-option.is-active { background: var(--selected-bg); }
 .composer-mcp-server-row { display: flex; align-items: stretch; gap: var(--space-1); }
 .composer-mcp-server-row > .composer-option { flex: 1; min-width: 0; }
 .composer-mcp-methods { display: inline-flex; align-items: center; gap: var(--space-1); padding-inline: var(--space-2); border-radius: var(--radius-tag); color: var(--muted); font-size: var(--text-caption); white-space: nowrap; }
@@ -422,11 +470,11 @@
 .composer-option-icon:is(.is-builtin, .is-skill, .is-prompt, .is-extension) {
   border-radius: var(--radius-tag); color: var(--muted); background: var(--surface-soft);
 }
-.composer-option-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.composer-option-main { display: flex; flex-direction: column; gap: var(--space-half); flex: 1; min-width: 0; }
 .composer-option-main strong { overflow: hidden; color: var(--text); font: var(--text-label) var(--mono); font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
 .composer-option-main > span { overflow: hidden; color: var(--faint); font-size: var(--text-caption); line-height: var(--leading-normal); text-overflow: ellipsis; white-space: nowrap; }
 .composer-option > code { flex: none; color: var(--faint); font: var(--text-code) var(--mono); }
-.composer-picker-foot { display: flex; align-items: center; gap: 12px; flex: none; padding: 6px 12px; border-top: 1px solid var(--border); color: var(--faint); font-size: var(--text-caption); }
-.composer-picker-empty { padding: 22px 10px; color: var(--faint); font-size: var(--text-description); text-align: center; }
-.composer-shortcuts { display: inline-flex; align-items: center; gap: 4px; }
+.composer-picker-foot { display: flex; align-items: center; gap: var(--space-3); flex: none; padding: var(--space-1-5) var(--space-3); border-top: 1px solid var(--border); color: var(--faint); font-size: var(--text-caption); }
+.composer-picker-empty { padding: var(--space-5) var(--space-2-5); color: var(--faint); font-size: var(--text-description); text-align: center; }
+.composer-shortcuts { display: inline-flex; align-items: center; gap: var(--space-1); }
 .composer-shortcuts kbd { min-width: auto; }

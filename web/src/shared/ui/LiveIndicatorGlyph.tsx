@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { MotionScene, useMotionSuite } from './motion/MotionScene';
+import type { Companion } from './motion/suites';
 import {
   DEFAULT_PREFERENCES,
   LIVE_INDICATOR_STYLES,
@@ -42,7 +44,26 @@ export function useLiveIndicatorStyle(override?: LiveIndicatorStyle): LiveIndica
 /** 3×3 像素点阵的对角波浪层级（0..4）。 */
 const MATRIX_WAVES = [0, 1, 2, 1, 2, 3, 2, 3, 4] as const;
 
-export function LiveIndicatorGlyph({ style }: { style?: LiveIndicatorStyle }) {
+export function CompanionLoadingGlyph({ suite, status, reduced }: {
+  suite: Companion;
+  status?: boolean;
+  reduced?: boolean;
+}) {
+  return <span className="live-glyph live-glyph--companion" data-status={status || undefined} aria-hidden="true">
+    <MotionScene suite={suite} variant="loading" reduced={reduced} />
+  </span>;
+}
+
+export function LiveIndicatorGlyph({ style, status }: { style?: LiveIndicatorStyle; status?: boolean }) {
+  return style ? <Indicator style={style} /> : <ActiveIndicator status={status} />;
+}
+
+function ActiveIndicator({ status }: { status?: boolean }) {
+  const suite = useMotionSuite();
+  return suite === 'custom' ? <Indicator /> : <CompanionLoadingGlyph suite={suite} status={status} />;
+}
+
+function Indicator({ style }: { style?: LiveIndicatorStyle }) {
   const resolved = useLiveIndicatorStyle(style);
 
   if (resolved === 'spark') {

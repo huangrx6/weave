@@ -4,6 +4,7 @@ import { studioIcons } from '../../shared/ui/studio-icons';
 import type { ReactNode } from 'react';
 import { hostsMenu, mobileMenu, pluginMenu } from '../layout/app-shell-config';
 import type { CapabilitiesTab } from './spatial-types';
+import { useWindowColumn } from './useWindowColumn';
 import { cancelStudioPageTransition, changeStudioPage } from '../../shared/lib/studio-transition';
 import '../styles/capabilities.css';
 
@@ -78,8 +79,9 @@ export function CapabilitiesHub({ navigation, children }: {
   const activeKey = navigation
     .flatMap(group => group.items.filter(item => item.active).map(item => group.id === 'plans' ? group.id : `${group.id}:${item.id}`))
     .join(',') || 'capabilities';
+  const canvas = useWindowColumn<HTMLDivElement>('capabilities', activeKey);
   return <div className="spatial-cap-shell">
-    <div className="spatial-cap-content">
+    <div className="spatial-cap-content" ref={canvas}>
       <PageRegion>
         <div key={activeKey} className="spatial-cap-stage">{children}</div>
       </PageRegion>

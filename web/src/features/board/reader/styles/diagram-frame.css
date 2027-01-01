@@ -1,0 +1,4 @@
+body { margin: 0; font: var(--font-body); overscroll-behavior: contain; }
+main { max-width: 980px; margin: auto; padding: clamp(var(--space-4), 4vw, var(--space-10)); overflow-wrap: anywhere; }
+main .iui-root { font-family: var(--font-system); }
+main svg { max-width: 100%; }

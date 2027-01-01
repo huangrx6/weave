@@ -184,8 +184,8 @@ function PluginHubCanvasComponent({
       if (connectedCount) return { tone: 'success', label: `${connectedCount} 个已连接` };
     }
     if (section === 'skills') {
-      const attentionCount = data.skills.filter(item => !item.trusted).length + data.skillErrors.length;
-      if (attentionCount) return { tone: 'warning', label: `${attentionCount} 项需检查` };
+      const untrustedCount = data.skills.filter(item => !item.trusted).length;
+      if (untrustedCount) return { tone: 'warning', label: `${untrustedCount} 个待信任` };
     }
     if (section === 'extensions') {
       const untrustedCount = data.extensions.filter(item => item.scope !== 'builtin' && !item.trusted).length;

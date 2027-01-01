@@ -417,7 +417,7 @@ window.parent.postMessage({ protocol: PROTOCOL, type: 'view:ready' }, '*');</cod
               <li><code>sourceId</code>：同一扩展 <code>contributes.dataSources</code> 中声明的数据源 ID（需同时具备 <code>ui.panels</code> 与 <code>ui.data</code> 权限），声明了 <code>view</code> 的面板不要再写 <code>content</code>。</li>
               <li><code>scope</code> 默认是 <code>"session"</code>，跟随工作区和当前会话。全局任务看板等应用使用 <code>"global"</code>，不依赖当前对话。</li>
               <li>只有全局沙箱视图可以声明 <code>controlCenter</code>。防休眠等服务用 <code>session.detail</code> 配合 <code>"inline"</code>，在控制中心右侧直接操作。完整应用用 <code>tool.view</code> 配合 <code>"app"</code>，右侧显示预览，在共享悬浮窗中编辑。省略该字段的全局应用仍可直接启动。</li>
-              <li>线程和临时对话的右侧「＋」按面板 ID 列出已启用的 <code>tool.view</code>。全局应用可从两处打开，会话视图仅在有对应会话时显示。<code>session.detail</code>、<code>tool.widget</code> 和内嵌服务不占用标签页。</li>
+              <li>项目会话和聊天空间右侧的「＋」按面板 ID 列出已启用的 <code>tool.view</code>。全局应用可从两处打开，会话视图仅在有对应会话时显示。<code>session.detail</code>、<code>tool.widget</code> 和内嵌服务不占用标签页。</li>
               <li>为应用提供简短标题、图标和稳定的面板 ID。用户可从当前对话的「继续使用」找回已关闭的应用，仍在内存中的视图会被复用。插件应自行保存文档，不能依赖视图一直存活。AI 调用 <code>revealPanel</code> 时，只有正在查看的所属对话可展开视图。</li>
             </ul>
             <p>当 <code>context.viewParams?.surface === "control-center"</code> 时，应用数据源读取和订阅应返回精简预览，例如 <code>{ viewData: { heading: "最近任务", items: [{ id: "task-1", title: "整理文档" }] } }</code>。其他请求沿用应用自身的数据格式。</p>
@@ -437,7 +437,7 @@ window.parent.postMessage({ protocol: PROTOCOL, type: 'view:ready' }, '*');</cod
                   <tr><td><strong>视图 → 宿主</strong></td><td><code>view:invoke</code></td><td><code>{ requestId, method, params }</code> — 调用后端 <code>dataSources[id].invoke(context, method, params)</code> 执行写操作或命令。</td></tr>
                   <tr><td><strong>视图 → 宿主</strong></td><td><code>view:notify</code></td><td><code>{ message (≤500字), tone?: "info"|"success"|"warning"|"error" }</code> — 弹出 Weave 统一 Toast 提示。</td></tr>
                   <tr><td><strong>视图 → 宿主</strong></td><td><code>view:sendPrompt</code></td><td><code>{ prompt (≤32000字), submit?: boolean }</code> — 把文案填入当前会话输入框（<code>submit: true</code> 直接发送）。</td></tr>
-                  <tr><td><strong>视图 → 宿主</strong></td><td><code>view:openTemporaryChat</code></td><td><code>{ prompt?, autoSubmit?, title? (≤60字) }</code> — 新开一个临时对话并带入上下文（如知识库「带入临时聊天」）。</td></tr>
+                  <tr><td><strong>视图 → 宿主</strong></td><td><code>view:openTemporaryChat</code></td><td><code>{ prompt?, autoSubmit?, title? (≤60字) }</code> — 在聊天空间新开普通聊天并带入文字。默认放入草稿，<code>autoSubmit: true</code> 时请求直接发送。</td></tr>
                   <tr><td><strong>视图 → 宿主</strong></td><td><code>view:resize</code> / <code>view:close</code> / <code>view:retry</code></td><td>紧凑详情弹窗汇报内容高度（上限 <code>560px</code>）、按 <code>Esc</code> 关闭弹窗、或手动请求重试订阅。</td></tr>
                 </tbody>
               </table>

@@ -1,7 +1,12 @@
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
+// Keep each owner's mounted panes alive, but only register the visible set.
+export type PanelScope = { owner: string; page: string; visible: boolean; selected: boolean };
+export const PanelScopeContext = createContext<PanelScope | null>(null);
+
 export type PanelEntry = {
+  scope?: Pick<PanelScope, 'owner' | 'page'>;
   id: string;
   label: string;
   title: string;
@@ -13,6 +18,7 @@ export type PanelEntry = {
 };
 
 type OutletLayout = { source: string; railOpen: boolean };
+type PanelSlot = { following: string[]; selected: boolean };
 
 type Dock = {
   open: boolean;
@@ -33,7 +39,7 @@ type Dock = {
   bodyHost: HTMLElement | null;
   setBodyHost: (host: HTMLElement | null) => void;
   entries: PanelEntry[];
-  register: (entry: PanelEntry) => () => void;
+  register: (entry: PanelEntry, slot?: PanelSlot) => () => void;
   update: (id: string, patch: Partial<Pick<PanelEntry, 'title' | 'icon' | 'closeDisabled'>>) => void;
   activate: (entry: PanelEntry) => void;
   closeEntry: (id: string) => void;
@@ -97,7 +103,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
     setOpenState(true);
   }, []);
 
-  const register = useCallback((entry: PanelEntry) => {
+  const register = useCallback((entry: PanelEntry, slot?: PanelSlot) => {
     let disposed = false;
     const previous = entriesRef.current.find(item => item.id !== entry.id && item.label === entry.label);
     const install = (accepted: boolean) => {
@@ -107,14 +113,17 @@ export function PanelProvider({ children }: { children: ReactNode }) {
         entry.commitClose?.();
         return;
       }
-      const nextList = occupant
-        ? entriesRef.current.map(item => item.id === occupant.id ? entry : item)
-        : [...entriesRef.current, entry];
+      const nextList = entriesRef.current.slice();
+      const index = occupant ? nextList.indexOf(occupant)
+        : slot ? nextList.findIndex(item => slot.following.includes(item.label)) : -1;
+      nextList.splice(index < 0 ? nextList.length : index, occupant ? 1 : 0, entry);
       entriesRef.current = nextList;
       setEntries(nextList);
-      setActiveTabId(entry.id);
-      setShowSource(false);
-      setOpenState(true);
+      if (slot && !previous) {
+        if (slot.selected) setActiveTabId(entry.id);
+      } else {
+        activate(entry);
+      }
       if (occupant && previous) previous.commitClose?.();
     };
     // Keep the original tab and its form mounted until replacement is approved.
@@ -126,12 +135,12 @@ export function PanelProvider({ children }: { children: ReactNode }) {
       const remaining = entriesRef.current.filter(item => item.id !== entry.id);
       entriesRef.current = remaining;
       setEntries(remaining);
-      if (activeTabRef.current === entry.id) {
-        const fallback = remaining.at(-1);
-        setActiveTabId(fallback ? fallback.id : null);
-      }
+      // Several entries can leave in one commit. Never fall back to one
+      // that a subsequent cleanup in the same batch also removes.
+      const sibling = entry.scope && remaining.filter(item => item.scope?.owner === entry.scope?.owner).at(-1);
+      setActiveTabId(current => current === entry.id ? (sibling ?? remaining.at(-1))?.id ?? null : current);
     };
-  }, []);
+  }, [activate]);
 
   const update = useCallback((id: string, patch: Partial<Pick<PanelEntry, 'title' | 'icon' | 'closeDisabled'>>) => {
     const current = entriesRef.current.find(item => item.id === id);
@@ -234,6 +243,8 @@ export function usePanelEntry(
   meta?: Pick<PanelEntry, 'canClose' | 'commitClose'> & { title?: string; icon?: LucideIcon; closeDisabled?: boolean },
 ) {
   const id = useId();
+  const scope = useContext(PanelScopeContext);
+  enabled = enabled && (!scope || scope.visible);
   const dock = useContext(Context);
   const register = dock?.register;
   const update = dock?.update;
@@ -247,7 +258,15 @@ export function usePanelEntry(
 
   useLayoutEffect(() => {
     if (!enabled) return;
+    // Several tabs can remount together on a member switch. The render
+    // snapshot still has their order and selection before layout cleanup.
+    const index = dock?.bodyHost ? dock.entries.findIndex(item => item.label === label && item.id !== id) : -1;
+    const slot = scope ? { following: [], selected: scope.selected } : dock && index >= 0 ? {
+      following: dock.entries.slice(index + 1).map(item => item.label),
+      selected: dock.activeTabId === dock.entries[index].id,
+    } : undefined;
     return register?.({
+      scope: scope ? { owner: scope.owner, page: scope.page } : undefined,
       id,
       label,
       title,
@@ -256,7 +275,7 @@ export function usePanelEntry(
       canClose: () => !metaRef.current?.closeDisabled && (metaRef.current?.canClose?.() ?? true),
       commitClose: () => metaRef.current?.commitClose?.(),
       dismiss: () => dismissRef.current?.(),
-    });
+    }, slot);
   // Keep registration stable across title/icon/closeDisabled updates.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, label, enabled, register]);

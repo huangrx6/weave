@@ -357,7 +357,7 @@ function shellDestinationCandidates(tokens) {
   return [];
 }
 
-function inspectGitWrites(tokens, context, add) {
+function inspectGitWrites(tokens, add) {
   if (shellCommandName(tokens) !== 'git') return;
   const candidates = [];
   let subcommand = '';
@@ -436,7 +436,7 @@ function inspectShellWrites(tokens, context = {}, depth = 0) {
     }
     return result;
   }
-  inspectGitWrites(tokens, context, add);
+  inspectGitWrites(tokens, add);
   if (SHELLS.has(name) || SCRIPT_RUNNERS.has(name)) {
     const inlineFlag = SHELLS.has(name) ? -1 : runnerInlineFlag(name, tokens);
     const inline = SHELLS.has(name)
@@ -929,11 +929,14 @@ function evaluatePermission(policies, call, context = {}) {
     matched = selectedBoundary;
   } else {
     const safePreset = policy.preset === 'smart' || policy.preset === 'full';
-    decision = safePreset && SAFE_TOOLS.has(call?.name) ? 'allow' : policy.default;
+    const draftOnly = context.roomPlanProposal === true && call?.name === 'team_propose_plan'
+      && policy.preset === 'smart' && policy.default === 'ask';
+    const allowedByPreset = draftOnly || (safePreset && SAFE_TOOLS.has(call?.name));
+    decision = allowedByPreset ? 'allow' : policy.default;
     matched = {
       decision,
       scope: effective?.scope || 'user',
-      source: safePreset && SAFE_TOOLS.has(call?.name) ? 'tool' : 'preset',
+      source: allowedByPreset ? 'tool' : 'preset',
       pattern: policy.preset,
     };
   }

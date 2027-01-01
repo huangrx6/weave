@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { getWindow, DEFAULT_CWD } = require('../../core/state.cjs');
+const { isProjectRoot } = require('./project-root.cjs');
 const { projectDataDirectory, studioDataDirectory } = require('../../core/studio-paths.cjs');
 const {
   workspaceFile,
@@ -19,7 +20,9 @@ const {
 } = require('./workspace.cjs');
 const { searchFileContents } = require('./workspace-text-search.cjs');
 const { readFilePreview, readFilePreviewAt } = require('./file-preview.cjs');
+const { previewOfficeUpload } = require('./archive-preview.cjs');
 const { assertNotProtected, inspectUserEntry, resolveUserEntry, resolveUserTarget } = require('./file-target.cjs');
+const { matchProjectPaths } = require('./path-matches.cjs');
 const { normalizeExternalHttpUrl } = require('../../core/external-url.cjs');
 const { applicationsForFile, applicationIcon, openWithApp } = require('./mac-apps.cjs');
 const { resolveAttachmentFile } = require('../conversation/index.cjs');
@@ -40,9 +43,7 @@ function assertMainWindow(event) {
  * Studio's own data directory.
  */
 function assertWorkspaceRoot(cwd) {
-  if (typeof cwd !== 'string'
-    || !path.isAbsolute(cwd)
-    || (cwd !== DEFAULT_CWD && !getStudioDatabase().getWorkspace(cwd))) {
+  if (!isProjectRoot(cwd, getStudioDatabase())) {
     throw new Error('请选择已打开的工作区');
   }
   return cwd;
@@ -100,7 +101,7 @@ function isRegisteredSkillDirectory(cwd) {
 
 function assertReadableRoot(cwd) {
   if (typeof cwd === 'string' && path.isAbsolute(cwd)) {
-    if (cwd === DEFAULT_CWD || getStudioDatabase().getWorkspace(cwd)) return cwd;
+    if (isProjectRoot(cwd, getStudioDatabase())) return cwd;
     if (isRegisteredSkillDirectory(cwd)) return cwd;
   }
   throw new Error('请选择已打开的工作区');
@@ -116,6 +117,20 @@ function resolveFileRequest({ cwd, path: requested, source = 'workspace', sessio
   throw new Error('文件来源无效');
 }
 
+// Attachments shown in a conversation have narrower read access than links
+// explicitly opened by a user. Never fall back to an arbitrary external path.
+function resolveSharedFile({ source, cwd, path: requested } = {}) {
+  if (typeof requested !== 'string' || !requested.trim() || requested.length > 4096
+    || requested.includes('\0') || requested.split(/[\\/]/).includes('..')) throw new Error('无效的文件路径');
+  if (source === 'attachment') return resolveAttachmentFile(requested);
+  if (source !== 'workspace') throw new Error('文件来源无效');
+  const root = assertWorkspaceRoot(cwd);
+  const target = workspaceFile(root, requested);
+  assertNotProtected(target, { projectRoot: root });
+  if (!fs.lstatSync(target).isFile()) throw new Error('需要普通文件');
+  return target;
+}
+
 /** 单次最多确认多少个路径候选：渲染层按同一上限分批。 */
 const PATH_INSPECT_LIMIT = 64;
 
@@ -123,14 +138,16 @@ const PATH_INSPECT_LIMIT = 64;
  * 聊天正文里的路径候选只靠文本形状提名的，这里批量确认磁盘上是否真实存在，
  * 渲染层只为命中的候选渲染链接。保护规则与预览一致，返回顺序与入参一一对齐。
  */
-function inspectPathCandidates({ cwd, paths } = {}) {
+function inspectPathCandidates({ cwd, paths, matchSuffix } = {}) {
   if (!Array.isArray(paths) || paths.length > PATH_INSPECT_LIMIT || paths.some(item => typeof item !== 'string' || !item)) {
     throw new Error('无效的路径列表');
   }
-  return paths.map(requested => {
+  const exact = paths.map(requested => {
     const hit = inspectUserEntry(requested, { cwd });
     return hit ? { exists: true, kind: hit.kind } : { exists: false };
   });
+  if (matchSuffix !== true || !exact.some(item => !item.exists) || !isProjectRoot(cwd, getStudioDatabase())) return exact;
+  return matchProjectPaths(cwd, paths, exact);
 }
 
 function registerFilesIpc() {
@@ -173,6 +190,10 @@ function registerFilesIpc() {
   });
   // Structured preview for the shared renderer component. The service bounds
   // text/media payloads and never inlines arbitrary binary formats.
+  ipcMain.handle('pi:office-upload-preview', (event, payload) => {
+    assertMainWindow(event);
+    return previewOfficeUpload(payload);
+  });
   ipcMain.handle('pi:file-preview', async (event, { cwd, path: requested } = {}) => {
     assertMainWindow(event);
     return readFilePreview(assertReadableRoot(cwd), requested);
@@ -203,6 +224,15 @@ function registerFilesIpc() {
   ipcMain.handle('pi:path-inspect', (event, payload) => {
     assertMainWindow(event);
     return inspectPathCandidates(payload);
+  });
+
+  ipcMain.handle('pi:save-file-as', async (event, payload) => {
+    assertMainWindow(event);
+    if (event.senderFrame !== event.sender.mainFrame) throw new Error('请在主窗口保存附件');
+    return require('./save-file-as.cjs').saveFileAs(payload, {
+      resolveSharedFile,
+      choose: options => dialog.showSaveDialog(getWindow(), options),
+    });
   });
 
   // 「打开方式」候选应用 + 图标
@@ -324,4 +354,4 @@ function registerFilesIpc() {
   });
 }
 
-module.exports = { registerFilesIpc, resolveFileRequest, inspectPathCandidates };
+module.exports = { registerFilesIpc, resolveFileRequest, resolveSharedFile, inspectPathCandidates };

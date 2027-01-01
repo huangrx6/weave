@@ -3,6 +3,7 @@ import {
   extractThoughtHeadline,
   type NarrativeBlock,
 } from '../transcript/narrative-stream-model.ts';
+import { interactionAction } from '../transcript/interaction-history.ts';
 import { taskIsBlocked, type TaskStatus } from './todo-status.ts';
 
 function isTodoDetails(value: unknown): value is TodoDetails {
@@ -230,7 +231,7 @@ function basename(filePath: string): string {
   return filePath.split(/[\\/]/).pop() || filePath;
 }
 
-function liveToolPhrase(call: ToolCallBlock): string {
+export function liveToolPhrase(call: ToolCallBlock): string {
   const args = call.arguments || {};
   const file = typeof (args.path ?? args.file_path) === 'string'
     ? basename(String(args.path ?? args.file_path))
@@ -251,11 +252,18 @@ function liveToolPhrase(call: ToolCallBlock): string {
     const label = compactSnippet(args.name || args.role || args.task, 30);
     return label ? `正在运行子任务 · ${label}` : '正在协调子智能体';
   }
+  const interaction = interactionAction(call.name);
+  if (interaction) return '正在' + interaction;
   if (call.name.startsWith('browser_')) {
     return '正在操作页面';
   }
   const baseName = call.name.split('__').at(-1) || call.name;
   return `正在调用 ${baseName}`;
+}
+
+export function activeTodoLabel(todo?: TodoDetails) {
+  const active = visibleTasks(todo).find(task => task.status === 'in_progress' && !task.closedAt);
+  return active && (active.activeForm || active.subject);
 }
 
 /**
@@ -283,12 +291,8 @@ export function resolveLiveActivityLabel(input: {
     }
   }
 
-  if (input.todo) {
-    const active = visibleTasks(input.todo).find((task) => task.status === 'in_progress' && !task.closedAt);
-    if (active) {
-      return active.activeForm || active.subject;
-    }
-  }
+  const task = activeTodoLabel(input.todo);
+  if (task) return task;
 
   const tail = input.blocks.at(-1);
   if (tail?.kind === 'work') {

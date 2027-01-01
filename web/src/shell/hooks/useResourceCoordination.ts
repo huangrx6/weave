@@ -15,8 +15,7 @@ import { concreteThinkingLevels } from "../../types/model-types";
 import {
   DEFAULT_MODEL_THINKING_LEVELS,
   emptyCustomModelConfig,
-  emptyMediaModels,
-  type ProviderModelInfo,
+  emptyProviderDraft,
 } from "../../features/models/model-settings-types";
 import { errorText } from "../../shared/lib/error-text";
 import {
@@ -228,21 +227,7 @@ export function useResourceCoordination(deps: AppSettingsDependencies) {
     setMcpTestResult(null);
     setMcpTesting(false);
     originalMcpArgsRef.current = null;
-    setProviderDraft({
-      providerId: '',
-      name: '',
-      baseUrl: '',
-      api: 'openai-completions',
-      apiKey: '',
-      icon: '',
-      modelsUrl: '',
-      quota: emptyProviderQuota(),
-      mediaModels: emptyMediaModels(),
-      billingMode: 'auto',
-      pricingMultiplier: '1',
-      pricingCurrency: '',
-      allowInferredPricing: true,
-    });
+    setProviderDraft(emptyProviderDraft());
     setMcpDraft({
       name: '',
       transport: 'stdio',
@@ -268,7 +253,6 @@ export function useResourceCoordination(deps: AppSettingsDependencies) {
           ...config,
           apiKey: '',
           quota: config.quota ?? emptyProviderQuota(),
-          mediaModels: config.mediaModels ?? emptyMediaModels(),
           billingMode: config.billingMode ?? 'auto',
           pricingMultiplier: String(config.pricingMultiplier ?? 1),
           pricingCurrency: config.pricingCurrency ?? '',
@@ -318,6 +302,7 @@ export function useResourceCoordination(deps: AppSettingsDependencies) {
               name: effective.name || editId,
               contextWindow: tokenInputValue(effective.contextWindow, contextUnit),
               maxTokens: tokenInputValue(effective.maxTokens, maxUnit),
+              capabilities: effective.capabilities ?? {},
               supportsImages: Boolean(effective.supportsImages),
               reasoning: Boolean(effective.reasoning),
               thinkingSource: effective.thinkingSource ?? 'manual',
@@ -337,8 +322,8 @@ export function useResourceCoordination(deps: AppSettingsDependencies) {
     } finally { if (current()) setEditorLoading(false); }
   }
 
-  function openModelEditor(providerId: string, model?: ProviderModelInfo) {
-    void openEditor('model', model?.model, providerId);
+  function openModelEditor(providerId: string, modelId?: string) {
+    void openEditor('model', modelId, providerId);
   }
 
   /** 切换单位时同步换算当前值，避免用户切换后还要重新抄一遍数字。 */

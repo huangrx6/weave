@@ -113,35 +113,15 @@
 .plan-filter-tools { gap: var(--space-2); }
 .plans-scope-select { width: 136px; min-width: 0; }
 .plan-search {
-  display: flex;
-  align-items: center;
-  position: relative;
   width: 210px;
-  min-width: 0;
+  padding-inline-end: var(--space-1);
 }
-.plan-search > svg, .plan-search button {
-  position: absolute;
-  color: var(--muted);
-}
-.plan-search > svg {
-  left: var(--space-3);
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  pointer-events: none;
-}
-.plan-search input {
-  width: 100%;
-  height: var(--control);
-  padding-inline: 32px 28px;
-  font: var(--font-label);
-}
-.plan-search input::-webkit-search-cancel-button { display: none; }
 .plan-search button {
-  right: var(--space-1);
+  flex: none;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: var(--icon-button-compact);
+  height: var(--icon-button-compact);
   border-radius: var(--radius-control);
 }
 .plan-search button:hover { background: var(--surface-hover); color: var(--text); }
@@ -151,16 +131,6 @@
   .plan-filter-tabs { gap: var(--space-3); }
 }
 
-/* The three scenes share the same artwork in compact and first-use layouts. */
-.plans-scroll[data-view="schedule"] { --plan-print: url('../assets/schedule.webp'); }
-.plans-scroll[data-view="plans"] { --plan-print: url('../assets/plans.webp'); }
-.plans-scroll[data-view="runs"] { --plan-print: url('../assets/runs.webp'); }
-.ps-stage .feature-empty .studio-artwork {
-  width: clamp(132px, 26cqi, 220px);
-  aspect-ratio: 3 / 2;
-  background: var(--plan-print) center / contain no-repeat;
-}
-.ps-stage .feature-empty .studio-artwork svg { display: none; }
 @container plans (max-width: 760px) {
   .ps-workspace .capability-header-description { display: none; }
 }

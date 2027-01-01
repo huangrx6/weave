@@ -1,3 +1,4 @@
+require('./helpers/isolated-studio-data.cjs');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const test = require('node:test');
@@ -44,10 +45,172 @@ const {
 const { getBrowserSession } = require('../../electron/main/domains/browser/service/session.cjs');
 const { readConsoleEntries } = require('../../electron/main/domains/browser/service/telemetry.cjs');
 const {
+  beginBrowserSession,
+  endBrowserSession,
+  enqueueBrowserAction,
   getBrowserControlState,
   isBrowserControlPaused,
+  requestBrowserControl,
   setBrowserControlPaused,
+  subscribeBrowserControl,
 } = require('../../electron/main/domains/browser/service/queue.cjs');
+
+function agentFixture(t, id, guest = {}) {
+  const ownerKey = 'conversation:' + id;
+  const webContentsId = 710;
+  const url = 'http://localhost:5173/login';
+  const extension = require('../../electron/main/domains/browser/extension.cjs').createBrowserTools({
+    defineExtension: spec => spec, defineTool: spec => spec, section: () => {}, hook: (_, hooks) => hooks,
+  });
+  t.mock.method(require('../../electron/main/services/tool-window/index.cjs'), 'browserConversationOwner', () => ({ key: ownerKey }));
+  t.mock.method(require('../../electron/main/domains/notifications/index.cjs'), 'notifyBrowserAttention', () => ({ shown: false }));
+  fakeContents.set(webContentsId, Object.assign(new EventEmitter(), {
+    id: webContentsId, isDestroyed: () => false, getURL: () => url, getTitle: () => 'Test',
+    executeJavaScript: async () => ({ ok: true, tag: 'input' }),
+  }, guest));
+  registerBrowserTab({ id, webContentsId, isAgentTab: true, ownerKey, url });
+  const api = { conversationId: id };
+  t.after(async () => {
+    await extension.hooks[1].afterRun({}, api);
+    unregisterBrowserTab(id);
+    fakeContents.delete(webContentsId);
+  });
+  return async (name, args, callId = 'call-1') => {
+    await extension.hooks[0].beforeTool({ name }, api);
+    return extension.tools.find(tool => tool.name === name).execute(args, { ...api, callId }, {});
+  };
+}
+
+test('manual attention locks the exact page, retains its reason, and blocks direct browser tools', async t => {
+  const id = 'manual';
+  const run = agentFixture(t, id);
+  await run('browser_ask_user', { reason: '请扫码登录 https://localhost/?token=hidden' });
+  const state = getBrowserControlState();
+  assert.deepEqual(state.pausedTabs, [id]);
+  assert.equal(state.tabStates[id].state, 'needs_you');
+  assert.equal(state.tabStates[id].needsYou, '请扫码登录 当前页面');
+  assert.equal(state.tabStates[id].toolCallId, 'call-1');
+  assert.equal(state.activity.active, false);
+  for (const [name, args] of [
+    ['browser_navigate', { action: 'reload' }],
+    ['browser_navigate', { url: 'http://localhost:5173/logout' }],
+    ['browser_cdp', { method: 'Runtime.evaluate' }],
+    ['browser_snapshot', {}],
+    ['browser_screenshot', {}],
+    ['browser_tabs', { action: 'close', tabId: id }],
+    ['browser_type', { ref: 'e1', text: 'hello' }],
+    ['browser_ask_user', { reason: '请再次扫码' }],
+  ]) await assert.rejects(run(name, args), { code: 'paused_by_user' });
+  const handedOver = await requestBrowserControl(true, id);
+  assert.equal(handedOver.tabStates[id].state, 'paused');
+  assert.equal(handedOver.tabStates[id].needsYou, state.tabStates[id].needsYou);
+  const resumed = await requestBrowserControl(false, id);
+  assert.equal(resumed.tabStates[id].needsYou, '');
+  assert.equal(resumed.tabStates[id].state, 'running');
+});
+
+test('a completed input refreshes its page once, without leaking text into activity or previews', async t => {
+  const id = 'input';
+  const run = agentFixture(t, id);
+  const events = [];
+  t.after(subscribeBrowserControl(event => events.push(event)));
+  await run('browser_type', { ref: 'e1', text: 'confidential-input', snapshot: false }, 'call-type');
+  const page = getBrowserControlState().tabStates[id];
+  assert.equal(page.previewRevision, 1);
+  assert.equal(page.label, '输入文本');
+  assert.equal(page.toolCallId, 'call-type');
+  assert.equal(JSON.stringify(events).includes('confidential-input'), false);
+  assert.ok(events.some(event => event.tabId === id && event.action === 'type' && !event.tabStates[id].previewRevision));
+  await run('browser_wait', { timeoutMs: 10 }, 'call-wait');
+  assert.equal(getBrowserControlState().tabStates[id].previewRevision, 1);
+});
+
+test('takeover drains the in-flight press, cancels a queued navigation and cannot send a second click', async t => {
+  const id = 'draining';
+  const run = agentFixture(t, id);
+  const { dispatchCdpMouseClick } = require('../../electron/main/domains/browser/service/cdp.cjs');
+  const pressed = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const events = [];
+  const guest = {
+    isDestroyed: () => false,
+    debugger: { isAttached: () => true, async sendCommand(_name, event) {
+      events.push(event.type);
+      if (event.type === 'mousePressed') {
+        pressed.resolve();
+        await resume.promise;
+      }
+    } },
+  };
+  beginBrowserSession(id, { tabId: id });
+  const click = enqueueBrowserAction(id, () => dispatchCdpMouseClick(guest, id, 10, 20, { doubleClick: true }));
+  await pressed.promise;
+  const stale = run('browser_navigate', { action: 'reload' });
+  await Promise.resolve();
+  let confirmed = false;
+  const takeover = requestBrowserControl(true, id).then(state => { confirmed = true; return state; });
+  const duplicate = requestBrowserControl(true, id);
+  assert.equal(getBrowserControlState().tabStates[id].takingOver, true);
+  await assert.rejects(requestBrowserControl(false, id), /正在交接/);
+  assert.equal(confirmed, false);
+  assert.equal(await enqueueBrowserAction('other', () => 42), 42);
+  resume.resolve();
+  await Promise.all([click, stale].map(promise => assert.rejects(promise, { code: 'paused_by_user' })));
+  for (const result of await Promise.all([takeover, duplicate])) {
+    assert.equal(result.tabStates[id].state, 'paused');
+    assert.ok(!result.tabStates[id].takingOver);
+  }
+  assert.deepEqual(events, ['mouseMoved', 'mousePressed', 'mouseReleased']);
+});
+
+test('stopping a batch interrupts waits and keeps the run locked through session expiry', { timeout: 5000 }, async t => {
+  const id = '710';
+  const run = agentFixture(t, id);
+  const waiting = Promise.withResolvers();
+  t.after(subscribeBrowserControl(event => {
+    if (event.type === 'activity' && event.tabId === id && event.action === 'wait') waiting.resolve();
+  }));
+  const batch = run('browser_batch', {
+    steps: [{ action: 'wait', timeoutMs: 10_000 }, { action: 'click', ref: 'e1' }], stopOnError: false,
+  });
+  await waiting.promise;
+  const stop = requestBrowserControl(true, id, { stop: true });
+  const result = await batch;
+  assert.equal(result.isError, true);
+  assert.equal(result.details.results.length, 1);
+  assert.match(result.details.results[0].error, /用户已接管/);
+  assert.equal((await stop).tabStates[id].stopped, true);
+  endBrowserSession(id, { expired: true });
+  await requestBrowserControl(true);
+  await requestBrowserControl(false);
+  await assert.rejects(requestBrowserControl(false, id), /已停止本轮操作/);
+  await assert.rejects(run('browser_navigate', { action: 'reload' }), { code: 'paused_by_user' });
+  endBrowserSession(Number(id));
+  assert.ok(!getBrowserControlState().tabStates[id].stopped);
+  assert.equal(isBrowserControlPaused(id), true);
+  await requestBrowserControl(false, id);
+  assert.equal(isBrowserControlPaused(id), false);
+});
+
+test('a takeover stops navigation on the selected tab and removes its readiness listeners', async t => {
+  const id = 'reload';
+  const loading = Promise.withResolvers();
+  let stopped = 0;
+  const run = agentFixture(t, id, {
+    reload: () => loading.resolve(),
+    stop() { stopped++; this.emit('did-stop-loading'); },
+  });
+  const loadingTool = run('browser_navigate', { action: 'reload', snapshot: false });
+  await loading.promise;
+  const pause = requestBrowserControl(true, id);
+  await assert.rejects(loadingTool, { code: 'paused_by_user' });
+  assert.equal((await pause).tabStates[id].state, 'paused');
+  assert.equal(stopped, 1);
+  const guest = fakeContents.get(710);
+  for (const event of ['did-finish-load', 'did-stop-loading', 'did-navigate-in-page']) {
+    assert.equal(guest.listenerCount(event), 0);
+  }
+});
 
 test('the Studio guest captures its current document console before tab registration', () => {
   const app = new EventEmitter();

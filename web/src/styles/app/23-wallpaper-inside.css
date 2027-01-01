@@ -1,11 +1,4 @@
 /* 标题与输入栏已经位于主画布上，不能再次叠加同强度的遮罩。 */
-.app .composer-dock { background: var(--transparent); }
-
-.app .queued-item {
-  background: var(--surface-raised);
-  border-color: var(--border);
-  box-shadow: none;
-}
 
 .app .composer {
   background: var(--composer-surface);
@@ -13,8 +6,8 @@
   box-shadow: inset 0 1px 0 var(--composer-highlight), var(--shadow-card);
 }
 
-.app .composer:has(:is(.composer-editor, .temporary-textarea, .tr-composer-input):focus),
+.app .composer:has(.composer-editor:focus),
 .app .composer.is-drag-over {
-  border-color: var(--accent);
+  border-color: var(--field-focus-border);
   box-shadow: inset 0 1px 0 var(--composer-highlight), var(--composer-focus-shadow);
 }

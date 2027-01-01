@@ -117,7 +117,7 @@ function QuotaMappingFields({ config, providerId, apiKey, onChange }: {
       <button type="button" className="settings-outline" disabled={inspecting || !providerId.trim() || !config.endpoint.trim()} onClick={inspect}>读取接口字段</button>
     </div>
     <p className="provider-editor-note">每个余额或周期添加一项，最多选择两项显示在额度摘要中。</p>
-    {inspecting && <LoadingState>正在读取接口字段</LoadingState>}
+    {inspecting && <LoadingState variant="row">正在读取接口字段</LoadingState>}
     {inspectMessage && <small role="status">{inspectMessage}</small>}
     {suggestions.length > 0 && <Select label="选择接口返回字段" placeholder="选择接口返回字段…" value="" options={suggestions.map(item => ({ value: item.path, label: item.path }))}
       disabled={fields.length >= 24 && fields.every(field => field.path)} onChange={selectSuggestion} />}

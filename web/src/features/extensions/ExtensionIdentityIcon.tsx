@@ -1,5 +1,5 @@
 import { Image, MessagesSquare, Target, UsersRound, type LucideIcon } from 'lucide-react';
-import { PackageIcon } from '../../shared/ui/PackageIcon';
+import { PluginMark } from '../../shared/ui/PluginMark';
 import { studioIcons } from '../../shared/ui/studio-icons';
 import type { ExtensionHostItem } from '../../types/extension-types';
 
@@ -25,7 +25,7 @@ const builtinIcons: Record<string, LucideIcon> = {
 };
 
 export function ExtensionIdentityIcon({ item }: { item: ExtensionHostItem }) {
-  if (item.scope !== 'builtin' || item.iconDataUrl) return <PackageIcon source={item.iconDataUrl} />;
+  if (item.scope !== 'builtin' || item.iconDataUrl) return <PluginMark id={item.ownerPluginId} icon={item.iconDataUrl} />;
   const Icon = builtinIcons[item.id] ?? studioIcons.extensions;
   return <Icon aria-hidden="true" />;
 }

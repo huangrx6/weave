@@ -69,10 +69,6 @@ export function decodeMathCodeToken(text: string): DecodedMathToken | null {
   return tex ? { tex, display } : null;
 }
 
-export function hasMarkdownMath(source: string): boolean {
-  return QUICK_MATH_HINT.test(source);
-}
-
 /**
  * Scan Markdown source in a single pass and replace valid LaTeX math segments
  * (`$$...$$`, `$...$`, `\[...\]`, `\(...\)`) outside code blocks/spans with

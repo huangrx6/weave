@@ -1,3 +1,4 @@
+import { interactionAction } from './interaction-history.ts';
 import type { ChatMessage, ContentBlock, ToolCallBlock } from '../../../types/chat-types';
 import type { ConversationImage } from './ConversationImageGallery';
 import { imagesFromBlocks } from './message-content.ts';
@@ -54,15 +55,9 @@ export function activityKind(entry: ActivityEntry) {
     case 'edit': return 'edit';
     case 'bash': case 'powershell': return 'command';
     case 'subagent': case 'subagent_stop': case 'subagent_supervisor': case 'bg_wait': return 'agent';
-    case 'browser_tabs': case 'browser_open': case 'browser_navigate':
-    case 'browser_snapshot': case 'browser_discover_fields': case 'browser_extract': case 'browser_inspect': case 'browser_screenshot':
-    case 'browser_click': case 'browser_hover': case 'browser_type':
-    case 'browser_press': case 'browser_drag': case 'browser_scroll':
-    case 'browser_wait': case 'browser_select': case 'browser_batch': case 'browser_extract_pages': case 'browser_viewport': case 'browser_ask_user':
-    case 'browser_console': case 'browser_network': case 'browser_dialog':
-    case 'browser_download': case 'browser_highlight': case 'browser_evaluate':
-      return 'browser';
-    default: return 'other';
+    default:
+      if (!interactionAction(entry.call.name)) return 'other';
+      return entry.call.name.startsWith('browser_') ? 'browser' : 'desktop';
   }
 }
 

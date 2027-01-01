@@ -67,6 +67,8 @@ async function exercise(button, capture) {
 try {
   await mkdir(workspace);
   ({ app, page } = await launchTestDesktop(workspace, profile, 1396, 872));
+  // Only the test pointer should affect hover/active while each state is measured.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setIgnoreMouseEvents(true));
   await page.locator('.spatial-shell').waitFor({ timeout: 25000 });
   await page.locator('.launch-screen').waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: '切换空间' }).click();

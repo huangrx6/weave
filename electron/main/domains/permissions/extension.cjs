@@ -18,7 +18,7 @@ const {
 } = require('../secrets/index.cjs');
 const { createProtocol } = require('../subagents/index.cjs');
 const { createLongTaskContract } = require('../coding/long-task/index.cjs');
-const { mayHaveExternalEffect, findUncertainTool } = require('../tools/index.cjs');
+const { isRoomPlanTool, mayHaveExternalEffect, findUncertainTool } = require('../tools/index.cjs');
 const {
   evaluateToolCall,
   rememberApproval,
@@ -162,12 +162,29 @@ function createPermissionsExtension(durable, { getDatabase = getStudioDatabase }
             }
           }
 
-          const childEvaluation = await evaluateToolCall({
+          // Only a direct call in the admitted manager run can draft a plan.
+          // The tool stores a proposal. Dispatch still requires user approval.
+          let roomPlanProposal = false;
+          if (call.name === 'team_propose_plan' && !call.parent && !child?.parentConversationId && !activePlanRun
+              && typeof api.agent === 'function' && typeof api.entry === 'function') {
+            const live = await api.snapshot(durable.LiveDoc, api.conversationId, context);
+            const first = live?.run?.first && await api.entry(live.run.first, context);
+            if (first?.kind === 'studio.user' && first.data?.roomPlanProposal === true) {
+              // A later extension can replace or wrap a tool by name.
+              const agent = await api.agent(context);
+              const tool = agent.tools.find(entry => entry.name === call.name);
+              roomPlanProposal = !!tool && agent.extensions.some(extension =>
+                extension.tools?.includes(tool) && isRoomPlanTool({ extension, tool }));
+            }
+          }
+          const evaluateCurrent = () => evaluateToolCall({
             sessionId,
+            roomPlanProposal,
             call: evaluatedCall,
             ...(child?.workspace ? { cwd: child.workspace } : {}),
             ...(child?.permissionProfileId ? { profileId: child.permissionProfileId } : {}),
           });
+          const childEvaluation = await evaluateCurrent();
           // Primary Weave agents also have a role policy in ChildContext,
           // even though they have a Studio conversation row.
           const parentChild = child?.parentConversationId
@@ -229,6 +246,22 @@ function createPermissionsExtension(durable, { getDatabase = getStudioDatabase }
               return blockAndAudit(pathBlocked.block, { recordPolicyBlock: true });
             }
           }
+          // Never resume a managed tool from a persisted transcript alone.
+          // Recheck the pinned source, role and exact tool after approval.
+          const agent = typeof api.agent === 'function' && await api.agent(context);
+          const managed = agent?.model?.provider?.startsWith('cli:');
+          const stillGranted = async () => {
+            if (!managed) return true;
+            try {
+              const provider = await api.snapshot(durable.ProviderDoc, api.conversationId, context);
+              const { liveCliSession } = require('../../runtime/durable-runtime.cjs');
+              const binding = liveCliSession(provider?.sessionId);
+              if (!binding || !(await binding.permits(call.name))) return false;
+              const policy = await evaluateCurrent();
+              return policy.decision !== 'deny' && (evaluation.decision !== 'allow' || policy.decision === 'allow')
+                && !context?.abortSignal?.aborted && liveCliSession(provider.sessionId) === binding;
+            } catch { return false; }
+          };
           const reason = await reviewReason(durable, protocol, call, child, api, context)
             || (secrets.expanded ? '工具将收到密钥原文，请核对用途和接收方。' : '');
           if (reason || evaluation.decision !== 'allow') {
@@ -253,7 +286,7 @@ function createPermissionsExtension(durable, { getDatabase = getStudioDatabase }
               rememberScopes: reason ? [] : evaluation.rememberScopes,
               title: evaluation.risk?.title || '允许执行这个工具？',
               message: call.name === 'bash'
-                ? `执行命令 · ${String(call.arguments?.command || '')}${secrets.expanded ? `\n\n使用凭据：${secrets.referenced.join('、')}` : ''}`
+                ? `${call.arguments?.background === true ? '后台执行（回复结束后继续运行）' : '执行命令'} · ${String(call.arguments?.command || '')}${secrets.expanded ? `\n\n使用凭据：${secrets.referenced.join('、')}` : ''}`
                 : call.arguments?.path
                   ? `${call.name} → ${String(call.arguments.path)}${secrets.expanded ? `\n\n使用凭据：${secrets.referenced.join('、')}` : ''}`
                   : `${call.name}\n\n${JSON.stringify(call.arguments, null, 2).slice(0, 4_000)}${secrets.expanded ? `\n\n使用凭据：${secrets.referenced.join('、')}` : ''}`,
@@ -262,9 +295,12 @@ function createPermissionsExtension(durable, { getDatabase = getStudioDatabase }
               return blockAndAudit(
                 response.timedOut
                   ? '等待人工确认超时，已自动拒绝这次工具调用。'
+                  : response.windowClosed ? '确认窗口不可用，系统已自动拒绝这次工具调用。'
+                  : response.cancelled ? '确认请求已取消，工具调用未执行。'
                   : '用户拒绝了这次工具调用。',
               );
             }
+            if (!await stillGranted()) return blockAndAudit('CLI 工具或权限已变更，请重新发送。');
             if (!reason && response.remember) {
               try {
                 rememberApproval({
@@ -285,6 +321,8 @@ function createPermissionsExtension(durable, { getDatabase = getStudioDatabase }
                 } catch { /* best effort */ }
               }
             }
+          } else if (!await stillGranted()) {
+            return blockAndAudit('CLI 工具或权限已变更，请重新发送。');
           }
 
           // Two-phase audit Phase 1: commit `pending` synchronously to SQLite

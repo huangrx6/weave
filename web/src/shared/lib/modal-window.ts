@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { RADIUS_PRESETS, type RadiusStyle } from './preferences';
+import { RADIUS_PRESETS, WEAVE_PALETTE, type RadiusStyle } from './preferences';
 
 export type ModalWindowAppearance = {
   theme: 'light' | 'dark';
@@ -15,9 +15,7 @@ export function applyModalAppearance(
 ) {
   root.dataset.theme = appearance.theme;
   root.style.colorScheme = appearance.theme;
-  if (appearance.palette) {
-    root.dataset.palette = appearance.palette;
-  }
+  root.dataset.palette = WEAVE_PALETTE;
   if (appearance.visualStyle) {
     root.dataset.visualStyle = appearance.visualStyle;
   }

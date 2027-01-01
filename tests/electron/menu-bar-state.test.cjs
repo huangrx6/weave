@@ -1,9 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const {
-  createMenuBarState,
-  shouldPresentBackgroundNotification,
-} = require('../../electron/main/services/menu-bar/state.cjs');
+const { createMenuBarState } = require('../../electron/main/services/menu-bar/state.cjs');
 
 test('stopping from the tray publishes one cancellation from the terminal conversation event', async t => {
   const Module = require('node:module');
@@ -50,18 +47,90 @@ test('stopping from the tray publishes one cancellation from the terminal conver
   assert.deepEqual(events.filter(event => event.type === 'finished').map(event => event.status), ['cancelled', 'done']);
 });
 
-test('completion notifications stay quiet while the main window is in front', () => {
-  const window = (input = {}) => ({
-    isDestroyed: () => input.destroyed ?? false,
-    isVisible: () => input.visible ?? true,
-    isFocused: () => input.focused ?? true,
+test('the tray and open popover share one attention read per state change, ignoring answer deltas', async t => {
+  const { EventEmitter } = require('node:events');
+  const Module = require('node:module');
+  const entry = require.resolve('../../electron/main/services/menu-bar/index.cjs');
+  const updates = [];
+  let notify, reads = 0, tooltip, tray, panel;
+  const workspaceCalls = [];
+  let counts = { running: 1 };
+  class Tray extends EventEmitter {
+    constructor() { super(); tray = this; }
+    getBounds() { return { x: 20, y: 0, width: 20, height: 20 }; }
+    isDestroyed() { return false; }
+    setToolTip(value) { tooltip = value; }
+    setIgnoreDoubleClickEvents() {}
+    setTitle() {}
+    setImage() {}
+    destroy() {}
+  }
+  class Popover extends EventEmitter {
+    constructor() { super(); panel = this; }
+    visible = false;
+    webContents = { isLoading: () => false, send: (_event, data) => updates.push(data.teamAttention) };
+    async loadFile() {}
+    isDestroyed() { return false; }
+    setBounds() {}
+    setAlwaysOnTop() {}
+    setVisibleOnAllWorkspaces(...args) { workspaceCalls.push(args); }
+    setBackgroundColor() {}
+    isVisible() { return this.visible; }
+    show() { this.visible = true; }
+    hide() { this.visible = false; }
+    destroy() {}
+  }
+  const mocks = {
+    electron: {
+      app: {}, Tray, BrowserWindow: Popover, nativeTheme: new EventEmitter(),
+      nativeImage: { createFromPath: () => ({ isEmpty: () => true, resize() { return this; } }) },
+      screen: { getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 900, height: 650 } }) },
+    },
+    '../../core/app-settings.cjs': {
+      getMenuBarEnabled: () => true, getTheme: () => 'system', getPalette: () => '', getRadiusPreset: () => '',
+    },
+    '../../domains/team/index.cjs': {
+      getThreadAttentionCounts: () => { reads++; return counts; },
+      onTeamStateChanged: callback => { notify = callback; return () => { notify = undefined; }; },
+    },
+    '../../domains/appearance/index.cjs': { themeBackground: () => '' },
+    '../window/index.cjs': {}, '../../domains/updates/index.cjs': {}, '../../domains/conversation/index.cjs': {},
+  };
+  const load = Module._load;
+  const stub = t.mock.method(Module, '_load', function (request, parent, isMain) {
+    if (parent?.filename === entry && mocks[request]) return mocks[request];
+    return load.call(this, request, parent, isMain);
   });
-
-  assert.equal(shouldPresentBackgroundNotification(window()), false);
-  assert.equal(shouldPresentBackgroundNotification(window({ focused: false })), true);
-  assert.equal(shouldPresentBackgroundNotification(window({ visible: false })), true);
-  assert.equal(shouldPresentBackgroundNotification(window({ destroyed: true })), true);
-  assert.equal(shouldPresentBackgroundNotification(undefined), true);
+  const menu = require(entry);
+  stub.mock.restore();
+  t.after(() => { menu.shutdownMenuBar(); delete require.cache[entry]; });
+  menu.initializeMenuBar();
+  assert.equal(reads, 1);
+  tray.emit('click');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(panel.isVisible(), true);
+  assert.deepEqual(workspaceCalls, process.platform === 'darwin'
+    ? [[true, { visibleOnFullScreen: true, skipTransformProcessType: true }]]
+    : []);
+  assert.equal(reads, 2);
+  for (let index = 0; index < 100; index++) notify({ streaming: true });
+  notify({ reviewProgress: { step: 'checking' } });
+  assert.equal(reads, 2);
+  assert.deepEqual(updates, [{ running: 1 }]);
+  counts = { needsYou: 1 };
+  notify({ kind: 'thread' });
+  assert.equal(reads, 3);
+  assert.match(tooltip, /待处理/);
+  assert.deepEqual(updates.at(-1), counts);
+  counts = { ready: 1 };
+  notify({ kind: 'thread', meta: true });
+  assert.equal(reads, 4);
+  assert.match(tooltip, /待验收/);
+  assert.deepEqual(updates.at(-1), counts);
+  tray.emit('click');
+  assert.equal(panel.isVisible(), false);
+  menu.shutdownMenuBar();
+  assert.equal(notify, undefined);
 });
 
 test('running sessions keep stable start times and accept generated titles', () => {
@@ -72,6 +141,8 @@ test('running sessions keep stable start times and accept generated titles', () 
   state.start({ id: 'b', title: 'Second task', cwd: '/repo' });
   clock = 300;
   assert.equal(state.updateTitle('a', 'A clearer title'), true);
+  assert.equal(state.updateTitle('a', '  A clearer   title '), false);
+  assert.equal(state.updateTitle('a', ''), false);
   state.start({ id: 'a', title: 'ignored duplicate', cwd: '/repo', requestId: 'r2' });
 
   const snapshot = state.snapshot({ theme: 'dark' });
@@ -156,6 +227,7 @@ test('attention is projected separately and clears without ending the run', () =
   const state = createMenuBarState({ now: () => 42 });
   state.start({ id: 'a', title: 'Task', requestId: 'run-1' });
   assert.equal(state.setAttention({ id: 'a', kind: 'approval', label: '确认写入文件' }), true);
+  assert.equal(state.setAttention({ id: 'a', kind: 'approval', label: ' 确认写入文件 ' }), false);
   let snapshot = state.snapshot();
   assert.equal(snapshot.running.length, 1);
   assert.equal(snapshot.attention.length, 1);

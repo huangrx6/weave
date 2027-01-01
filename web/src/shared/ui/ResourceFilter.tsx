@@ -1,12 +1,22 @@
 import { TabIndicator } from './TabIndicator';
 import { Search } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 type Group<T> = { label: string; matches: (item: T) => boolean };
+
+export function ResourceNoResults({ label, onClear }: { label: string; onClear: () => void }) {
+  return (
+    <div className="resource-no-results">
+      <strong role="status">没有匹配的{label}</strong>
+      <button type="button" className="secondary-button" onClick={onClear}>清除筛选</button>
+    </div>
+  );
+}
 
 /** Keep the full collection for diagnostics, counts and operations such as reordering. */
 export function useResourceFilter<T>(items: readonly T[], label: string, groups: Group<T>[],
   keywords: (item: T) => (string | undefined)[]) {
+  const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState('');
   const selected = groups.find(option => option.label === group);
@@ -26,17 +36,19 @@ export function useResourceFilter<T>(items: readonly T[], label: string, groups:
         ))}
         <TabIndicator />
       </div>
-      <label className="resource-search">
+      <label className="resource-search search-field">
         <Search aria-hidden="true" />
-        <input type="search" value={query} aria-label={'搜索' + label}
-          placeholder={'搜索' + label} onChange={event => setQuery(event.target.value)} />
+        <input ref={search} type="search" autoComplete="off" spellCheck={false} value={query} aria-label={'搜索' + label}
+          placeholder={'搜索' + label + '…'} onChange={event => setQuery(event.target.value)} />
       </label>
     </div>
   );
   const noResults = items.length > 0 && active && !visible.length && (
-    <div className="resource-no-results" role="status">
-      没有匹配的{label}
-    </div>
+    <ResourceNoResults label={label} onClear={() => {
+      setQuery('');
+      setGroup('');
+      search.current?.focus();
+    }} />
   );
   return { visible, toolbar, noResults, active, group };
 }

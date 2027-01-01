@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { AppUpdater } = require('electron-updater/out/AppUpdater');
 const {
   attachBuildAwareUpdateCheck,
   isSameVersionBuildUpdate,
@@ -70,6 +71,36 @@ test('the updater wrapper overrides only equal-semver build changes', async () =
     version: '1.2.3',
     buildId: 'bbbbbbbbbbbbbbbb',
   }), false);
+});
+
+test('electron-updater checks the local feed with the installed semver and Weave rebuild rules', async t => {
+  const userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'weave-updater-'));
+  t.after(() => fs.rmSync(userDataPath, { recursive: true, force: true }));
+  const version = '1.2.3';
+  const local = 'aaaaaaaaaaaaaaaa';
+  const updater = new AppUpdater(null, {
+    version, userDataPath, isPackaged: true, whenReady: async () => {},
+  });
+  updater.logger = null;
+  updater.autoDownload = false;
+  // Substitute only the transport. Parse the actual feed and run the upstream
+  // semver, platform and rollout checks without contacting the release server.
+  let feed;
+  updater.httpExecutor = { request: async () => feed };
+  updater.setFeedURL('https://updates.invalid/');
+  attachBuildAwareUpdateCheck(updater, { currentVersion: version, getCurrentBuildId: () => local });
+  async function available(remoteVersion, extra = {}) {
+    feed = JSON.stringify({ version: remoteVersion, buildId: 'bbbbbbbbbbbbbbbb', ...extra });
+    return (await updater.checkForUpdates()).isUpdateAvailable;
+  }
+  assert.equal(await available('1.2.4'), true);
+  assert.equal(await available('1.2.2'), false);
+  assert.equal(await available('1.2.3-rc.1'), false);
+  assert.equal(await available(version, { buildId: local }), false);
+  assert.equal(await available(version), true);
+  assert.equal(await available(version, { stagingPercentage: 0 }), false);
+  assert.equal(await available(version, { minimumSystemVersion: '9999.0.0' }), false);
+  await assert.rejects(available('invalid'), { code: 'ERR_UPDATER_INVALID_VERSION' });
 });
 
 test('installed build identity is read from the packaged resources', () => {

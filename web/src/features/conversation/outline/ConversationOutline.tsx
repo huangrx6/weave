@@ -1,180 +1,192 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { readableComposerReferences } from '../composer/references';
-import type { OutlineItem } from './outline-model';
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { isComposingKey, menuFocusIndex } from '../../../shared/lib/keyboard-navigation';
+import { readPopoverSpacing } from '../../../shared/ui/spacing';
+import type { GuideRow } from './guide-model';
 import {
   OUTLINE_MAX_SLOTS,
   buildOutlineSlots,
   formatClusterMeta,
   formatOutlineTime,
+  outlineItemId,
+  previewStart,
   type OutlineSlot,
 } from './outline-clusters';
 import '../styles/conversation-outline.css';
+import './styles/outline-preview.css';
 
 type ConversationOutlineProps = {
-  items: OutlineItem[];
-  /** Kept for caller compatibility; slot layout now derives directly from items + activeIndex. */
-  samples?: number[];
+  items: readonly GuideRow[];
   activeIndex: number;
   onJump: (index: number) => void;
+  onMissing?: () => void;
 };
 
-type HoverState = {
-  key: string;
-  anchorTop: number;
+type Preview = {
+  position: number;
+  start: number;
+  ids: (string | number)[];
   enterList: boolean;
 };
 
-const POPOVER_EDGE_INSET = 12;
+function describe({ number, question, status, origin, excerpt, timestamp }: GuideRow) {
+  const time = formatOutlineTime(timestamp);
+  const label = [`第 ${number} 轮`, time, origin, question, status].filter(Boolean).join(' · ');
+  return { number, time, question, status, origin, excerpt, label };
+}
 
-/** Shrink the rail in split views, keeping the active turn and the clustered history in reach. */
-function ConversationOutlineComponent({
-  items,
-  activeIndex,
-  onJump,
-}: ConversationOutlineProps) {
+function ConversationOutlineComponent({ items, activeIndex, onJump, onMissing }: ConversationOutlineProps) {
   const nav = useRef<HTMLElement>(null);
   const previewRef = useRef<HTMLElement>(null);
-  const [hover, setHover] = useState<HoverState | null>(null);
-  const [popoverTop, setPopoverTop] = useState<number | null>(null);
+  const previewId = useId();
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [focused, setFocused] = useState<number | null>(null);
+  const [capacity, setCapacity] = useState(0);
 
-  const [capacity, setCapacity] = useState(OUTLINE_MAX_SLOTS);
   useLayoutEffect(() => {
-    if (!nav.current) return;
-    const observer = new ResizeObserver(([entry]) => {
-      const height = entry.contentRect.height;
-      if (!height) return;
-      setCapacity(Math.min(OUTLINE_MAX_SLOTS, Math.max(6, Math.floor((height - 16) / 20))));
-      setHover(null);
+    const rail = nav.current!;
+    const host = rail.parentElement!;
+    const observer = new ResizeObserver(() => {
+      const height = rail.clientHeight;
+      const fits = host.clientWidth >= 400 && height >= 176 && rail.clientWidth >= 12;
+      setCapacity(fits ? Math.min(OUTLINE_MAX_SLOTS, Math.floor((height - 16) / 20)) : 0);
+      if (!fits) setPreview(null);
     });
-    observer.observe(nav.current);
+    observer.observe(rail);
+    observer.observe(host);
     return () => observer.disconnect();
   }, []);
 
-  const slots = useMemo(
-    () => buildOutlineSlots(items.length, activeIndex, capacity),
-    [items.length, activeIndex, capacity],
-  );
+  const slots = useMemo(() => buildOutlineSlots(items.length, activeIndex, capacity),
+    [items.length, activeIndex, capacity]);
 
-  const hoveredSlot: OutlineSlot | null = useMemo(() => {
-    if (!hover) return null;
-    return slots.find((slot) => slot.key === hover.key) ?? null;
-  }, [hover, slots]);
-
-  // 根据浮窗实际高度把 top 钳制在容器内，确保悬停顶部/底部胶囊时不会裁出视口。
+  // Streaming can repartition every cluster. Keep just the displayed identities,
+  // reread their live text, and never reuse a renumbered row after a deletion.
+  const previewIndex = preview ? previewStart(items, preview.start, preview.ids) : -1;
+  const shown = preview && previewIndex >= 0 && slots[preview.position] ? preview : null;
   useLayoutEffect(() => {
-    if (!hover || !hoveredSlot || !nav.current || !previewRef.current) {
-      setPopoverTop(null);
+    if (!preview || shown) return;
+    setPreview(null);
+    if (previewIndex === -1) onMissing?.();
+  }, [preview, shown, previewIndex, onMissing]);
+
+  useLayoutEffect(() => {
+    const rail = nav.current;
+    const panel = previewRef.current;
+    const tick = rail?.querySelector<HTMLElement>('.outline-tick.is-hovered');
+    if (!shown || !rail || !panel || !tick) return;
+    const place = () => {
+      const rect = rail.getBoundingClientRect();
+      const anchor = tick.getBoundingClientRect();
+      const { inset, menuGap } = readPopoverSpacing();
+      const top = Math.max(0, -rect.top) + inset;
+      const bottom = Math.min(rect.height, window.innerHeight - rect.top) - inset;
+      panel.toggleAttribute('data-compact', bottom - top < 216);
+      panel.style.maxWidth = Math.max(0, window.innerWidth - rect.right - menuGap - inset) + 'px';
+      panel.style.maxHeight = Math.max(0, bottom - top) + 'px';
+      const height = panel.offsetHeight;
+      const ideal = anchor.top - rect.top + (anchor.height - height) / 2;
+      panel.style.top = Math.max(top, Math.min(ideal, bottom - height)) + 'px';
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(panel);
+    observer.observe(rail);
+    if (shown.enterList) {
+      const first = panel.querySelector<HTMLButtonElement>('.outline-cluster-row');
+      first?.focus({ preventScroll: true });
+      first?.scrollIntoView({ block: 'nearest' });
+    }
+    // A pointer preview can be open while focus remains in the composer.
+    const focusOutside = (event: FocusEvent) => {
+      if (!rail.contains(event.target as Node)) setPreview(null);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || isComposingKey(event)) return;
+      if (document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (panel.contains(document.activeElement)) tick.focus({ preventScroll: true });
+      setPreview(null);
+    };
+    document.addEventListener('focusin', focusOutside);
+    window.addEventListener('keydown', escape, true);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('focusin', focusOutside);
+      window.removeEventListener('keydown', escape, true);
+    };
+  }, [shown]);
+
+  function showSlot(slot: OutlineSlot, position: number, enterList = false) {
+    if (shown?.position === position) {
+      if (enterList !== shown.enterList) setPreview({ ...shown, enterList });
       return;
     }
-    const navHeight = nav.current.clientHeight;
-    const popHeight = previewRef.current.offsetHeight;
-    const ideal = hover.anchorTop - popHeight / 2;
-    const maxTop = Math.max(POPOVER_EDGE_INSET, navHeight - popHeight - POPOVER_EDGE_INSET);
-    setPopoverTop(Math.max(POPOVER_EDGE_INSET, Math.min(ideal, maxTop)));
-  }, [hover, hoveredSlot]);
-
-  useLayoutEffect(() => {
-    if (hover?.enterList) previewRef.current?.querySelector<HTMLButtonElement>('.outline-cluster-row')?.focus();
-  }, [hover]);
-
-  function showSlot(slot: OutlineSlot, node: HTMLElement, enterList = false) {
-    const tick = node.getBoundingClientRect();
-    const host = nav.current?.getBoundingClientRect();
-    const anchorTop = tick.top - (host?.top ?? 0) + tick.height / 2;
-    setHover({ key: slot.key, anchorTop, enterList });
-  }
-
-  function hidePreview() {
-    setHover(null);
-    setPopoverTop(null);
+    const start = slot.kind === 'dot' ? slot.index : slot.startIndex;
+    const end = slot.kind === 'dot' ? slot.index : slot.endIndex;
+    setPreview({ position, start, ids: items.slice(start, end + 1).map(outlineItemId), enterList });
   }
 
   function jumpTo(index: number) {
+    if (previewRef.current?.contains(document.activeElement)) {
+      nav.current?.querySelector<HTMLButtonElement>('.outline-tick.is-hovered')?.focus({ preventScroll: true });
+    }
     onJump(index);
-    hidePreview();
+    setPreview(null);
   }
 
-  const resolvedTop = popoverTop ?? Math.max(POPOVER_EDGE_INSET, (hover?.anchorTop ?? 0) - 44);
-
   return (
-    <nav
-      ref={nav}
-      className="conversation-outline"
-      aria-label="对话大纲"
+    <nav ref={nav} className="conversation-outline" aria-label="对话大纲"
+      aria-hidden={!slots.length || undefined}
       onMouseLeave={() => {
-        if (!previewRef.current?.contains(document.activeElement)) hidePreview();
+        if (!previewRef.current?.contains(document.activeElement)) setPreview(null);
       }}
       onKeyDown={event => {
+        if (event.defaultPrevented || isComposingKey(event.nativeEvent)) return;
         const host = event.currentTarget;
         const fromList = previewRef.current?.contains(event.target as Node);
-        const focus = (el?: HTMLElement | null) => {
-          if (!el) return;
-          event.preventDefault();
-          event.stopPropagation();
-          el.focus();
-        };
-        if (event.key === 'Escape' && hoveredSlot) {
-          event.stopPropagation();
-          if (fromList) focus(host.querySelector<HTMLButtonElement>('.outline-tick.is-hovered'));
-          hidePreview();
-        } else if (event.key === 'ArrowLeft' && fromList) {
-          focus(host.querySelector<HTMLButtonElement>('.outline-tick.is-hovered'));
-        } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        if (fromList && (event.key === 'ArrowLeft' || event.key === 'Tab')) {
+          host.querySelector<HTMLButtonElement>('.outline-tick.is-hovered')?.focus({ preventScroll: true });
+          if (event.key === 'Tab') return;
+        } else {
           const nodes = Array.from(host.querySelectorAll<HTMLElement>(fromList ? '.outline-cluster-row' : '.outline-tick'));
           const current = nodes.indexOf(event.target as HTMLElement);
-          if (current !== -1) focus(nodes[Math.max(0, Math.min(nodes.length - 1, current + (event.key === 'ArrowUp' ? -1 : 1)))]);
+          if (current === -1) return;
+          if (!fromList && event.key === 'ArrowRight' && nodes[current].classList.contains('is-cluster')) {
+            showSlot(slots[current], current, true);
+          } else {
+            const next = menuFocusIndex(event.key, current, nodes.length);
+            if (next === null) return;
+            nodes[next].focus({ preventScroll: true });
+            if (fromList) nodes[next].scrollIntoView({ block: 'nearest' });
+          }
         }
+        event.preventDefault();
+        event.stopPropagation();
       }}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) hidePreview();
+      onBlur={event => {
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        setFocused(null);
+        setPreview(null);
       }}
     >
       <div className="outline-track">
-        {slots.map((slot) => {
-          const isHovered = hoveredSlot?.key === slot.key;
-          if (slot.kind === 'dot') {
-            const isActive = slot.index === activeIndex;
-            return (
-              <div
-                key={slot.key}
-                className={`outline-item is-dot${isHovered ? ' is-hovered' : ''}`}
-                onMouseEnter={(event) => showSlot(slot, event.currentTarget)}
-              >
-                <button
-                  type="button"
-                  className={`outline-tick is-dot${isActive ? ' is-active' : ''}`}
-                  aria-label={`跳转到第 ${slot.index + 1} 条提问`}
-                  aria-current={isActive ? 'location' : undefined}
-                  onFocus={(event) => showSlot(slot, event.currentTarget)}
-                  onClick={() => jumpTo(slot.index)}
-                >
-                  <span className="outline-line" />
-                </button>
-              </div>
-            );
-          }
-
+        {slots.map((slot, position) => {
+          const isHovered = shown?.position === position;
+          const start = slot.kind === 'dot' ? slot.index : slot.startIndex;
+          const isActive = slot.kind === 'dot' && start === activeIndex;
+          const label = slot.kind === 'dot' ? describe(items[start]).label
+            : `第 ${items[start].number} 至 ${items[slot.endIndex].number} 轮（共 ${slot.count} 轮）`;
           return (
-            <div
-              key={slot.key}
-              className={`outline-item is-cluster${isHovered ? ' is-hovered' : ''}`}
-              onMouseEnter={(event) => showSlot(slot, event.currentTarget)}
-            >
-              <button
-                type="button"
-                className={`outline-tick is-cluster${isHovered ? ' is-hovered' : ''}`}
-                aria-label={`第 ${slot.startIndex + 1} 至 ${slot.endIndex + 1} 条提问（共 ${slot.count} 轮）`}
-                onFocus={(event) => showSlot(slot, event.currentTarget)}
-                aria-expanded={isHovered}
-                aria-keyshortcuts="ArrowRight"
-                onKeyDown={event => {
-                  if (event.key !== 'ArrowRight') return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  showSlot(slot, event.currentTarget, true);
-                }}
-                onClick={() => jumpTo(slot.startIndex)}
-              >
+            <div key={position} className={`outline-item is-${slot.kind}${isHovered ? ' is-hovered' : ''}`}
+              onMouseEnter={() => showSlot(slot, position)}>
+              <button type="button" className={`outline-tick is-${slot.kind}${isHovered ? ' is-hovered' : ''}${isActive ? ' is-active' : ''}`}
+                aria-label={label} aria-current={isActive ? 'location' : undefined}
+                aria-expanded={isHovered} aria-controls={isHovered ? previewId : undefined}
+                aria-keyshortcuts={slot.kind === 'cluster' ? 'ArrowRight' : undefined}
+                tabIndex={(focused !== null && slots[focused] ? focused === position : isActive) ? 0 : -1}
+                onFocus={() => { setFocused(position); showSlot(slot, position); }}
+                onClick={() => jumpTo(isHovered ? previewIndex : start)}>
                 <span className="outline-line" />
               </button>
             </div>
@@ -182,58 +194,46 @@ function ConversationOutlineComponent({
         })}
       </div>
 
-      {hoveredSlot?.kind === 'dot' && items[hoveredSlot.index] && (() => {
-        const hovered = items[hoveredSlot.index];
-        const previewText = readableComposerReferences(hovered.text).trim() || '附件消息';
+      {shown && shown.ids.length === 1 && (() => {
+        const row = describe(items[previewIndex]);
         return (
-          <button
-            ref={previewRef as React.RefObject<HTMLButtonElement>}
-            type="button"
-            className="outline-preview"
-            tabIndex={-1}
-            style={{ top: resolvedTop }}
-            aria-label={`跳转到第 ${hoveredSlot.index + 1} 条提问：${previewText.slice(0, 100)}`}
-            onClick={() => jumpTo(hoveredSlot.index)}
-          >
+          <button id={previewId} ref={previewRef as React.RefObject<HTMLButtonElement>}
+            type="button" className="outline-preview" tabIndex={-1} aria-label={row.label}
+            onClick={() => jumpTo(previewIndex)}>
             <span className="outline-preview-role">
-              你{hovered.timestamp ? ` · ${formatOutlineTime(hovered.timestamp)}` : ''}
-              <span>{hoveredSlot.index + 1} / {items.length}</span>
+              第 {row.number} 轮{row.time && ` · ${row.time}`}
+              {row.status && <span>{row.status}</span>}
             </span>
-            <span className="outline-preview-text">{previewText}</span>
+            {row.origin && <span className="outline-preview-origin">{row.origin}</span>}
+            <span className="outline-preview-text">{row.question}</span>
+            {row.excerpt && <span className="outline-preview-answer">{row.excerpt}</span>}
           </button>
         );
       })()}
 
-      {hoveredSlot?.kind === 'cluster' && (() => {
-        const first = items[hoveredSlot.startIndex];
-        const last = items[hoveredSlot.endIndex];
-        const meta = formatClusterMeta(first?.timestamp, last?.timestamp, hoveredSlot.count);
+      {shown && shown.ids.length > 1 && (() => {
+        const end = previewIndex + shown.ids.length - 1;
+        const first = items[previewIndex];
+        const last = items[end];
+        const label = `第 ${first.number} – ${last.number} 轮`;
         return (
-          <div
-            ref={previewRef as React.RefObject<HTMLDivElement>}
-            className="outline-preview is-cluster"
-            style={{ top: resolvedTop }}
-            role="region"
-            aria-label={`第 ${hoveredSlot.startIndex + 1} 至 ${hoveredSlot.endIndex + 1} 轮提问`}
-          >
+          <div key={shown.ids[0]} id={previewId} ref={previewRef as React.RefObject<HTMLDivElement>}
+            className="outline-preview is-cluster" role="region" aria-label={label}>
             <div className="outline-cluster-head">
-              <strong>第 {hoveredSlot.startIndex + 1} – {hoveredSlot.endIndex + 1} 轮</strong>
-              <span>{meta}</span>
+              <strong>{label}</strong>
+              <span>{formatClusterMeta(first.timestamp, last.timestamp, shown.ids.length)}</span>
             </div>
             <div className="outline-cluster-list">
-              {items.slice(hoveredSlot.startIndex, hoveredSlot.endIndex + 1).map((item, offset) => {
-                const index = hoveredSlot.startIndex + offset;
-                const time = formatOutlineTime(item.timestamp);
-                const text = readableComposerReferences(item.text).trim() || '附件消息';
+              {shown.ids.map((id, offset) => {
+                const index = previewIndex + offset;
+                const row = describe(items[index]);
                 return (
-                  <button
-                    key={item.sourceIndex}
-                    type="button"
-                    className="outline-cluster-row"
-                    onClick={() => jumpTo(index)}
-                  >
-                    <span className="outline-cluster-time">{time || `#${index + 1}`}</span>
-                    <span className="outline-cluster-text">{text}</span>
+                  <button key={id} type="button" tabIndex={-1} className="outline-cluster-row"
+                    aria-label={row.label} aria-current={activeIndex === index ? 'location' : undefined}
+                    onClick={() => jumpTo(index)}>
+                    <span className="outline-cluster-time">#{row.number}</span>
+                    <span className="outline-cluster-text">{row.origin && row.origin + ' · '}{row.question}</span>
+                    {row.time && <span className="outline-cluster-time">{row.time}</span>}
                   </button>
                 );
               })}

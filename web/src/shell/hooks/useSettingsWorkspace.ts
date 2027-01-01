@@ -1,12 +1,9 @@
-import { emptyProviderQuota } from '../../types/provider-quota';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
-import type { ConversationPage } from '../../types/durable-types';
+import type { TranscriptCacheEntry } from '../../features/conversation/hooks/useConversationSessions';
 import type { ModelSelection, ModelOption } from '../../types/model-types';
 import type { TokenField, TokenUnit } from '../../shared/lib/token-units';
 import type { ModalDismiss } from '../../shared/ui/useModalDialog';
-import type { OutlineData } from '../../features/conversation/outline/outline-model';
-import type { SubagentChild } from '../../types/subagent-types';
 import type {
   ExtensionHostItem,
   ExtensionInstallPreview,
@@ -18,7 +15,7 @@ import type {
   ProviderDiscoveryState,
   ProviderModelInfo,
 } from '../../features/models/model-settings-types';
-import { emptyCustomModelConfig, emptyMediaModels } from '../../features/models/model-settings-types';
+import { emptyCustomModelConfig, emptyProviderDraft } from '../../features/models/model-settings-types';
 import { compactWorkspaceParent, shortenHomePath } from '../../shared/lib/workspace-path';
 import type { McpInfo, McpTestResult, PiWorkspace, SettingsEditor, SettingsSnapshot, SkillInfo } from '../layout/app-types';
 import type { PluginWorkspaceSection, SettingsTab } from '../layout/app-shell-config';
@@ -58,12 +55,7 @@ type SettingsWorkspaceOptions = {
   settingsLeaveConfirmation: ReturnType<typeof useActionConfirmation>;
   actionConfirmation: ReturnType<typeof useActionConfirmation>;
   turnActiveRef: MutableRefObject<boolean>;
-  transcriptCacheRef: MutableRefObject<Map<string, {
-    at: number;
-    detail: ConversationPage;
-    outline?: OutlineData;
-    children: SubagentChild[];
-  }>>;
+  transcriptCacheRef: MutableRefObject<Map<string, TranscriptCacheEntry>>;
   onOpenPluginHub?: (section: PluginWorkspaceSection) => void;
 };
 
@@ -183,21 +175,7 @@ export function useSettingsWorkspace(options: SettingsWorkspaceOptions) {
   const [resourceScope, setResourceScope] = useState<'user' | 'project'>('user');
   const [skillWorkspace, setSkillWorkspace] = useState('');
   const [defaultModelBusy, setDefaultModelBusy] = useState(false);
-  const [providerDraft, setProviderDraft] = useState({
-    providerId: '',
-    name: '',
-    baseUrl: '',
-    api: 'openai-completions',
-    apiKey: '',
-    icon: '',
-    modelsUrl: '',
-    mediaModels: emptyMediaModels(),
-    quota: emptyProviderQuota(),
-    billingMode: 'auto' as 'auto' | 'plan' | 'free',
-    pricingMultiplier: '1',
-    pricingCurrency: '' as '' | 'USD' | 'CNY',
-    allowInferredPricing: true,
-  });
+  const [providerDraft, setProviderDraft] = useState(emptyProviderDraft);
   const [mcpDraft, setMcpDraftState] = useState({
     name: '',
     transport: 'stdio',
@@ -623,4 +601,3 @@ export function useSettingsWorkspace(options: SettingsWorkspaceOptions) {
 }
 
 export type SettingsWorkspace = ReturnType<typeof useSettingsWorkspace>;
-export type SettingsWorkspaceState = SettingsWorkspace['state'];

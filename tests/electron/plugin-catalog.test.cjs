@@ -24,7 +24,8 @@ test('plugin artwork rejects missing, malformed, oversized and escaped files', (
   assert.equal(readPluginArtwork(root), '');
   fs.writeFileSync(file, SAMPLE_PNG);
   assert.equal(readPluginArtwork(root), '');
-  const image = fs.readFileSync(path.join(repoRoot, 'web/src/features/plugins/assets/mcp.webp'));
+  // A 1x1 WebP fixture, independent of the renderer's current icon collection.
+  const image = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
   fs.writeFileSync(file, image);
   assert.ok(readPluginArtwork(root) === 'data:image/webp;base64,' + image.toString('base64'));
   assert.equal(readPluginArtwork(root, path.dirname(file)), '');

@@ -185,7 +185,6 @@ export function McpSettings<T extends McpSettingsServer>({
         </div>
       ) : (
         <SettingsEmptyState
-          scene="mcp"
           heading="h2"
           title="连接第一个 MCP 服务器"
           description="添加本地命令或远程服务，选择允许 AI 使用的工具。"

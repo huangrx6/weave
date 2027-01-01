@@ -35,46 +35,53 @@ try {
     else for (const name of ['studio-page-leave', 'studio-page-arrive']) assert.ok(report.animations.includes(name), label + ' missing ' + name);
   };
   const toggle = () => trace(page.locator('.studio-sidebar-toggle'), 'rail');
-  const open = () => trace(page.locator('.spatial-inbox-btn'), 'inbox');
-  const close = () => trace(page.locator('.studio-panel-actions button').last(), 'close');
+  // The workbench keeps its portal host mounted while closed.
+  const panel = page.locator('.rw-frame');
+  const close = () => trace(panel.locator('.rw-actions > button[aria-label="关闭详情"]'), 'close');
   for (const space of ['能力中心', '系统设置']) {
     await page.getByRole('button', { name: /^切换空间/ }).click();
     await trace(page.getByRole('menuitemradio', { name: space }), space);
     const nav = page.locator(space === '系统设置' ? '[data-settings-page]' : '.spatial-subnav button');
     const items = await nav.all();
     const select = async item => trace(item, await item.getAttribute('aria-label'));
-    for (const split of [false, true]) {
-      if (split) await open();
-      for (const item of items) {
-        if (await item.evaluate(el => el.matches('[aria-current=page], .is-active'))) continue;
-        await select(item);
-        assert.equal(await page.locator('.studio-panel-frame').count(), Number(split));
-      }
+    for (const item of items) {
+      if (await item.evaluate(el => el.matches('[aria-current=page], .is-active'))) continue;
+      await select(item);
+      assert.equal(await panel.isVisible(), false);
     }
+    // Inbox is now a modal. Use a page-owned detail to exercise the workbench.
+    const settings = space === '系统设置';
+    const open = async () => {
+      if (settings) return trace(page.getByRole('button', { name: '管理浏览历史' }), 'history');
+      const builtins = page.locator('.builtin-extension-section');
+      if (!await builtins.evaluate(el => el.open)) await builtins.locator('summary').click();
+      await trace(page.locator('.builtin-extension-row .resource-open').first(), 'extension');
+    };
+    await select(settings ? page.locator('[data-settings-page="browser"]') : page.locator('.spatial-subnav [aria-label="扩展管理"]'));
+    await open();
+    assert.equal(await panel.getAttribute('data-mode'), 'split');
     await toggle();
     await toggle();
-    await trace(page.getByRole('button', { name: '放大面板' }), 'maximize');
+    await trace(panel.getByRole('button', { name: '铺满主区' }), 'maximize');
+    assert.equal(await panel.getAttribute('data-mode'), 'detail');
     await toggle();
     await trace(page.locator('.studio-panel-tab.is-source'), 'source');
-    await trace(page.locator('.studio-panel-tab:not(.is-source)'), 'detail');
-    await trace(page.getByRole('button', { name: '退出全屏视图' }), 'restore');
+    assert.equal(await panel.getAttribute('data-mode'), 'source');
+    await trace(panel.getByRole('button', { name: '退出全屏视图' }), 'restore');
+    assert.equal(await panel.getAttribute('data-mode'), 'split');
     await close();
     await toggle();
-    if (space === '系统设置') {
-      await select(page.locator('[data-settings-page="browser"]'));
-      await trace(page.getByRole('button', { name: '管理浏览历史' }), 'history');
-      await page.locator('.browser-library-dialog').waitFor();
-      await select(items[0]);
-      assert.equal(await page.locator('.studio-panel-frame').count(), 0);
-    }
     await viewport(960, true);
     await open();
-    assert.equal(await page.locator('.studio-panel-frame').getAttribute('data-mode'), 'detail');
+    assert.equal(await panel.getAttribute('data-mode'), 'detail');
     await toggle();
-    assert.equal(await page.locator('.studio-panel-frame').getAttribute('data-mode'), 'split');
+    assert.equal(await panel.getAttribute('data-mode'), 'split');
     await toggle();
     await close();
     await viewport(1396, false);
+    await open();
+    await select(items[0]);
+    assert.equal(await panel.isVisible(), false);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await trace(page.locator('.studio-sidebar-toggle'), 'reduced', true);
     await trace(page.locator('.studio-sidebar-toggle'), 'reduced', true);

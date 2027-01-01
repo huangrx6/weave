@@ -101,6 +101,7 @@ public static class PiWin32Desktop
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint relation);
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(POINT point);
@@ -406,6 +407,17 @@ public static class PiWin32Desktop
             };
         }
         catch { return null; }
+    }
+
+    public static void FocusForHandoff(long windowId, int pid)
+    {
+        IntPtr hwnd = new IntPtr(windowId);
+        uint owner;
+        GetWindowThreadProcessId(hwnd, out owner);
+        if (!IsWindow(hwnd) || owner != (uint)pid || !IsWindowVisible(hwnd) || IsIconic(hwnd))
+            throw new InvalidOperationException("desktop_window_mismatch");
+        if (GetForegroundWindow() != hwnd) SetForegroundWindow(hwnd);
+        if (GetForegroundWindow() != hwnd) throw new InvalidOperationException("desktop_focus_failed");
     }
 
     private static AutomationElement WindowElement(long hwndLong, int pid)
@@ -852,6 +864,10 @@ while ($true) {
             'screenshot' {
                 $maxEdge = if ($p.maxEdge) { [int]$p.maxEdge } else { 1600 }
                 $data = [PiWin32Desktop]::CaptureWindowPng([long]$p.windowId, [int]$p.pid, $maxEdge, [bool]$p.includePopups, [int]$p.popupWaitMs)
+            }
+            'handoff' {
+                [PiWin32Desktop]::FocusForHandoff([long]$p.windowId, [int]$p.pid)
+                $data = @{ ok = $true }
             }
             'focused' {
                 $data = [PiWin32Desktop]::GetFocusedInfo([long]$p.windowId)

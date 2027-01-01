@@ -1,11 +1,12 @@
 /** Check cross-page detail ownership and real dock sizes with isolated, read-only fixtures. */
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { columnInset } from './fixtures/panel-edges.mjs';
 import { sampleLayoutChange } from './fixtures/navigation-motion.mjs';
 import { launchTestDesktop } from './fixtures/isolated-desktop.mjs';
+import { catalog } from './fixtures/plugin-catalog.mjs';
 import { openPluginCatalog, resizeToolHost } from './fixtures/tool-panel.mjs';
 
 const output = fileURLToPath(new URL('../../.qa/capabilities/', import.meta.url));
@@ -13,34 +14,6 @@ await mkdir(output, { recursive: true });
 const profile = await mkdtemp(path.join(output, 'profile-'));
 const workspace = path.join(profile, 'demo');
 await mkdir(workspace);
-const samples = [
-  ['task-board', '任务看板', '跟踪项目进度，按日期和优先级整理任务。', 'task-board-reporting'],
-  ['notes-library', '知识库', '在所有工作区中搜索、编辑和整理本地笔记。', 'para-notes'],
-  ['excalidraw', 'Excalidraw', '绘制流程图、架构图和时序图，保存为可编辑的白板。', 'diagram-authoring'],
-  ['ppt-studio', 'PPT 工坊', '从大纲开始，逐页制作演示文稿并导出 PowerPoint。', 'ppt-studio'],
-  ['keep-awake', '防止电脑休眠', '在 AI 执行长任务时保持电脑唤醒。'],
-];
-// Official artwork is optional. A standalone checkout exercises the fallback covers instead.
-async function asset(relative, type) {
-  const data = await readFile(new URL('../../../weave-plugins/' + relative, import.meta.url)).catch(() => null);
-  return data ? 'data:image/' + type + ';base64,' + data.toString('base64') : undefined;
-}
-const catalog = await Promise.all(samples.map(async ([key, name, description, skill]) => {
-  const media = async kind => {
-    const file = theme => asset('previews/' + key + '-' + kind + '-' + theme + '.webp', 'webp');
-    const dark = await file('dark'), light = await file('light');
-    return dark && light ? { dark, light } : undefined;
-  };
-  return {
-    id: 'studio.' + key, name, summary: description, description: key === 'task-board'
-      ? '在今天、看板和列表之间切换。按项目、到期日或优先级筛选任务，批量更新进度，并在会话中整理周报。' : description, publisher: 'Weave',
-    category: skill ? 'productivity' : 'utilities', sourceId: 'local', sourceName: '官方精选',
-    media: { art: await media('cover'), image: await media('preview'), example: key === 'task-board' ? '把本周要做的事按优先级整理到看板，标出周五前到期的任务。' : '' },
-    iconDataUrl: await asset('packages/' + key + '/assets/icon.png', 'png'),
-    provides: { mcp: 0, skills: skill ? 1 : 0, cli: 0, extension: true, skillNames: skill ? [skill] : [] },
-    versions: [{ version: '1.2.0' }], latestVersion: '1.2.0', keywords: [],
-  };
-}));
 const plugins = catalog.slice(0, 4).map(item => ({
   ...item, version: item.id === 'studio.task-board' ? '1.1.0' : item.latestVersion, enabled: true, installedAt: Date.UTC(2026, 11, 16, 12),
   provides: { extension: { path: 'extension', tools: ['list', 'search'] }, skills: [{ name: item.provides.skillNames[0], path: 'SKILL.md' }] },
@@ -77,13 +50,19 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const base = await page.evaluate(cwd => window.piApi.settings(cwd), workspace);
+  // Keep shared-skill diagnostics deterministic and local paths out of captures.
+  base.skillErrors = [
+    { path: '/demo/review/SKILL.md', message: '请补充技能说明。' },
+    { path: '/demo/review/SKILL.md', message: '技能名称与目录名不一致。' },
+    { path: '/demo/' + 'very-long-folder-'.repeat(7) + '/SKILL.md', message: '未找到入口文件。' },
+  ];
   await app.evaluate(({ ipcMain }, { base, catalog, plugins, extensions, skills, mcp }) => {
     const replace = (channel, response) => {
       ipcMain.removeHandler(channel);
       ipcMain.handle(channel, () => response);
     };
     replace('pi:settings', { ...base, plugins, extensions: [...extensions, ...base.extensions], skills, mcp });
-    const source = { id: 'local', name: '官方精选', enabled: true };
+    const source = { id: 'official', name: '官方精选', enabled: true };
     replace('pi:plugin-market', {
       sources: [source], catalogs: [{ source, count: catalog.length, plugins: catalog }],
       plugins: catalog, errors: [], expiresAt: Date.now() + 3600000,
@@ -95,7 +74,13 @@ try {
       { index: 1, kind: 'env', id: 'workspace', field: 'APP_SECRET', name: 'WORKSPACE_APP_SECRET', recommended: true },
       { index: 2, kind: 'env', id: 'workspace', field: 'APP_ID', name: 'WORKSPACE_APP_ID', recommended: false },
     ] });
-    const text = '---\nname: task-board-reporting\ndescription: >-\n  Report tasks\n---\n\n# 整理项目周报\n\n按项目归纳进展，保留尚未完成的任务。\n\n## 操作步骤\n\n1. 读取本周任务。\n2. 标记需要跟进的事项。';
+    const text = [
+      '---\nname: task-board-reporting\ndescription: >-\n  Report tasks\n---',
+      '# 整理项目周报', '按项目归纳进展，保留尚未完成的任务。', '## 操作步骤',
+      '1. 使用 `list` 读取本周任务。\n2. 参照[示例](examples/README.md)标记需要跟进的事项。',
+      '| 任务 | 状态 |\n| --- | --- |\n| 周报 | 待确认 |',
+      '```sh\necho "周报"\n```',
+    ].join('\n\n');
     replace('pi:files', { path: '', entries: [
       { type: 'directory', path: 'examples', name: 'examples' },
       { type: 'file', path: 'SKILL.md', name: 'SKILL.md', size: text.length },
@@ -103,14 +88,14 @@ try {
     replace('pi:file-preview', { kind: 'text', text, name: 'SKILL.md', path: 'SKILL.md', mimeType: 'text/markdown', size: text.length });
   }, { base, catalog, plugins, extensions, skills, mcp });
   // Include the frame before React commits and two frames after Chromium releases
-  // its snapshots. A route-owned detail closes, but a global inbox stays open.
+  // its snapshots. A route-owned detail closes. The inbox uses a separate dialog.
   const checkSwitch = async (name, dock = 'closed') => {
     await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
     const button = page.locator('.spatial-subnav').getByRole('button', { name, exact: true });
     const samples = await button.evaluate(async button => {
       const root = document.documentElement;
       const stage = document.querySelector('.spatial-stage');
-      const panel = stage.querySelector('.studio-panel-frame');
+      const panel = stage.querySelector('.studio-panel-frame[data-mode]');
       if (panel) await Promise.all(panel.getAnimations().map(a => a.finished));
       const frames = [];
       const sample = () => {
@@ -121,7 +106,7 @@ try {
         frames.push({
           width: source.clientWidth,
           capture: surface?.clientWidth,
-          samePanel: !!panel && stage.querySelector('.studio-panel-frame') === panel,
+          samePanel: !!panel && stage.querySelector('.studio-panel-frame[data-mode]') === panel,
           offset: new DOMMatrix(style.transform).m42,
           opacity: Number(style.opacity),
           moves: animations.some(a => a.effect.getKeyframes().some(k => k.transform && new DOMMatrix(k.transform).m42 !== 0)),
@@ -166,7 +151,7 @@ try {
     if (hover) await hover.hover();
     else await page.mouse.move(0, 0);
     await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
-    await page.locator('.plugin-detail-drawer-body img, .catalog-print').evaluateAll(images =>
+    await page.locator('.plugin-detail-drawer-body img, .catalog-feature-art img').evaluateAll(images =>
       Promise.all(images.filter(img => img.loading !== 'lazy').map(img => img.decode())));
     if (/^(plugins|mcp-services|skill-library|extension-library|builtin)-(light|dark)$/.test(name)) {
       const titles = page.locator('.resource-name:visible, .plugin-card-body h2:visible');
@@ -282,7 +267,7 @@ try {
     console.log(name, metrics.width, 'px panel,', metrics.edges[0].content, 'px content');
   };
   const expand = async (name, capture = name + '-expanded') => {
-    await page.getByRole('button', { name: '放大面板' }).click();
+    await page.getByRole('button', { name: '铺满主区' }).click();
     await page.locator('.pi-side-drawer[data-expanded]').waitFor();
     if (name === 'skills') {
       if (capture === 'skills-expanded') await shot('skills-with-sidebar');
@@ -386,10 +371,10 @@ try {
     const name = await builtinRows.first().getAttribute('aria-label');
     await open('打开 ' + name + ' 设置', '.extension-detail-dialog');
     await page.locator('.extension-detail-identity h2').getByText(name, { exact: true }).waitFor();
-    await page.locator('.studio-panel-frame').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+    await page.locator('.studio-panel-frame[data-mode]').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
     await shot('builtin-split-' + mode);
-    await page.locator('.studio-panel-actions > button:last-child').click();
-    await page.locator('.studio-panel-frame').waitFor({ state: 'detached' });
+    await page.locator('.rw-actions > button[aria-label="关闭详情"]').click();
+    await page.locator('.studio-panel-frame[data-mode]').waitFor({ state: 'detached' });
     const search = page.getByRole('searchbox', { name: '搜索扩展' });
     await search.fill(name);
     assert.equal(await builtinRows.count(), 1);
@@ -403,6 +388,16 @@ try {
     await openPluginCatalog(page);
     await page.locator('.plugin-package-card').first().waitFor();
   };
+  const preview = page.locator('.skill-file-preview .file-preview-markdown');
+  const checkSkillMarkdown = async () => {
+    await preview.getByRole('heading', { level: 1, name: '整理项目周报' }).waitFor();
+    await preview.getByRole('heading', { level: 2, name: '操作步骤' }).waitFor();
+    assert.equal(await preview.locator('ol li code').innerText(), 'list');
+    assert.equal(await preview.locator('td').last().innerText(), '待确认');
+    assert.match(await preview.locator('pre code').innerText(), /echo "周报"/);
+    assert.doesNotMatch(await preview.innerText(), /name:|description:|examples\/README\.md/);
+    assert.equal(await preview.locator('.markdown-plain').count(), 0);
+  };
   await theme('light');
   await shot('plugins-light');
   for (const [label, name, selector] of [
@@ -414,6 +409,21 @@ try {
     await page.locator(selector).first().waitFor();
     await shot(name + '-light');
   }
+  // Block only the enhanced renderer in the isolated light window. The next
+  // reload gets a fresh module cache for the normal source/preview round trip.
+  await app.evaluate(({ session }) => {
+    session.defaultSession.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (request, respond) => {
+      respond({ cancel: /\/MarkdownRenderer-[\w-]+\.js$/.test(request.url) });
+    });
+  });
+  try {
+    await sub('技能管理');
+    await open('查看技能 task-board-reporting', '.skill-detail-dialog');
+    await checkSkillMarkdown();
+    assert.equal(await preview.locator('.markdown-code').count(), 0);
+  } finally {
+    await app.evaluate(({ session }) => session.defaultSession.webRequest.onBeforeRequest(null));
+  }
   await theme('dark');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.evaluate(() => { document.documentElement.dataset.reducedMotion = 'false'; });
@@ -423,10 +433,12 @@ try {
   await open('查看 MCP context7 详情', '.mcp-detail-dialog');
   await checkSwitch('扩展管理', 'detail');
   await page.locator('.spatial-inbox-btn').click();
-  await page.locator('.studio-panel-frame[data-mode="split"]').waitFor();
-  await checkSwitch('技能管理', 'inbox');
-  await page.locator('.studio-panel-actions > button:last-child').click();
-  await page.locator('.studio-panel-frame').waitFor({ state: 'detached' });
+  const inbox = page.locator('dialog.needs-you-dialog');
+  await inbox.waitFor();
+  assert.equal(await page.locator('.studio-panel-frame[data-mode]').count(), 0);
+  await page.keyboard.press('Escape');
+  await inbox.waitFor({state:'hidden'});
+  await checkSwitch('技能管理');
   await checkSwitch('插件目录');
   await shot('plugins');
   for (let i = 0; i < catalog.length && await page.locator('.catalog-spotlight h2').innerText() !== 'Excalidraw'; i++) {
@@ -434,6 +446,12 @@ try {
   }
   assert.equal(await page.locator('.catalog-spotlight h2').innerText(), 'Excalidraw');
   await shot('plugins-drawing');
+  const restingCard = await page.locator('.plugin-package-card').first().evaluate(card => {
+    const style = getComputedStyle(card);
+    return { fill: style.backgroundColor, radius: parseFloat(style.borderRadius) };
+  });
+  assert.notEqual(restingCard.fill, 'rgba(0, 0, 0, 0)', 'catalog cards need a visible surface before hover');
+  assert.ok(restingCard.radius > 0);
   await shot('plugin-grid-hover', page.locator('.plugin-package-card').first());
   await checkCenters('.plugin-card-footer', ['.plugin-card-meta', '.plugin-card-actions button']);
   const query = page.getByRole('searchbox', { name: '搜索插件' });
@@ -458,7 +476,7 @@ try {
   await checkCenters('.mcp-server-row', ['.resource-mark', '.resource-name', '.resource-state', '.mcp-server-actions .icon-button', '.switch']);
   await page.locator('.mcp-server-row').first().click({ position: { x: 180, y: 45 } });
   await page.locator('.mcp-detail-dialog').waitFor();
-  await switchDetails('.studio-panel-identity', [
+  await switchDetails('.rw-detail-title', [
     ['查看 MCP context7 详情', 'context7'], ['查看 MCP feishu 详情', 'feishu'], ['查看 MCP chrome-devtools 详情', 'chrome-devtools'],
   ]);
   await shot('mcp');
@@ -486,19 +504,32 @@ try {
   assert.equal(await toolSearch.inputValue(), 'method_18');
   await sub('技能管理');
   await shot('skill-library');
+  const diagnostics = page.locator('.installed-skill-diagnostics');
+  const summary = diagnostics.locator('summary');
+  assert.match(await summary.innerText(), /2 个文件 · 3 项/);
+  assert.equal(await diagnostics.locator('li:visible').count(), 0);
+  await summary.press('Enter');
+  await diagnostics.locator('li').last().waitFor();
+  await diagnostics.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished)));
+  assert.ok(await diagnostics.evaluate(el => el.querySelector('li:last-child').getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom + 1),
+    'long skill diagnostics are fully visible after expanding');
+  assert.equal(await diagnostics.locator('li:visible').count(), 2);
+  assert.equal(await diagnostics.locator('p:visible').count(), 3);
+  await shot('skill-diagnostics');
+  await summary.press('Space');
+  await diagnostics.locator('li').first().waitFor({ state: 'hidden' });
   const skillActions = page.getByRole('group', { name: '技能管理操作' });
   await skillActions.getByRole('button', { name: '技能目录', exact: true }).click();
   await page.locator('.skill-directory-list').waitFor();
-  await page.locator('.studio-panel-actions > button:last-child').click();
+  await page.locator('.rw-actions > button[aria-label="关闭详情"]').click();
   await page.locator('.skill-directory-list').waitFor({ state: 'detached' });
   await open('查看技能 task-board-reporting', '.skill-detail-dialog');
-  const preview = page.locator('.skill-file-preview .file-preview-markdown');
-  await preview.getByText('整理项目周报').waitFor();
-  assert.doesNotMatch(await preview.innerText(), /name:|description:/);
-  await switchDetails('.studio-panel-identity', [
+  await checkSkillMarkdown();
+  await switchDetails('.rw-detail-title', [
     ['查看技能 para-notes', 'para-notes'], ['查看技能 task-board-reporting', 'task-board-reporting'],
   ]);
-  await preview.getByText('整理项目周报').waitFor();
+  await checkSkillMarkdown();
+  await preview.locator('pre code.hljs').waitFor();
   await shot('skills');
   await checkRail('skills');
   await expand('skills');
@@ -507,11 +538,14 @@ try {
   await page.locator('.skill-files-toggle').click();
   await page.locator('.skill-file-preview').getByText('源码', { exact: true }).click();
   await page.locator('.skill-file-preview .view-line').filter({ hasText: /name:\s+task-board-reporting/ }).waitFor();
+  await page.locator('.skill-file-preview').getByRole('button', { name: '预览渲染结果' }).click();
+  await checkSkillMarkdown();
   await sub('扩展管理');
   await shot('extension-library');
   await checkBuiltins('dark');
   await checkCenters('.installed-extension-card', ['.resource-mark', '.resource-name', '.resource-state']);
-  const icons = await page.locator('.installed-extension-card .resource-mark > :is(svg, img)').evaluateAll(nodes =>
+  assert.equal(await page.locator('.installed-extension-card .resource-mark > img').count(), 0);
+  const icons = await page.locator('.installed-extension-card .resource-mark > svg').evaluateAll(nodes =>
     nodes.map(node => node.getBoundingClientRect().width));
   assert.ok(icons.length && icons.every(width => width > 0 && width <= 20), 'Extension icon widths ' + icons);
   await open('打开 任务看板 设置', '.extension-detail-dialog');
@@ -539,9 +573,10 @@ try {
   await shot('migration');
   const aligned = await page.locator('.migration-row').evaluateAll(rows => rows.map(row => {
     const rect = selector => row.querySelector(selector).getBoundingClientRect();
-    const centers = ['input', 'strong', 'svg', 'code'].map(selector => rect(selector).y + rect(selector).height / 2);
-    return Math.max(...centers) - Math.min(...centers) < 1 && rect('input').left === rect('small').left
-      && rect('code').left === rect('.migration-target small').left;
+    const centers = ['input', 'strong', '.migration-source small', 'svg', 'code', '.migration-target small']
+      .map(selector => rect(selector).y + rect(selector).height / 2);
+    return Math.max(...centers) - Math.min(...centers) < 1 &&
+      [...row.querySelectorAll('strong, code, small')].every(cell => cell.clientWidth > 0 && cell.scrollWidth <= cell.clientWidth + 1);
   }));
   assert.deepEqual(aligned, [true, true, true]);
   const optional = page.locator('.migration-custom input[type=checkbox]');
@@ -554,7 +589,7 @@ try {
   await menu('能力中心');
   await sub('插件目录');
   await open('查看插件 任务看板', '.plugin-detail-drawer');
-  await menu('临时对话');
+  await menu('聊天空间');
   await page.locator('.temporary-chat').waitFor();
   await menu('能力中心');
   await page.locator('.plugin-catalog').waitFor();
@@ -596,11 +631,21 @@ try {
         return { ...item, id: (item.id || item.name) + suffix, name: item.name + suffix,
           path: '/demo/sample' + suffix + '/SKILL.md', iconDataUrl: undefined, media: undefined };
       });
-      const source = { id: 'local', name: '官方精选', enabled: true };
+      const source = { id: 'official', name: '官方精选', enabled: true };
       const listings = samples(catalog);
+      const sources = count ? [] : [
+        { type: 'directory', name: '项目规范', itemCount: 12 },
+        { type: 'github', name: '团队维护的跨平台界面设计与交互验收工具集', lastError: '暂时无法读取' },
+        { type: 'registry', name: '旧版目录', enabled: false },
+      ].map((entry, i) => ({
+        id: 'source-' + i, enabled: true, location: '/demo/source-' + i, itemCount: 0, lastError: '',
+        createdAt: Date.now(), updatedAt: Date.now(), ...entry,
+      }));
+      ipcMain.removeHandler('pi:skill-hub');
+      ipcMain.handle('pi:skill-hub', () => ({ sources, catalogs: [], errors: [] }));
       ipcMain.removeHandler('pi:settings');
       ipcMain.handle('pi:settings', () => ({
-        ...base, plugins: [], extensions: samples(extensions), skills: samples(skills), mcp: samples(mcp),
+        ...base, plugins: [], extensions: samples(extensions), skills: samples(skills), skillErrors: [], mcp: samples(mcp),
       }));
       ipcMain.removeHandler('pi:plugin-market');
       ipcMain.handle('pi:plugin-market', () => ({
@@ -619,10 +664,51 @@ try {
       if (id !== 'plugins') await sub(title);
       const rows = page.locator(selector);
       await page.locator(count ? selector : empty).first().waitFor({ timeout: 5000 });
+      if (id === 'skills' && !count) {
+        const overview = page.getByRole('group', { name: '技能源列表' });
+        await overview.waitFor();
+        assert.deepEqual(await overview.locator('.skill-hub-source-status').allTextContents(),
+          ['12 个技能', '读取失败', '已停用']);
+        const fits = await overview.evaluate(list => {
+          const rows = [...list.querySelectorAll('button')];
+          const columns = () => getComputedStyle(list).gridTemplateColumns.split(' ').length;
+          const wide = columns();
+          list.style.maxWidth = '320px';
+          const narrow = columns();
+          const aligned = rows.every(row => {
+            const center = element => {
+              const box = element.getBoundingClientRect();
+              return box.top + box.height / 2;
+            };
+            return row.scrollWidth <= row.clientWidth && row.querySelector('strong').clientWidth > 0 &&
+              Math.abs(center(row.querySelector('svg')) - center(row.querySelector('strong'))) < 2;
+          });
+          list.style.removeProperty('max-width');
+          return { wide, narrow, aligned };
+        });
+        assert.deepEqual(fits, { wide: 2, narrow: 1, aligned: true });
+        const repository = overview.getByRole('button', { name: /跨平台界面设计/ });
+        assert.ok(await repository.locator('small').evaluate(el => el.scrollWidth <= el.clientWidth),
+          'A long source name must leave space for the source type');
+        await repository.locator('strong').hover();
+        await page.locator('.title-hint:popover-open').filter({ hasText: '团队维护的跨平台界面设计与交互验收工具集' }).waitFor();
+        await page.mouse.move(1, 1);
+        await page.locator('.title-hint:popover-open').waitFor({ state: 'hidden' });
+      }
       await shot((count ? 'many-' : 'empty-') + id);
       assert.equal(await rows.count(), count, id);
       if (!count) continue;
-      if (id === 'plugins') assert.equal(await page.locator('.catalog-spotlight').count(), 0);
+      if (id === 'plugins') {
+        assert.equal(await page.locator('.catalog-spotlight').count(), 0);
+        assert.ok(await rows.first().evaluate(row => {
+          const copy = row.querySelector('.plugin-card-copy').getBoundingClientRect();
+          const action = row.querySelector('.plugin-card-actions').getBoundingClientRect();
+          return action.left > copy.right && action.top < copy.bottom;
+        }), 'long plugin catalog places the main action beside the copy');
+      }
+      if (id === 'mcp') {
+        await checkCenters('.mcp-server-row', ['.resource-mark', '.resource-name', '.resource-description', '.resource-state', '.switch']);
+      }
       const filters = page.locator('.resource-categories, .plugin-status-tabs');
       const options = filters.getByRole(id === 'plugins' ? 'tab' : 'button');
       await options.last().click();
@@ -634,17 +720,38 @@ try {
       assert.equal(await rows.count(), 1, id);
       await search.fill('unknown-nonexistent');
       assert.equal(await rows.count(), 0, id);
-      assert.equal(await page.getByRole('button', { name: '清除筛选' }).count(), 0);
+      const noResults = page.locator('.resource-no-results');
+      await noResults.getByRole('status').waitFor();
       if (id === 'mcp') await shot('mcp-no-results');
-      await search.clear();
+      await noResults.getByRole('button', { name: '清除筛选' }).click();
+      assert.ok(await search.evaluate(el => el === document.activeElement), id + ' restores search focus');
+      assert.equal(await search.inputValue(), '');
       assert.equal(await rows.count(), count, id);
     }
   }
+  // Reproduce a cold-start catalog error, including a slow retry.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('pi:plugin-market');
+    ipcMain.handle('pi:plugin-market', async (_, options) => {
+      if (options?.cachedOnly) throw new Error('测试目录暂时不可用');
+      if (!globalThis.__weaveCatalogRetry) {
+        globalThis.__weaveCatalogRetry = true;
+        await new Promise(resolve => setTimeout(resolve, 8500));
+      }
+      return { sources: [], catalogs: [], plugins: [], errors: [], expiresAt: Date.now() + 3600000 };
+    });
+  });
+  await page.reload();
+  await openPluginCatalog(page);
+  const directory = page.locator('.plugin-catalog');
+  await directory.getByRole('button', { name: '重试', exact: true }).click();
+  await page.getByRole('button', { name: '重新读取', exact: true }).click({ timeout: 9500 });
+  await directory.getByText('目录为空，可从本地安装插件包').waitFor();
   // A delayed preference save must move the existing rows once and release
   // the temporary transforms even when another move follows immediately.
   await app.evaluate(({ ipcMain }) => {
     const items = ['甲', '乙', '丙'].map((name, sourceOrder) => ({
-      id: name + '.summary', extensionId: name, extensionName: name, title: name, slot: 'status.chip', sourceOrder,
+      id: name + '.summary', extensionId: name, extensionName: name, title: name, slot: 'session.header', sourceOrder,
     }));
     ipcMain.removeHandler('pi:extensions-ui');
     ipcMain.handle('pi:extensions-ui', () => ({ items, errors: [] }));
@@ -654,7 +761,8 @@ try {
       return payload;
     });
   });
-  await theme('light');
+  await page.reload();
+  await openPluginCatalog(page);
   await sub('扩展管理');
   await page.getByRole('button', { name: '对话显示顺序' }).click();
   const list = page.locator('.extension-order-list');

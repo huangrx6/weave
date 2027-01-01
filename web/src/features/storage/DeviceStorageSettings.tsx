@@ -48,18 +48,20 @@ const locationNames: Record<StorageLocation['kind'], string> = {
 function UsageBreakdown({ snapshot }: { snapshot: DeviceStorageSnapshot }) {
   const partial = snapshot.locations.some(row => row.status !== 'ready');
   const available = snapshot.locations.some(row => row.status !== 'unavailable');
+  const occupied = categories.filter(({ id }) => snapshot.categories[id] > 0);
   return <div className="storage-breakdown">
     <div className="storage-reading">
       <strong aria-live="polite">{available ? formatFileSize(snapshot.totalBytes) : '暂不可用'}</strong>
       {(partial || snapshot.locationsIncomplete) && available && <span>仅统计了部分位置</span>}
     </div>
-    {available && <>
+    {available && snapshot.totalBytes > 0 && occupied.length > 0 && <>
       <div className="storage-meter" aria-hidden="true">
-        {categories.filter(({ id }) => snapshot.categories[id] > 0).map(({ id }) =>
-          <span key={id} data-category={id} style={{ flexGrow: snapshot.categories[id] / snapshot.totalBytes }} />)}
+        {occupied.map(({ id, label }) =>
+          <span key={id} data-category={id} title={`${label} · ${formatFileSize(snapshot.categories[id])}`}
+            style={{ flexGrow: snapshot.categories[id] / snapshot.totalBytes }} />)}
       </div>
       <dl className="storage-legend" aria-label="各类数据占用">
-        {categories.map(({ id, label }) => <div key={id} data-category={id}>
+        {occupied.map(({ id, label }) => <div key={id} data-category={id}>
           <dt><i aria-hidden="true" />{label}</dt><dd>{formatFileSize(snapshot.categories[id])}</dd>
         </div>)}
       </dl>

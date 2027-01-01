@@ -1,5 +1,6 @@
 /* 设置、详情和表单共用折叠入口；内容布局仍由所属功能负责。 */
-.pi-accordion { min-width: 0; }
+.pi-accordion { min-width: 0; --accordion-motion: var(--motion-switch); }
+.pi-accordion[open] { --accordion-motion: var(--motion-expand); }
 .pi-accordion > .pi-accordion-trigger {
   display: flex;
   width: 100%;
@@ -21,7 +22,7 @@
   transition:
     background-color var(--transition-fast),
     color var(--transition-fast),
-    margin-bottom var(--motion-expand);
+    margin-bottom var(--accordion-motion);
 }
 .pi-accordion > .pi-accordion-trigger::marker { content: ''; }
 .pi-accordion > .pi-accordion-trigger::-webkit-details-marker { display: none; }
@@ -31,7 +32,9 @@
   outline-offset: -2px;
   box-shadow: none;
 }
-.pi-accordion[open] > .pi-accordion-trigger { margin-bottom: var(--space-3); }
+.pi-accordion[open] > .pi-accordion-trigger {
+  margin-bottom: var(--space-3);
+}
 .pi-accordion > .pi-accordion-trigger:has(.pi-accordion-description) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -62,36 +65,19 @@
 .pi-accordion-description { color: var(--muted); font-size: var(--text-description); font-weight: var(--weight-regular); overflow-wrap: anywhere; }
 .pi-accordion-badge {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
-  min-width: var(--space-5); padding: 1px 6px; border-radius: var(--radius-tag);
+  min-width: var(--space-5); padding: var(--space-px) var(--space-1-5); border-radius: var(--radius-tag);
   background: var(--tint-neutral); color: var(--muted);
   font-size: var(--text-caption); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums;
 }
 .pi-accordion > .pi-accordion-trigger > .pi-accordion-chevron {
   flex: none; width: var(--icon-sm); height: var(--icon-sm); color: var(--muted);
-  transition: transform var(--motion-switch);
+  transition: transform var(--accordion-motion);
 }
-.pi-accordion[open] > .pi-accordion-trigger > .pi-accordion-chevron { transform: rotate(90deg); }
+.pi-accordion[open] > .pi-accordion-trigger > .pi-accordion-chevron {
+  transform: rotate(90deg);
+}
 .pi-accordion.is-compact > .pi-accordion-trigger { min-height: var(--control); padding-block: var(--space-1); font-size: var(--text-label); }
 .pi-accordion.is-compact[open] > .pi-accordion-trigger { margin-bottom: var(--space-2); }
-
-@supports (interpolate-size: allow-keywords) {
-  @media (prefers-reduced-motion: no-preference) {
-    .pi-accordion:not([data-long-content])::details-content { interpolate-size: allow-keywords; }
-    .pi-accordion:not([data-long-content])::details-content {
-      block-size: 0;
-      opacity: 0;
-      overflow: clip;
-      transition:
-        block-size var(--motion-expand),
-        opacity var(--transition),
-        content-visibility var(--motion-expand) allow-discrete;
-    }
-    .pi-accordion:not([data-long-content])[open]::details-content {
-      block-size: auto;
-      opacity: 1;
-    }
-  }
-}
 
 :where(.settings-overlay, .settings-dialog, .detail-overlay) .pi-accordion > .pi-accordion-trigger {
   min-height: var(--settings-row-height);
@@ -112,16 +98,4 @@
 @media (prefers-reduced-motion: reduce) {
   .pi-accordion > .pi-accordion-trigger,
   .pi-accordion > .pi-accordion-trigger > .pi-accordion-chevron { transition: none; }
-}
-
-.pi-accordion[data-long-content] > .pi-accordion-trigger {
-  transition: background-color var(--transition-fast), color var(--transition-fast);
-}
-.pi-accordion[data-long-content]::details-content { opacity: 0; }
-.pi-accordion[data-long-content][open]::details-content {
-  opacity: 1;
-  transition: opacity var(--motion-popover);
-}
-@media (prefers-reduced-motion: reduce) {
-  .pi-accordion[data-long-content][open]::details-content { transition: none; }
 }

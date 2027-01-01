@@ -279,7 +279,7 @@ export function BrowserAutofillSettings({
         <div className="browser-vault-section">
           {passwords.length > 0 && (
             <div className="browser-vault-toolbar">
-              <div className="browser-vault-search">
+              <div className="search-field browser-vault-search">
                 <Search aria-hidden="true" />
                 <input
                   value={passwordQuery}
@@ -298,13 +298,13 @@ export function BrowserAutofillSettings({
             </div>
           )}
           {passwords.length === 0 ? (
-            <SettingsEmptyState variant="inline" bare scene="secrets"
+            <SettingsEmptyState variant="inline" bare
               title={passwordLocked ? '密码库已锁定' : passwordAvailable ? '还没有保存密码' : '密码库不可用'}
               description={passwordLocked ? '请在系统钥匙串中允许 Weave 访问后重新打开设置。'
                 : passwordAvailable ? '可手动添加账号密码，或导入浏览器导出的 CSV 文件。' : undefined}
             />
           ) : filteredPasswords.length === 0 ? (
-            <SettingsEmptyState variant="inline" bare scene="search" role="status" title="没有匹配的密码" />
+            <SettingsEmptyState variant="inline" bare role="status" title="没有匹配的密码" />
           ) : (
             <>
               <ul className="browser-vault-list">
@@ -434,6 +434,7 @@ export function BrowserAutofillSettings({
 
       {passwordDialogOpen && (
         <SettingsDialog
+          size="xs"
           title="添加保存的密码"
           action="保存密码"
           busyAction="正在保存…"

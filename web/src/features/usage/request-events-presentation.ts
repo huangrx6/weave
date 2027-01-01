@@ -1,5 +1,4 @@
 import type {
-  BillingMode,
   PricingStatus,
   RequestEventItem,
   RequestEventOutcome,
@@ -17,8 +16,8 @@ const REASONING_LABELS: Record<string, string> = {
 };
 
 const SOURCE_KIND_LABELS: Record<RequestEventSourceKind, string> = {
-  conversation: '项目线程',
-  temporary: '临时对话',
+  conversation: '项目空间',
+  temporary: '聊天空间',
   subagent: '子智能体',
   plan: '计划任务',
   compaction: '自动压缩',
@@ -69,8 +68,9 @@ export function formatCompactTokens(value: number, incomplete = false): string {
   return `${trimTrailingZeros(amount / 1_000_000_000, 2)}B`;
 }
 
+const tokenFormatter = new Intl.NumberFormat('zh-CN');
 export function formatExactTokens(value: number): string {
-  return new Intl.NumberFormat('zh-CN').format(Math.max(0, Math.round(Number(value) || 0)));
+  return tokenFormatter.format(Math.max(0, Math.round(Number(value) || 0)));
 }
 
 export function formatLatency(ms: number | null | undefined): string {
@@ -102,6 +102,17 @@ export function currencySymbol(currency: UsageCurrency): string {
   return currency === 'CNY' ? '¥' : '$';
 }
 
+export function unbilledUsageLabel({ requests, plans = 0, free = 0 }: { requests: number; plans?: number; free?: number }) {
+  if (!requests || plans + free !== requests) return null;
+  if (plans === requests) return '套餐内';
+  if (free === requests) return '免费';
+  return '无额外费用';
+}
+
+export function usageAmount(row: { cost: number; nativeUsd?: number; nativeCny?: number }, currency: UsageCurrency, fxRate: number): number {
+  return currency === 'CNY' ? (row.nativeCny ?? 0) + (row.nativeUsd ?? row.cost) * fxRate : row.cost;
+}
+
 export function formatCurrencyAmount(amount: number, currency: UsageCurrency, exact = false): string {
   const value = Math.max(0, Number(amount) || 0);
   const symbol = currencySymbol(currency);
@@ -111,7 +122,7 @@ export function formatCurrencyAmount(amount: number, currency: UsageCurrency, ex
     return `${symbol}${value.toFixed(value < 0.01 ? 6 : 4)}`;
   }
   if (value < 0.0001) return `<${symbol}0.0001`;
-  if (value < 0.01) return `${symbol}${value.toFixed(4)}`;
+  if (value < 0.1) return symbol + value.toFixed(value < 0.01 ? 6 : 4).replace(/(\.\d{2,}?)0+$/, '$1');
   return `${symbol}${value.toFixed(2)}`;
 }
 
@@ -212,7 +223,12 @@ export function formatSourceKind(kind: RequestEventSourceKind): string {
   return SOURCE_KIND_LABELS[kind] || '其他';
 }
 
-export function formatTurnRequestRole(event: Pick<RequestEventItem, 'sourceKind' | 'boardPhase'>): string {
+export function formatTurnRequestRole(event: Pick<RequestEventItem, 'sourceKind' | 'boardPhase' | 'requestId'>): string {
+  if (event.sourceKind === 'temporary') {
+    if (event.requestId?.startsWith('discussion:review:')) return '房间核对';
+    if (event.requestId?.startsWith('discussion:')) return '房间选人';
+    if (event.requestId?.startsWith('chat:')) return '聊天回复';
+  }
   if (event.sourceKind === 'conversation') return '主对话';
   if (event.sourceKind === 'diagram' && event.boardPhase) {
     return { sketch: '画板草图', check: '画板试算', compose: '画板编排', final: '画板定稿', manual: '画板图解 · 手动重绘' }[event.boardPhase];
@@ -222,12 +238,6 @@ export function formatTurnRequestRole(event: Pick<RequestEventItem, 'sourceKind'
 
 export function formatPricingStatus(status: PricingStatus): string {
   return PRICING_STATUS_LABELS[status] || status;
-}
-
-export function formatBillingMode(mode: BillingMode): string {
-  if (mode === 'plan') return '套餐 / 订阅制';
-  if (mode === 'free') return '免费 / 本地';
-  return '按量计费（自动）';
 }
 
 export function formatOutcome(outcome: RequestEventOutcome) {
@@ -240,27 +250,14 @@ export function formatOutcome(outcome: RequestEventOutcome) {
  * - Single-conversation locked view: hide redundant conversation title, show only subagent/compaction/retry.
  */
 export function formatModelSubline(
-  event: Pick<RequestEventItem, 'sourceKind' | 'conversationTitle' | 'attempt'>,
+  event: Pick<RequestEventItem, 'sourceKind' | 'conversationTitle' | 'attempt' | 'requestId'>,
   lockedConversation: boolean,
 ): string {
   const parts: string[] = [];
-  if (lockedConversation) {
-    if (event.sourceKind !== 'conversation') {
-      parts.push(formatSourceKind(event.sourceKind));
-    }
-  } else {
-    if (event.sourceKind === 'conversation') {
-      if (event.conversationTitle) parts.push(event.conversationTitle);
-    } else if (event.sourceKind === 'compaction' || event.sourceKind === 'title') {
-      parts.push(event.conversationTitle
-        ? `${formatSourceKind(event.sourceKind)} · ${event.conversationTitle}`
-        : formatSourceKind(event.sourceKind));
-    } else {
-      parts.push(event.conversationTitle
-        ? `${formatSourceKind(event.sourceKind)} · ${event.conversationTitle}`
-        : formatSourceKind(event.sourceKind));
-    }
+  if (event.sourceKind !== 'conversation') {
+    parts.push(event.sourceKind === 'temporary' ? formatTurnRequestRole(event) : formatSourceKind(event.sourceKind));
   }
+  if (!lockedConversation && event.conversationTitle) parts.push(event.conversationTitle);
   if (event.attempt > 1) {
     parts.push(`重试 #${event.attempt}`);
   }

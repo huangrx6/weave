@@ -209,8 +209,9 @@ function createWin32HelperClient(options = {}) {
     return readyPromise;
   }
 
-  async function request(action, params = {}, timeoutMs = 15000) {
+  async function request(action, params = {}, timeoutMs = 15000, assertRunning) {
     await ensureStarted();
+    assertRunning?.(params.windowId);
     if (!child || !child.stdin || child.killed) {
       const err = new Error('Windows 电脑操控辅助进程不可用。');
       err.code = 'desktop_helper_unavailable';
@@ -256,7 +257,15 @@ const defaultWin32Helper = createWin32HelperClient();
 let win32MappingsCache = null;
 
 function getBridge(deps = {}) {
-  return deps.win32Bridge || defaultWin32Helper;
+  const bridge = deps.win32Bridge || defaultWin32Helper;
+  if (!deps.assertRunning) return bridge;
+  return {
+    request(action, params, timeout) {
+      const assertRunning = ['type', 'click', 'hotkey', 'scroll', 'drag', 'launch'].includes(action) ? deps.assertRunning : undefined;
+      assertRunning?.(params?.windowId);
+      return bridge.request(action, params, timeout, assertRunning);
+    },
+  };
 }
 
 function normalizeWin32Hotkey(options = {}) {
@@ -926,6 +935,11 @@ async function hotkey(appTarget, options = {}, deps = {}) {
   };
 }
 
+async function focusForHandoff(owned, deps) {
+  await assertNotUipiBlocked(owned, deps);
+  return getBridge(deps).request('handoff', { windowId: owned.windowId, pid: owned.pid }, 5000);
+}
+
 async function launchApp(target, deps = {}) {
   if (typeof deps.launchApp === 'function') return deps.launchApp(target);
   const bridge = getBridge(deps);
@@ -1003,6 +1017,7 @@ module.exports = {
   drag,
   hotkey,
   launchApp,
+  focusForHandoff,
   getPermissionStatus,
   stopHelper,
 };

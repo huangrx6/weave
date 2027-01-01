@@ -2,15 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { conversationActions, filterConversationActions } from '../../web/src/features/conversation/actions/conversation-actions.ts';
 
-const context = { sessionId: 'chat-a', workspace: '/project', running: false, loading: false, hasMessages: true, hasChildren: true, hasExtensions: true };
+const context = { sessionId: 'chat-a', workspace: '/project', running: false, loading: false, hasMessages: true, hasExtensions: true };
 
 test('actions explain unavailable contexts and guard a running fork', () => {
   const actions = conversationActions({ ...context, running: true });
   assert.ok(actions.find(action => action.id === 'fork').disabledReason);
+  assert.equal(filterConversationActions(actions, '临时聊天')[0].title, '新聊天');
   assert.equal(actions.find(action => action.id === 'goal').disabledReason, undefined);
-  const empty = conversationActions({ ...context, sessionId: undefined, workspace: '', hasChildren: false });
+  const empty = conversationActions({ ...context, sessionId: undefined, workspace: '' });
   assert.ok(empty.find(action => action.id === 'files').disabledReason);
-  assert.ok(empty.find(action => action.id === 'subagents').disabledReason);
+  assert.ok(empty.find(action => action.id === 'request-events').disabledReason);
+  assert.equal(actions.some(action => ['subagents', 'progress'].includes(action.id)), false);
   assert.equal(empty.find(action => action.id === 'models').disabledReason, undefined);
 });
 

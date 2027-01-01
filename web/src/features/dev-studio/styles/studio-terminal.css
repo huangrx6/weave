@@ -1,0 +1,25 @@
+.ds-shells {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.ds-shell-stage, .ds-shell-view:not([hidden]) {
+  display: flex; flex: 1; min-height: 0; min-width: 0;
+}
+.ds-terminal:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+.ds-terminal .terminal-panel.is-embedded .terminal-stage {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: var(--space-half) var(--panel-gutter);
+}
+.ds-session-tools .terminal-compact-tools > [role=status] {
+  max-width: 15cqi; overflow: hidden; text-overflow: ellipsis;
+}

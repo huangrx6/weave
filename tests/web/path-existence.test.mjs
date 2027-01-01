@@ -29,6 +29,25 @@ function fakeMain(onInspect) {
 
 test.afterEach(() => resetPathExistence());
 
+test('short Markdown paths share a batch without turning a missing composer reference into a link', async () => {
+  const calls = fakeMain(({ matchSuffix, paths }) => paths.map(name => matchSuffix
+    ? { exists: true, kind: 'file', matchedPath: 'web/' + name }
+    : { exists: false }));
+  const stops = [
+    subscribePathExistence('/w', 'App.tsx', () => {}, true),
+    subscribePathExistence('/w', 'App.tsx', () => {}),
+    subscribePathExistence('/w', 'src/main.tsx', () => {}, true),
+  ];
+  await settle();
+  assert.deepEqual(calls, [
+    { cwd: '/w', paths: ['App.tsx', 'src/main.tsx'], matchSuffix: true },
+    { cwd: '/w', paths: ['App.tsx'] },
+  ]);
+  assert.deepEqual(getPathExistence('/w', 'App.tsx', true), { state: 'exists', kind: 'file', matchedPath: 'web/App.tsx' });
+  assert.equal(getPathExistence('/w', 'App.tsx').state, 'missing');
+  stops.forEach(stop => stop());
+});
+
 test('candidates raised in the same tick share one IPC call and are cached afterwards', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   const calls = fakeMain(payload => payload.paths.map(target => (

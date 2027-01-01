@@ -1,238 +1,246 @@
-import { composerValue } from './fixtures/composer-editor.mjs';
-/** Production-renderer QA with isolated browser-only history fixtures.
- * Run after the central build: node scripts/qa/qa-conversation-refinement.mjs
- * Owns its HTTP server and browser; never reads real userData or calls a model.
+/**
+ * pnpm run qa:conversation after building the desktop renderer.
+ * The spatial shell uses a project gallery, command palette and inline thread
+ * titles. The old sidebar's pin, hover-prefetch and rename dialog no longer
+ * exist. Completed project threads remain searchable. Archived temporary
+ * conversations belong in their history drawer, outside global search.
  */
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
-import { installConversationFixture } from './fixtures/conversation-refinement.mjs';
-import { serveProductionRenderer } from './fixtures/production-renderer-server.mjs';
+import { composerValue } from './fixtures/composer-editor.mjs';
+import { launchProjectDesktop } from './fixtures/isolated-desktop.mjs';
 
-const root = fileURLToPath(new URL('../..', import.meta.url));
-const output = path.join(root, '.qa', 'conversation-refinement');
-await mkdir(output, { recursive: true });
-const result = { pageErrors: [], screenshots: [], checks: [], fixtureSessions: 125 };
-const loadedResources = new Set();
-const { origin, close: closeServer } = await serveProductionRenderer(root);
-let browser;
-let page;
-async function capture(name) {
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `${name}: no horizontal page overflow`);
-  await page.screenshot({ path: path.join(output, `${name}.png`), animations: 'disabled' });
-  result.screenshots.push(name);
-}
-async function focused(locator) {
-  await page.waitForFunction((element) => document.activeElement === element, await locator.elementHandle());
-}
-try {
-  browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
-  page = await browser.newPage({ viewport: { width: 1440, height: 920 }, deviceScaleFactor: 2 });
-  page.setDefaultTimeout(15_000);
-  page.on('pageerror', (error) => result.pageErrors.push(error.message));
-  await page.route('**/*', (route) => route.request().url().startsWith(origin) || /^(data|blob):/.test(route.request().url()) ? route.continue() : route.abort());
-  page.on('request', (request) => {
-    const url = request.url();
-    if (url.startsWith(origin)) loadedResources.add(decodeURIComponent(url.split('/').at(-1)));
-  });
-  await page.addInitScript(installConversationFixture);
-  await page.goto(origin);
-  await page.locator('.workspace-row').first().waitFor();
-  const searchTrigger = page.getByRole('button', { name: '搜索工作区', exact: true });
-  const search = page.getByRole('searchbox', { name: '搜索工作区或会话', exact: true });
-  const rowTitles = page.locator('.session-row:not(.empty) .session-title');
-  const sessionRow = (title) => page.locator('.session-row').filter({ has: page.locator('.session-title').filter({ hasText: title }) });
-  const composer = page.getByRole('textbox', { name: '发送给 Pi 的消息', exact: true });
-  await searchTrigger.click();
-  await search.fill('精准目标');
-  await sessionRow('精准目标：组件可读性审查').waitFor();
-  assert.deepEqual(await rowTitles.allTextContents(), ['精准目标：组件可读性审查'], 'search is precise across 120+ history entries');
-  await page.mouse.move(1000, 100);
-  const rendererPrefetch = page.waitForRequest((request) =>
-    decodeURIComponent(request.url().split('/').at(-1) || '').startsWith('MarkdownRenderer-'));
-  await sessionRow('精准目标：组件可读性审查').hover();
-  await rendererPrefetch;
-  await sessionRow('精准目标：组件可读性审查').click();
-  await page.locator('.assistant-response').filter({ hasText: '审查已完成' }).waitFor();
-  assert.equal([...loadedResources].some((file) => file?.startsWith('markdown-highlighter-')), false, 'code-free history does not load the syntax highlighter');
+const root = fileURLToPath(new URL('../../.qa/', import.meta.url));
+await mkdir(root, { recursive: true });
+const profile = await mkdtemp(path.join(root, 'conversation-refinement-'));
+const alpha = path.join(profile, 'alpha');
+const beta = path.join(profile, 'beta-docs');
+const title = '精准目标 · 组件可读性审查';
+const prompt = '请核对当前对话界面的可读性。';
+const answer = '正文保持可读，详细记录可以按需展开。';
+const note = '筛选和查看记录时，请保留这段草稿。';
+const count = 125;
+const activeDraft = '春季评审草稿';
+const archivedDraft = '春季评审归档';
+let app, db;
 
-  const draft = '筛选和查看记录时，请保留这段草稿。';
-  await composer.fill(draft);
-  await search.fill('归档专属关键词');
-  await page.getByText('没有匹配的会话', { exact: true }).waitFor();
-  assert.equal(await rowTitles.count(), 0, 'archived history is excluded from search');
-  await search.fill('Beta');
-  await sessionRow('文档核对').waitFor();
-  assert.deepEqual(await rowTitles.allTextContents(), ['文档核对'], 'workspace name search keeps matching workspace sessions');
-  await search.fill('/qa/workspaces/beta');
-  assert.deepEqual(await rowTitles.allTextContents(), ['文档核对'], 'workspace paths remain searchable');
-  await search.press('Escape');
-  assert.equal(await search.inputValue(), '');
-  await focused(search);
-  const filter = page.getByRole('button', { name: '会话筛选', exact: true });
-  const chooseFilter = async (name) => { await filter.click(); await page.getByRole('option', { name, exact: true }).click(); };
-  await chooseFilter('运行中');
-  await sessionRow('运行中的构建检查').waitFor();
-  assert.deepEqual(await rowTitles.allTextContents(), ['运行中的构建检查']);
-  const runningRow = page.locator('.session-row').filter({ hasText: '运行中的构建检查' });
-  await page.mouse.move(1000, 100);
-  await runningRow.locator('.session-running').waitFor();
-  assert.equal(await runningRow.getByRole('status', { name: '会话正在运行' }).count(), 1);
-  assert.equal(await runningRow.locator('.session-time').count(), 0, 'running state takes precedence over time');
-  assert.equal(await runningRow.locator('.session-pin-mark').count(), 0, 'running state takes precedence over the pinned badge');
-  assert.match(await runningRow.getAttribute('title'), /已置顶/, 'the pinned detail remains available on hover');
-  await capture('01-running-filter');
-  await chooseFilter('已置顶');
-  assert.deepEqual((await rowTitles.allTextContents()).sort(), ['已置顶的发布清单', '运行中的构建检查'].sort());
-  await search.fill('不存在的会话');
-  await page.getByText('没有匹配的会话', { exact: true }).waitFor();
-  await capture('02-filter-empty');
-  await page.getByRole('button', { name: '清除筛选', exact: true }).click();
-  assert.equal(await search.inputValue(), '');
-  assert.match(await filter.innerText(), /全部会话/);
-  assert.equal(await composerValue(composer), draft, 'search and filter do not replace the active conversation or draft');
-  result.checks.push('hover preloads Markdown, precise search, workspace/path search, archive exclusion, running/pinned filters, combined empty state, draft preservation');
-
-  await chooseFilter('运行中');
-  await search.focus();
-  await search.press('Escape');
-  assert.match(await filter.innerText(), /全部会话/);
-  await search.press('Escape');
-  await search.waitFor({ state: 'detached' });
-  await focused(searchTrigger);
-  const expansionBefore = await page.locator('.workspace-row').evaluateAll((rows) => rows.map((row) => [row.textContent, row.getAttribute('aria-expanded')]));
-  await searchTrigger.click();
-  await search.fill('精准目标');
-  await sessionRow('精准目标：组件可读性审查').waitFor();
-  await page.locator('.workspace-row').click();
-  assert.equal(await rowTitles.count(), 0, 'matching groups can still be manually collapsed');
-  await search.press('Escape');
-  await search.press('Escape');
-  await search.waitFor({ state: 'detached' });
-  assert.deepEqual(await page.locator('.workspace-row').evaluateAll((rows) => rows.map((row) => [row.textContent, row.getAttribute('aria-expanded')])), expansionBefore, 'search leaves the saved workspace expansion state unchanged');
-  await searchTrigger.click();
-  await search.fill('精准目标');
-  const shell = page.locator('[data-session-id="history"]');
-  const trigger = shell.getByRole('button', { name: /的更多操作$/ });
-  await shell.hover();
-  await trigger.focus();
-  await trigger.press('ArrowDown');
-  const menu = page.getByRole('menu', { name: /^精准目标：.*的操作$/ });
-  const items = menu.getByRole('menuitem');
-  await menu.waitFor();
-  await focused(items.first());
-  await page.keyboard.press('ArrowUp');
-  await focused(items.last());
-  await page.keyboard.press('ArrowDown');
-  await focused(items.first());
-  await page.keyboard.press('End');
-  await focused(items.last());
-  await page.keyboard.press('Home');
-  await focused(items.first());
-  await page.keyboard.press('Escape');
-  await menu.waitFor({ state: 'detached' });
-  await focused(trigger);
-  await trigger.press('ArrowUp');
-  await menu.waitFor();
-  await focused(items.last());
-  await menu.getByRole('menuitem', { name: '置顶会话', exact: true }).press('Enter');
-  await page.waitForFunction(() => window.__conversationQa.calls.some((call) => call.id === 'history' && call.action === 'pin'));
-  await menu.waitFor({ state: 'detached' });
-  await focused(trigger);
-  await trigger.press('Enter');
-  await menu.waitFor();
-  await menu.getByRole('menuitem', { name: '重命名', exact: true }).click();
-  const renameDialog = page.getByRole('dialog', { name: '重命名会话', exact: true });
-  await renameDialog.waitFor();
-  await renameDialog.getByRole('button', { name: '取消', exact: true }).click();
-  await renameDialog.waitFor({ state: 'detached' });
-  await focused(trigger);
-  await page.waitForFunction((element) => !element.classList.contains('is-open'), await shell.locator('.sidebar-row-actions').elementHandle());
-  await search.focus();
-  await page.mouse.move(1000, 100);
-  assert.equal(await shell.locator('.sidebar-row-actions').evaluate((element) => getComputedStyle(element).visibility), 'hidden', 'after returning focus, moving away hides the row actions again');
-  await shell.hover();
-  await trigger.focus();
-  await trigger.press('Enter');
-  await menu.getByRole('menuitem', { name: '重命名', exact: true }).click();
-  const renamedTitle = '精准目标：组件可读性审查（已更新）';
-  const nameField = renameDialog.getByRole('textbox', { name: '名称', exact: true });
-  const save = renameDialog.getByRole('button', { name: '保存', exact: true });
-  const saveConfirm = page.getByRole('dialog', { name: '确认保存？', exact: true });
-  await nameField.fill(renamedTitle);
-  await save.click();
-  await saveConfirm.getByRole('button', { name: '返回修改', exact: true }).click();
-  await saveConfirm.waitFor({ state: 'detached' });
-  assert.equal(await nameField.inputValue(), renamedTitle, 'returning from confirmation keeps the edit');
-  await save.click();
-  await saveConfirm.getByRole('button', { name: '确认保存', exact: true }).click();
-  await saveConfirm.waitFor({ state: 'detached' });
-  await renameDialog.waitFor({ state: 'detached' });
-  await focused(trigger);
-  await shell.getByText(renamedTitle, { exact: true }).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.__conversationQa.calls.filter(call => call.action === 'rename')), [
-    { kind: 'session', id: 'history', action: 'rename', name: renamedTitle },
-  ]);
-  result.checks.push('rename cancel restores focus; save confirmation preserves edits when declined and commits once when accepted');
-  await trigger.press('Enter');
-  await menu.waitFor();
-  await page.evaluate(() => document.querySelector('.chat-scroll')?.dispatchEvent(new Event('scroll')));
-  assert.equal(await menu.count(), 1, 'transcript streaming scroll does not dismiss the menu');
-  await capture('03-keyboard-menu');
-  await page.evaluate(() => document.querySelector('.sidebar')?.dispatchEvent(new Event('scroll')));
-  await menu.waitFor({ state: 'detached' });
-  await focused(trigger);
-  await trigger.press('Space');
-  await menu.waitFor();
-  await page.keyboard.press('Tab');
-  await menu.waitFor({ state: 'detached' });
-  await focused(shell.getByRole('button', { name: `归档会话：${renamedTitle}`, exact: true }));
-  await trigger.focus();
-  await trigger.press('Enter');
-  await menu.waitFor();
-  await page.keyboard.press('Shift+Tab');
-  await menu.waitFor({ state: 'detached' });
-  await focused(shell.locator('.session-row'));
-  result.checks.push('menu Arrow/Home/End loop, Escape, Space/Enter, pin callback and focus restoration, scroll dismissal, Tab exit');
-
-  const settingsTrigger = page.locator('.sidebar-bottom button[aria-label="设置"]');
-  await settingsTrigger.click();
-  const settingsSearch = page.getByRole('searchbox', { name: '搜索设置', exact: true });
-  await settingsSearch.fill('API');
-  await settingsSearch.press('Escape');
-  assert.equal(await settingsSearch.inputValue(), '', 'first Escape clears settings search');
-  await focused(settingsSearch);
-  await settingsSearch.press('Escape');
-  await page.locator('.settings-navigation').waitFor({ state: 'detached' });
-  await focused(settingsTrigger);
-  assert.equal(await composerValue(composer), draft, 'settings Escape return preserves the current draft');
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await search.fill('');
-  await chooseFilter('运行中');
-  await page.mouse.move(1000, 100);
-  await page.locator('.session-running .spin').waitFor();
-  const motion = await page.evaluate(() => ({
-    spinners: [...document.querySelectorAll('.spin')].map((element) => getComputedStyle(element).animationName),
-  }));
-  assert.ok(motion.spinners.length > 0, 'reduced-motion check observes a real running-state spinner');
-  assert.ok(motion.spinners.every((animation) => animation === 'none'));
-  result.reducedMotion = motion;
-  result.checks.push('settings Escape clear/return with focus and draft preserved, reduced motion disables running-state spinners');
-  assert.deepEqual(result.pageErrors, []);
-  console.log(`Conversation refinement QA passed: ${result.checks.length} groups; screenshots: ${output}`);
-} catch (error) {
-  if (page) {
-    await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});
-    result.failure = await page.evaluate(() => ({
-      focusedElement: document.activeElement?.outerHTML.slice(0, 500),
-      actionVisibility: [...document.querySelectorAll('.session-row-shell .sidebar-row-actions')].map((element) => ({ className: element.className, visibility: getComputedStyle(element).visibility })),
-    })).catch(() => null);
+function seed() {
+  const now = Date.now();
+  const project = db.prepare('INSERT OR REPLACE INTO weave_workspaces(cwd,name,hidden,position,created_at,updated_at) VALUES(?,?,0,?,?,?)');
+  project.run(alpha, 'Alpha 项目', 0, now, now);
+  project.run(beta, 'Beta 文档', 1, now, now);
+  const board = db.prepare(`INSERT INTO weave_team_threads
+    (id,workspace,seq_no,title,description,display_state,internal_substate,kind,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,'standalone',?,?)`);
+  for (let i = 1; i <= count; i++) {
+    const at = now - i * 60_000;
+    const [label, state, substate] = ({
+      1: ['运行中的构建检查', 'running', 'running'],
+      2: ['待确认的发布说明', 'needs_you', 'awaiting_answer'],
+      123: ['已完成的文档清单', 'settled', 'archived'],
+      124: [title, 'ready', 'ready_for_review'],
+      125: ['跨项目文档核对', 'ready', 'ready_for_review'],
+    })[i] ?? ['历史记录 ' + String(i).padStart(3, '0'), 'settled', 'merged'];
+    board.run('qa-' + i, i === count ? beta : alpha, i, label, i === 124 ? prompt : label, state, substate, at, at);
   }
-  throw error;
+  db.prepare("INSERT INTO weave_team_collaboration_rooms(root_thread_id,created_at) VALUES('qa-124',?)").run(now);
+  const message = db.prepare(`INSERT INTO weave_team_thread_events
+    (id,thread_id,turn_no,kind,content,payload_json,resolved,created_at)
+    VALUES(?,'qa-124',1,?,?,'{}',1,?)`);
+  message.run('qa-question', 'user_message', prompt, now - 124 * 60_000 - 1000);
+  message.run('qa-answer', 'agent_turn', answer, now - 124 * 60_000);
+  const scratch = db.prepare(`INSERT INTO weave_temporary_chats
+    (id,durable_id,title,created_at,updated_at,model_ref,thinking_level,archived)
+    VALUES(?,?,?,?,?,'fixture/quick','low',?)`);
+  scratch.run('active', 10001, activeDraft, now, now, 0);
+  scratch.run('archived', 10002, archivedDraft, now, now, 1);
+}
+
+try {
+  await mkdir(alpha);
+  await mkdir(beta);
+  const desktop = await launchProjectDesktop(alpha, profile, 1440, 920, { extraArgs: ['--weave-qa-hidden'] });
+  app = desktop.app;
+  const { page } = desktop;
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.locator('.spatial-shell').waitFor({ timeout: 25000 });
+  const viewport = await page.context().newCDPSession(page);
+  await viewport.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  db = new DatabaseSync(path.join(profile, 'studio.sqlite'));
+  seed();
+  await page.evaluate(() => localStorage.setItem('pi-studio:spatial-nav:v2', JSON.stringify({ level: 'desktop' })));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.spatial-shell').waitFor();
+  await page.locator('.launch-screen').waitFor({ state: 'hidden' });
+  const button = name => page.getByRole('button', { name, exact: true });
+  const key = value => page.keyboard.press(value);
+  const focused = async el => assert.ok(await el.evaluate(node => node === document.activeElement));
+  const openAlpha = () => page.locator('.spatial-folder-open').filter({ hasText: 'Alpha 项目' }).click();
+  const switchSpace = async name => {
+    await page.getByRole('button', { name: /^切换空间/ }).click();
+    await page.getByRole('menuitemradio', { name, exact: true }).click();
+    await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
+  };
+  const panel = page.locator('dialog.command-palette');
+  const input = panel.getByRole('combobox');
+  const rows = panel.locator('.command-palette-title');
+  const selected = panel.locator('[aria-selected=true] .command-palette-title');
+  const searchPalette = async query => {
+    await key('ControlOrMeta+k');
+    await input.fill(query);
+  };
+  await openAlpha();
+  const cards = page.locator('.spatial-board-card');
+  const titles = cards.locator('.gallery-caption strong');
+  const search = page.getByRole('searchbox', { name: '搜索工作空间' });
+  const draft = page.getByRole('textbox', { name: '继续对话', exact: true });
+  const openRoom = async name => {
+    await button('打开工作空间 ' + name).click();
+    await draft.waitFor();
+    assert.equal(await page.locator('.collab-leader').getAttribute('aria-current'), 'page');
+  };
+  const returnToGallery = async () => {
+    await page.locator('.spatial-boards-switch').click();
+    await button('返回项目').click();
+    await search.waitFor();
+  };
+  const filter = page.getByRole('button', { name: /^筛选工作空间状态/ });
+  const choose = async name => {
+    await filter.click();
+    await page.getByRole('option', { name }).click();
+  };
+  await cards.nth(count - 2).waitFor({ state: 'attached' });
+  assert.equal(await cards.count(), count - 1);
+  assert.ok(await cards.evaluateAll(list => list.every(el => el.scrollWidth <= el.clientWidth + 1)));
+  await openRoom(title);
+  await draft.fill(note);
+  await returnToGallery();
+  for (const term of ['精准目标', '界面的可读性', '#124']) {
+    await search.fill(term);
+    assert.deepEqual(await titles.allTextContents(), [title], term);
+  }
+  await search.fill('跨项目文档核对');
+  await button('清除筛选').click();
+  await focused(search);
+  assert.equal(await search.inputValue(), '');
+  await choose(/^进行中 1$/);
+  assert.deepEqual(await titles.allTextContents(), ['运行中的构建检查']);
+  assert.equal(await cards.getAttribute('data-card-state'), 'running');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const glyph = cards.locator('.spatial-board-status .live-glyph');
+  await glyph.waitFor();
+  assert.equal(await glyph.evaluate(el => el.getAnimations({ subtree: true })
+    .filter(animation => animation.playState === 'running').length), 0);
+  await search.fill('精准目标');
+  await page.getByText('没有匹配的工作空间或对话', { exact: true }).waitFor();
+  assert.equal(await cards.count(), 0);
+  await button('清除筛选').click();
+  assert.equal(await cards.count(), count - 1);
+  await choose(/^已完成 121$/);
+  assert.equal(await cards.count(), 121);
+  await search.fill('已完成的文档清单');
+  assert.deepEqual(await titles.allTextContents(), ['已完成的文档清单']);
+  await search.fill('');
+  await choose('全部状态');
+  await filter.press('Enter');
+  await page.getByRole('option', { name: '全部状态' }).waitFor();
+  await key('ArrowDown');
+  await key('Escape');
+  await focused(filter);
+  assert.equal(await cards.count(), count - 1);
+  await openRoom(title);
+  assert.equal(await composerValue(draft), note);
+  await returnToGallery();
+  console.log('Gallery search, status intersections, reset, keyboard focus and draft passed.');
+
+  await searchPalette('历史记录');
+  await input.press('Tab');
+  assert.equal(await panel.locator('[data-scope="boards"]').getAttribute('aria-pressed'), 'true');
+  assert.ok(await rows.count() >= 2);
+  await input.press('End');
+  assert.equal(await selected.textContent(), await rows.last().textContent());
+  await input.press('ArrowDown');
+  assert.equal(await selected.textContent(), await rows.first().textContent());
+  await input.press('ArrowUp');
+  assert.equal(await selected.textContent(), await rows.last().textContent());
+  await input.press('Home');
+  assert.equal(await selected.textContent(), await rows.first().textContent());
+  for (const term of ['Beta 文档', beta]) {
+    await input.fill(term);
+    assert.deepEqual(await rows.allTextContents(), ['跨项目文档核对'], term);
+  }
+  await input.fill('精准目标');
+  assert.equal(await selected.textContent(), title);
+  await input.press('Enter');
+  const reply = page.locator('#turn-qa-answer .t2-msg-markdown');
+  await reply.waitFor();
+  assert.equal(await reply.innerText(), answer);
+  assert.equal(await page.locator('#turn-qa-question .conversation-prompt').innerText(), prompt);
+  console.log('Command palette keyboard navigation and cross-project name/path search passed.');
+
+  const more = button('更多线程操作');
+  const menu = page.getByRole('menu', { name: '工作空间操作', exact: true });
+  await more.press('Enter');
+  await menu.waitFor();
+  await key('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  await focused(more);
+  const editor = page.getByRole('textbox', { name: '编辑工作空间名称' });
+  const savedTitle = () => db.prepare("SELECT title FROM weave_team_threads WHERE id='qa-124'").get().title;
+  for (const commit of [false, true]) {
+    await more.press('Space');
+    await menu.getByRole('menuitem', { name: '重命名工作空间', exact: true }).click();
+    await editor.fill('已复核的阅读体验');
+    await editor.press(commit ? 'Enter' : 'Escape');
+    await editor.waitFor({ state: 'detached' });
+    if (commit) await page.getByText('已复核的阅读体验', { exact: true }).first().waitFor();
+    assert.equal(savedTitle(), commit ? '已复核的阅读体验' : title);
+  }
+  await switchSpace('项目空间');
+  await openAlpha();
+  await openRoom('已复核的阅读体验');
+  assert.equal(await composerValue(draft), note);
+  await returnToGallery();
+  assert.equal(await cards.count(), count - 1);
+  console.log('Conversation open, menu Escape, inline rename cancellation and persistence passed.');
+
+  await switchSpace('聊天空间');
+  const history = page.locator('.temp-history-row-shell .session-title');
+  await history.filter({ hasText: activeDraft }).waitFor();
+  assert.deepEqual(await history.allTextContents(), [activeDraft]);
+  await page.getByRole('button', { name: /^已归档/ }).click();
+  await page.getByText(archivedDraft, { exact: true }).waitFor();
+  assert.deepEqual(await history.allTextContents(), [activeDraft, archivedDraft]);
+  await searchPalette('春季评审');
+  assert.deepEqual(await rows.allTextContents(), [activeDraft]);
+  await key('Escape');
+  await panel.waitFor({ state: 'hidden' });
+  const scratch = page.getByRole('textbox', { name: '聊天消息' });
+  await scratch.fill(note);
+  await switchSpace('系统设置');
+  await page.locator('.spatial-settings-page').waitFor();
+  // Settings now uses the global command palette. Clearing its input retains
+  // focus, and Escape closes the overlay before leaving the settings page.
+  await searchPalette('模型配置');
+  await panel.locator('[data-scope="settings"]').click();
+  await rows.filter({ hasText: '模型配置' }).first().waitFor();
+  await panel.getByRole('button', { name: '清空搜索', exact: true }).click();
+  assert.equal(await input.inputValue(), '');
+  await focused(input);
+  await key('Escape');
+  await panel.waitFor({ state: 'hidden' });
+  await page.locator('.spatial-settings-page').waitFor();
+  await key('Escape');
+  await scratch.waitFor();
+  assert.equal(await composerValue(scratch), note);
+  assert.deepEqual(errors, []);
+  console.log('Conversation QA passed for ' + count + ' threads, archived draft exclusion and settings return.');
 } finally {
-  await writeFile(path.join(output, 'results.json'), JSON.stringify(result, null, 2));
-  if (browser) await browser.close();
-  await closeServer();
+  db?.close();
+  await app?.close();
+  await rm(profile, { recursive: true, force: true });
 }

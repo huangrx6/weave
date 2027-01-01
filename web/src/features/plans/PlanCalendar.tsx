@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Clock,
   Play,
-  X,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { addPickerDays, isoDay, parseIsoDay } from '../../shared/ui/date-picker';
@@ -87,7 +86,7 @@ export function PlanCalendar({
     year: selectedDate.getFullYear(),
     month: selectedDate.getMonth(),
   }));
-  const [clusterModal, setClusterModal] = useState<{ day: string; hour: number; items: PlanDayEntry[] } | null>(null);
+  const requestedHour = useRef<number | null>(null);
   const [nowMinutes, setNowMinutes] = useState(() => {
     const n = new Date();
     return n.getHours() * 60 + n.getMinutes();
@@ -103,10 +102,6 @@ export function PlanCalendar({
     }, 60_000);
     return () => window.clearInterval(timer);
   }, []);
-
-  useEffect(() => {
-    setClusterModal(null);
-  }, [selected, mode]);
 
   const monthCells = useMemo(
     () => buildMonthCells(viewMonth.year, viewMonth.month),
@@ -161,7 +156,12 @@ export function PlanCalendar({
             ?? agenda.querySelector<HTMLElement>('[aria-current="true"]') ?? day;
           if (row) agenda.scrollTop += row.getBoundingClientRect().top - agenda.getBoundingClientRect().top - 56;
         } else {
-          const first = grid.querySelector<HTMLElement>('.pcal-compact-pill, .pcal-day-event-card');
+          const hour = requestedHour.current;
+          requestedHour.current = null;
+          const event = mode === 'day' && hour != null
+            ? grid.querySelector<HTMLElement>(`[data-hour="${hour}"] .pcal-day-event-hit`) : null;
+          event?.focus({ preventScroll: true });
+          const first = event ?? grid.querySelector<HTMLElement>('.pcal-compact-pill, .pcal-day-event-card');
           grid.scrollTop = first ? Math.max(0, first.getBoundingClientRect().top - grid.getBoundingClientRect().top
             + grid.scrollTop - HOUR_ROW_PX - 10) : HOUR_ROW_PX * 7;
         }
@@ -212,7 +212,6 @@ export function PlanCalendar({
 
   function openEntry(entry: PlanDayEntry) {
     const matched = plans.find((item) => item.id === entry.planId);
-    setClusterModal(null);
     if (entry.status === 'scheduled' && matched && onInspectPlan) {
       handleSelectDay(isoDay(new Date(entry.at)));
       onInspectPlan(matched);
@@ -225,7 +224,13 @@ export function PlanCalendar({
     }
   }
 
-  const nowTopPx = (nowMinutes / 60) * HOUR_ROW_PX;
+  // Day rows grow when several plans share an hour. Anchor time inside its actual row.
+  const currentHour = Math.floor(nowMinutes / 60);
+  const nowLine = (
+    <div className="pcal-now-line" style={{ top: `${(nowMinutes % 60) / 60 * 100}%` }} aria-hidden="true">
+      <span className="pcal-now-dot" />
+    </div>
+  );
 
   return (
     <section className="pcal-board" aria-label="周执行日程工作台">
@@ -487,6 +492,7 @@ export function PlanCalendar({
                         key={`${hour}-${day}`}
                         className={`pcal-hour-cell${isToday ? ' is-today' : ''}${isSelected ? ' is-selected' : ''}`}
                       >
+                        {isToday && currentHour === hour && nowLine}
                         {primaryItem && (
                           <button
                             type="button"
@@ -511,9 +517,14 @@ export function PlanCalendar({
                             type="button"
                             className="pcal-cluster-pill"
                             title={`查看 ${day} ${formatHourLabel(hour)} 的全部 ${slotItems.length} 项任务`}
-                            onClick={() => setClusterModal({ day, hour, items: slotItems })}
+                            aria-label={`在日视图查看 ${day} ${formatHourLabel(hour)} 的全部 ${slotItems.length} 项任务`}
+                            onClick={() => {
+                              requestedHour.current = hour;
+                              handleSelectDay(day);
+                              setMode('day');
+                            }}
                           >
-                            +{overflowCount} 项同点任务
+                            +{overflowCount}
                           </button>
                         )}
 
@@ -536,24 +547,14 @@ export function PlanCalendar({
                   })}
                 </div>
               ))}
-
-              {/* Subtle live current-time hairline across today's column */}
-              {dates.includes(today) && (
-                <div
-                  className="pcal-now-line"
-                  style={{ top: `${nowTopPx}px` }}
-                  aria-hidden="true"
-                >
-                  <span className="pcal-now-dot" />
-                </div>
-              )}
             </div>
           ) : (
             <div className="pcal-hourly-day">
               {HOURS.map((hour) => {
                 const slotItems = entriesBySlot.get(`${selected}:${hour}`) || [];
                 return (
-                  <div key={hour} className="pcal-day-hour-row">
+                  <div key={hour} className="pcal-day-hour-row" data-hour={hour}>
+                    {selected === today && currentHour === hour && nowLine}
                     <div className="pcal-hour-label">
                       <time>{formatHourLabel(hour)}</time>
                     </div>
@@ -607,88 +608,6 @@ export function PlanCalendar({
                   </div>
                 );
               })}
-
-              {selected === today && (
-                <div
-                  className="pcal-now-line"
-                  style={{ top: `${nowTopPx}px` }}
-                  aria-hidden="true"
-                >
-                  <span className="pcal-now-dot" />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Floating Cluster Popover when clicking "+N 项同点任务" */}
-          {clusterModal && (
-            <div className="pcal-cluster-overlay" role="dialog" aria-label="同时间点任务列表">
-              <div className="pcal-cluster-sheet">
-                <div className="pcal-cluster-head">
-                  <div>
-                    <strong>{clusterModal.day} · {formatHourLabel(clusterModal.hour)}</strong>
-                    <span>共 {clusterModal.items.length} 项安排</span>
-                  </div>
-                  <div className="pcal-cluster-head-actions">
-                    <button
-                      type="button"
-                      className="pcal-cluster-switch"
-                      onClick={() => {
-                        handleSelectDay(clusterModal.day);
-                        setMode('day');
-                        setClusterModal(null);
-                      }}
-                    >
-                      切到日视图
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-button compact"
-                      aria-label="关闭任务列表"
-                      onClick={() => setClusterModal(null)}
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
-                </div>
-                <ul className="pcal-cluster-list">
-                  {clusterModal.items.map((entry) => {
-                    const matched = plans.find((p) => p.id === entry.planId);
-                    return (
-                      <li key={`${entry.planId || entry.name}-${entry.at}-${entry.status}`}>
-                        <button
-                          type="button"
-                          className={`pcal-cluster-row is-${entry.status}`}
-                          onClick={() => openEntry(entry)}
-                        >
-                          <time>{timeLabel(entry.at)}</time>
-                          <span className="pcal-cluster-copy">
-                            <strong>{entry.name}</strong>
-                            <small>{resolveScope(entry)}</small>
-                          </span>
-                          <span className={`plan-state state-${entry.status}`}>
-                            {entry.status === 'scheduled' ? '待执行' : runStatus[entry.status]}
-                          </span>
-                        </button>
-                        {entry.status === 'scheduled' && matched && onRunNow && !matched.activeRunId && (
-                          <button
-                            type="button"
-                            className="pcal-day-event-run"
-                            title={`立即运行 ${matched.name}`}
-                            aria-label={`立即运行 ${matched.name}`}
-                            onClick={() => {
-                              setClusterModal(null);
-                              onRunNow(matched);
-                            }}
-                          >
-                            <Play size={11} aria-hidden="true" />
-                          </button>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
             </div>
           )}
         </div>

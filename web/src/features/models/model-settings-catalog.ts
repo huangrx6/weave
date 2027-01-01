@@ -1,9 +1,15 @@
+import type { ModelCapabilities } from '../../types/model-types.ts';
+import { matchesCapability } from './model-capabilities.ts';
+
 export const MODEL_CATALOG_PAGE_SIZE = 100;
 
 /** Search the whole catalog before taking a visible page. No result is discarded. */
-export function modelCatalogPage<T extends { id: string; name: string; model?: string }>(models: T[], query: string, limit = MODEL_CATALOG_PAGE_SIZE) {
+export function modelCatalogPage<T extends { id: string; name: string; model?: string; capabilities?: ModelCapabilities }>(models: T[], query: string, limit = MODEL_CATALOG_PAGE_SIZE) {
   const normalized = query.trim().toLocaleLowerCase();
-  const matches = normalized ? models.filter((item) => `${item.name} ${item.id} ${item.model || ''}`.toLocaleLowerCase().includes(normalized)) : models;
+  const matches = normalized ? models.filter(item =>
+    `${item.name} ${item.id} ${item.model || ''}`.toLocaleLowerCase().includes(normalized)
+    || matchesCapability(item.capabilities, normalized),
+  ) : models;
   const size = Math.max(MODEL_CATALOG_PAGE_SIZE, Number.isFinite(limit) ? Math.floor(limit) : MODEL_CATALOG_PAGE_SIZE);
   return { items: matches.slice(0, size), total: matches.length, remaining: Math.max(0, matches.length - size) };
 }

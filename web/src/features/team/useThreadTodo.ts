@@ -39,7 +39,9 @@ export function useThreadTodo({
   events,
   isRunning,
   drawerOpen,
+  active = true,
 }: {
+  active?: boolean;
   conversationId?: string;
   events: TeamThreadEvent[];
   isRunning: boolean;
@@ -186,8 +188,9 @@ export function useThreadTodo({
     setDurableHistory([]);
     setNextCursor(null);
     setError('');
-    void refresh();
-  }, [effectiveId, refresh]);
+    reqSeqRef.current++;
+    setLoading(false);
+  }, [effectiveId]);
 
   useEffect(() => {
     if (streamingTurnId) {
@@ -196,12 +199,12 @@ export function useThreadTodo({
   }, [streamingTurnId]);
 
   useEffect(() => {
-    if (!effectiveId) return;
+    if (!active || !effectiveId) return;
     void refresh();
-  }, [effectiveId, todoEventSig, isRunning, streamingTurnId, drawerOpen, refresh]);
+  }, [active, effectiveId, todoEventSig, isRunning, streamingTurnId, drawerOpen, refresh]);
 
   useEffect(() => {
-    if (!effectiveId || !window.piApi?.onConversationEvent) return undefined;
+    if (!active || !effectiveId || !window.piApi?.onConversationEvent) return undefined;
     let timer: number | null = null;
     const scheduleRefresh = () => {
       if (timer !== null) return;
@@ -227,7 +230,7 @@ export function useThreadTodo({
       unsubscribe();
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [effectiveId, refresh]);
+  }, [active, effectiveId, refresh]);
 
   const current = liveCurrent || (isRunning ? fallbackCurrent : null);
   const rawHistory = effectiveId ? durableHistory : fallbackHistory;

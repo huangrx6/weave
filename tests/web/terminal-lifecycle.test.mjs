@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
+import { isComposingKey } from '../../web/src/shared/lib/keyboard-navigation.ts';
 import { formatShortcut } from '../../web/src/shared/lib/shortcuts.ts';
 import { shortenHomePath } from '../../web/src/shared/lib/workspace-path.ts';
 import { restoreTerminalReplay } from '../../web/src/features/terminal/terminal-replay.ts';
@@ -61,6 +62,7 @@ function harness(platform = 'darwin') {
       return [slots[index], value => { const next = typeof value === 'function' ? value(slots[index]) : value; if (!Object.is(next, slots[index])) dirty = true; slots[index] = next; }];
     },
     useRef(initial) { const index = cursor++; return slots[index] ??= { current: initial }; },
+    useLayoutEffect(next, nextDeps) { react.useEffect(next, nextDeps); },
     useImperativeHandle(ref, create, dependencies) {
       react.useEffect(() => {
         if (!ref) return;
@@ -102,12 +104,15 @@ function harness(platform = 'darwin') {
     onTitleChange(handler) { this.titleHandler = handler; return { dispose: () => { this.titleDisposed = true; } }; }
     registerMarker() { return { line: 0, dispose() {} }; }
     registerDecoration() { return undefined; }
-    loadAddon(fit) { fit.term = this; }
+    loadAddon(addon) {
+      addon.term = this;
+      if (addon instanceof WebglAddon) (this.renderers ??= []).push(addon);
+    }
     open() {}
     write(data, callback) { assert.equal(this.disposed, undefined); if (data) { this.output.push(data); (this.writeSizes ??= []).push([this.cols, this.rows]); } if (this.holdWrites && callback) (this.callbacks ??= []).push(callback); else callback?.(); }
     resize(cols, rows) { this.cols = cols; this.rows = rows; }
-    reset() { this.output = []; }
-    refresh() { assert.equal(this.disposed, undefined); this.refreshes++; }
+    reset() { this.resets = (this.resets ?? 0) + 1; this.output = []; }
+    refresh(start, end) { assert.equal(this.disposed, undefined); this.refreshes++; this.lastRefresh = [start, end]; }
     focus() { this.focuses++; }
     blur() { this.blurs = (this.blurs ?? 0) + 1; }
     onData(fn) { this.input = fn; return { dispose: () => { this.inputDisposed = true; } }; }
@@ -200,6 +205,7 @@ function harness(platform = 'darwin') {
         resolvePlatform: () => platform === 'darwin' ? 'mac' : 'other',
       };
       if (name.endsWith('error-text')) return { errorText: error => error.message };
+      if (name.endsWith('/keyboard-navigation')) return { isComposingKey };
       if (name.endsWith('workspace-path')) return { shortenHomePath };
       if (name.endsWith('terminal-replay')) return { restoreTerminalReplay };
       return {};
@@ -280,6 +286,123 @@ test('large bracketed pastes reach the PTY in order with complete Unicode charac
     return chunk;
   });
   assert.equal(chunks.join(''), data);
+  h.unmount();
+});
+
+test('an empty fresh PTY with the fitted dimensions skips reset and redundant IPC resize', async () => {
+  const h = harness();
+  const { cols, rows } = h.creates[0].payload;
+  h.emit({ id: 'a', type: 'data', sequence: 1, data: 'prompt' });
+  h.resolve(0, { createdNow: true, replay: { cols, rows, steps: [], truncated: false } });
+  await settle(); h.tick();
+  assert.equal(h.terms[0].resets ?? 0, 0);
+  assert.deepEqual(h.terms[0].output, ['prompt']);
+  assert.equal(h.resizes.length, 0);
+  assert.equal(h.terms[0].focuses, 1);
+  h.unmount();
+});
+
+test('automatic rendering keeps a simple prompt on DOM, promotes busy output, and releases hidden contexts', async () => {
+  const h = harness();
+  const term = h.terms[0];
+  h.resolve(); await settle();
+  h.emit({ id: 'a', type: 'data', sequence: 1, data: 'prompt' });
+  await settle();
+  assert.equal(term.renderers, undefined);
+  h.emit({ id: 'a', type: 'data', sequence: 2, data: 'x'.repeat(4096) });
+  await settle();
+  assert.equal(term.renderers.length, 1);
+  h.render({ active: false });
+  assert.equal(term.renderers[0].disposed, true);
+  const refreshes = term.refreshes;
+  h.render({ active: true }); h.tick(); await settle();
+  assert.equal(term.renderers.length, 1, 'returning to an idle session leaves the context released');
+  assert.equal(term.refreshes, refreshes + 1, 'redraw even when the grid size is unchanged');
+  assert.deepEqual(term.lastRefresh, [0, term.rows - 1]);
+  assert.equal(h.creates.length, 1);
+  h.unmount();
+});
+
+test('a hidden WebGL fallback waits for layout before repainting the restored DOM terminal', async () => {
+  const h = harness();
+  h.resolve(); await settle();
+  const term = h.terms[0];
+  h.emit({ id: 'a', type: 'data', sequence: 1, data: 'x'.repeat(4096) });
+  await settle();
+  h.host.clientWidth = 0;
+  h.render({ active: false });
+  const refreshes = term.refreshes;
+  h.render({ active: true }); h.tick();
+  assert.equal(term.refreshes, refreshes);
+  h.host.clientWidth = 600;
+  h.observers[0].callback(); h.tick();
+  assert.equal(term.refreshes, refreshes + 1);
+  h.observers[0].callback(); h.tick();
+  assert.equal(term.refreshes, refreshes + 1, 'ordinary resizes only fit the grid');
+  h.unmount();
+});
+
+test('explicit GPU settings override automatic terminal promotion', async () => {
+  for (const gpuAcceleration of ['on', 'off']) {
+    const h = harness();
+    h.render({ appearance: { fontSize: 12, fontFamily: '', lineHeight: 1.25, cursorStyle: 'bar', themeId: 'studio', gpuAcceleration } });
+    h.resolve(); await settle();
+    const expected = gpuAcceleration === 'on' ? 1 : 0;
+    assert.equal(h.terms[0].renderers?.length ?? 0, expected);
+    h.emit({ id: 'a', type: 'data', sequence: 1, data: 'x'.repeat(4096) });
+    await settle();
+    assert.equal(h.terms[0].renderers?.length ?? 0, expected);
+    h.unmount();
+  }
+});
+
+test('collapsing a selected terminal keeps one warm renderer and resumes input without a resize barrier', async () => {
+  const h = harness();
+  h.resolve(); await settle(); h.tick();
+  const term = h.terms[0];
+  h.emit({ id: 'a', type: 'data', sequence: 1, data: 'x'.repeat(4096) });
+  await settle();
+  const renderer = term.renderers[0], focuses = term.focuses;
+  h.fits[0].proposeDimensions = () => ({ cols: term.cols, rows: term.rows });
+  term.holdWrites = true;
+  h.render({ active: false, keepRenderer: true });
+  h.emit({ id: 'a', type: 'data', sequence: 2, data: 'hidden' });
+  assert.equal(term.output.length, 1);
+  h.render({ active: true });
+  assert.equal(term.focuses, focuses + 1);
+  assert.equal(term.output.at(-1), 'hidden');
+  h.tick(); await settle();
+  assert.equal(term.callbacks, undefined);
+  assert.equal(term.renderers.length, 1);
+  assert.equal(renderer.disposed, false);
+  h.render({ active: false, keepRenderer: true });
+  h.render({ keepRenderer: false });
+  assert.equal(renderer.disposed, true);
+  h.unmount();
+});
+
+test('lost context and appearance changes while collapsed are repaired together on return', async () => {
+  const h = harness();
+  h.resolve(); await settle(); h.tick();
+  const term = h.terms[0];
+  h.emit({ id: 'a', type: 'data', sequence: 1, data: 'x'.repeat(4096) });
+  await settle();
+  const focuses = term.focuses, refreshes = term.refreshes;
+  h.render({ active: false, keepRenderer: true });
+  term.renderers[0].contextLoss();
+  assert.equal(term.renderers[0].disposed, true);
+  const appearance = { fontSize: 14, fontFamily: '', letterSpacing: 1, lineHeight: 1.25, cursorStyle: 'bar', themeId: 'studio' };
+  h.render({ appearance });
+  h.render({ appearance: { ...appearance, fontSize: 16 } });
+  assert.equal(term.options.fontSize, 12);
+  assert.equal(term.refreshes, refreshes);
+  h.document.activeElement = { closest: () => ({ role: 'dialog' }) };
+  h.render({ active: true });
+  assert.equal(term.options.fontSize, 16);
+  assert.equal(term.options.letterSpacing, 1);
+  assert.equal(term.refreshes, refreshes + 1);
+  assert.equal(term.focuses, focuses, 'do not take focus from a modal');
+  assert.equal(h.creates.length, 1);
   h.unmount();
 });
 

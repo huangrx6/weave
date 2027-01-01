@@ -306,7 +306,7 @@ function isPristineSeededProvider(provider, builtin, providerModels, credentialI
   const expectedBaseUrl = providerBaseUrl(builtin) || builtin.getModels?.()[0]?.baseUrl || '';
   if (provider.name !== expectedName) return false;
   if ((provider.baseUrl || '') !== expectedBaseUrl) return false;
-  if (provider.modelsUrl || provider.mediaModels?.speech.length || provider.mediaModels?.image.length) return false;
+  if (provider.modelsUrl) return false;
   return providerModels.every((model) => model.source === 'builtin' && model.enabled);
 }
 
@@ -403,7 +403,7 @@ async function buildRuntime(db) {
   );
   const baseProviders = new Map(models.getProviders().map((provider) => [provider.id, provider]));
   for (const provider of db.listProviders().filter((item) => item.enabled)) {
-    const providerModels = db.listModels(provider.id);
+    const providerModels = db.listModels(provider.id).filter(row => row.capabilities.chat);
     const builtin = baseProviders.get(provider.id);
     const baseCatalog = builtin?.getModels() || [];
     const byId = new Map(baseCatalog.map((model) => [model.id, model]));

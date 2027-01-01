@@ -2,16 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronRight,
-  Copy,
-  GitBranch,
-  GitCommitHorizontal,
   Search,
   X,
 } from 'lucide-react';
+import { BranchIcon } from '../../shared/ui/studio-icons';
 import type { GitCommit, GitHistoryRow } from '../../types/git-types';
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
 import { errorText } from '../../shared/lib/error-text';
-import { useToast } from '../../shared/ui/Toast';
+import { CommitFileCode, CommitHashButton, formatExactDate, splitPath } from './GitCommitParts';
 
 type RefChip = { label: string; kind: 'head' | 'tag' | 'remote' | 'local' };
 
@@ -56,33 +54,6 @@ function formatRelativeDate(iso: string): string {
   return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
 }
 
-function formatExactDate(iso: string): string {
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return iso;
-  return new Date(ms).toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-}
-
-function commitFileStatus(code: string): { label: string; tone: 'add' | 'del' | 'mod' | 'rename' } {
-  const ch = (code || 'M')[0]?.toUpperCase() || 'M';
-  if (ch === 'A') return { label: 'A', tone: 'add' };
-  if (ch === 'D') return { label: 'D', tone: 'del' };
-  if (ch === 'R' || ch === 'C') return { label: ch, tone: 'rename' };
-  return { label: 'M', tone: 'mod' };
-}
-
-function splitPath(filePath: string): { name: string; dir: string } {
-  const idx = filePath.lastIndexOf('/');
-  if (idx < 0) return { name: filePath, dir: '' };
-  return { name: filePath.slice(idx + 1), dir: filePath.slice(0, idx) };
-}
-
 export function StatusBarGitHistory({
   cwd,
   repository,
@@ -101,10 +72,9 @@ export function StatusBarGitHistory({
   selectedHash: string;
   onBranchFilterChange: (next: string) => void;
   onSelectHash: (hash: string) => void;
-  onOpenCommitDiff: (commit: GitCommit, filePath?: string) => void;
+  onOpenCommitDiff: (commit: GitCommit, filePath: string, opener: HTMLButtonElement) => void;
   onLoadingChange?: (loading: boolean) => void;
 }) {
-  const toast = useToast();
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [rows, setRows] = useState<GitHistoryRow[]>([]);
@@ -169,6 +139,7 @@ export function StatusBarGitHistory({
   }, [fetchHistory, refreshSeq]);
 
   useEffect(() => {
+    const seq = ++detailReqRef.current;
     if (!selectedHash) {
       setDetail(null);
       setDetailError('');
@@ -176,7 +147,6 @@ export function StatusBarGitHistory({
       return;
     }
     if (!cwd || !window.piApi?.gitWorkspaceRead) return;
-    const seq = ++detailReqRef.current;
     setLoadingDetail(true);
     setDetailError('');
     void window.piApi.gitWorkspaceRead(cwd, {
@@ -198,7 +168,6 @@ export function StatusBarGitHistory({
   const isCustomBranch = branchFilter !== '__current__' && branchFilter !== '__all__';
 
   if (selectedHash) {
-    const shortHash = selectedHash.slice(0, 7);
     const lines = detail ? detail.message.split(/\r?\n/) : [];
     const subject = lines[0] || '';
     const body = lines.slice(1).join('\n').trim();
@@ -213,19 +182,7 @@ export function StatusBarGitHistory({
             <ArrowLeft size={12} aria-hidden="true" />
             <span>返回列表</span>
           </button>
-          <button
-            type="button"
-            className="statusbar-git-hash-btn"
-            title={`复制完整 Hash：${selectedHash}`}
-            onClick={() => {
-              void navigator.clipboard.writeText(selectedHash).catch(() => {});
-              toast.success(`已复制 ${shortHash}`);
-            }}
-          >
-            <GitCommitHorizontal size={12} aria-hidden="true" />
-            <code>{shortHash}</code>
-            <Copy size={11} aria-hidden="true" />
-          </button>
+          <CommitHashButton hash={selectedHash} className="statusbar-git-hash-btn" />
         </div>
 
         <div className="statusbar-git-list">
@@ -258,7 +215,6 @@ export function StatusBarGitHistory({
                   <div className="statusbar-git-empty">此次提交无文件改动</div>
                 ) : (
                   detail.files.map((file) => {
-                    const badge = commitFileStatus(file.code);
                     const { name, dir } = splitPath(file.path);
                     return (
                       <button
@@ -266,9 +222,9 @@ export function StatusBarGitHistory({
                         type="button"
                         className="statusbar-git-file-row"
                         title={file.previousPath ? `${file.previousPath} → ${file.path}` : file.path}
-                        onClick={() => onOpenCommitDiff(detail, file.path)}
+                        onClick={event => onOpenCommitDiff(detail, file.path, event.currentTarget)}
                       >
-                        <span className={`git-commit-code is-${badge.tone}`} aria-hidden="true">{badge.label}</span>
+                        <CommitFileCode code={file.code} />
                         <span className="statusbar-git-file-copy">
                           <span className="statusbar-git-file-name">{name}</span>
                           {dir && <span className="statusbar-git-file-dir">{dir}</span>}
@@ -306,7 +262,7 @@ export function StatusBarGitHistory({
             title={`当前筛选分支：${branchFilter}（点击重置为当前分支）`}
             onClick={() => onBranchFilterChange('__current__')}
           >
-            <GitBranch size={11} aria-hidden="true" />
+            <BranchIcon size={11} aria-hidden="true" />
             <span>{branchFilter}</span>
             <X size={11} aria-hidden="true" />
           </button>

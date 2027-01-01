@@ -15,7 +15,7 @@
 .live-glyph--matrix {
   display: inline-grid;
   grid-template-columns: repeat(3, 2.5px);
-  gap: 2.5px;
+  gap: var(--space-half);
   width: 14px;
   height: 14px;
   place-content: center;
@@ -120,12 +120,13 @@
 }
 
 .live-glyph-orbit-dot {
+  --orbit-dot-size: 3.4px;
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 3.4px;
-  height: 3.4px;
-  margin: -1.7px 0 0 -1.7px;
+  width: var(--orbit-dot-size);
+  height: var(--orbit-dot-size);
+  margin: calc(-.5 * var(--orbit-dot-size)) 0 0 calc(-.5 * var(--orbit-dot-size));
   border-radius: 50%;
   background: currentColor;
   animation: live-orbit-path 1.8s linear infinite;
@@ -180,7 +181,7 @@
 
 /* 4. Micro Signal Bars: symmetrical telemetry bars */
 .live-glyph--bars {
-  gap: 2px;
+  gap: var(--space-half);
   width: 14px;
   height: 14px;
 }
@@ -246,7 +247,6 @@
   .long-task-icon,
   .session-running,
   .tr-stream-pill,
-  .t2-sb-dot,
   .spatial-board-status,
   .spatial-folder-pill,
   .spatial-drawer-list,
@@ -260,7 +260,6 @@
   .long-task-icon,
   .session-running,
   .tr-stream-pill,
-  .t2-sb-dot,
   .spatial-board-status,
   .spatial-folder-pill,
   .spatial-drawer-list,

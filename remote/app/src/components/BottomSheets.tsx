@@ -1,3 +1,4 @@
+import { effortLabels, modelDirectory, type PickerProps } from '../../../client-ui/model-picker';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
@@ -641,57 +642,85 @@ export function ApprovalSheet({
   );
 }
 
-export function OptionPickerSheet({
-  visible,
-  title,
-  theme,
-  options,
-  selectedValue,
-  onSelect,
-  onClose,
-}: {
-  visible: boolean;
-  title: string;
-  theme: AppTheme;
-  options: Array<{ value: string; label: string; sub?: string }>;
-  selectedValue: string;
-  onSelect: (value: string) => void;
-  onClose: () => void;
-}) {
-  return (
-    <SheetContainer visible={visible} title={title} theme={theme} onClose={onClose}>
-      <ScrollView style={styles.scrollMax}>
-        <View style={styles.gap8}>
-          {options.map((opt) => {
-            const active = opt.value === selectedValue;
-            return (
-              <Pressable
-                key={opt.value}
-                style={[
-                  styles.optionRow,
-                  {
-                    backgroundColor: active ? theme.accentSoft : theme.chrome,
-                    borderColor: active ? theme.accent : theme.border,
-                  },
-                ]}
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  onSelect(opt.value);
-                  onClose();
-                }}
-              >
-                <View style={styles.flex}>
-                  <Text style={[styles.optionLabel, { color: theme.text1 }]}>{opt.label}</Text>
-                  {opt.sub ? <Text style={[styles.optionSub, { color: theme.text3 }]}>{opt.sub}</Text> : null}
-                </View>
-                {active && <Check size={17} color={theme.accent} />}
-              </Pressable>
-            );
+export function ModelPickerSheet({ theme, mode, current, models, onApply, onClose }: PickerProps & { theme: AppTheme }) {
+  const [draft, setDraft] = useState(current);
+  const [query, setQuery] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const { directory, selected, levels, canApply } = modelDirectory(models, query, current, draft, mode);
+
+  async function confirm() {
+    if (saving || !canApply) return;
+    setSaving(true);
+    try {
+      await onApply(draft);
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '保存失败，请重试。');
+      setSaving(false);
+    }
+  }
+
+  return <SheetContainer visible title={mode === 'model' ? '切换模型' : '思考强度'} theme={theme}
+    onClose={() => { if (!saving) onClose(); }}>
+    {mode === 'model' && <>
+      <TextInput style={[styles.input, { backgroundColor: theme.chrome, borderColor: theme.border, color: theme.text1 }]}
+        accessibilityLabel="搜索模型" placeholder="搜索模型、来源或 ID…" placeholderTextColor={theme.text3}
+        editable={!saving} value={query} onChangeText={setQuery} autoCapitalize="none" autoCorrect={false}
+        clearButtonMode="while-editing" returnKeyType="search" />
+      <ScrollView style={styles.modelList} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+        {directory.map(([source, items]) => <View key={source}>
+          <View style={[styles.metaRow, styles.modelHeading]}>
+            <Text numberOfLines={1} style={[styles.metaKey, styles.flex, { color: theme.text2 }]}>{source}</Text>
+            <Text style={[styles.metaKey, { color: theme.text3 }]}>{items.length}</Text>
+          </View>
+          {items.map(model => {
+            const checked = selected === model;
+            return <Pressable key={model.ref} accessibilityRole="button" accessibilityLabel={model.name + ' · ' + model.ref}
+              accessibilityState={{ selected: checked, disabled: saving }} disabled={saving}
+              style={[styles.optionRow, checked && { backgroundColor: theme.accentSoft }]}
+              onPress={() => {
+                if (checked) return;
+                void Haptics.selectionAsync();
+                setError('');
+                setDraft(model.ref === current.modelRef ? current : { modelRef: model.ref, thinkingLevel: '' });
+              }}>
+              <Text numberOfLines={1} style={[styles.optionLabel, styles.flex, { color: checked ? theme.accent : theme.text1 }]}>{model.name}</Text>
+              {model.ref === current.modelRef && <Text style={[styles.metaKey, { color: theme.text3 }]}>当前</Text>}
+              {checked && <Check size={16} color={theme.accent} />}
+            </Pressable>;
           })}
-        </View>
+        </View>)}
+        {!directory.length && <Text style={[styles.emptySmall, { color: theme.text3 }]}>未找到匹配的模型</Text>}
       </ScrollView>
-    </SheetContainer>
-  );
+    </>}
+    {selected && <Text selectable numberOfLines={1} ellipsizeMode="middle" style={[styles.modelId, { color: theme.text2 }]}>{selected.ref}</Text>}
+    {levels.length ? <>
+      {mode === 'model' && <Text style={[styles.sectionLabel, { color: theme.text3 }]}>思考强度</Text>}
+      <ScrollView horizontal keyboardShouldPersistTaps="handled" style={[styles.modelLevels, { backgroundColor: theme.subtle }]}
+        contentContainerStyle={styles.modelLevelsContent}>
+        {levels.map(level => {
+          const checked = draft.thinkingLevel === level;
+          return <Pressable key={level} accessibilityRole="button" accessibilityState={{ selected: checked, disabled: saving }}
+            accessibilityLabel={effortLabels[level]} disabled={saving}
+            style={[styles.segmentItem, styles.modelLevel, checked && { backgroundColor: theme.canvas }]}
+            onPress={() => { setError(''); setDraft({ ...draft, thinkingLevel: level }); }}>
+            <Text style={[styles.segmentText, { color: checked ? theme.accent : theme.text2 }]}>{effortLabels[level]}</Text>
+          </Pressable>;
+        })}
+      </ScrollView>
+    </> : selected && <Text style={[styles.modelId, { color: theme.text3 }]}>此模型暂无可调档位</Text>}
+    {!!error && <Text accessibilityRole="alert" style={[styles.errorBox, styles.errorText, { color: theme.danger, backgroundColor: theme.dangerSoft }]}>{error}</Text>}
+    <View style={styles.modelActions}>
+      <Pressable accessibilityRole="button" accessibilityLabel="取消" style={[styles.primaryBtn, styles.modelAction, { backgroundColor: theme.subtle }]}
+        disabled={saving} onPress={onClose}><Text style={[styles.primaryBtnText, { color: theme.text1 }]}>取消</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="确定" accessibilityState={{ disabled: !canApply || saving, busy: saving }}
+        style={[styles.primaryBtn, styles.modelAction, { backgroundColor: theme.primaryBtn, opacity: !canApply || saving ? 0.45 : 1 }]}
+        disabled={!canApply || saving} onPress={confirm}>
+        <Text style={[styles.primaryBtnText, { color: theme.onPrimaryBtn }]}>{saving ? '保存中…' : '确定'}</Text>
+      </Pressable>
+    </View>
+  </SheetContainer>;
 }
 
 const styles = StyleSheet.create({
@@ -832,14 +861,14 @@ const styles = StyleSheet.create({
   equalBtnText: { fontSize: 14.5, fontWeight: '600' },
   desktopOnly: { borderRadius: 10, padding: 10, alignItems: 'center' },
   desktopOnlyText: { fontSize: 12.5, fontWeight: '500' },
-  optionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 13,
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: 10,
-  },
+  modelHeading: { marginTop: 14, marginBottom: 6 },
+  modelList: { height: 352, flexShrink: 1 },
+  optionRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 10, borderRadius: 10, gap: 8 },
   optionLabel: { fontSize: 15, fontWeight: '500' },
-  optionSub: { fontSize: 12, marginTop: 2 },
+  modelId: { fontSize: 13, marginTop: 10 },
+  modelLevels: { flexShrink: 0, flexGrow: 0, borderRadius: 11, marginTop: 4 },
+  modelLevelsContent: { flexGrow: 1, padding: 3 },
+  modelLevel: { minWidth: 38 },
+  modelActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 14 },
+  modelAction: { minWidth: 82, paddingHorizontal: 14 },
 });

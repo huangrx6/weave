@@ -1,6 +1,6 @@
 /**
  * IPC：工具权限确认。
- * 只注册一次渲染进程的响应监听；请求由 extensions 服务主动发出。
+ * 为主窗口注册待确认快照及响应监听，请求也会主动推送。
  */
 
 const { ipcMain } = require('electron');

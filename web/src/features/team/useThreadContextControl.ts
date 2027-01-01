@@ -3,7 +3,15 @@ import type { RequestTrace } from '../../types/chat-types';
 import type { ContextPolicy, ContextUsage } from '../conversation/composer/context-usage';
 import { useSessionMetrics } from '../usage/use-session-metrics';
 import { errorText } from '../../shared/lib/error-text';
-import { useToast } from '../../shared/ui/Toast';
+import type { RoomCompaction } from './room-trace-text';
+
+type Notice = {
+  sessionId: string;
+  answerId: string;
+  previousSteps: number;
+  status: RoomCompaction['status'] | 'queued';
+  detail?: string;
+};
 
 export function useThreadContextControl({
   enabled,
@@ -16,17 +24,14 @@ export function useThreadContextControl({
   modelRef?: string;
   running: boolean;
 }) {
-  const toast = useToast();
   const [policy, setPolicy] = useState<ContextPolicy | null>(null);
-  const [compacting, setCompacting] = useState(false);
+  const [notice, setNotice] = useState<Notice>();
   const policyReqRef = useRef(0);
 
   const effectiveId = enabled && conversationId ? conversationId : undefined;
-  const { summary, refresh } = useSessionMetrics(effectiveId, {
-    active: Boolean(effectiveId),
-    pollLive: true,
-    turnActive: running,
-  });
+  const current = notice?.sessionId === effectiveId ? notice : undefined;
+  const compacting = current?.status === 'running' || current?.status === 'queued';
+  const { summary, refresh } = useSessionMetrics(effectiveId);
 
   const resolvedModelRef = useMemo(() => {
     const explicit = (modelRef || '').trim();
@@ -78,19 +83,18 @@ export function useThreadContextControl({
     return { stats: summary.latestTraceStats };
   }, [summary?.latestTraceStats]);
 
-  const compact = useCallback(async () => {
+  const compact = useCallback(async (answerId: string, previousSteps: number) => {
     if (!effectiveId || compacting || !window.piApi?.conversationCompact) return;
-    setCompacting(true);
+    const request: Notice = { sessionId: effectiveId, answerId, previousSteps, status: running ? 'queued' : 'running' };
+    setNotice(request);
     try {
-      await window.piApi.conversationCompact({ id: effectiveId });
-      toast.success(running ? '已加入压缩队列，将在当前步骤完成后生效' : '上下文已压缩');
-      await refresh(true);
+      const { status = 'pending' } = await window.piApi.conversationCompact({ id: effectiveId, waitForResult: true });
+      setNotice(value => value === request ? { ...request, status } : value);
+      void refresh(true);
     } catch (cause) {
-      toast.error(errorText(cause));
-    } finally {
-      setCompacting(false);
+      setNotice(value => value === request ? { ...request, status: 'failed', detail: errorText(cause) } : value);
     }
-  }, [effectiveId, compacting, running, refresh, toast]);
+  }, [effectiveId, compacting, running, refresh]);
 
   return {
     sessionId: effectiveId,
@@ -98,6 +102,7 @@ export function useThreadContextControl({
     policy,
     latestTrace,
     compacting,
+    notice: current,
     canCompact: Boolean(effectiveId) && !compacting && Boolean(usage),
     compact,
   };

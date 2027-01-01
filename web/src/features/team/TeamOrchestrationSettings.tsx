@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Database,
   Gauge,
-  GitBranch,
   GitMerge,
   Layers,
   Moon,
@@ -14,6 +13,7 @@ import {
   Sparkles,
   UserCheck,
 } from 'lucide-react';
+import { BranchIcon } from '../../shared/ui/studio-icons';
 import { errorText } from '../../shared/lib/error-text';
 import { PreferenceGroup, PreferenceRow } from '../../shared/settings/PreferenceGroup';
 import { SettingsPageHeader } from '../../shared/settings/SettingsPageHeader';
@@ -199,13 +199,13 @@ export function TeamOrchestrationSettings({
               <Gauge className="agents-row-icon" />
             </span>
             <div className="agents-row-copy">
-              <div className="agents-row-head"><h3 title="主任务与子任务合计，超出上限后排队。">总并发上限</h3></div>
+              <div className="agents-row-head"><h3 title="运行中的团队任务与子智能体模型请求合计达到此值时，新团队任务排队。">团队排队阈值</h3></div>
             </div>
             <div className="agents-row-controls">
               <Select
-                label="总并发上限"
+                label="团队排队阈值"
                 value={String(settings.globalConcurrencyCap)}
-                onChange={(val) => void patchSettings({ globalConcurrencyCap: Number(val) }, '已更新总并发上限')}
+                onChange={(val) => void patchSettings({ globalConcurrencyCap: Number(val) }, '已更新团队排队阈值')}
                 options={GLOBAL_CAP_OPTIONS}
               />
             </div>
@@ -235,7 +235,7 @@ export function TeamOrchestrationSettings({
         <section className="settings-preference-card agents-deck" aria-label="代码交付">
           <div className="agents-deck-row">
             <span className="agents-row-badge" aria-hidden="true">
-              <GitBranch className="agents-row-icon" />
+              <BranchIcon className="agents-row-icon" />
             </span>
             <div className="agents-row-copy">
               <div className="agents-row-head"><h3 title="使用独立分支副本或直接修改当前目录。">代码修改隔离方式</h3></div>
@@ -255,7 +255,7 @@ export function TeamOrchestrationSettings({
               <CheckCheck className="agents-row-icon" />
             </span>
             <div className="agents-row-copy">
-              <div className="agents-row-head"><h3 title="由审阅角色检查差异并写入行级批注。">完成后自动代码审查</h3></div>
+              <div className="agents-row-head"><h3 title="由审阅 Bot 检查差异并写入行级批注。">完成后自动代码审查</h3></div>
             </div>
             <div className="agents-row-controls">
               <button
@@ -276,13 +276,13 @@ export function TeamOrchestrationSettings({
               <UserCheck className="agents-row-icon" />
             </span>
             <div className="agents-row-copy">
-              <div className="agents-row-head"><h3>默认审阅角色</h3></div>
+              <div className="agents-row-head"><h3>默认审阅 Bot</h3></div>
             </div>
             <div className="agents-row-controls">
               <Select
-                label="默认审阅角色"
+                label="默认审阅 Bot"
                 value={settings.defaultReviewerBotId || ''}
-                onChange={(val) => void patchSettings({ defaultReviewerBotId: val }, '已更新默认审阅角色')}
+                onChange={(val) => void patchSettings({ defaultReviewerBotId: val }, '已更新默认审阅 Bot')}
                 options={reviewerOptions}
               />
             </div>
@@ -425,7 +425,7 @@ export function TeamOrchestrationSettings({
 
           <PreferenceGroup
             title="并发配额与子任务调度"
-            description="控制同时运行的 Agent 线程数、主控自动唤醒上限与子智能体委派默认值。"
+            description="设置可同时运行的任务数、项目经理自动跟进的次数和子智能体的运行方式。"
           >
             <PreferenceRow
               title="并行协作线程上限"
@@ -442,26 +442,26 @@ export function TeamOrchestrationSettings({
               }
             />
             <PreferenceRow
-              title="全局并发安全阀"
-              description="团队线程与单聊子智能体合计的最高并发保护上限，触达后新线程自动排队等待。"
+              title="团队排队阈值"
+              description="运行中的团队任务与子智能体模型请求合计达到此值时，新团队任务排队。子智能体仍按自己的并发设置运行。"
               control={
                 <div className="team-settings-select">
                   <Select
-                    label="全局并发安全阀"
+                    label="团队排队阈值"
                     value={String(settings.globalConcurrencyCap)}
-                    onChange={(val) => void patchSettings({ globalConcurrencyCap: Number(val) }, '已更新全局安全阀')}
+                    onChange={(val) => void patchSettings({ globalConcurrencyCap: Number(val) }, '已更新团队排队阈值')}
                     options={GLOBAL_CAP_OPTIONS}
                   />
                 </div>
               }
             />
             <PreferenceRow
-              title="主控自动回流唤醒上限"
-              description="单条主控线程（Orchestrator）连续被子线程回执自动唤醒的最大次数；触顶后转入「需我拍板」待人工一键续跑。"
+              title="项目经理自动跟进次数上限"
+              description="成员汇报后，项目经理可以连续自动跟进的次数。达到上限后，在「需我拍板」中确认是否继续。"
               control={
                 <div className="team-settings-select">
                   <Select
-                    label="主控自动回流唤醒上限"
+                    label="项目经理自动跟进次数上限"
                     value={String(settings.maxAutoRelays ?? 12)}
                     onChange={(val) => void patchSettings({ maxAutoRelays: Number(val) }, '已更新自动回流上限')}
                     options={AUTO_RELAY_OPTIONS}
@@ -506,7 +506,7 @@ export function TeamOrchestrationSettings({
             />
             <PreferenceRow
               title="线程完成后自动触发 AI 审查"
-              description="编码线程产出变更并转入待验收前，自动由审阅官以只读上下文审查 Diff 并写入行级批注。"
+              description="编码线程转入待验收前，审阅 Bot 会以只读方式检查变更并写入行级批注。"
               control={
                 <button
                   type="button"
@@ -521,14 +521,14 @@ export function TeamOrchestrationSettings({
               }
             />
             <PreferenceRow
-              title="默认自动审阅官"
-              description="自动或手动触发「AI 审查」时默认调用的 Bot 预设。"
+              title="默认审阅 Bot"
+              description="自动或手动触发「AI 审查」时默认使用此 Bot。"
               control={
                 <div className="team-settings-select">
                   <Select
-                    label="默认自动审阅官"
+                    label="默认审阅 Bot"
                     value={settings.defaultReviewerBotId || ''}
-                    onChange={(val) => void patchSettings({ defaultReviewerBotId: val }, '已更新默认审阅官')}
+                    onChange={(val) => void patchSettings({ defaultReviewerBotId: val }, '已更新默认审阅 Bot')}
                     options={reviewerOptions}
                   />
                 </div>
@@ -562,7 +562,7 @@ export function TeamOrchestrationSettings({
                   <span className="team-orch-guide-icon" aria-hidden="true"><Network size={15} /></span>
                   <div>
                     <h4>确定性事件回流</h4>
-                    <p>子线程完成或失败时自动向父主控写入结构化回执并唤醒主控，同时按 DAG 依赖自动解锁下游子线程。</p>
+                    <p>成员完成任务或遇到问题时，会自动向项目经理汇报。依赖条件满足后，后续任务会自动解锁。</p>
                   </div>
                 </div>
                 <div className="team-orch-guide-card">
@@ -573,10 +573,10 @@ export function TeamOrchestrationSettings({
                   </div>
                 </div>
                 <div className="team-orch-guide-card">
-                  <span className="team-orch-guide-icon" aria-hidden="true"><GitBranch size={15} /></span>
+                  <span className="team-orch-guide-icon" aria-hidden="true"><BranchIcon size={15} /></span>
                   <div>
-                    <h4>独立 Worktree 与方案竞速</h4>
-                    <p>每条线程默认独占命名分支与内置终端，支持多引擎 Best-of-N 并排对比并一键清理淘汰分支。</p>
+                    <h4>并行试做与方案对比</h4>
+                    <p>可为并行试做的方案分配独立工作树，在画板中对照结果，再决定采用哪一份。</p>
                   </div>
                 </div>
                 <div className="team-orch-guide-card">

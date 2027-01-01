@@ -55,10 +55,16 @@ function harness(t) {
       withProviderCredentialLock: coreModule.exports.withProviderCredentialLock,
       invalidateProviderCredentials: coreModule.exports.invalidateProviderCredentials,
     },
-    './models.cjs': { availableModels: async () => { fail('models'); return { models: db.listModels().map(row => ({ id: `${row.providerId}/${row.modelId}` })) }; } },
+    './models.cjs': { resolveProviderApiKey: async id => db.readCredential(id)?.key, availableModels: async () => { fail('models'); return { models: db.listModels().map(row => ({ id: `${row.providerId}/${row.modelId}` })) }; } },
     '../../services/settings.cjs': { settingsSnapshot: async cwd => { fail('settings'); return { cwd, providers: db.listProviders() }; } },
     '../../core/state.cjs': { DEFAULT_CWD: '/synthetic/default', getWindow: () => window },
-    './model-metadata.cjs': { validModelApi },
+    './model-metadata.cjs': { ...ipcRequire('./model-metadata.cjs'), loadModelsDevCatalog: async () => [] },
+    './model-discovery.cjs': {
+      ...ipcRequire('./model-discovery.cjs'),
+      fetchProviderModelDiscovery: input => ipcRequire('./model-discovery.cjs').fetchProviderModelDiscovery({
+        ...input, fetcher: (url, options) => control.discovery(url, options),
+      }),
+    },
   };
   vm.runInNewContext(fs.readFileSync(ipcPath, 'utf8'), {
     module: ipcModule, exports: ipcModule.exports,
@@ -70,6 +76,45 @@ function harness(t) {
 const provider = extra => ({ providerId: 'gateway', name: 'Gateway', api: 'openai-completions', baseUrl: 'https://fixture.invalid/v1', cwd: '/synthetic/A', ...extra });
 const plain = value => JSON.parse(JSON.stringify(value));
 const noSecrets = value => assert.doesNotMatch(typeof value === 'string' ? value : JSON.stringify(value), new RegExp(SECRET));
+
+test('chat setup previews only the typed connection, then commits exactly one chosen model with its provider', async t => {
+  const { db, control, call } = harness(t);
+  const preview = provider({ apiKey: SECRET });
+  const discover = () => call('pi:discover-provider-models', { providerId: 'gateway', preview });
+  control.discovery = () => new Response(SECRET, { status: 401 });
+  await assert.rejects(discover(), error => { noSecrets(error.message); return /401/.test(error.message); });
+  control.discovery = (url, options) => {
+    assert.equal(url, 'https://fixture.invalid/v1/models');
+    assert.equal(options.headers.Authorization, 'Bearer ' + SECRET);
+    return Response.json({ data: [{ id: 'a' }, { id: 'b', supports_images: true }] });
+  };
+  const result = await discover();
+  noSecrets(result);
+  assert.equal(db.getProvider('gateway'), undefined);
+  assert.equal(db.readCredential('gateway'), undefined);
+  assert.deepEqual(db.listModels('gateway'), []);
+  const input = { ...preview, initialModel: result.models[1] };
+  const saved = await call('pi:add-provider', input);
+  noSecrets(saved);
+  assert.equal(saved.projection.status, 'ready');
+  assert.deepEqual(db.listModels('gateway').map(row => row.modelId), ['b']);
+  assert.ok(db.getModel('gateway', 'b').enabled);
+  assert.ok(db.getModel('gateway', 'b').supportsImages);
+  assert.equal(db.readCredential('gateway').key, SECRET);
+  await assert.rejects(discover(), /已添加/);
+  await assert.rejects(call('pi:add-provider', { ...input, name: 'Other', apiKey: 'other' }), /已添加/);
+  assert.equal(db.getProvider('gateway').name, 'Gateway');
+  assert.equal(db.readCredential('gateway').key, SECRET);
+});
+
+test('chat setup leaves no provider or credential if importing the initial model fails', async t => {
+  const { db, call } = harness(t);
+  db.db.exec('CREATE TRIGGER fail_first BEFORE INSERT ON weave_model_catalog BEGIN SELECT RAISE(ABORT, \'model\'); END;');
+  await assert.rejects(call('pi:add-provider', provider({ apiKey: SECRET, initialModel: { id: 'first' } })), /均未更改/);
+  assert.equal(db.getProvider('gateway'), undefined);
+  assert.equal(db.readCredential('gateway'), undefined);
+  assert.deepEqual(db.listModels('gateway'), []);
+});
 
 test('quota authentication and public headers survive save/reopen without projecting credentials', async t => {
   const { db, call } = harness(t);
@@ -412,27 +457,31 @@ test('only committed quota changes notify the renderer, even if the model projec
   assert.deepEqual(notifications, [['pi:provider-quota-invalidated', 'gateway']]);
 });
 
-test('assigning media capabilities preserves explicit chat enablement and keeps media-only IDs out of bulk chat imports', async t => {
+test('model capabilities are scoped to provider and model, survive imports and honor both switches', async t => {
   const { call, db } = harness(t);
   await call('pi:add-provider', provider({ apiKey: SECRET }));
-  db.upsertModel({ providerId: 'gateway', modelId: 'artist', name: 'Existing model', enabled: true });
+  const save = (modelId, capabilities) => call('pi:add-custom-model', { providerId: 'gateway', modelId, capabilities });
+  const ids = key => plain(call('pi:models-for-capability', key, 'gateway')).map(row => row.modelId);
+  await save('artist', { image: true, chat: true });
+  await save('voice', { speech: true, transcription: 'realtime' });
   db.upsertModel({ providerId: 'gateway', modelId: 'vision-chat', supportsImages: true });
-  const mediaModels = { speech: ['voice'], image: ['artist'] };
-  await call('pi:add-provider', provider({ mediaModels: { speech: ['voice', '', ' voice '], image: ['artist'] } }));
-  await call('pi:add-provider', provider({ name: 'Renamed' }));
-  assert.deepEqual(plain((await call('pi:provider-config', 'gateway')).mediaModels), mediaModels);
-  assert.deepEqual(db.listEnabledModels().map(item => item.modelId), ['artist', 'vision-chat']);
-  assert.equal(db.getModel('gateway', 'voice'), undefined);
-  assert.ok(db.getModel('gateway', 'vision-chat').supportsImages);
-  await call('pi:import-provider-models', { providerId: 'gateway', models: [{ id: 'voice', name: 'Voice' }] });
-  assert.equal(db.getModel('gateway', 'voice'), undefined);
-  await assert.rejects(call('pi:add-provider', provider({ mediaModels: { ...mediaModels, speech: ['bad id'] } })), /模型 ID/);
-  await call('pi:set-enabled-models', { models: ['gateway/vision-chat'] });
-  assert.deepEqual(db.getProvider('gateway').mediaModels, mediaModels);
-  await call('pi:add-provider', provider({ mediaModels: { speech: [], image: [] } }));
-  assert.equal(db.getModel('gateway', 'artist').name, 'Existing model');
-  assert.equal(db.getModel('gateway', 'artist').enabled, false);
-  noSecrets(await call('pi:provider-config', 'gateway'));
+  await call('pi:import-provider-models', { providerId: 'gateway', models: [{ id: 'voice' }, { id: 'gpt-transcribe' }] });
+  assert.deepEqual(ids('chat'), ['artist', 'vision-chat']);
+  assert.deepEqual(ids('speech'), ['voice']);
+  assert.deepEqual(ids('image'), ['artist']);
+  assert.deepEqual(ids('transcription'), ['gpt-transcribe', 'voice']);
+  assert.throws(() => ids('bogus'), /未知/);
+  for (const bad of [{}, [], { chat: 'false' }, { bogus: true }, { transcription: true }]) {
+    await assert.rejects(save('voice', bad), /能力/);
+  }
+  await call('pi:set-enabled-models', { models: ['gateway/voice'] });
+  assert.deepEqual(ids('transcription'), ['voice']);
+  db.setProviderEnabled('gateway', false);
+  assert.deepEqual(ids('speech'), []);
+  db.setEnabledModels([]);
+  db.setProviderEnabled('gateway', true);
+  assert.deepEqual(ids('speech'), ['voice']);
+  noSecrets(call('pi:models-for-capability', 'speech'));
 });
 
 test('model pricing factors round-trip independently of provider settings and can be reset', async t => {
@@ -501,4 +550,30 @@ test('provider key references stay indirect, rotate on read, and can be unlinked
   await call('pi:add-provider', provider({ unlinkSecret: true, savedSecretName: 'KEY' }));
   assert.equal(db.readCredential('gateway'), undefined);
   assert.equal(await db.readSecretValueAsync('KEY'), SECRET + '-rotated');
+});
+
+test('discovery favors declared capabilities over ID hints and saved assignments over rediscovery', async t => {
+  const { call, control, db } = harness(t);
+  await call('pi:add-provider', provider({ apiKey: SECRET }));
+  control.discovery = () => Response.json({ data: [
+    { id: 'opaque', capabilities: { image_generation: true, transcription: 'realtime', internal: 'ignored' } },
+    { id: 'chat', modalities: { input: ['image'], output: ['text'] } },
+    { id: 'image-chat', architecture: { output_modalities: ['text', 'image'] } },
+    { id: 'gpt-transcribe', capabilities: { text_to_speech: true } },
+    { id: 'gpt-live-transcribe' },
+  ] });
+  const discover = async () => (await call('pi:discover-provider-models', { providerId: 'gateway' })).models;
+  const models = await discover();
+  const byId = Object.fromEntries(models.map(row => [row.id, plain(row.capabilities)]));
+  assert.deepEqual(byId.opaque, { image: true, transcription: 'realtime' });
+  assert.deepEqual(byId.chat, { chat: true });
+  assert.deepEqual(byId['image-chat'], { image: true, chat: true });
+  assert.deepEqual(byId['gpt-transcribe'], { speech: true });
+  assert.deepEqual(byId['gpt-live-transcribe'], { transcription: 'realtime' });
+  const importAll = () => call('pi:import-provider-models', { providerId: 'gateway', models });
+  await importAll();
+  assert.deepEqual(db.getModel('gateway', 'opaque').capabilities, byId.opaque);
+  await call('pi:add-custom-model', { providerId: 'gateway', modelId: 'opaque', capabilities: { chat: true } });
+  await importAll();
+  assert.deepEqual(plain((await discover()).find(item => item.id === 'opaque').capabilities), { chat: true });
 });

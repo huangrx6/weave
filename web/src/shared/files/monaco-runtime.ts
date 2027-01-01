@@ -80,12 +80,15 @@ function applyTheme() {
   const dark = root.dataset.theme === 'dark';
   const name = dark ? 'studio-dark' : 'studio-light';
   const rules = Object.entries({ keyword: 'keyword', 'keyword.flow': 'flow', string: 'string', 'string.key': 'variable',
-    number: 'number', comment: 'comment', type: 'type', class: 'type', enum: 'type', interface: 'type', namespace: 'type',
+    number: 'number', comment: 'comment', regexp: 'string', 'type.identifier': 'type', type: 'type', class: 'type', enum: 'type', interface: 'type', namespace: 'type',
     typeParameter: 'type', function: 'function', method: 'function', parameter: 'variable', variable: 'variable',
     property: 'variable', enumMember: 'variable' }).map(([token, role]) => ({ token, foreground: color('editor-' + role).slice(1) }));
   monaco.editor.defineTheme(name, { base: dark ? 'vs-dark' : 'vs', inherit: true, rules, colors: {
     'editor.background': color('surface-canvas'), 'editor.foreground': color('text'),
     'editorGutter.background': color('surface-canvas'), 'editorLineNumber.foreground': color('muted'),
+    'editorBracketHighlight.foreground1': color('editor-function'), 'editorBracketHighlight.foreground2': color('editor-keyword'),
+    'editorBracketHighlight.foreground3': color('editor-type'), 'editorBracketHighlight.foreground4': color('editor-function'),
+    'editorBracketHighlight.foreground5': color('editor-keyword'), 'editorBracketHighlight.foreground6': color('editor-type'),
     'editorLineNumber.activeForeground': color('text'), 'editor.lineHighlightBorder': color('surface-chrome'),
     'scrollbarSlider.background': color('scrollbar'), 'scrollbarSlider.hoverBackground': color('scrollbar-hover'),
     'scrollbarSlider.activeBackground': color('muted'),
@@ -97,13 +100,21 @@ function applyTheme() {
 applyTheme();
 new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette'] });
 
-export function sourceOptions(): monaco.editor.IStandaloneEditorConstructionOptions {
+export function sourceOptions(reading = false): monaco.editor.IStandaloneEditorConstructionOptions {
   const css = getComputedStyle(document.documentElement);
-  return { automaticLayout: true, fontFamily: css.getPropertyValue('--mono'), fontSize: parseFloat(css.getPropertyValue('--text-code')) || parseFloat(css.getPropertyValue('--text-body')),
+  const body = parseFloat(css.getPropertyValue('--text-body'));
+  const padding = parseFloat(css.getPropertyValue('--space-2-5'));
+  const fontSize = reading ? body : parseFloat(css.getPropertyValue('--text-code')) || body;
+  return { automaticLayout: true, fontFamily: css.getPropertyValue('--mono'), fontSize,
+    ...(reading && {
+      lineHeight: Math.round(body * parseFloat(css.getPropertyValue('--leading-body'))),
+      lineDecorationsWidth: parseFloat(css.getPropertyValue('--space-4-5')), renderLineHighlight: 'none' as const,
+    }),
     minimap: { enabled: false }, scrollBeyondLastLine: false, fixedOverflowWidgets: true, tabSize: 2,
     scrollbar: { vertical: 'hidden', verticalScrollbarSize: 0, horizontal: 'auto', horizontalScrollbarSize: 10, horizontalSliderSize: 4, useShadows: false },
     overviewRulerLanes: 0, overviewRulerBorder: false, hideCursorInOverviewRuler: true,
-    padding: { top: 10, bottom: 10 }, lineNumbersMinChars: 3, glyphMargin: false,
+    padding: { top: reading ? parseFloat(css.getPropertyValue('--space-4')) : padding, bottom: padding },
+    lineNumbersMinChars: 3, glyphMargin: false,
     editContext: false, stickyScroll: { enabled: false }, tabFocusMode: false, 'semanticHighlighting.enabled': true };
 }
 

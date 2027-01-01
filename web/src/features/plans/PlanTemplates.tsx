@@ -22,6 +22,7 @@ export function PlanTemplatesDialog({
   if (editing) return null;
   return (
     <SettingsDialog
+      size="md"
       title="浏览计划模板"
       action="使用模板"
       busy={false}
@@ -61,9 +62,9 @@ export function PlanTemplatesDialog({
         <h3>生成内容</h3>
         <ul>
           {preview.sections.map((section) => (
-            <li key={section.title}>
-              <strong>{section.title}</strong>
-              <p>{section.instruction}</p>
+            <li key={section.title} className="dialog-list-row" data-overflow-hint>
+              <strong className="dialog-row-title" data-hint-text>{section.title}</strong>
+              <p className="dialog-row-meta" data-hint-text>{section.instruction}</p>
             </li>
           ))}
         </ul>

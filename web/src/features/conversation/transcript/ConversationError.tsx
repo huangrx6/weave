@@ -1,8 +1,34 @@
+import type { ReactNode } from 'react';
+import { X } from 'lucide-react';
 import { Accordion } from '../../../shared/ui/Accordion';
-import { AlertTriangle, X } from 'lucide-react';
+import { ReplyCard, ReplyCardHeader, ReplyCardMark } from '../../../shared/ui/ReplyCard';
 import { errorText } from '../../../shared/lib/error-text';
 import { conversationErrorPresentation } from './error-presentation';
 import '../styles/conversation-error.css';
+
+/** Keep the failure reason selectable and the recovery action outside the disclosure. */
+export function ReplyNotice({
+  id, className, role, tone = 'error', children, actions, details, detailsClassName = '', detailsLabel = '查看详情',
+}: {
+  id?: string;
+  className?: string;
+  role?: 'alert' | 'status';
+  tone?: 'error' | 'warning';
+  children: ReactNode;
+  actions?: ReactNode;
+  details?: string | null;
+  detailsClassName?: string;
+  detailsLabel?: string;
+}) {
+  const icon = <ReplyCardMark name={tone === 'warning' ? 'pause' : 'error'} />;
+  return <ReplyCard id={id} className={className} role={role} tone={tone} data-notice="">
+    <ReplyCardHeader icon={icon} actions={actions}>{children}</ReplyCardHeader>
+    {details && <Accordion key={details} className={`reply-card-body conversation-error-details ${detailsClassName}`.trim()}
+      summary={detailsLabel} compact>
+      <pre>{details}</pre>
+    </Accordion>}
+  </ReplyCard>;
+}
 
 /** Show the actual reason once; expansion never resubmits a task. */
 export function ConversationError({
@@ -25,18 +51,19 @@ export function ConversationError({
   className?: string;
 }) {
   const { summary, details } = conversationErrorPresentation(errorText(message));
-  return <div className={`error-card conversation-error ${onDismiss ? 'has-dismiss' : ''} ${className}`.trim()} role={announce ? 'alert' : undefined}>
-    <p><AlertTriangle aria-hidden="true" /><span>{summary}</span></p>
-    {details && <Accordion key={message} className="conversation-error-details" summary="查看详情" compact>
-      <pre>{details}</pre>
-    </Accordion>}
-    {onAction && actionLabel && <button
+  const retry = onAction && actionLabel && (
+    <button
       type="button"
-      className="conversation-error-action"
+      className="conversation-error-action reply-card-action is-primary"
       disabled={actionBusy}
       aria-busy={actionBusy || undefined}
       onClick={onAction}
-    >{actionBusy ? actionBusyLabel : actionLabel}</button>}
-    {onDismiss && <button type="button" className="error-card-close" aria-label="关闭错误提示" title="关闭" onClick={onDismiss}><X /></button>}
-  </div>;
+    >{actionBusy ? actionBusyLabel : actionLabel}</button>
+  );
+  const dismiss = onDismiss && <button type="button" className="error-card-close reply-card-icon-action"
+    aria-label="关闭错误提示" title="关闭" onClick={onDismiss}><X aria-hidden /></button>;
+  return <ReplyNotice className={`error-card conversation-error ${className}`.trim()}
+    role={announce ? 'alert' : undefined} actions={dismiss ? <>{retry}{dismiss}</> : retry} details={details}>
+    {summary}
+  </ReplyNotice>;
 }

@@ -10,6 +10,7 @@
  *
  * 纯 UI 组件，不涉及 IPC。选项禁用时不可选，但当前值仍会显示。
  */
+import { readPopoverSpacing } from './spacing';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
@@ -54,8 +55,6 @@ type SelectProps = {
   leadingIcon?: ReactNode;
 };
 
-const MENU_EDGE_INSET = 12;
-const MENU_GAP = 5;
 const MENU_MAX_HEIGHT = 320;
 
 /**
@@ -102,10 +101,11 @@ export function Select({ value, options, onChange, label, title, placeholder = '
       const top = Math.max(0, paneRect?.top ?? 0);
       const bottom = Math.min(window.innerHeight, paneRect?.bottom ?? window.innerHeight);
       if (rect.bottom <= top || rect.top >= bottom) { dismiss(); return; }
-      const leftBound = Math.max(0, formRect?.left ?? 0) + 8;
-      const rightBound = Math.min(window.innerWidth, formRect?.right ?? window.innerWidth) - 8;
-      const roomBelow = Math.max(0, bottom - MENU_EDGE_INSET - rect.bottom - MENU_GAP);
-      const roomAbove = Math.max(0, rect.top - MENU_GAP - top - MENU_EDGE_INSET);
+      const { inset, menuGap, edge } = readPopoverSpacing();
+      const leftBound = Math.max(0, formRect?.left ?? 0) + edge;
+      const rightBound = Math.min(window.innerWidth, formRect?.right ?? window.innerWidth) - edge;
+      const roomBelow = Math.max(0, bottom - inset - rect.bottom - menuGap);
+      const roomAbove = Math.max(0, rect.top - menuGap - top - inset);
       // 让浏览器按所有选项的内容排版。窄按钮留出勾选空间，宽表单不拉长短菜单。
       const available = Math.max(0, rightBound - leftBound);
       menu.style.setProperty('--select-available', `${available}px`);
@@ -119,8 +119,8 @@ export function Select({ value, options, onChange, label, title, placeholder = '
       const preferredLeft = rect.left + width > rightBound ? rect.right - width : rect.left;
       menu.style.left = `${Math.max(leftBound, Math.min(preferredLeft, rightBound - width))}px`;
       menu.dataset.above = String(showAbove);
-      menu.style.top = showAbove ? 'auto' : `${rect.bottom + MENU_GAP}px`;
-      menu.style.bottom = showAbove ? `${window.innerHeight - rect.top + MENU_GAP}px` : 'auto';
+      menu.style.top = showAbove ? 'auto' : `${rect.bottom + menuGap}px`;
+      menu.style.bottom = showAbove ? `${window.innerHeight - rect.top + menuGap}px` : 'auto';
     };
     const onScroll = (event: Event) => {
       if (scrollMovedAnchor(event, trigger, openingRect)) dismiss();

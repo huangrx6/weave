@@ -1,9 +1,9 @@
+import { SegmentedControl } from '../../shared/settings/SegmentedControl';
 import { PathLabel } from '../../shared/files/PathLabel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronRight,
-  Download,
   Folder,
   FolderSearch,
   Globe2,
@@ -12,7 +12,6 @@ import {
   Search,
   Settings2,
   Trash2,
-  X,
 } from 'lucide-react';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { LoadingIndicator, LoadingState } from '../../shared/ui/LoadingState';
@@ -29,7 +28,7 @@ import { formatFileSize } from '../../shared/files/filesize';
 import './styles/skill-library.css';
 import './styles/skill-hub.css';
 import { createSkillInstallSession, type SkillInstallState } from './skill-install-session';
-import { DetailDialog } from '../../shared/ui/DetailDialog';
+import { DetailDialog, DetailHeader } from '../../shared/ui/DetailDialog';
 import { InfoHint } from '../../shared/ui/InfoHint';
 import { Select } from '../../shared/ui/Select';
 import { SideDrawer } from '../../shared/ui/SideDrawer';
@@ -172,14 +171,16 @@ function SkillHubScope({
           type="button"
           key={source.id}
           className="skill-hub-overview-row"
+          data-overflow-hint="fields"
           aria-haspopup="dialog"
           aria-label={`浏览技能源 ${source.name}`}
+          aria-description={`${sourceTypeLabel(source)}，${sourceStatusLabel(source, count, loading)}`}
           onClick={() => setBrowse({ sourceId: source.id })}
         >
           <span className="skill-hub-source-icon" aria-hidden="true">{source.type === 'directory' ? <Folder /> : <Globe2 />}</span>
           <span className="skill-hub-overview-copy">
-            <strong>{source.name}</strong>
-            <small>{sourceTypeLabel(source)}</small>
+            <strong data-hint-text="">{source.name}</strong>
+            <small data-hint-text="">{sourceTypeLabel(source)}</small>
           </span>
           <span className="skill-hub-source-status" data-error={source.enabled && !loading && Boolean(source.lastError)}>
             {sourceStatusLabel(source, count, loading)}
@@ -292,7 +293,7 @@ function SkillSourceManager({
     }}>
       <fieldset disabled={saving}>
         <div className="plugin-flat-form">
-          <section className="plugin-flat-section" aria-label="添加技能源">
+          <section className="plugin-flat-section panel-block" aria-label="添加技能源">
             <h3>添加来源</h3>
             <div className="skill-source-form">
               <label>类型
@@ -331,7 +332,7 @@ function SkillSourceManager({
               </small>}
             </div>
           </section>
-          <section className="plugin-flat-section skill-source-existing" aria-label="已添加技能源">
+          <section className="plugin-flat-section skill-source-existing panel-block" aria-label="已添加技能源">
             <div className="plugin-flat-section-head">
               <h3>已添加</h3>
               <span>{snapshot?.sources.length || 0} 个</span>
@@ -522,17 +523,13 @@ function SkillInstallPreviewDialog({
   const version = preview?.version ?? item.version;
   const sourceName = preview?.sourceName ?? item.sourceName;
   const isUpToDate = Boolean(preview?.alreadyInstalled && !preview.canUpdate);
-  const showReinstallAction = Boolean(isUpToDate && !committed && !installState.attempted && preview);
+  const updateNote = preview?.canUpdate ? `将更新已安装的 v${preview.installedVersion}`
+    : isUpToDate ? `当前范围已是最新版本 v${preview?.installedVersion || version}` : '';
 
-  return <DetailDialog className="skill-install-dialog" onClose={close}>
-    <header className="detail-header">
-      <div className="detail-heading skill-install-heading">
-        <h2>{item.name}</h2>
-        <p>{sourceName} · {version ? `v${version}` : '未声明版本'}</p>
-      </div>
-      <button type="button" className="icon-button" aria-label="关闭技能预览" disabled={installing} onClick={close}><X aria-hidden="true" /></button>
-    </header>
-    <div className="skill-install-body">
+  return <DetailDialog className="skill-install-dialog" size="md" onClose={close}>
+    <DetailHeader title={item.name} context={`${sourceName} · ${version ? `v${version}` : '未声明版本'}`}
+      closeLabel="关闭技能预览" closeDisabled={installing} onClose={close} />
+    <div className="detail-body skill-install-body">
       {loading ? <LoadingState variant="section">正在准备技能预览…</LoadingState>
         : preview && <>
           {preview.description && <p className="skill-install-description">{preview.description}</p>}
@@ -547,11 +544,12 @@ function SkillInstallPreviewDialog({
                 <h3>安装范围</h3>
                 <InfoHint label={`全局技能写入 Weave 应用数据目录。共享技能写入 ~/.agents/skills，与其他 Agent 工具共用。项目技能写入所选工作区的 ${window.piApi.projectDataDir || '.weave'}/skills，只对该工作区生效。`} />
               </div>
-              <div className="settings-segments skill-install-scope-options" role="group" aria-label="安装范围">
-                <button type="button" disabled={installing || committed} aria-pressed={scope === 'user'} onClick={() => changeScope('user')} title="Weave 应用数据目录，只对本应用生效">全局</button>
-                <button type="button" disabled={installing || committed} aria-pressed={scope === 'shared'} onClick={() => changeScope('shared')} title="~/.agents/skills，与其他 Agent 工具共用">共享</button>
-                <button type="button" disabled={installing || committed || !workspaces.length} aria-pressed={scope === 'project'} onClick={() => changeScope('project')}>项目</button>
-              </div>
+              <SegmentedControl className="skill-install-scope-options" label="安装范围" value={scope} disabled={installing || committed}
+                onChange={changeScope} options={[
+                  { value: 'user', label: '全局', title: 'Weave 应用数据目录，只对本应用生效' },
+                  { value: 'shared', label: '共享', title: '~/.agents/skills，与其他 Agent 工具共用' },
+                  { value: 'project', label: '项目', disabled: !workspaces.length },
+                ]} />
             </div>
             {scope === 'project' && <Select
               disabled={installing || committed}
@@ -574,7 +572,10 @@ function SkillInstallPreviewDialog({
           </section>
           <Accordion longContent compact className="skill-install-files" summary="文件预览" badge={`${preview.files.length} 个文件`} defaultOpen={preview.files.length <= 5}>
             <div className="skill-install-file-list" tabIndex={preview.files.length > 5 ? 0 : undefined} role="group" aria-label="技能文件列表">
-              {preview.files.map((file) => <div key={file.path}><code>{file.path}</code><span>{formatFileSize(file.size)}</span></div>)}
+              {preview.files.map((file) => <div key={file.path} className="dialog-list-row">
+                <code className="dialog-row-title" title={file.path}>{file.path}</code>
+                <span className="dialog-row-meta">{formatFileSize(file.size)}</span>
+              </div>)}
             </div>
             <p className="skill-install-file-hash">SHA-256 {preview.sha256.slice(0, 12)}…</p>
           </Accordion>
@@ -582,36 +583,24 @@ function SkillInstallPreviewDialog({
         </>}
     </div>
     <footer className="detail-footer">
-      {preview?.canUpdate ? (
-        <small className="skill-install-update-note">将更新已安装的 v{preview.installedVersion}</small>
-      ) : isUpToDate ? (
-        <small className="skill-install-update-note is-current">
-          <CheckCircle2 aria-hidden="true" />
-          当前范围已是最新版本 v{preview?.installedVersion || version}
-        </small>
-      ) : null}
-      <div className="skill-install-footer-actions">
-        <button type="button" className="settings-outline" disabled={installing} onClick={close}>{committed || isUpToDate ? '关闭' : '取消'}</button>
-        <button
-          type="button"
-          className={showReinstallAction ? 'settings-outline' : 'settings-save'}
-          disabled={loading || installing}
-          onClick={() => void install()}
-        >
-          {installing ? <LoadingIndicator /> : showReinstallAction ? <RefreshCw aria-hidden="true" /> : <Download aria-hidden="true" />}
-          {installing
-            ? committed ? '正在恢复…' : '正在安装…'
-            : committed
-              ? installState.result?.projection.status === 'error' ? '重试刷新' : '重试页面更新'
-              : installState.attempted || !preview
-                ? '重新预览'
-                : preview?.canUpdate
-                  ? '更新技能'
-                  : isUpToDate
-                    ? '重新安装'
-                    : '安装技能'}
-        </button>
-      </div>
+      {updateNote && <div className="dialog-footer-start">
+        <small className={`skill-install-update-note${isUpToDate ? ' is-current' : ''}`} title={updateNote}>{updateNote}</small>
+      </div>}
+      <button type="button" className="settings-outline" disabled={installing} onClick={close}>{committed || isUpToDate ? '关闭' : '取消'}</button>
+      <button type="button" className="primary-button" disabled={loading || installing} onClick={() => void install()}>
+        {installing && <LoadingIndicator />}
+        {installing
+          ? committed ? '正在恢复…' : '正在安装…'
+          : committed
+            ? installState.result?.projection.status === 'error' ? '重试刷新' : '重试页面更新'
+            : installState.attempted || !preview
+              ? '重新预览'
+              : preview?.canUpdate
+                ? '更新技能'
+                : isUpToDate
+                  ? '重新安装'
+                  : '安装技能'}
+      </button>
     </footer>
   </DetailDialog>;
 }

@@ -39,11 +39,27 @@ const {
 } = require('../../electron/main/domains/permissions/index.cjs');
 const { createStudioBuiltins } = require('../../electron/main/runtime/builtin-registry.cjs');
 
+test('only the admitted manager draft uses smart defaults and never overrides user policy', () => {
+  const call = { name: 'team_propose_plan', arguments: { roomPlanProposal: true } };
+  const manager = { roomPlanProposal: true };
+  const smart = defaultPolicy('smart');
+  assert.equal(evaluatePermission(smart, call).decision, 'ask');
+  assert.equal(evaluatePermission(smart, call, manager).decision, 'allow');
+  assert.equal(evaluatePermission(defaultPolicy('ask'), call, manager).decision, 'ask');
+  assert.equal(evaluatePermission({ ...smart, default: 'deny' }, call, manager).decision, 'deny');
+  assert.equal(evaluatePermission(smart, { name: 'team_publish_result' }, manager).decision, 'ask');
+  for (const decision of ['ask', 'deny']) {
+    const rules = { ...smart, tools: { 'team_*': decision } };
+    assert.equal(evaluatePermission([rules, smart], call, manager).decision, decision);
+  }
+});
+
 test('aborting an approval removes only that request and immediately advances the desktop queue', async t => {
   const { EventEmitter } = require('node:events');
   const { setWindow } = require('../../electron/main/core/state.cjs');
   const { registerConfirmationIpc, requestPolicyConfirmation } = require('../../electron/main/domains/permissions/confirmations.cjs');
   const ipc = new EventEmitter();
+  ipc.handle = ipc.on;
   const win = new EventEmitter();
   const sent = [];
   win.isDestroyed = () => false;
@@ -63,8 +79,8 @@ test('aborting an approval removes only that request and immediately advances th
   assert.equal((await visible).accepted, false);
   assert.deepEqual(sent[1], ['pi:confirm-dismissed', firstId]);
   assert.equal(sent[2][1].title, '另一项操作');
-  ipc.emit('pi:confirm-response', {}, { id: firstId, accepted: true });
-  ipc.emit('pi:confirm-response', {}, { id: sent[2][1].id, accepted: true });
+  ipc.emit('pi:confirm-response', { sender: win.webContents }, { id: firstId, accepted: true });
+  ipc.emit('pi:confirm-response', { sender: win.webContents }, { id: sent[2][1].id, accepted: true });
   assert.equal((await other).accepted, true);
   assert.equal(win.listenerCount('closed'), 0);
 });
@@ -1054,10 +1070,27 @@ test('the Durable hook applies policy to model and nested tool calls', async () 
 
   setPermissionMode('ask');
   const askRead = await beforeTool(call('read'), api, {});
-  assert.match(askRead.block, /拒绝/);
+  assert.match(askRead.block, /确认窗口不可用/);
+  assert.doesNotMatch(askRead.block, /用户拒绝/);
 
   setPermissionMode('smart');
   assert.equal(await beforeTool(call('read'), api, {}), undefined);
+
+  const original = { name: 'team_propose_plan' };
+  const extension = { name: 'studio-team', id: 'builtin:studio-team', tools: [original] };
+  const manager = {
+    ...api,
+    snapshot: async doc => doc === durable.LiveDoc ? { run: { first: 1 } } : undefined,
+    entry: async () => ({ kind: 'studio.user', data: { roomPlanProposal: true } }),
+    agent: async () => ({ tools: [original], extensions: [extension] }),
+  };
+  assert.equal(await beforeTool(call(original.name), manager, {}), undefined);
+  assert.match((await beforeTool(nestedCall(original.name), manager, {})).block, /拒绝/);
+  for (const override of [
+    { entry: async () => ({ kind: 'studio.user', data: {} }) },
+    { agent: async () => ({ tools: [{ ...original }], extensions: [extension] }) },
+    { agent: async () => ({ tools: [original], extensions: [{ ...extension, id: 'third-party' }] }) },
+  ]) assert.match((await beforeTool(call(original.name), { ...manager, ...override }, {})).block, /拒绝/);
 
   const mcpDenied = await beforeTool(call('mcp__github__create_issue'), api, {});
   assert.match(mcpDenied.block, /拒绝/);
@@ -1084,13 +1117,13 @@ test('the Durable hook applies policy to model and nested tool calls', async () 
     if (token.kind === 'studio.subagent-child' && delegated) return { parentConversationId: 41, reviewRequired: true };
   } };
   // This fixture has no approval window. A request for a fresh confirmation is denied.
-  assert.match((await beforeTool(nestedCall('mcp__github__create_issue'), reviewed, {})).block, /用户拒绝/);
-  assert.match((await beforeTool(call('write', { path: 'example.md' }), reviewed, {})).block, /用户拒绝/);
+  assert.match((await beforeTool(nestedCall('mcp__github__create_issue'), reviewed, {})).block, /确认窗口不可用/);
+  assert.match((await beforeTool(call('write', { path: 'example.md' }), reviewed, {})).block, /确认窗口不可用/);
   assert.equal(await beforeTool(call('read'), reviewed, {}), undefined);
   first = 23;
   assert.equal(await beforeTool(call('write', { path: 'example.md' }), reviewed, {}), undefined);
   delegated = true;
-  assert.match((await beforeTool(call('write', { path: 'example.md' }), reviewed, {})).block, /用户拒绝/);
+  assert.match((await beforeTool(call('write', { path: 'example.md' }), reviewed, {})).block, /确认窗口不可用/);
 
   setPermissionMode('smart');
   const hotReloaded = await beforeTool(nestedCall('workspace_only'), api, {});

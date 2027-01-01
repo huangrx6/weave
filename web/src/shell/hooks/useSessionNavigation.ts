@@ -7,9 +7,9 @@ import {
   parseSavedNavigation,
   resolveTeamRouteForWorkspaces,
   writeCachedNavigation,
-} from '../layout/navigation-persistence';
-import { worktreeLayoutOwner } from '../session/session-layout';
-import { errorText } from '../../shared/lib/error-text';
+} from '../layout/navigation-persistence.ts';
+import { worktreeLayoutOwner } from '../session/session-layout.ts';
+import { errorText } from '../../shared/lib/error-text.ts';
 
 export type NavigationSubViews = {
   pluginSection: PluginWorkspaceSection;
@@ -24,6 +24,14 @@ export type NavigationSubViews = {
 
 function sameTeamRoute(a: AppFoundation['teamRoute'], b: AppFoundation['teamRoute']): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
+}
+
+export async function savedChatTarget(id: string, api: Pick<Window['piApi'], 'temporaryHistory' | 'readLayout'>) {
+  // Archived chats also have center layouts. Opening one as a draft skips
+  // loading the transcript and can leave an empty composer after unarchiving.
+  const rows = await api.temporaryHistory({ includeArchived: true });
+  if (rows.some(row => row.id === id)) return 'history';
+  if (await api.readLayout?.('temporary:' + id, 'center')) return 'draft';
 }
 
 export function useSessionNavigation(
@@ -127,13 +135,10 @@ export function useSessionNavigation(
 
       if (parsed.temporaryId) {
         const id = parsed.temporaryId;
-        const rows = await window.piApi.temporaryHistory();
+        const target = await savedChatTarget(id, window.piApi);
         if (cancelled || interactedRef.current) return;
-        if (rows?.some((row) => row.id === id)) f.temporary.open(id);
-        else if (await window.piApi.readLayout?.('temporary:' + id, 'center')) {
-          if (cancelled || interactedRef.current) return;
-          f.temporary.resumeDraft(id);
-        }
+        if (target === 'history') f.temporary.open(id);
+        else if (target === 'draft') f.temporary.resumeDraft(id);
       }
     }
     void restore()

@@ -20,7 +20,6 @@ export interface AppTheme {
   id: ThemePackId;
   name: string;
   tagline: string;
-  swatches: [string, string, string];
 
   // Base Palette
   isDark: boolean;
@@ -37,7 +36,6 @@ export interface AppTheme {
   accent: string;
   accentSoft: string;
   accentBorder: string;
-  onAccent: string;
   primaryBtn: string;
   onPrimaryBtn: string;
   ok: string;

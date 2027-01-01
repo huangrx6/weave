@@ -39,12 +39,13 @@ export async function enterToolScope(mainPage) {
   await mainPage.locator('.launch-screen').waitFor({ state: 'hidden' });
   if (await mainPage.locator('.spatial-header [aria-label$="右侧面板"]').count()) return;
   await mainPage.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
-  await mainPage.getByRole('menuitemradio', { name: '临时对话', exact: true }).click();
+  await mainPage.getByRole('menuitemradio', { name: '聊天空间', exact: true }).click();
   await mainPage.getByRole('button', {name:/^(展开|收起)右侧面板$/}).first().waitFor();
 }
 
 export async function openToolPanel(app, mainPage, open) {
-  await enterToolScope(mainPage);
+  // A thread has its own summary trigger. Keep explicit tool actions in that thread.
+  if (!open || !await mainPage.locator('.t2-summary-trigger').isVisible()) await enterToolScope(mainPage);
   if (open) await open();
   else if (!await mainPage.evaluate(() => window.piApi.toolWindowVisible())) {
     await mainPage.getByRole('button', { name: '展开右侧面板', exact: true }).click();
@@ -57,6 +58,13 @@ export async function openToolPanel(app, mainPage, open) {
     }
   }
   return getToolPanel(app, mainPage);
+}
+
+/** Closing the last tab should collapse the panel. Only an explicit reopen shows the picker. */
+export async function reopenEmptyToolPanel(page) {
+  await page.locator('.rw-frame').waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '展开右侧面板', exact: true }).click();
+  await page.locator('.rw-start').waitFor();
 }
 
 export async function hideToolPanel(mainPage) {
@@ -151,4 +159,33 @@ export async function checkPluginTheme(page, frame, surfaces, output) {
       }
     }, previous);
   }
+}
+
+// A cold Vite server may have to compile the entire tools renderer. In dev
+// QA only, wait for that renderer to register its guest before starting the
+// normal command deadline. Production startup is tested without this helper.
+export async function waitForDevGuestRegistration(app) {
+  await app.evaluate(({ app }) => {
+    const require = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
+    const host = require('./electron/main/services/tool-window/index.cjs');
+    const { getBrowserTab, subscribeBrowserTabs } = require('./electron/main/domains/browser/service/tabs.cjs');
+    const dispatch = host.dispatchBrowserCommand;
+    host.dispatchBrowserCommand = async command => {
+      const result = await dispatch(command);
+      if (command.type !== 'open' || getBrowserTab(result)) return result;
+      await new Promise((resolve, reject) => {
+        const off = subscribeBrowserTabs(event => {
+          if (event.type !== 'tab' || event.tab?.id !== result) return;
+          off();
+          clearTimeout(timer);
+          resolve();
+        });
+        const timer = setTimeout(() => {
+          off();
+          reject(new Error('The dev tools guest did not register'));
+        }, 180000);
+      });
+      return result;
+    };
+  });
 }

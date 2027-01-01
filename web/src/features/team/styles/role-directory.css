@@ -1,0 +1,16 @@
+.agents-roles-toolbar-actions:has(.role-directory-search) {
+  flex: 1 1 265px;
+  flex-wrap: nowrap;
+}
+.agents-roles-toolbar-actions:has(.role-directory-search) .primary-button { flex-shrink: 0; }
+.search-field.role-directory-search {
+  min-width: 0;
+  flex: 0 1 210px;
+  padding-inline-end: var(--space-2);
+}
+.role-directory { min-width: 0; }
+.role-directory-meta { flex: 1; overflow: hidden; font-variant-numeric: tabular-nums; }
+.role-quick-start { display: flex; gap: var(--space-2); flex-wrap: wrap; grid-column: 1 / -1; }
+.role-directory-meta > span + span::before { content: '·'; margin-inline: var(--space-1-5); color: var(--faint); }
+.role-directory-meta .role-directory-warning { flex: none; color: var(--warning); }
+.role-directory-no-match { padding: var(--space-5); color: var(--muted); font: var(--font-label); text-align: center; }

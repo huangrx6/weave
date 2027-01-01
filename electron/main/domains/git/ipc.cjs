@@ -1,7 +1,7 @@
 /**
  * IPC：当前工作区的 Git 状态。
  *
- * Git 操作使用主进程记录的会话工作目录。
+ * 工作区操作验证已打开的项目，独立的会话操作从主进程读取会话目录。
  */
 
 const path = require('node:path');
@@ -42,11 +42,18 @@ function registerGitWorkspaceIpc() {
     checkWorkspace(cwd);
     return gitRead(cwd, { kind: 'branches', repository });
   });
-  const WORKSPACE_READ_KINDS = new Set(['history', 'detail', 'diff']);
-  ipcMain.handle('pi:git-workspace-read', (event, cwd, input) => {
+  const WORKSPACE_READ_KINDS = new Set(['history', 'detail', 'diff', 'state', 'syncPreview', 'syncCommits', 'remoteInfo', 'preview']);
+  ipcMain.handle('pi:git-workspace-read', async (event, cwd, input) => {
     assertMainWindow(event);
-    checkWorkspace(cwd);
+    if (!['state', 'diff'].includes(input?.kind) || !require('../workspace/index.cjs').isProjectRoot(cwd)) checkWorkspace(cwd);
     if (!WORKSPACE_READ_KINDS.has(input?.kind)) throw new Error('不支持的工作区 Git 查询。');
+    if (input.kind === 'preview' && (input.layer !== 'worktree' || input.side !== 'after')) {
+      throw new Error('仅可预览工作区文件。');
+    }
+    if (input.kind === 'remoteInfo') {
+      const { pushUrls, version } = await gitRead(cwd, input);
+      return { pushUrls, version };
+    }
     return gitRead(cwd, input);
   });
   const WORKSPACE_CHECKOUT_KINDS = new Set([
@@ -60,14 +67,20 @@ function registerGitWorkspaceIpc() {
     'abortRebase',
     'stashPush',
     'fetch',
-    'quickPull',
-    'quickPush',
+    'continueRebase',
+    'stage', 'unstage', 'commit', 'pull', 'push', 'abortMerge', 'resolveConflict',
   ]);
   ipcMain.handle('pi:git-checkout', async (event, cwd, input) => {
     assertMainWindow(event);
     checkWorkspace(cwd);
     if (!WORKSPACE_CHECKOUT_KINDS.has(input?.kind)) throw new Error('请选择分支操作。');
-    await gitWrite(cwd, input, { trashItem: target => shell.trashItem(target) });
+    if (typeof input.head !== 'string' || typeof input.branch !== 'string') throw new Error('请刷新仓库状态。');
+    // Workspace review never authorizes amend, an implicit push or an overwrite.
+    if (input.kind === 'commit' && (!input.indexVersion || typeof input.mergeHead !== 'string' || input.amend || input.push)) {
+      throw new Error('请重新核对暂存区后提交。');
+    }
+    if (input.kind === 'push' && input.force) throw new Error('工作区不支持强制推送。');
+    await gitWrite(cwd, input, { workspaceReview: true });
     event.sender.send('pi:conversation-list-changed');
   });
   for (const [channel, handler] of [['pi:git-read', gitRead], ['pi:git-write', gitWrite]]) {
@@ -98,6 +111,7 @@ function registerGitWorkspaceIpc() {
     const result = await manageWorktree(root, input, {
       trashItem: target => shell.trashItem(target),
       assertUnused: async target => {
+        require('../dev-studio/index.cjs').assertDevStudioIdle(target);
         if (db.listManagedWorktrees({ includeTerminal: true }).some(record => contains(target, record.path))) {
           throw new Error('此目录包含子智能体管理的工作树，请在子智能体设置中处理。');
         }
@@ -115,6 +129,7 @@ function registerGitWorkspaceIpc() {
       event.sender.send('pi:conversation-list-changed');
     }
     if (input.kind === 'remove' && db.getWorkspace(input.path)) {
+      require('../dev-studio/index.cjs').forgetDevStudioWorkspace(input.path, db);
       db.upsertWorkspace({ cwd: input.path, hidden: true });
       event.sender.send('pi:conversation-list-changed');
     }

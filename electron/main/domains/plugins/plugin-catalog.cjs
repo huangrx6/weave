@@ -940,13 +940,6 @@ async function pluginMarketSnapshot(options = {}) {
   };
 }
 
-async function getMarketPlugin(id, options = {}) {
-  const snapshot = await pluginMarketSnapshot(options);
-  const plugin = snapshot.plugins.find((item) => item.id === id);
-  if (!plugin) throw catalogError('NOT_FOUND', `市场中没有插件：${id}`);
-  return plugin;
-}
-
 async function resolveMarketInstallSource(pluginId, options = {}) {
   const requestedVersion = typeof options.version === 'string' ? options.version.trim() : '';
   const sourceId = typeof options.sourceId === 'string' ? options.sourceId.trim() : '';
@@ -1027,7 +1020,6 @@ module.exports = {
   setPluginSourceEnabled,
   removePluginSource,
   pluginMarketSnapshot,
-  getMarketPlugin,
   resolveMarketInstallSource,
   parseRegistry,
   __test: {

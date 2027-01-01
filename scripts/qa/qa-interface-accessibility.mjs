@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
-import { PALETTE_PRESETS } from '../../web/src/shared/lib/preferences.ts';
+import { WEAVE_PALETTE } from '../../web/src/shared/lib/preferences.ts';
 import { launchTestDesktop } from './fixtures/isolated-desktop.mjs';
 import { textContrast } from './fixtures/text-contrast.mjs';
 
@@ -24,6 +24,7 @@ try {
   await brand.press('ArrowDown');
   const spaces = page.getByRole('menu', { name: '切换空间' });
   await spaces.locator('[aria-checked=true]:focus').waitFor();
+  assert.equal(await spaces.locator('[aria-checked=true]').innerText(), '聊天空间');
   assert.equal(await brand.getAttribute('aria-expanded'), 'true');
   await page.keyboard.press('Escape');
   await spaces.waitFor({ state: 'hidden' });
@@ -33,6 +34,8 @@ try {
     await brand.click();
     await page.getByRole('menuitemradio', { name, exact: true }).click();
   };
+  await space('项目空间');
+  await page.locator('.spatial-workspace[data-page=desktop]').waitFor();
   await app.evaluate(({ ipcMain }) => {
     const row = { id: 'qa-rename', title: '测试草稿', createdAt: Date.now(), updatedAt: Date.now() };
     ipcMain.removeHandler('pi:temporary-history');
@@ -44,8 +47,8 @@ try {
       return row;
     });
   });
-  await space('临时对话');
-  const input = page.getByRole('textbox', { name: '临时聊天消息' });
+  await space('聊天空间');
+  const input = page.getByRole('textbox', { name: '聊天消息' });
   await input.focus();
   await page.keyboard.insertText('$');
   const list = page.getByRole('listbox', { name: '引用类别' });
@@ -70,9 +73,10 @@ try {
   assert.equal(await input.getAttribute('aria-activedescendant'), null);
   assert.equal(await input.evaluate(el => el.matches(':focus')), true);
 
-  const rename = page.getByRole('textbox', { name: '对话名称', exact: true });
+  const rename = page.getByRole('textbox', { name: '聊天名称', exact: true });
+  const historyTitle = name => page.locator('.temp-history-row').getByText(name, { exact: true });
   for (const [initial, next] of [['测试草稿', null], ['测试草稿', '第一版'], ['第一版', '第二版']]) {
-    await page.getByTitle(initial, { exact: true }).click({ button: 'right' });
+    await historyTitle(initial).click({ button: 'right' });
     await page.getByRole('menuitem', { name: '重命名' }).click();
     assert.deepEqual(await rename.evaluate(el => [el.name, el.autocomplete, el.value, el.selectionStart, el.selectionEnd]),
       ['inline-rename', 'off', initial, 0, initial.length]);
@@ -86,9 +90,9 @@ try {
     }
     await rename.fill(next ?? '取消更改');
     await rename.press(next ? 'Enter' : 'Escape');
-    await page.getByTitle(next ?? initial, { exact: true }).waitFor();
+    await historyTitle(next ?? initial).waitFor();
   }
-  console.log('Space menu, temporary chat suggestions, rename cancellation, retry and repeated saves passed.');
+  console.log('Space menu, chat suggestions, rename cancellation, retry and repeated saves passed.');
   await space('系统设置');
   await page.locator('[data-settings-page="about"]').click();
   const mark = page.locator('.about-wordmark');
@@ -113,14 +117,15 @@ try {
   await labels.first().waitFor();
   const terminal = preview.locator('.terminal-settings-caption, .terminal-settings-meta, .t-dim');
   const ratios = { sidebar: [], preview: [] };
-  // Paint an opaque extreme behind the same translucent layer as the wallpaper.
-  // The pseudo-element sits outside the text's ancestor chain, so mirror its fill.
-  for (const { id } of PALETTE_PRESETS) {
+  // The shell paints the translucent layer. Supply only the backing image's
+  // extreme color so the test doesn't apply a second veil to the sidebar.
+  {
+    const id = WEAVE_PALETTE;
     for (const theme of ['light', 'dark']) {
       await page.evaluate(({ id, theme }) => {
         Object.assign(document.documentElement.dataset, { theme, palette: id });
       }, { id, theme });
-      for (const opacity of [null, 0, 0.68, 0.76, 1]) {
+      for (const opacity of [null, 0, 0.15, 0.3, 0.45, 0.6, 0.68, 0.76, 1]) {
         await page.evaluate(({ opacity, theme }) => {
           const root = document.documentElement;
           root.style.setProperty('--background-surface-opacity', String(opacity ?? 0.76));
@@ -128,7 +133,6 @@ try {
           const app = document.querySelector('.app');
           app.classList.toggle('has-custom-background', opacity !== null);
           app.style.background = opacity === null ? '' : 'var(--qa-wallpaper)';
-          document.querySelector('.studio-sidebar').style.background = opacity === null ? '' : 'var(--wallpaper-chrome)';
         }, { opacity, theme });
         const result = await labels.evaluateAll(textContrast);
         assert.ok(Math.min(...result) >= 4.5, `${id} ${theme} wallpaper ${opacity}: ${result}`);

@@ -1,4 +1,3 @@
-import { artwork } from './helpers/studio-artwork.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -24,7 +23,6 @@ function compile(relative, imports = {}) {
 const { ModelSettings } = compile('../../web/src/features/models/ModelSettings.tsx', {
   '../../shared/ui/LoadingState': compile('../../web/src/shared/ui/LoadingState.tsx'),
   '../../shared/settings/SettingsEmptyState': compile('../../web/src/shared/settings/SettingsEmptyState.tsx', {
-    '../ui/StudioArtwork': artwork,
   }),
   '../../shared/ui/ActionMenu': { ActionMenu: () => null },
   '../../shared/settings/SettingsPageHeader': {
@@ -35,8 +33,13 @@ const { ModelSettings } = compile('../../web/src/features/models/ModelSettings.t
       actions,
     ),
   },
-  './ModelPicker': { ModelPicker: () => null },
+  './model-capabilities.ts': await import('../../web/src/features/models/model-capabilities.ts'),
+  './ModelField': { ModelField: () => null },
   '../../shared/ui/InfoHint': { InfoHint: () => null },
+  '../../shared/ui/ChoiceGroup': compile('../../web/src/shared/ui/ChoiceGroup.tsx', {
+    '../lib/keyboard-navigation': compile('../../web/src/shared/lib/keyboard-navigation.ts'),
+  }),
+  '../../shared/settings/SegmentedControl': compile('../../web/src/shared/settings/SegmentedControl.tsx'),
   '../../shared/settings/SettingsTabs': { SettingsTabs: () => null },
   '../../shared/lib/token-units': { tokenLabel: (n) => `${n}` },
   './ProviderIcon': { ProviderIcon: () => null },
@@ -62,7 +65,7 @@ test('first-run model settings replace three empty sections with one clear conne
   const addProvider = [];
   const html = renderToStaticMarkup(React.createElement(ModelSettings, {
     providers: [],
-    models: [],
+    models: [], configuredModels: [],
     enabledModels: [],
     defaultModelSelection: {
       modelRef: '',

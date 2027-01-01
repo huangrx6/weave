@@ -8,6 +8,7 @@ const { createHash } = require('node:crypto');
 const remoteTools = require('./git-remotes.cjs');
 const { resolveGitRepository } = require('./git-repositories.cjs');
 const { previewGitVersion } = require('./git-file-preview.cjs');
+const { writeFileText } = require('../workspace/index.cjs');
 const exec = promisify(execFile);
 const locks = new Set();
 const conflictCodes = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
@@ -20,7 +21,7 @@ function gitError(err, remote) {
   if (/authentication failed|permission denied|could not read (?:username|password)|terminal prompts disabled|access denied|returned error: (401|403)|publickey/i.test(detail)) {
     return new Error('远程认证失败。请检查此远程的 Git 凭据或 SSH 密钥，然后重试。');
   }
-  if (/CONFLICT|automatic merge failed|unmerged files/i.test(detail + err.stdout)) return new Error('存在合并冲突。请在工作区解决冲突文件，暂存后提交合并。');
+  if (/CONFLICT|automatic merge failed|unmerged files/i.test(detail + err.stdout)) return new Error('存在冲突。请在变更面板中解决并暂存冲突文件。');
   if (/would be overwritten|would be lost/i.test(detail)) return new Error('本地修改会被覆盖。请先提交这些修改，或在终端中暂存到 stash，再重试。');
   if (/already (checked out|used by worktree)/i.test(detail)) return new Error('该分支已由另一工作树使用。');
   if (/stale info|stale lease/i.test(detail)) return new Error('远程分支已变化，请重新预览后推送。');
@@ -37,9 +38,9 @@ function gitError(err, remote) {
   return new Error('Git 操作未完成。请刷新状态，并检查仓库配置及 Git 钩子。');
 }
 
-async function run(cwd, args, { allowed = [], remote = false, patch = false, paths, bytes } = {}) {
+async function run(cwd, args, { allowed = [], remote = false, patch = false, paths, bytes, literalPaths = true } = {}) {
   try {
-    const processResult = exec('git', ['--no-pager', '--literal-pathspecs', ...args], {
+    const processResult = exec('git', ['--no-pager', ...(literalPaths ? ['--literal-pathspecs'] : []), ...args], {
       cwd, encoding: bytes ? 'buffer' : 'utf8', windowsHide: true, timeout: remote ? 120_000 : 30_000,
       maxBuffer: bytes || (patch ? 256 * 1024 : 16 * 1024 * 1024),
       env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_MERGE_AUTOEDIT: 'no',
@@ -124,7 +125,7 @@ async function state(cwd, input) {
   return {
     ...position, root: cwd, files, filesVersion, filesUnchanged, indexVersion, remotes: lines(remotes),
     merging: Boolean(merge.trim()), mergeHead: merge.trim(),
-    rebasing,
+    rebasing, rebaseHead: rebaseMerge.trim(),
     stashCount: lines(stashRaw).length,
     lastCommitMessage: lastMsg.trimEnd(),
     upstreamRemote: current?.upstreamRemote || '', upstreamBranch: current?.upstreamBranch || '',
@@ -343,11 +344,23 @@ async function changeBranch(root, input) {
   }
 }
 
+function pushStash(root, message, paths) {
+  const args = ['stash', 'push', '-u'];
+  if (message) args.push('-m', message);
+  if (Array.isArray(paths) && paths.length) {
+    assertSafeRelativePaths(paths);
+    return run(root, [...args, '--', ...paths]);
+  }
+  // With no user pathspec, Git must interpret its own cleanup pathspecs.
+  // --literal-pathspecs can leave untracked files on disk even after a successful push.
+  return run(root, args, { literalPaths: false });
+}
+
 async function smartSwitchBranch(root, input) {
   const dirty = parseChanges(await statusRecords(root)).length > 0;
   if (!dirty) return changeBranch(root, { ...input, kind: 'switch' });
   const beforeCount = (await listStashes(root)).entries.length;
-  await run(root, ['stash', 'push', '-u', '-m', `Weave Smart Checkout → ${input.name}`]);
+  await pushStash(root, `Weave Smart Checkout → ${input.name}`);
   const stashed = (await listStashes(root)).entries.length > beforeCount;
   try {
     await changeBranch(root, { ...input, kind: 'switch' });
@@ -464,6 +477,35 @@ async function write(root, input, options = {}) {
     }
     case 'abortRebase':
       return run(root, ['rebase', '--abort']);
+    case 'continueRebase': {
+      const current = (await run(root, ['rev-parse', '--verify', '--quiet', 'REBASE_HEAD'], { allowed: [1] })).trim();
+      if (!current || current !== input.rebaseHead || input.indexVersion !== await stagedVersion(root)) {
+        throw new Error('变基进度或暂存内容已变化，请刷新后重试。');
+      }
+      return run(root, ['-c', 'core.editor=true', 'rebase', '--continue']);
+    }
+    case 'resolveConflict': {
+      assertSafeRelativePaths([input.path]);
+      const file = parseChanges(await statusRecords(root, [input.path], true)).find(f => f.path === input.path);
+      const merge = (await run(root, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'], { allowed: [1] })).trim();
+      if (!file?.conflict || merge !== input.mergeHead) throw new Error('冲突状态已变化，请刷新后重试。');
+      const original = await previewGitVersion(run, root, { path: file.path, working: true });
+      if (original.kind !== 'text' || original.truncated || original.text !== input.expectedText ||
+          ['inode/symlink', 'application/x-gitlink'].includes(original.mimeType)) {
+        throw new Error('文件已更新或无法直接编辑，请重新检查。');
+      }
+      if (typeof input.text !== 'string' || /^(?:<{7,}|>{7,}|\|{7,})(?:\s|$)/m.test(input.text)) {
+        throw new Error('请先清除文件中的冲突标记。');
+      }
+      const stat = await fs.lstat(path.join(root, file.path));
+      if (!stat.isFile() || stat.nlink !== 1) throw new Error('请在外部编辑器中处理链接文件。');
+      writeFileText(root, file.path, input.text, input.expectedText);
+      try {
+        return await run(root, ['add', '--', file.path]);
+      } catch (error) {
+        throw new Error('文件已保存，暂存失败。请刷新后重试。' + error.message);
+      }
+    }
     case 'stage': case 'unstage': {
       const stage = input.kind === 'stage';
       const available = parseChanges(await statusRecords(root, [], !stage)).filter(file => forLayer(file, stage ? 'worktree' : 'index'));
@@ -471,6 +513,12 @@ async function write(root, input, options = {}) {
       const wanted = new Set(input.paths);
       const selected = available.filter(file => wanted.has(file.path));
       if (selected.length !== wanted.size) throw new Error('文件状态已变化，请刷新。');
+      if (options.workspaceReview && stage) {
+        const resolving = input.markResolved === true;
+        if ((resolving && selected.length !== 1) || selected.some(file => file.conflict !== resolving)) {
+          throw new Error('文件冲突状态已变化，请刷新。');
+        }
+      }
       const paths = selected.flatMap(file => filePaths(file, stage ? file.worktree : file.index));
       const args = stage ? ['add', '-A'] : position.head ? ['reset', '-q', 'HEAD'] : ['rm', '--cached', '-q', '-f'];
       return run(root, [...args, '--pathspec-from-file=-', '--pathspec-file-nul'], { paths });
@@ -481,13 +529,7 @@ async function write(root, input, options = {}) {
       return addToGitignore(root, input);
     case 'stashPush': {
       const message = typeof input.message === 'string' ? input.message.trim().slice(0, 200) : '';
-      const args = ['stash', 'push', '-u'];
-      if (message) args.push('-m', message);
-      if (Array.isArray(input.paths) && input.paths.length) {
-        assertSafeRelativePaths(input.paths);
-        args.push('--', ...input.paths);
-      }
-      return run(root, args);
+      return pushStash(root, message, input.paths);
     }
     case 'stashPop':
       return run(root, ['stash', 'pop', assertStashRef(input.ref || 'stash@{0}')]);
@@ -497,6 +539,10 @@ async function write(root, input, options = {}) {
       return run(root, ['stash', 'drop', assertStashRef(input.ref)]);
     case 'commit': {
       if (typeof input.message !== 'string' || !input.message.trim() || input.message.length > 32_000) throw new Error('请输入有效的提交说明。');
+      if (input.mergeHead !== undefined) {
+        const merging = (await run(root, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'], { allowed: [1] })).trim();
+        if (input.mergeHead !== merging) throw new Error('合并状态已变化，请刷新后重试。');
+      }
       if (input.indexVersion !== undefined && input.indexVersion !== await stagedVersion(root)) throw new Error('暂存内容已变化，请重新审阅后提交。');
       const commitArgs = ['commit'];
       if (input.amend) commitArgs.push('--amend');
@@ -571,6 +617,9 @@ async function write(root, input, options = {}) {
       throw new Error('当前分支尚未设置上游远程，请前往「远程同步」选择远程后推送。');
     }
     case 'pull': case 'push': {
+      if (options.workspaceReview && input.kind === 'pull' && await statusRecords(root)) {
+        throw new Error('工作区已有变更，请先提交或贮藏。');
+      }
       const current = position.branch && (await branches(root, position.branch)).find(b => b.name === position.branch);
       return remoteTools.applySync(run, root, position, current, input, head);
     }

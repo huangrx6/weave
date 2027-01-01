@@ -3,13 +3,14 @@ const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { app, BaseWindow, WebContentsView, ipcMain, screen, dialog } = require('electron');
-const { DEV, getWindow } = require('../../core/state.cjs');
+const { DEV, DEV_URL, getWindow } = require('../../core/state.cjs');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { extensionUiSnapshot } = require('../../domains/extensions/index.cjs');
 const { installRendererSecurity, showMainWindow, watchWindowFullscreen, trackCompanionWindow } = require('../window/index.cjs');
 const { installCloseToHide, hideWindow, cancelWindowHide } = require('../window/close-to-hide.cjs');
 
 const { applicationBounds, embeddedToolBounds } = require('./bounds.cjs');
+const { applicationTabs } = require('./application-tabs.cjs');
 const { createIndependentTool, isWorkbenchToggle } = require('./index.cjs');
 
 const sessions = new Map();
@@ -27,21 +28,19 @@ const available = () => [
   ] : []),
   ...extensionUiSnapshot().items.filter(i => i.slot === 'tool.view' && i.view?.scope === 'global' && i.view.controlCenter !== 'inline'),
 ];
-const page = DEV ? 'http://127.0.0.1:5180/application.html'
+const page = DEV ? DEV_URL + 'application.html'
   : pathToFileURL(path.join(__dirname, '../../../../dist/renderer/application.html')).href;
 
 function state() {
   const tabs = [...sessions.values()].filter(s => s.mode === 'tab').map(s => s.item.id);
-  const floatingTabs = windowTabs().map(s => ({
-    id: s.item.id, tabId: s.tabId, title: s.title || s.item.title, active: active === s,
+  const floatingTabs = applicationTabs(windowTabs()).map(({ id, key, title }) => ({
+    id, tabId: key, title, active: active?.tabId === key,
   }));
   return { tabs, windows: floatingTabs.map(tab => tab.id), floatingTabs };
 }
 
 function barState() {
-  return { overlay, fullscreen, active: active?.tabId, pinned: floating?.isAlwaysOnTop(), tabs: windowTabs().map(s => ({
-    key: s.tabId, id: s.item.id, icon: s.item.iconDataUrl, title: s.title || s.item.title,
-  })) };
+  return { overlay, fullscreen, active: active?.tabId, pinned: floating?.isAlwaysOnTop(), tabs: applicationTabs(windowTabs()) };
 }
 function publishBar() {
   const contents = bar?.webContents;
@@ -92,11 +91,6 @@ function hostView() {
 
 function create(item, key, itemId, url) {
   const s = { item, key, itemId, tabId: randomUUID(), mode: 'parked' };
-  if (item.view && !itemId && key !== item.id) {
-    let n = 2;
-    while (windowTabs().some(tab => tab.title === item.title + ' ' + n)) n++;
-    s.title = item.title + ' ' + n;
-  }
   if (item.view) s.view = hostView();
   else Object.assign(s, createIndependentTool(item.id, url, {
     visible: () => active === s && !!floating?.isVisible(),
@@ -267,7 +261,7 @@ function registerApplicationIpc() {
         : action === 'right' ? tabs.slice(tabs.indexOf(s) + 1) : tabs;
       if (targets.length > 1 || targets.some(tab => tab.item.view || tab.item.id === 'terminal')) {
         const title = targets.length > 1 ? '关闭 ' + targets.length + ' 个标签页？'
-          : '关闭“' + (targets[0].title || targets[0].item.title) + '”标签页？';
+          : '关闭“' + applicationTabs(tabs)[tabs.indexOf(targets[0])].title + '”标签页？';
         return setOverlay({ type: 'confirm', title, token: randomUUID(), targets: targets.map(tab => tab.tabId) });
       }
       closeTabs(targets);

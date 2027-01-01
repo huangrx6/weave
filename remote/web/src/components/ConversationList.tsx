@@ -12,6 +12,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { conversationTime, groupConversations } from '../../../client-ui/conversations.ts';
 import type { ConnectionPhase, ConversationSummary, PairedHostRecord } from '../types.ts';
 
 interface ConversationListProps {
@@ -42,17 +43,8 @@ const PHASE_LABEL: Record<ConnectionPhase, string> = {
   error: '连接异常',
 };
 
-function formatRelativeTime(ts: number): string {
-  if (!ts) return '';
-  const diff = Math.max(0, Date.now() - ts);
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return '刚刚';
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d`;
-  return new Date(ts).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
+function formatDate(date: Date): string {
+  return date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
 }
 
 export function ConversationList({
@@ -72,24 +64,7 @@ export function ConversationList({
 }: ConversationListProps) {
   const [query, setQuery] = useState('');
 
-  const grouped = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const filtered = q
-      ? items.filter(
-          (c) =>
-            (c.title || '').toLowerCase().includes(q) ||
-            (c.workspaceName || '').toLowerCase().includes(q)
-        )
-      : items;
-    const map = new Map<string, ConversationSummary[]>();
-    for (const item of filtered) {
-      const key = item.workspaceName || item.cwd || '默认工作区';
-      const list = map.get(key) || [];
-      list.push(item);
-      map.set(key, list);
-    }
-    return [...map.entries()];
-  }, [items, query]);
+  const grouped = useMemo(() => groupConversations(items, query), [items, query]);
 
   return (
     <div className="rc-screen">
@@ -218,7 +193,7 @@ export function ConversationList({
                           {conv.pinned && <Pin size={12} className="rc-pin-icon" />}
                           <span>{conv.title || '未命名会话'}</span>
                         </span>
-                        <span className="rc-conv-time">{formatRelativeTime(conv.updatedAt)}</span>
+                        <span className="rc-conv-time">{conversationTime(conv.updatedAt, formatDate)}</span>
                       </div>
                       {conv.running && (
                         <div className="rc-conv-running">

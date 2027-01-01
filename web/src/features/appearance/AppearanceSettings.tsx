@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
-import { RotateCcw, X } from 'lucide-react';
+import { CircleCheck, Play, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import { PreferenceGroup } from '../../shared/settings/PreferenceGroup';
+import { Celebration } from '../../shared/ui/Celebration';
+import { useToast } from '../../shared/ui/Toast';
+import { AtmosphereField } from '../conversation/composer/ComposerAtmosphere';
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
+import { MotionScene } from '../../shared/ui/motion/MotionScene';
 import { SettingsPageHeader } from '../../shared/settings/SettingsPageHeader';
 import { Select, type SelectOption } from '../../shared/ui/Select';
 import { Stepper } from '../../shared/ui/Stepper';
@@ -11,12 +15,13 @@ import { desktopPlatform } from '../../shared/lib/desktop-platform';
 import {
   buildCodeFontStack,
   buildUiFontStack,
+  CELEBRATION_STYLES,
+  COMPOSER_ATMOSPHERE_STYLES,
   DEFAULT_PREFERENCES,
   DEFAULT_TYPOGRAPHY,
   LIVE_INDICATOR_STYLES,
   matchTypographyPreset,
-  PALETTE_PRESETS,
-  THINKING_SLIDER_PALETTES,
+  MOTION_SUITES,
   THINKING_SLIDER_STYLES,
   TYPOGRAPHY_PRESETS,
   TYPOGRAPHY_ROLES,
@@ -26,8 +31,9 @@ import { BackgroundMediaPreview } from '../../shell/layout/BackgroundLayer';
 import { LiveIndicatorGlyph } from '../../shared/ui/LiveIndicatorGlyph';
 import type { ConcreteThinkingLevel, ThinkingLevel } from '../../types/model-types';
 import { ThinkingIntensitySlider, ThinkingStyleSwatch } from '../models/ThinkingIntensitySlider';
+import { MotionSuitePreview } from './MotionSuitePreview';
 import { ThemeModePicker } from './ThemeModePicker';
-import { SegmentedOptions, SettingRow, type AppearanceSettingsProps } from './appearance-controls';
+import { AppearanceStyleGrid, SegmentedOptions, SettingRow, type AppearanceSettingsProps } from './appearance-controls';
 import './styles/general-settings.css';
 
 const PREVIEW_THINKING_LEVELS: ThinkingLevel[] = ['off', 'low', 'medium', 'high', 'max'];
@@ -108,6 +114,7 @@ export function AppearanceSettings({
   }, [preferences.codeFontFamily]);
 
   const [previewThinkingLevel, setPreviewThinkingLevel] = useState<ConcreteThinkingLevel>('high');
+  const [previewAtmosphere, setPreviewAtmosphere] = useState(false);
   const media = preferences.backgroundMedia;
   const typography = preferences.typography;
   const uiZoom = preferences.uiZoom ?? 100;
@@ -122,7 +129,14 @@ export function AppearanceSettings({
   const uiFontLabel = preferences.uiFontFamily || '系统默认';
   const codeFontLabel = preferences.codeFontFamily || '系统等宽';
   const typographySummary = `${uiFontLabel} · ${typography.body}px${uiZoom !== 100 ? ` · ${uiZoom}%` : ''}`;
-  const motionSummary = `${LIVE_INDICATOR_STYLES.find((s) => s.id === preferences.liveIndicatorStyle)?.label ?? '微点阵波浪'}${preferences.reducedMotion ? ' · 减少动效' : ''}`;
+  const toast = useToast();
+  const activeSuite = MOTION_SUITES.find(item => item.id === preferences.motionSuite);
+  const customMotion = preferences.motionSuite === 'custom';
+  const motionSummary = preferences.reducedMotion ? '减少动效' : !customMotion ? activeSuite?.label : [
+    LIVE_INDICATOR_STYLES.find(item => item.id === preferences.liveIndicatorStyle)?.label,
+    CELEBRATION_STYLES.find(item => item.id === preferences.celebrationStyle)?.label,
+    COMPOSER_ATMOSPHERE_STYLES.find(item => item.id === preferences.composerAtmosphere && item.id !== 'off')?.label,
+  ].filter(Boolean).join(' · ');
   const wallpaperSummary = media ? media.name : '未设置';
 
   function applyTypographyPreset(presetId: TypographyPresetId) {
@@ -155,39 +169,16 @@ export function AppearanceSettings({
   }
 
   return (
-    <div className="settings-preference-page general-settings-page">
+    <div className="settings-preference-page general-settings-page preference-controls-aligned">
       <SettingsPageHeader
         className="general-page-header"
         title="外观"
       />
 
       <div className="settings-preference-groups general-settings">
-        {/* 1. 主题与强调色 */}
-        <PreferenceGroup title="主题与强调色" defaultOpen>
+        {/* 1. 主题 */}
+        <PreferenceGroup title="主题" defaultOpen>
           <ThemeModePicker value={preferences.theme} onChange={(value) => onChange('theme', value)} />
-
-          <SettingRow label="强调色">
-            <div className="general-swatch-grid general-palette-grid" role="radiogroup" aria-label="强调色">
-              {PALETTE_PRESETS.map((preset) => (
-                <label
-                  key={preset.id}
-                  className={`general-swatch-chip general-palette-option${preferences.palette === preset.id ? ' is-selected' : ''}`}
-                  data-palette-choice={preset.id}
-                  title={preset.description}
-                >
-                  <input
-                    type="radio"
-                    name="palette"
-                    value={preset.id}
-                    checked={preferences.palette === preset.id}
-                    onChange={() => onChange('palette', preset.id)}
-                  />
-                  <span className="general-palette-swatch" aria-hidden="true" />
-                  <span>{preset.label}</span>
-                </label>
-              ))}
-            </div>
-          </SettingRow>
 
           <SettingRow label="圆角风格">
             <SegmentedOptions
@@ -242,7 +233,7 @@ export function AppearanceSettings({
             />
           </SettingRow>
 
-          <SettingRow label="界面字体">
+          <SettingRow label="界面字体" field>
             <div className="appearance-font-control">
               <Select
                 label="界面字体"
@@ -287,7 +278,7 @@ export function AppearanceSettings({
             </div>
           </SettingRow>
 
-          <SettingRow label="代码字体">
+          <SettingRow label="代码字体" field>
             <div className="appearance-font-control">
               <Select
                 label="代码字体"
@@ -336,7 +327,7 @@ export function AppearanceSettings({
             <div className="general-typography-preview-head">
               <span>排版预览</span>
               <div className="appearance-inline-actions">
-                <span className="general-typography-preview-badge">{uiFontLabel} / {codeFontLabel}</span>
+                <span className="general-typography-fonts">{uiFontLabel} / {codeFontLabel}</span>
                 <button
                   type="button"
                   className="settings-outline appearance-compact-btn"
@@ -348,48 +339,67 @@ export function AppearanceSettings({
               </div>
             </div>
             <p className="general-typography-preview-body">
-              正文与对话字号同步应用于画板、对话与文档阅读区域。
+              在 Weave 中阅读对话、文档和画板内容。
             </p>
             <code className="general-typography-preview-code">
-              {`const typography = { body: ${typography.body}px, code: ${typography.code}px };`}
+              {`const typography = { body: "${typography.body}px", code: "${typography.code}px" };`}
             </code>
           </div>
         </PreferenceGroup>
 
         {/* 3. 加载与动效 */}
         <PreferenceGroup title="加载与动效" summary={motionSummary} defaultOpen>
-          <div className="general-thinking-style-block">
-            <div className="general-thinking-subhead">
-              <span>运行加载样式</span>
-            </div>
-            <div className="general-thinking-style-grid" role="radiogroup" aria-label="运行加载样式">
-              {LIVE_INDICATOR_STYLES.map((preset) => {
-                const selected = preferences.liveIndicatorStyle === preset.id;
-                return (
-                  <label
-                    key={preset.id}
-                    className={`general-thinking-style-card${selected ? ' is-selected' : ''}`}
-                    title={preset.description}
-                  >
-                    <input
-                      type="radio"
-                      name="live-indicator-style"
-                      value={preset.id}
-                      checked={selected}
-                      onChange={() => onChange('liveIndicatorStyle', preset.id)}
-                    />
-                    <span className="general-live-indicator-swatch" aria-hidden="true">
-                      <LiveIndicatorGlyph style={preset.id} />
-                    </span>
-                    <span className="general-thinking-style-name">{preset.label}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
+          <AppearanceStyleGrid label="动效套装" name="motion-suite"
+            description="同时切换输入框、思考滑块、加载和成功提示。自定义搭配会保留。"
+            presets={MOTION_SUITES} value={preferences.motionSuite}
+            onChange={suite => onChange('motionSuite', suite)}
+            sample={suite => <span className="appearance-suite-portrait" aria-hidden="true">
+              {suite === 'custom' ? <SlidersHorizontal size={24} strokeWidth={1.5} />
+                : <MotionScene suite={suite} variant="portrait" />}
+            </span>} />
+          {preferences.motionSuite !== 'custom' ? (
+            <MotionSuitePreview suite={preferences.motionSuite} reduced={preferences.reducedMotion} levels={PREVIEW_THINKING_LEVELS} />
+          ) : <>
+            <AppearanceStyleGrid label="运行加载样式" name="live-indicator-style"
+              presets={LIVE_INDICATOR_STYLES} value={preferences.liveIndicatorStyle}
+              onChange={style => onChange('liveIndicatorStyle', style)}
+              sample={style => <span className="general-live-indicator-swatch" aria-hidden="true">
+                <LiveIndicatorGlyph style={style} />
+              </span>} />
+
+            <AppearanceStyleGrid label="确认成功动效" name="celebration-style"
+              description="新建工具方案或应用工作树改动成功时播放"
+              presets={CELEBRATION_STYLES} value={preferences.celebrationStyle}
+              onChange={style => onChange('celebrationStyle', style)}
+              action={<button type="button" className="settings-outline appearance-compact-btn"
+                onClick={() => toast.celebrate('确认成功 · 动效预览')}>
+                <Play size={12} aria-hidden="true" />试播提示
+              </button>}
+              sample={style => <span className="appearance-celebration-sample" aria-hidden="true">
+                <CircleCheck size={14} /><Celebration style={style} sample />
+              </span>} />
+
+            <AppearanceStyleGrid label="输入框氛围" name="composer-atmosphere"
+              description="对话输入框获得焦点时，沿上边缘播放"
+              presets={COMPOSER_ATMOSPHERE_STYLES} value={preferences.composerAtmosphere}
+              onChange={style => onChange('composerAtmosphere', style)}
+              action={<button type="button" className="settings-outline appearance-compact-btn"
+                aria-expanded={previewAtmosphere} onClick={() => setPreviewAtmosphere(open => !open)}>
+                {previewAtmosphere ? <X size={12} aria-hidden /> : <Play size={12} aria-hidden />}
+                {previewAtmosphere ? '收起预览' : '全宽预览'}
+              </button>}
+              sample={style => <span className="appearance-atmosphere-sample">
+                <AtmosphereField style={style} sample />
+              </span>} />
+            {previewAtmosphere && <div className="appearance-atmosphere-preview">
+              <input aria-label="试用输入框氛围" autoComplete="off" placeholder="试试打字，这里的内容不会发送或保存" />
+              {preferences.composerAtmosphere !== 'off' && <AtmosphereField style={preferences.composerAtmosphere} />}
+            </div>}
+          </>}
 
           <SettingRow
             label="减少界面动效"
+            description="暂停装饰动效，保留已选样式。系统开启减少动态效果时也会暂停。"
           >
             <button
               type="button"
@@ -404,81 +414,27 @@ export function AppearanceSettings({
           </SettingRow>
         </PreferenceGroup>
 
-        <PreferenceGroup title="思考强度" summary={THINKING_SLIDER_STYLES.find(item => item.id === preferences.thinkingSliderStyle)?.label} defaultOpen>
-          <div className="appearance-subsection">
-            <div className="general-thinking-style-block">
-              <div className="general-thinking-subhead">
-                <span>思考滑块样式</span>
-              </div>
-              <div className="general-thinking-style-grid" role="radiogroup" aria-label="思考滑块样式">
-                {THINKING_SLIDER_STYLES.map((preset) => {
-                  const selected = preferences.thinkingSliderStyle === preset.id;
-                  return (
-                    <label
-                      key={preset.id}
-                      className={`general-thinking-style-card${selected ? ' is-selected' : ''}`}
-                      title={preset.description}
-                    >
-                      <input
-                        type="radio"
-                        name="thinking-slider-style"
-                        value={preset.id}
-                        checked={selected}
-                        onChange={() => onChange('thinkingSliderStyle', preset.id)}
-                      />
-                      <ThinkingStyleSwatch
-                        style={preset.id}
-                        palette={preferences.thinkingSliderPalette}
-                        active={selected}
-                      />
-                      <span className="general-thinking-style-name">{preset.label}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
+        {customMotion && <PreferenceGroup title="思考强度" summary={THINKING_SLIDER_STYLES.find(item => item.id === preferences.thinkingSliderStyle)?.label} defaultOpen>
+          <AppearanceStyleGrid label="思考滑块样式" name="thinking-slider-style"
+            presets={THINKING_SLIDER_STYLES} value={preferences.thinkingSliderStyle}
+            onChange={style => onChange('thinkingSliderStyle', style)}
+            sample={(style, selected) => <ThinkingStyleSwatch style={style} active={selected} />} />
 
-            {preferences.thinkingSliderStyle !== 'none' && (
-              <SettingRow label="思考滑块配色">
-                <div className="general-swatch-grid" role="radiogroup" aria-label="思考滑块配色">
-                  {THINKING_SLIDER_PALETTES.map((preset) => (
-                    <label
-                      key={preset.id}
-                      className={`general-swatch-chip general-palette-option general-thinking-palette-option${preferences.thinkingSliderPalette === preset.id ? ' is-selected' : ''}`}
-                      data-thinking-palette-choice={preset.id}
-                      title={preset.description}
-                    >
-                      <input
-                        type="radio"
-                        name="thinking-slider-palette"
-                        value={preset.id}
-                        checked={preferences.thinkingSliderPalette === preset.id}
-                        onChange={() => onChange('thinkingSliderPalette', preset.id)}
-                      />
-                      <span className="general-thinking-swatch" aria-hidden="true" />
-                      <span>{preset.label}</span>
-                    </label>
-                  ))}
-                </div>
-              </SettingRow>
-            )}
-
-            <div className="general-thinking-live-preview" aria-label="思考滑块交互预览">
-              <ThinkingIntensitySlider
-                title="实时试用"
-                levels={PREVIEW_THINKING_LEVELS}
-                value={previewThinkingLevel}
-                effectiveLevel={previewThinkingLevel}
-                defaultLevel="medium"
-                styleOverride={preferences.thinkingSliderStyle}
-                paletteOverride={preferences.thinkingSliderPalette}
-                onSelect={(next) => {
-                  if (next !== 'default') setPreviewThinkingLevel(next);
-                }}
-              />
-            </div>
+          <div className="general-thinking-live-preview" aria-label="思考滑块交互预览">
+            <ThinkingIntensitySlider
+              title="实时试用"
+              levels={PREVIEW_THINKING_LEVELS}
+              value={previewThinkingLevel}
+              effectiveLevel={previewThinkingLevel}
+              defaultLevel="medium"
+              suiteOverride="custom"
+              styleOverride={preferences.thinkingSliderStyle}
+              onSelect={(next) => {
+                if (next !== 'default') setPreviewThinkingLevel(next);
+              }}
+            />
           </div>
-        </PreferenceGroup>
+        </PreferenceGroup>}
 
         {/* 自定义壁纸（默认折叠，按需展开） */}
         <PreferenceGroup title="自定义壁纸" summary={wallpaperSummary} defaultOpen={Boolean(media)}>
@@ -508,49 +464,63 @@ export function AppearanceSettings({
               )}
             </div>
           </SettingRow>
-          <MediaUploadHint variant="wallpaper" compact />
+          {!media && <MediaUploadHint variant="wallpaper" compact />}
           {media && (
-            <div className="appearance-wallpaper-adjustments">
-              <BackgroundMediaPreview media={media} onError={() => onBackgroundUnavailable(media.url)} />
-              <div className="general-background-ranges">
-                <div className="general-background-range-grid">
-                  <RangeControl
-                    id="background-opacity"
-                    label="背景浓度"
-                    value={preferences.backgroundOpacity}
-                    onChange={(value) => onChange('backgroundOpacity', value)}
-                  />
-                  <RangeControl
-                    id="background-surface-opacity"
-                    label="面板不透明度"
-                    description="侧边栏、内容区与卡片的遮盖程度"
-                    value={preferences.backgroundSurfaceOpacity}
-                    onChange={(value) => onChange('backgroundSurfaceOpacity', value)}
-                  />
-                  <RangeControl
-                    id="background-blur"
-                    label="背景柔化"
-                    value={preferences.backgroundBlur}
-                    onChange={(value) => onChange('backgroundBlur', value)}
-                  />
-                </div>
-                <div className="appearance-range-foot">
-                  <button
-                    type="button"
-                    className="settings-outline"
-                    onClick={() => {
-                      onChange('backgroundOpacity', DEFAULT_PREFERENCES.backgroundOpacity);
-                      onChange('backgroundSurfaceOpacity', DEFAULT_PREFERENCES.backgroundSurfaceOpacity);
-                      onChange('backgroundBlur', DEFAULT_PREFERENCES.backgroundBlur);
-                    }}
-                  >
-                    恢复默认
-                  </button>
-                </div>
-              </div>
-            </div>
+            <WallpaperAdjustments key={media.url} preferences={preferences} onChange={onChange}
+              onBackgroundUnavailable={onBackgroundUnavailable} />
           )}
         </PreferenceGroup>
+      </div>
+    </div>
+  );
+}
+
+const wallpaperControls = [
+  { key: 'backgroundOpacity', id: 'background-opacity', label: '背景浓度' },
+  { key: 'backgroundBlur', id: 'background-blur', label: '背景柔化' },
+  { key: 'backgroundSurfaceOpacity', id: 'background-surface-opacity', label: '侧栏可见度' },
+  { key: 'backgroundInsideVisibility', id: 'background-inside-visibility', label: '内容区可见度' },
+] as const;
+
+function WallpaperAdjustments({ preferences, onChange, onBackgroundUnavailable }: Pick<
+  AppearanceSettingsProps, 'preferences' | 'onChange' | 'onBackgroundUnavailable'
+>) {
+  const [preview, setPreview] = useState<'effect' | 'source'>('effect');
+  const media = preferences.backgroundMedia;
+  if (!media) return null;
+  const customized = wallpaperControls.some(({ key }) => preferences[key] !== DEFAULT_PREFERENCES[key]);
+
+  return (
+    <div className="appearance-wallpaper-adjustments">
+      <BackgroundMediaPreview media={media} original={preview === 'source'}
+        blur={preferences.backgroundBlur}
+        onError={() => onBackgroundUnavailable(media.url)} />
+      <div className="general-background-ranges" role="group" aria-label="壁纸调整">
+        {wallpaperControls.map(({ key, id, label }) => {
+          // Preserve the stored mask while all visibility controls increase to the right.
+          const invert = key === 'backgroundSurfaceOpacity';
+          return <RangeControl key={key} id={id} label={label}
+            value={invert ? 100 - preferences[key] : preferences[key]}
+            onChange={value => {
+              setPreview('effect');
+              onChange(key, invert ? 100 - value : value);
+            }} />;
+        })}
+      </div>
+      <div className="appearance-range-foot">
+        <SegmentedOptions label="壁纸预览" value={preview} onChange={setPreview}
+          options={[
+            { value: 'effect', label: '窗口效果' },
+            { value: 'source', label: media.kind === 'video' ? '原视频' : '原图' },
+          ]} />
+        <button type="button" className="settings-outline" disabled={!customized}
+          onClick={() => {
+            setPreview('effect');
+            for (const { key } of wallpaperControls) onChange(key, DEFAULT_PREFERENCES[key]);
+          }}>
+          <RotateCcw size={13} aria-hidden="true" />
+          恢复默认
+        </button>
       </div>
     </div>
   );

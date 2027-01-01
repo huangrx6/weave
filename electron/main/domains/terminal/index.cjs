@@ -4,6 +4,8 @@
 const { defineLazyFacade } = require('../../core/domain-facade.cjs');
 
 module.exports = defineLazyFacade({}, [
+  [() => require('./background-processes.cjs'), ['backgroundProcesses']],
+  [() => require('./workspace-scripts.cjs'), ['readWorkspaceScripts']],
   [() => require('./terminal-replay.cjs'), [
     'createTerminalReplay',
   ]],
@@ -18,6 +20,7 @@ module.exports = defineLazyFacade({}, [
     'shellIntegrationSetup',
   ]],
   [() => require('./ipc.cjs'), [
+    'createProjectTerminal',
     'closeTerminalForOwner',
     'listRunningLocalTerminals',
   ]],

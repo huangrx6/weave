@@ -1,181 +1,46 @@
 import { useReorderMotion } from '../../shared/ui/useReorderMotion';
 import { localMotionEnabled } from '../../shared/lib/motion';
-import boardArt from './assets/empty/first-board.webp';
-import searchArt from './assets/empty/find-board.webp';
 import { PageLoading } from '../../shared/ui/PageLoading';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { GripVertical, Search, Trash2 } from 'lucide-react';
-import type { TeamBot, TeamEngineInfo, TeamThread, TeamThreadCreateInput, TeamThreadLaunchMode } from '../../types/team';
+import { GripVertical, Search, Trash2, Users } from 'lucide-react';
+import { BranchIcon } from '../../shared/ui/studio-icons';
+import type { TeamBot, TeamThread, TeamThreadCreateInput } from '../../types/team';
 import { Select, type SelectOption } from '../../shared/ui/Select';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { useToast } from '../../shared/ui/Toast';
 import { errorText } from '../../shared/lib/error-text';
-import { ENGINE_META } from '../../features/team/TeamEngineBadge';
-import { formatRelativeTime } from '../../features/team/team-display';
-import { indexBoards, reorderBoardIds, sortGalleryBoards, type GallerySortDir, type GallerySortMode } from './boards';
+import { ENGINE_META, TeamEngineIcon } from '../../features/team/TeamEngineBadge';
+import { TeamBotAvatar } from '../../features/team/TeamBotAvatar';
+import { RoomPickerDialog } from '../../features/team/RoomPickerDialog';
+import { ProjectQuestion } from '../../features/team/ProjectQuestion';
+import type { ProjectDrafts } from '../../features/team/project-question';
+import { rolePortrait, roomLeaderAvatar } from '../../features/team/member-identity';
+import { formatRelativeTime, SUBSTATE_LABEL } from '../../features/team/team-display';
+import { boardStatusLabel, galleryPreview, galleryState, indexBoards, isRoom, projectContentsLabel, projectRecordLabel, reorderBoardIds, sortGalleryBoards, type GallerySortDir, type GallerySortMode, type AttentionPreviews } from './boards';
 import { LiveIndicatorGlyph } from '../../shared/ui/LiveIndicatorGlyph';
-import { summarizeThreadError } from '../../features/team/thread-error';
-import { ThreadModelPicker, type Executor, type ExecutorChoice } from '../../features/team/ThreadModelPicker';
-import { TeamRichComposer, type TeamComposerSubmitPayload } from '../../features/team/TeamRichComposer';
 import { BoardStatus } from './BoardStatus';
 
 type ProjectGalleryViewProps = {
   cwd: string;
   projectName: string;
   cover?: string;
+  parent?: string;
+  previews: AttentionPreviews;
   loadingBoards: boolean;
   threads: TeamThread[];
   bots: TeamBot[];
-  focusComposer: boolean;
-  drafts: Map<string, string>;
+  requestRoom: boolean;
+  onRequestHandled: () => void;
+  requestChat?: boolean;
+  onChatFocused: () => void;
+  drafts: ProjectDrafts;
+  excerpts: Map<string, string>;
   onOpenBoard: (threadId: string) => void;
   onQuickCreate: (input: TeamThreadCreateInput) => Promise<void>;
   onDeleteBoard?: (thread: TeamThread) => Promise<void>;
 };
 
-const modes: Array<{ value: TeamThreadLaunchMode; label: string; description: string; placeholder: string }> = [
-  { value: 'direct', label: '直接执行', description: '立即开始执行，不先出计划', placeholder: '描述要完成的任务…' },
-  { value: 'plan', label: '先做计划', description: '先拆解步骤，确认后再推进', placeholder: '描述目标，先生成可修改的执行计划…' },
-  { value: 'autonomous', label: '自动交付', description: '自动拆解并行，验收通过后合入', placeholder: '描述需求和验收标准，系统会自动拆解并在本地交付…' },
-  { value: 'race', label: '对比两种方案', description: '并行生成两套方案，由你择优', placeholder: '描述任务，两个方案将在独立副本中并行执行…' },
-];
-
-function QuickLaunch({
-  bots,
-  cwd,
-  drafts,
-  focusComposer,
-  onQuickCreate,
-}: Pick<ProjectGalleryViewProps, 'cwd' | 'drafts' | 'bots' | 'focusComposer' | 'onQuickCreate'>) {
-  const [prompt, setPrompt] = useState(() => drafts.get(cwd) || '');
-  const [mode, setMode] = useState<TeamThreadLaunchMode>('direct');
-  const [engines, setEngines] = useState<TeamEngineInfo[]>([]);
-  const [defaultEngineId, setDefaultEngineId] = useState('');
-  const [actor, setActor] = useState<ExecutorChoice>({ actor: '', model: '' });
-  const [pair, setPair] = useState<ExecutorChoice[]>([]);
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    void Promise.all([
-      window.piApi.teamEngines(),
-      window.piApi.teamSettings().catch(() => null),
-    ]).then(([list, settings]) => {
-      if (!active) return;
-      setEngines(list.filter(engine => engine.available && engine.group !== 'custom'));
-      if (settings?.defaultEngineId !== undefined) setDefaultEngineId(settings.defaultEngineId || '');
-    }).catch(cause => { if (active) setError(errorText(cause)); });
-    return () => { active = false; };
-  }, []);
-
-  const options: Executor[] = [
-    ...bots.map(bot => ({ value: 'bot:' + bot.id, label: bot.name, engineId: bot.engineId || 'pi-studio',
-      avatarId: bot.avatarId, description: bot.description, roleDefaults: bot.runtimeOverrides,
-      remote: !!bot.executionHostId && bot.executionHostId !== 'local', preset: bot.engineModel || '', presetReasoning: bot.engineReasoning })),
-    ...engines.map(engine => ({ value: engine.id, engineId: engine.id, label: engine.group === 'builtin' ? 'Weave' : engine.name })),
-  ];
-  const actorInput = ({ actor, model, reasoning }: ExecutorChoice) => {
-    const item = options.find(o => o.value === actor);
-    const bot = bots.find(b => 'bot:' + b.id === actor);
-    return { engineId: item?.engineId || '', model: model || item?.preset || '',
-      reasoning: reasoning ?? (!model ? item?.presetReasoning : undefined) ?? 'default',
-      ...(bot && { botPresetId: bot.id, executionHostId: bot.executionHostId, permissionMode: bot.enginePermissionMode }) };
-  };
-  const choices = [0, 1].map(i => pair[i] ?? { actor: options[i]?.value || '', model: '' });
-  const validPair = choices.every(c => options.some(o => o.value === c.actor))
-    && (choices[0].actor !== choices[1].actor || actorInput(choices[0]).model !== actorInput(choices[1]).model
-      || actorInput(choices[0]).reasoning !== actorInput(choices[1]).reasoning);
-  const canSubmit = !!prompt.trim() && !creating && (mode !== 'race' || validPair);
-  const submit = async (payload: TeamComposerSubmitPayload) => {
-    if (!payload.text || creating || (mode === 'race' && !validPair)) return false;
-    if (mode !== 'race' && actor.actor.startsWith('bot:') && !options.some(option => option.value === actor.actor)) {
-      setError('所选智能体已被删除，请重新选择执行者。');
-      return false;
-    }
-    setCreating(true);
-    setError('');
-    try {
-      await onQuickCreate({
-        prompt: payload.text,
-        launchMode: mode,
-        autoStart: true,
-        ...(payload.referencedFiles.length > 0 ? { referencedFiles: payload.referencedFiles } : {}),
-        ...(payload.images.length > 0 ? { images: payload.images } : {}),
-        ...(mode === 'race' ? {
-          isolation: 'worktree',
-          variants: choices.map(value => ({ ...actorInput(value), label: options.find(option => option.value === value.actor)?.label })),
-        } : actorInput(actor)),
-      });
-      if (drafts.get(cwd) === prompt) drafts.delete(cwd);
-      setPrompt('');
-      return true;
-    } catch (cause) {
-      setError(errorText(cause));
-      return false;
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const activePlaceholder = modes.find(item => item.value === mode)?.placeholder || '描述要完成的任务…';
-
-  return (
-    <TeamRichComposer
-      scope={`launch:${cwd}`}
-      cwd={cwd}
-      value={prompt}
-      onChange={value => {
-        setPrompt(value);
-        if (value) drafts.set(cwd, value);
-        else drafts.delete(cwd);
-      }}
-      collapsible={mode !== 'race' && mode !== 'autonomous' && !error}
-      collapsedPlaceholder="描述任务，新建对话…"
-      placeholder={activePlaceholder}
-      ariaLabel="新对话内容"
-      disabled={creating}
-      canSubmit={canSubmit}
-      submitting={creating}
-      autoFocus={focusComposer}
-      showDictation
-      variant="launch"
-      className="spatial-quick-launch"
-      submitAriaLabel={creating ? '正在创建…' : mode === 'autonomous' ? '开始自动交付' : mode === 'plan' ? '生成计划' : mode === 'race' ? '开始对比' : '开始任务'}
-      tools={
-        <Select label="执行方式" menuClassName="spatial-picker" value={mode} options={modes}
-          disabled={creating} onChange={value => {
-            setMode(value as TeamThreadLaunchMode);
-            if (value === 'autonomous' && !actor.actor) {
-              const leaders = bots.filter(b => b.roleKind === 'lead' && b.engineId === 'pi-studio' && b.enginePermissionMode === 'full_auto' && (!b.executionHostId || b.executionHostId === 'local'));
-              if (leaders.length === 1) setActor({ actor: 'bot:' + leaders[0].id, model: '' });
-            }
-          }} />
-      }
-      footerExtra={
-        mode === 'race' ? choices.map((value, i) => (
-          <div key={i} className="spatial-actor">
-            <span>{i === 0 ? 'A' : 'B'}</span>
-            <ThreadModelPicker cwd={cwd} disabled={creating} label={'方案 ' + (i === 0 ? 'A' : 'B')} value={value}
-              executors={options} onChange={next => setPair(choices.map((v, index) => index === i ? next : v))} />
-          </div>
-        )) : <ThreadModelPicker cwd={cwd} disabled={creating} label="选择执行者" value={actor} onChange={setActor}
-          defaultEngineId={defaultEngineId} onDefaultEngineChange={setDefaultEngineId}
-          executors={[{ value: '', label: '默认引擎', engineId: '' }, ...options]} />
-      }
-      statusRow={
-        <>
-          {mode === 'autonomous' && <span className="spatial-launch-hint">自动分派并合入当前本地分支。使用受信任的验收命令，未配置时运行 node --test。</span>}
-          {mode === 'race' && !validPair && <span className="spatial-launch-hint" role="status">请为 A 和 B 选择不同的执行者或模型。</span>}
-          {error && <span className="spatial-error" role="alert">{error}</span>}
-        </>
-      }
-      onSubmit={submit}
-    />
-  );
-}
-
-const filters = { all: '全部', needs_you: '待处理', running: '进行中', answered: '已回复', ready: '待审阅', pending: '待启动', settled: '已完成' };
+const filters = { all: '全部', draft: '未开始', idle: '空闲', needs_you: '待处理', running: '进行中', answered: '已回复', ready: '待审阅', pending: '待启动', settled: '已完成' };
 
 type SortPreference = { mode: GallerySortMode; dir: GallerySortDir };
 const SORT_OPTIONS = [
@@ -212,10 +77,18 @@ function readManualOrder(cwd: string): string[] {
   }
 }
 
-export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoard, onDeleteBoard, loadingBoards, ...launch }: ProjectGalleryViewProps) {
+export function ProjectGalleryView({ cwd, projectName, cover, parent, previews, threads, onOpenBoard, onDeleteBoard, loadingBoards, bots, drafts, excerpts, requestChat, onChatFocused, requestRoom, onRequestHandled, onQuickCreate }: ProjectGalleryViewProps) {
+  const [creatingRoom, setCreatingRoom] = useState(false);
+  useEffect(() => {
+    if (!requestRoom) return;
+    onRequestHandled();
+    setCreatingRoom(true);
+  }, [requestRoom, onRequestHandled]);
+
   const confirmation = useActionConfirmation();
   const toast = useToast();
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const search = query.trim().toLocaleLowerCase();
   const [filter, setFilter] = useState<keyof typeof filters>('all');
@@ -223,15 +96,20 @@ export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoa
   const [manualOrder, setManualOrder] = useState<string[]>(() => readManualOrder(cwd));
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
-  const { projects, children } = useMemo(() => indexBoards(threads), [threads]);
+  const { projects, children, deliveries } = useMemo(() => indexBoards(threads), [threads]);
   const roots = projects.get(cwd) || [];
-  const stateOf = (t: TeamThread) => t.internalSubstate === 'answered' ? 'answered' : t.displayState;
-  const matches = useMemo(() => search ? roots.filter(t =>
-    [t.title, t.description, t.resultEnvelope?.summary, t.branchName, '#' + t.seqNo]
-      .some(text => text?.toLocaleLowerCase().includes(search))) : roots, [roots, search]);
+  const byId = useMemo(() => new Map(bots.map(bot => [bot.id, bot])), [bots]);
+  const matches = useMemo(() => {
+    if (!search) return roots;
+    const match = (t: TeamThread) => [
+      t.title, t.description, t.resultEnvelope?.summary, t.branchName, t.baseBranch, '#' + t.seqNo, projectRecordLabel(t),
+      byId.get(t.botPresetId)?.name, ENGINE_META[t.engineId]?.shortName, t.engineId,
+    ].some(text => text?.toLocaleLowerCase().includes(search));
+    return roots.filter(t => match(t) || children.get(t.id)?.some(match));
+  }, [roots, children, byId, search]);
   const visible = useMemo(
     () => sortGalleryBoards(
-      matches.filter(t => filter === 'all' || stateOf(t) === filter),
+      matches.filter(t => filter === 'all' || galleryState(t) === filter),
       sortPref.mode,
       sortPref.dir,
       manualOrder,
@@ -276,8 +154,9 @@ export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoa
   const handleDeleteBoard = async (thread: TeamThread) => {
     if (!onDeleteBoard || deletingId) return;
     const ok = await confirmation.confirm({
-      title: `永久删除对话「${thread.title}」？`,
-      description: '将停止运行中的任务，并删除本次对话的记录、子任务与临时代码副本。此操作无法恢复。',
+      title: `永久删除${projectRecordLabel(thread)}「${thread.title}」？`,
+      description: isRoom(thread) ? '将停止运行中的任务，并删除工作空间内的全部对话、成员分工和临时代码副本。此操作无法恢复。'
+        : '将停止运行中的任务，并删除该记录、子任务与临时代码副本。此操作无法恢复。',
       confirmLabel: '确认删除',
       tone: 'danger',
       kind: 'delete',
@@ -286,7 +165,7 @@ export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoa
     setDeletingId(thread.id);
     try {
       await onDeleteBoard(thread);
-      toast.success('已删除对话');
+      toast.success('已删除' + projectRecordLabel(thread));
     } catch (cause) {
       toast.error(errorText(cause));
     } finally {
@@ -294,63 +173,122 @@ export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoa
     }
   };
 
-  function renderCard(thread: TeamThread, allowDrag = false, index = 0) {
+  function renderCard(thread: TeamThread, index: number) {
     const workers = children.get(thread.id) || [];
     const engine = ENGINE_META[thread.engineId]?.shortName || thread.engineId;
-    const executor = launch.bots.find(bot => bot.id === thread.botPresetId)?.name || engine;
-    const summary = (thread.lastError && thread.displayState === 'needs_you' && summarizeThreadError(thread.lastError))
-      || thread.resultEnvelope?.summary || (thread.description !== thread.title && thread.description)
-      || thread.branchName || (executor + ' · #' + thread.seqNo);
+    const bot = byId.get(thread.botPresetId);
+    const kind = projectRecordLabel(thread);
+    const room = isRoom(thread);
+    const executor = bot?.name || (room && !thread.botPresetId ? '项目经理' : engine);
+    const state = galleryState(thread);
+    const count = workers.length > 0 ? (workers.length + 1) + ' 人' : '';
+    const members = room ? [...workers].sort((a, b) => a.seqNo - b.seqNo) : [];
+    const portraits = members.filter(worker => byId.has(worker.botPresetId)).slice(0, 2);
+    let preview = galleryPreview(thread, previews);
+    // The room can inherit an attention state from a member or delivery.
+    // Surface only the role and status here, never a permission payload.
+    if (!preview && room && state === 'needs_you') {
+      const member = workers.find(worker => worker.displayState === state);
+      const attention = member ?? deliveries.get(thread.id)?.find(item => item.displayState === state);
+      if (attention) {
+        const name = member ? byId.get(member.botPresetId)?.name || '成员' : '自动交付';
+        preview = name + ' · ' + boardStatusLabel(attention, SUBSTATE_LABEL);
+      }
+    }
+    const branch = thread.branchName || thread.baseBranch;
+    const status = boardStatusLabel(thread, SUBSTATE_LABEL);
+    const roster = members.length ? [executor, ...members.map(worker =>
+      byId.get(worker.botPresetId)?.name || ENGINE_META[worker.engineId]?.shortName || '成员')].join('、') : '';
+    const teamHint = [roster, state === 'idle' && status].filter(Boolean).join(' · ');
+    const updated = formatRelativeTime(thread.updatedAt);
     const isDragging = dragId === thread.id;
     const isDropTarget = dropTargetId === thread.id && dragId !== null && dragId !== thread.id;
     return (
       <article
         key={thread.id}
-        draggable={allowDrag}
-        data-card-state={stateOf(thread)}
+        draggable
+        data-card-state={state}
         style={{ '--card-i': index } as CSSProperties}
         className={`spatial-board-card${isDragging ? ' is-dragging' : ''}${isDropTarget ? ' is-drop-target' : ''}`}
-        onDragStart={allowDrag ? (e) => {
+        onDragStart={(e) => {
           setDragId(thread.id);
           e.dataTransfer.effectAllowed = 'move';
           e.dataTransfer.setData('text/plain', thread.id);
-        } : undefined}
-        onDragOver={allowDrag ? (e) => {
+        }}
+        onDragOver={(e) => {
           if (!dragId || dragId === thread.id) return;
           e.preventDefault();
           e.dataTransfer.dropEffect = 'move';
           if (dropTargetId !== thread.id) setDropTargetId(thread.id);
-        } : undefined}
-        onDragLeave={allowDrag ? () => {
+        }}
+        onDragLeave={e => {
+          if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
           if (dropTargetId === thread.id) setDropTargetId(null);
-        } : undefined}
-        onDrop={allowDrag ? (e) => {
+        }}
+        onDrop={(e) => {
           e.preventDefault();
           const sourceId = dragId || e.dataTransfer.getData('text/plain');
           commitReorder(sourceId, thread.id);
           setDragId(null);
           setDropTargetId(null);
-        } : undefined}
-        onDragEnd={allowDrag ? () => {
+        }}
+        onDragEnd={() => {
           setDragId(null);
           setDropTargetId(null);
-        } : undefined}
+        }}
       >
         <button
           type="button"
           className="spatial-board-open"
-          title={`${thread.title} · #${thread.seqNo} · ${executor}\n${summary}`}
-          aria-label={`打开对话 ${thread.title}`}
+          data-overflow-hint="fields"
+          aria-description={[`#${thread.seqNo}`, roster || executor, count, status, branch, updated, preview].filter(Boolean).join(' · ')}
+          aria-label={`打开${kind} ${thread.title}`}
           onClick={() => { if (!dragId) onOpenBoard(thread.id); }}
-        />
+        >
+          <span className="gallery-caption">
+            <strong className="gallery-title" data-hint-text="">{thread.title}</strong>
+            {state !== 'idle' && <BoardStatus board={thread} compact />}
+          </span>
+          <span className="gallery-context">
+            {preview ? (
+              <span className="gallery-summary" data-overflow-hint="" title={branch ? '分支 ' + branch : undefined}>
+                <span className="gallery-snippet" data-hint-text="">{preview.slice(0, 180)}</span>
+              </span>
+            ) : branch ? (
+              <span className="gallery-branch">
+                <BranchIcon size={13} aria-hidden="true" /><span data-hint-text="">{branch}</span>
+              </span>
+            ) : <span>#{thread.seqNo}</span>}
+            {thread.changedFiles > 0 && <span className="spatial-diff-stat">
+              <span className="spatial-diff-add" data-hint-text="">+{thread.addedLines}</span>
+              <span className="spatial-diff-del" data-hint-text="">−{thread.removedLines}</span>
+            </span>}
+          </span>
+          <span className="gallery-footer">
+            <span className="gallery-team">
+              <span className="gallery-lead" aria-hidden="true" data-overflow-hint="" title={teamHint || undefined}>
+                {room ? <TeamBotAvatar id={roomLeaderAvatar(thread, bot)} name={bot?.name || '项目经理'} />
+                  : <TeamEngineIcon engineId={thread.engineId} size={20} />}
+                {portraits.map(worker => {
+                  const member = byId.get(worker.botPresetId);
+                  return member && <TeamBotAvatar key={worker.id} id={rolePortrait(member)} name={member.name} />;
+                })}
+              </span>
+              {!members.length && <span className="gallery-executor" data-hint-text="">{executor}</span>}
+              {!room && <span className="gallery-kind">{kind}</span>}
+              {workers.length > portraits.length && <span className="gallery-count">{count}</span>}
+            </span>
+            <time dateTime={new Date(thread.updatedAt).toISOString()}>{updated}</time>
+          </span>
+        </button>
         <span className="gallery-actions">
-          {allowDrag && <GripVertical size={13} className="spatial-board-grip" aria-hidden="true" />}
+          <GripVertical size={14} className="spatial-board-grip" aria-hidden="true" />
           {onDeleteBoard && (
             <button
               type="button"
               className="spatial-card-delete spatial-board-delete"
-              aria-label={`删除对话 ${thread.title}`}
-              title="删除对话"
+              aria-label={`删除${kind} ${thread.title}`}
+              title={'删除' + kind}
               draggable={false}
               disabled={deletingId === thread.id}
               onMouseDown={(e) => e.stopPropagation()}
@@ -363,34 +301,12 @@ export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoa
             </button>
           )}
         </span>
-        <div className="gallery-caption">
-          <BoardStatus board={thread} />
-          <strong>{thread.title}</strong>
-          <span className="gallery-summary">
-            <span>{summary}</span>
-            {thread.changedFiles > 0 && <span className="spatial-diff-stat">
-              <span className="spatial-diff-add">+{thread.addedLines}</span>
-              <span className="spatial-diff-del">−{thread.removedLines}</span>
-            </span>}
-          </span>
-          <time dateTime={new Date(thread.updatedAt).toISOString()}>{formatRelativeTime(thread.updatedAt)}</time>
-        </div>
-        {workers.length > 0 && (
-          <div className="gallery-workers">
-            {workers.slice(0, 3).map(worker => <span key={worker.id}>
-              <i className="spatial-state-dot" data-state={stateOf(worker)} />
-              <span>{worker.title}</span>
-              <small>{filters[stateOf(worker)]}</small>
-            </span>)}
-            {workers.length > 3 && <small>另有 {workers.length - 3} 个分支</small>}
-          </div>
-        )}
       </article>
     );
   }
   const statusOptions = (Object.keys(filters) as (keyof typeof filters)[]).flatMap<SelectOption>(key => {
     if (key === 'all') return [{ value: key, label: '全部状态' }];
-    const count = matches.filter(t => stateOf(t) === key).length;
+    const count = matches.filter(t => galleryState(t) === key).length;
     return count || filter === key ? [{ value: key, label: filters[key] + ' ' + count }] : [];
   });
   const activeSummary = useMemo(() => {
@@ -407,39 +323,47 @@ export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoa
       <div className="project-gallery-stage">
         <header className="gallery-header">
           <div className="gallery-identity">
-            {cover && <img src={cover} alt="" draggable={false} />}
-            <div className="gallery-project-chip" title={cwd}>
-              <h1>{projectName}</h1>
+            {cover && <img src={cover} alt="" width="58" height="48" draggable={false} />}
+            <div className="gallery-project-chip">
+              <h1><span title={creatingRoom ? undefined : cwd}>{projectName}</span></h1>
               <div className="gallery-summary-line">
-                {!loadingBoards && <>
+                {parent && <span className="gallery-parent">{parent}</span>}
+                {!loadingBoards && !!roots.length && <>
                   <span>{search || filter !== 'all'
                     ? `匹配 ${visible.length} 个，共 ${roots.length} 个`
-                    : `${roots.length} 个对话`}</span>
+                    : projectContentsLabel(roots)}</span>
                   {activeSummary.needsYou > 0 && (
                     <span className="spatial-folder-pill" data-state="needs_you">
-                      <i className="spatial-state-dot" data-state="needs_you" />{activeSummary.needsYou} 待处理
+                      <i className="spatial-state-dot" data-state="needs_you" />待处理 {activeSummary.needsYou}
                     </span>
                   )}
                   {activeSummary.running > 0 && (
                     <span className="spatial-folder-pill" data-state="running">
-                      <LiveIndicatorGlyph />{activeSummary.running} 运行中
+                      <LiveIndicatorGlyph />运行中 {activeSummary.running}
                     </span>
                   )}
                 </>}
               </div>
             </div>
           </div>
+          <div className="gallery-create-actions">
+            <button type="button" className="secondary-button" aria-haspopup="dialog" title="提前组队，选择项目经理和成员" onClick={() => setCreatingRoom(true)}>
+              <Users aria-hidden="true" />新建工作空间
+            </button>
+          </div>
+          <ProjectQuestion key={cwd} cwd={cwd} bots={bots} drafts={drafts} excerpts={excerpts} onCreate={onQuickCreate}
+            requestChat={requestChat} onChatFocused={onChatFocused} />
           {!!roots.length && (
             <div className="gallery-list-actions">
-              <label className="gallery-search">
+              <label className="search-field gallery-search">
                 <Search size={14} aria-hidden="true" />
-                <input type="search" aria-label="搜索对话" placeholder="搜索对话" value={query}
+                <input ref={searchRef} type="search" aria-label="搜索工作空间" placeholder="搜索工作空间…" autoComplete="off" value={query}
                   onChange={event => setQuery(event.target.value)} />
               </label>
               <div className="gallery-controls">
-                <Select label="筛选对话状态" value={filter} options={statusOptions}
+                <Select label="筛选工作空间状态" value={filter} options={statusOptions}
                   onChange={value => setFilter(value as keyof typeof filters)} />
-                <Select label="对话排序" value={sortKey(sortPref)} options={sortOptions}
+                <Select label="工作空间排序" value={sortKey(sortPref)} options={sortOptions}
                   onChange={value => {
                     const next = SORT_OPTIONS.find(item => sortKey(item) === value);
                     if (next) updateSortPref({ mode: next.mode, dir: next.dir });
@@ -448,32 +372,27 @@ export function ProjectGalleryView({ cwd, projectName, cover, threads, onOpenBoa
             </div>
           )}
         </header>
-
-        <div className="gallery-launch-wrap">
-          <QuickLaunch cwd={cwd} {...launch} />
-        </div>
-
         <div className="gallery-scroll" ref={viewport}>
-          {loadingBoards ? <PageLoading>正在读取对话…</PageLoading> : visible.length ? (
+          {loadingBoards && !roots.length ? <PageLoading>正在读取工作空间…</PageLoading> : visible.length ? (
             <div ref={reorder.ref} className="spatial-board-grid">
-              {visible.map((t, i) => renderCard(t, true, i))}
+              {visible.map(renderCard)}
             </div>
           ) : roots.length ? (
             <div className="spatial-empty-card spatial-filter-empty">
-              <img src={searchArt} alt="" />
-              <strong>没有符合条件的对话</strong>
-              <span>当前筛选条件下暂无对话记录。</span>
-              <button type="button" className="spatial-secondary-btn" onClick={() => { setQuery(''); setFilter('all'); }}>显示全部</button>
+              <strong>没有匹配的工作空间或对话</strong>
+              <span>试试其他关键词，或清除当前筛选。</span>
+              <button type="button" className="spatial-secondary-btn" onClick={() => { setQuery(''); setFilter('all'); searchRef.current?.focus(); }}>清除筛选</button>
             </div>
           ) : (
-            <section className="spatial-empty-card spatial-gallery-empty" aria-label="空白对话">
-              <img src={boardArt} alt="" />
-              <strong>还没有对话</strong>
-              <span>在上方输入任务，创建第一个对话。</span>
+            <section className="spatial-empty-card spatial-gallery-empty" aria-label="空白项目">
+              <strong>直接提问，或先组队</strong>
+              <span>发送后会自动保存对话，随时可以邀请成员协作。</span>
             </section>
           )}
         </div>
       </div>
+      {creatingRoom && <RoomPickerDialog title="新建工作空间" bots={bots} onClose={() => setCreatingRoom(false)}
+        create={{ cwd, onCreate: onQuickCreate, hint: drafts.has(cwd) ? '项目首页的文字草稿会带入工作空间，确认发送后再执行。' : '' }} />}
       {confirmation.dialog}
     </div>
   );

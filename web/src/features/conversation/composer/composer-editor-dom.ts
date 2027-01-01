@@ -35,7 +35,7 @@ export function editorSelection(root: HTMLElement): [number, number] {
   return [offset(selected.startContainer, selected.startOffset), offset(selected.endContainer, selected.endOffset)];
 }
 
-export function setEditorSelection(root: HTMLElement, start: number, end = start) {
+export function editorRange(root: HTMLElement, start: number, end: number) {
   const point = (offset: number): [Node, number] => {
     let remaining = Math.max(0, offset);
     const nodes = Array.from(root.childNodes);
@@ -52,6 +52,11 @@ export function setEditorSelection(root: HTMLElement, start: number, end = start
   const range = document.createRange();
   range.setStart(...point(start));
   range.setEnd(...point(end));
+  return range;
+}
+
+export function setEditorSelection(root: HTMLElement, start: number, end = start) {
+  const range = editorRange(root, start, end);
   const selection = window.getSelection();
   selection?.removeAllRanges();
   selection?.addRange(range);

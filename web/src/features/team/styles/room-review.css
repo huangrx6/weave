@@ -1,0 +1,79 @@
+/* The decision is the only task event that needs a full surface. */
+.thread-review-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  padding: var(--space-4);
+  gap: var(--space-1) var(--space-4);
+}
+.thread-review-layout > .reply-card-header {
+  min-height: 0;
+  padding: 0;
+}
+.thread-review-layout .reply-card-meta { flex: none; }
+.thread-review-layout > .reply-card-body,
+.thread-review-layout > .reply-card-footer {
+  border-block-start: 0;
+  padding: 0;
+  background: transparent;
+}
+.thread-review-layout > .reply-card-body {
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline-start: calc(var(--reply-control-size) + var(--reply-icon-gap));
+}
+.thread-review-layout > .reply-card-footer { margin-block-start: var(--space-2); }
+.thread-review-layout .is-danger-hover:not(:hover, :focus-visible, :active, :disabled) {
+  color: var(--text-2);
+  font-weight: var(--weight-medium);
+  background: transparent;
+  border-color: transparent;
+}
+@container reply (width >= 570px) {
+  .thread-review-layout[data-compact=true] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--space-1);
+  }
+  .thread-review-layout[data-compact=true] .reply-card-title > span {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .thread-review-layout[data-compact=true] > .reply-card-footer {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    margin: 0;
+  }
+}
+@container reply (width < 360px) {
+  .thread-review-layout { padding: var(--space-3); }
+  .thread-review-layout .reply-card-action { padding-inline: var(--space-2); }
+}
+@container reply (width < 260px) {
+  .thread-review-layout > .reply-card-footer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .thread-review-layout > .reply-card-footer > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
+.thread-review .reply-card-body,
+.thread-review-choices {
+  display: grid;
+  gap: var(--space-3);
+  color: var(--text-2);
+}
+.thread-review .reply-card-body strong {
+  font-weight: var(--weight-semibold);
+  color: var(--text-1);
+}
+.thread-review-choices label {
+  display: flex;
+  gap: var(--button-icon-gap);
+  align-items: baseline;
+}
+.thread-review-choices label > span > span { display: block; }
+.thread-review-choices label:has(input:disabled) { color: var(--disabled-text); }
+.thread-review textarea { width: 100%; resize: vertical; }
+.thread-review-feedback { white-space: pre-wrap; }
+.thread-review [role="alert"] { color: var(--error); }

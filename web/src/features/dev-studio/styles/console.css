@@ -1,0 +1,94 @@
+.ds-console {
+  container: studio-output / inline-size;
+  background: var(--surface-canvas);
+}
+.ds-output {
+  --panel-gutter: calc(var(--space-2) + var(--space-2));
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--divider);
+}
+.ds-output > :is(.ds-log-view, .ds-terminal-view, .ds-trace-view):not([hidden]) {
+  display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0;
+}
+.ds-log-view, .ds-trace-view {
+  padding: 0 var(--panel-gutter) var(--space-1); overflow: auto; scrollbar-width: none;
+}
+.ds-output .ds-output-head {
+  height: var(--ds-header-height); padding-inline: var(--space-2); gap: var(--space-2);
+  white-space: nowrap; user-select: none; color: var(--muted);
+}
+.ds-panel-actions, .ds-panel-tools {
+  display: flex; align-items: center; flex: none; min-width: 0;
+}
+.ds-panel-title {
+  flex: none; padding-inline: var(--space-2); font: var(--font-label);
+}
+.ds-panel-actions { margin-left: auto; }
+.ds-panel-tools {
+  flex: 1;
+  gap: var(--space-1-5); overflow: auto hidden; scrollbar-width: none; font: var(--font-description);
+  container: studio-actions / inline-size;
+}
+.ds-panel-tools > button, .ds-panel-tools > small { flex: none; }
+.ds-panel-tools > button[aria-label="回到分歧"] { margin-left: auto; }
+.ds-output .ds-panel-tools > button[aria-label] {
+  padding-inline: var(--space-1); min-width: 26px; min-height: 26px;
+}
+.ds-panel-tools button svg, .ds-log-view form > svg { width: var(--icon-sm); height: var(--icon-sm); }
+.ds-output-head small { font: var(--font-description); color: var(--muted); }
+.ds-session-host, .ds-sessions, .ds-run-actions, .ds-session-tools {
+  display: flex; align-items: center; min-width: 0;
+}
+.ds-session-host { flex: 1; }
+.ds-session-tools, .ds-run-actions { margin-left: auto; flex: none; }
+.ds-run-actions + .ds-panel-actions { margin-left: 0; }
+.ds-session-list { padding-block: var(--space-1); }
+.ds-session { min-width: 0; max-width: min(220px, 100%); }
+.ds-session-host .ds-session { min-width: 92px; max-width: 176px; }
+@container studio-output (max-width: 260px) {
+  .ds-session-host .ds-session { min-width: min(92px, 100%); max-width: 100%; }
+}
+.ds-run-actions button:not(.icon-button) {
+  flex: none; padding-inline: var(--space-2); height: var(--icon-button);
+  font: var(--font-label); color: inherit; border-radius: var(--radius-control);
+}
+.ds-run-actions button:not(.icon-button):enabled:hover { background: var(--surface-hover); color: var(--text); }
+.ds-run-actions button[aria-label="停止当前服务"] svg { color: var(--error); fill: currentColor; }
+.ds-exit-error { color: var(--error); }
+.ds-log-view pre {
+  flex: 1; overflow: auto; min-height: 0; margin: 0; padding: var(--space-1) 0 var(--space-2-5);
+  font: var(--font-code); line-height: var(--leading-relaxed); white-space: pre-wrap;
+  overflow-wrap: anywhere; user-select: text; color: var(--text);
+}
+.ds-log-view form { border-top: 1px solid var(--divider); color: var(--muted); }
+.ds-log-view form:hover:not(:focus-within) { border-top-color: var(--field-hover-border); }
+.ds-log-view form:focus-within { border-top-color: var(--field-focus-border); color: var(--text); }
+.ds-log-view input.field-inner { height: var(--control); font: var(--font-code); }
+.ds-output .ds-output-empty {
+  display: block;
+  padding: var(--space-2-5) 0;
+  color: var(--muted);
+  font: var(--font-label);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ds-log-view > .ds-output-empty { min-height: 0; overflow: auto; }
+.ds-output .ds-output-empty strong { display: block; color: var(--text); font: var(--font-label); margin-bottom: var(--space-1); }
+@container studio-output (max-width: 650px) {
+  .ds-output .ds-output-head { gap: var(--space-1); }
+  .ds-session-tools .terminal-compact-tools > [role=status] { display: none; }
+}
+@container studio-output (max-width: 475px) {
+  .ds-output-head .ds-run-actions { max-width: 48%; overflow-x: auto; }
+  .ds-output .ds-output-empty { padding-block: var(--space-half) var(--space-1); }
+}
+@container studio-actions (max-width: 510px) {
+  .ds-panel-tools > small:not(.ds-legend), .ds-panel-tools > button > span { display: none; }
+}
+@container studio-actions (max-width: 350px) {
+  .ds-panel-tools > small.ds-legend { display: none; }
+}

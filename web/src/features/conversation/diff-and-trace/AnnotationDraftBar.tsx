@@ -1,3 +1,4 @@
+import { isComposingKey } from '../../../shared/lib/keyboard-navigation';
 import { useState } from 'react';
 import { MessageSquareCode, Send } from 'lucide-react';
 import type { ReviewAnnotation } from '../../../types/team';
@@ -44,7 +45,7 @@ export function AnnotationDraftBar({
         disabled={busy}
         onChange={(e) => setSummaryNote(e.target.value)}
         onKeyDown={(e) => {
-          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+          if (!isComposingKey(e.nativeEvent) && (e.metaKey || e.ctrlKey) && e.key === 'Enter') {
             e.preventDefault();
             void handleSend();
           }

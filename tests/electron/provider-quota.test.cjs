@@ -143,6 +143,7 @@ test('configurable quota windows, array selectors, units, translations and times
   const sample = JSON.stringify({ state: 'active', available: false, reset: '2026-11-16T08:00:00Z', daily: [{ remaining: '0' }],
     windows: [{ period: 'week', remaining: '23.5' }, { period: 'five_hours', used: 0.125 }] });
   const metrics = previewQuota({ fields, sample });
+  assert.deepEqual(metrics.map(item => item.format), fields.map(field => field.format));
   assert.deepEqual(metrics.filter(item => item.summary).map(item => item.label), ['5 小时已用', '套餐状态']);
   assert.deepEqual(metrics.map(item => item.value).slice(0, 5), ['12.5%', '23.5%', '0 次', '可用', '不可用']);
   assert.equal(metrics[0].percent, 12.5); assert.match(metrics[5].value, /2026/);

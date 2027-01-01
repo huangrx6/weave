@@ -1,88 +1,63 @@
 import type { ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import type { ModelOption, ModelSelection, ThinkingLevel } from '../../types/model-types';
-import { ProviderQuotaGroupBadge, type QuotaProviderItem } from './ProviderQuotaView';
 import { ThinkingIntensitySlider } from './ThinkingIntensitySlider';
-import './styles/model-picker.css';
 
-export function quotaForSelection(selection: ModelSelection, providers: QuotaProviderItem[]) {
-  const provider = selection.modelRef.split('/')[0];
-  return providers.find(item => item.id === provider)
-    ?? (selection.quotaProvider?.id === provider ? selection.quotaProvider : undefined);
-}
-
-export function ModelOptionList({ options, selectedId, defaultId, onSelectModel, saving = false, providers = [], inlineSource = false }: {
+export function ModelOptionList({ options, selectedId, defaultId, appliedId, onSelectModel, saving = false }: {
   options: ModelOption[];
   selectedId?: string;
   defaultId?: string;
+  appliedId?: string;
   onSelectModel: (id: string) => void;
   saving?: boolean;
-  providers?: QuotaProviderItem[];
-  inlineSource?: boolean;
 }) {
-  const quotaByProvider = new Set(providers.map(item => item.id));
-  const groups = new Map<string, { name: string; models: ModelOption[] }>();
-  for (const model of options) {
-    const group = groups.get(model.provider) ?? { name: model.providerName || model.provider, models: [] };
-    group.models.push(model);
-    groups.set(model.provider, group);
-  }
-
-  return <>{[...groups].map(([provider, group]) => (
-    <div className="model-group" role="group" aria-label={group.name} key={provider}>
-      {!inlineSource && <div className="model-group-head">
-        <span className="model-group-name" title={provider}>{group.name}</span>
-        {group.models.some(item => item.origin === 'reference') && <small>参考目录</small>}
-        {quotaByProvider.has(provider) && (
-          <ProviderQuotaGroupBadge id={provider} name={group.name} />
-        )}
-      </div>}
-      {group.models.map((item) => {
-        const selected = item.id === selectedId;
-        const isDefault = item.id === defaultId;
-        return (
-          <button
-            type="button"
-            role="menuitemradio"
-            aria-checked={selected}
-            aria-description={inlineSource ? group.name + (isDefault ? '，默认模型' : '') : isDefault ? '默认模型' : undefined}
-            aria-disabled={saving}
-            disabled={saving}
-            key={item.id}
-            title={inlineSource ? `${item.name} · ${item.id}` : item.id}
-            className={`model-option ${selected ? 'is-selected' : ''}`}
-            onClick={() => onSelectModel(item.id)}
-          >
-            <span className="model-option-name">
-              {item.thinkingModelIds ? item.name.replace(/\s*\((?:low|medium|high|xhigh|max)\)$/i, '') : item.name}
-            </span>
-            {isDefault && <small className="model-option-default" aria-hidden="true">默认</small>}
-            {selected && <Check aria-hidden="true" />}
-          </button>
-        );
-      })}
-    </div>
-  ))}</>;
+  return options.map(item => {
+    const selected = item.id === selectedId;
+    const isDefault = item.id === defaultId;
+    const applied = !selected && item.id === appliedId;
+    return (
+      <button
+        type="button"
+        role="menuitemradio"
+        aria-checked={selected}
+        aria-description={[item.providerName || item.provider, applied && '当前使用', isDefault && '默认模型'].filter(Boolean).join('，')}
+        disabled={saving}
+        key={item.id}
+        title={`${item.name} · ${item.id}`}
+        className={`model-option dialog-list-row${selected ? ' is-selected' : ''}`}
+        onClick={() => onSelectModel(item.id)}
+      >
+        <span className="dialog-row-title">
+          {item.thinkingModelIds ? item.name.replace(/\s*\((?:low|medium|high|xhigh|max)\)$/i, '') : item.name}
+        </span>
+        {applied && <small className="model-option-current" aria-hidden="true">当前</small>}
+        {isDefault && !selected && <small className="model-option-default" aria-hidden="true">默认</small>}
+        {selected && <Check aria-hidden="true" />}
+      </button>
+    );
+  });
 }
 
-export function ModelTuning({ selection, loading, saving = false, onSelectThinking,
+export function ModelTuning({ selection, loading, resolving, saving = false, onSelectThinking,
   implicitDefault, hint = '当前模型没有可调档位', overview, children }: {
   selection: ModelSelection;
   loading?: boolean;
+  resolving?: boolean;
   saving?: boolean;
   onSelectThinking: (level: ThinkingLevel) => void;
   implicitDefault?: boolean;
   hint?: string;
-  overview?: ReactNode;
+  overview: ReactNode;
   children?: ReactNode;
 }) {
   const supportsThinking = selection.thinkingLevels.length > 1;
   return (
-    <div className="model-picker-right">
+    <div className="model-picker-right" aria-busy={resolving} {...(resolving && { inert: '' })}>
       {overview}
       {supportsThinking ? (
         <ThinkingIntensitySlider
           title="思考强度"
+          modelRef={selection.modelRef}
           implicitDefault={implicitDefault}
           levels={selection.thinkingLevels}
           value={selection.thinkingLevel}

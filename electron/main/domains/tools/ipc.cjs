@@ -76,7 +76,7 @@ function registerToolsIpc() {
   });
 
   ipcMain.handle('pi:select-tool-profile', async (_event, payload = {}) => {
-    if (!['global', 'workspace', 'inherit', 'temporary'].includes(payload.scope)) {
+    if (!['global', 'workspace', 'inherit', 'temporary', 'room'].includes(payload.scope)) {
       throw new Error('工具方案应用范围无效');
     }
     const cwd = typeof payload.cwd === 'string' ? payload.cwd : '';

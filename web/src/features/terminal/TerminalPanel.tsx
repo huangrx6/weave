@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ChevronDown,
@@ -28,6 +28,7 @@ import '@xterm/xterm/css/xterm.css';
 import type { TerminalEvent, TerminalSessionStatus } from '../../types/runtime-panel-types';
 import type { RemoteHostFingerprintChallenge } from '../../types/remote-hosts';
 import { FingerprintConfirmDialog } from '../remote-hosts/FingerprintConfirmDialog';
+import { isComposingKey } from '../../shared/lib/keyboard-navigation';
 import { errorText } from '../../shared/lib/error-text';
 import { formatShortcut, resolvePlatform } from '../../shared/lib/shortcuts';
 import { shortenHomePath } from '../../shared/lib/workspace-path';
@@ -83,6 +84,8 @@ const MAX_PENDING_EVENTS = 256;
 const MAX_PENDING_CHARS = 1_000_000;
 const MAX_FIT_RETRIES = 4;
 const MAX_PTY_WRITE_CHARS = 64 * 1024;
+// A prompt needs no GPU context. Promote busy terminals once per foreground visit.
+const AUTO_WEBGL_CHARS = 4096;
 
 function shortShellName(raw: string): string {
   const clean = raw.trim();
@@ -342,11 +345,15 @@ export function TerminalPanel({
   onOpenFile,
   onOpenUrl,
   onTitle,
+  onShell,
   onSendToChat,
   onOpenSettings,
   extraScripts,
   toolbarBadge,
+  toolbarHint,
   toolbarActions,
+  compactToolbar = false,
+  extraMenuActions,
   statusLabel,
   className,
   headerPortalTarget,
@@ -369,11 +376,15 @@ export function TerminalPanel({
   onOpenFile?: (path: string) => void;
   onOpenUrl?: (url: string) => void;
   onTitle?: (title: string) => void;
+  onShell?: (name: string, cwd: string) => void;
   onSendToChat?: (text: string, submit: boolean) => void;
   onOpenSettings?: () => void;
   extraScripts?: WorkspaceScriptItem[];
   toolbarBadge?: ReactNode;
+  toolbarHint?: string;
   toolbarActions?: ReactNode;
+  compactToolbar?: boolean;
+  extraMenuActions?: MenuAction[];
   statusLabel?: string;
   className?: string;
   headerPortalTarget?: HTMLElement | null;
@@ -386,7 +397,7 @@ export function TerminalPanel({
   useImperativeHandle(focusRef, () => focusTerminal, [focusTerminal]);
   const searchRef = useRef<SearchAddon | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const fitRef = useRef<(() => void) | null>(null);
+  const applyAppearanceRef = useRef<(() => void) | null>(null);
   const updateRendererRef = useRef<((visible: boolean) => void) | null>(null);
   const resumeActiveRef = useRef<(() => void) | null>(null);
   const serializeRef = useRef<SerializeAddon | null>(null);
@@ -395,6 +406,15 @@ export function TerminalPanel({
   const commandCursorRef = useRef<number | null>(null);
   const commandNavigationTargetRef = useRef<number | null>(null);
   const [connecting, setConnecting] = useState(true);
+  const [showConnecting, setShowConnecting] = useState(false);
+  useEffect(() => {
+    if (!compactToolbar || !connecting) {
+      setShowConnecting(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowConnecting(true), 180);
+    return () => window.clearTimeout(timer);
+  }, [compactToolbar, connecting]);
   const [status, setStatus] = useState<TerminalSessionStatus>('running');
   const [exitCode, setExitCode] = useState<number | undefined>();
   const [shell, setShell] = useState('');
@@ -449,11 +469,9 @@ export function TerminalPanel({
   const [bellFlashing, setBellFlashing] = useState(false);
   const bellTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>();
   const [workspaceScripts, setWorkspaceScripts] = useState<WorkspaceScriptItem[]>([]);
-  const [scriptsMenu, setScriptsMenu] = useState<{ x: number; y: number } | null>(null);
-  const scriptsButtonRef = useRef<HTMLButtonElement>(null);
+  const [scriptsMenu, setScriptsMenu] = useState<HTMLButtonElement | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
-  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const [moreMenu, setMoreMenu] = useState<{ anchor: HTMLButtonElement; page?: 'scripts' | 'output' } | null>(null);
   const activeRef = useRef(active);
   activeRef.current = active;
 
@@ -466,6 +484,11 @@ export function TerminalPanel({
   onOpenUrlRef.current = onOpenUrl;
   const onTitleRef = useRef(onTitle);
   onTitleRef.current = onTitle;
+  const onShellRef = useRef(onShell);
+  onShellRef.current = onShell;
+  useEffect(() => {
+    if (shell) onShellRef.current?.(shortShellName(shell), workingDirectory);
+  }, [shell, workingDirectory]);
   const appearanceRef = useRef(appearance);
   appearanceRef.current = appearance;
   const behaviorRef = useRef<TerminalBehavior>(behavior ?? {});
@@ -479,6 +502,8 @@ export function TerminalPanel({
   }, []);
 
   useEffect(() => {
+    // The script menu can wait. Let PTY creation go first on the main process.
+    if (connecting) return;
     let live = true;
     const loader = window.piApi?.terminalWorkspaceScripts;
     if (typeof loader !== 'function' || !workingDirectory) {
@@ -494,7 +519,7 @@ export function TerminalPanel({
         if (live) setWorkspaceScripts([]);
       });
     return () => { live = false; };
-  }, [workingDirectory]);
+  }, [workingDirectory, connecting]);
 
   const openLink = useCallback((target: TerminalLinkTarget) => {
     if (target.kind === 'url') { onOpenUrlRef.current?.(target.url); return; }
@@ -745,7 +770,7 @@ export function TerminalPanel({
 
   const commandNavigationHint = !shellIntegration ? '（需开启 Shell 集成）' : commandCount === 0 ? '（暂无命令）' : '';
   const commandNavigationDisabled = !shellIntegration || commandCount === 0;
-  const menuActions: MenuAction[] = (() => [
+  const selectionActions: MenuAction[] = [
     { label: '复制', disabled: !hasSelection, run: () => { void copySelection(); } },
     { label: '粘贴', disabled: !running, run: () => { void pasteFromClipboard(); } },
     { label: '全选', run: () => { terminalRef.current?.selectAll(); } },
@@ -757,17 +782,25 @@ export function TerminalPanel({
     { label: `复制最近命令输出${commandNavigationHint}`, disabled: commandNavigationDisabled, dividerBefore: true, run: () => { void copyLastCommandOutput(); } },
     { label: '复制全部输出', run: () => { void copyAllOutput(); } },
     { label: '导出终端日志…', run: () => { void exportTerminalLog(); } },
+  ];
+  const controlActions: MenuAction[] = [
     { label: '清屏', dividerBefore: true, run: clearScreen },
     { label: '搜索', run: openSearch },
     { label: '中断当前命令', disabled: status !== 'running' || Boolean(error), run: interrupt },
+  ];
+  const outputActions: MenuAction[] = [
     { label: '跳到最新', run: scrollToBottom },
     { label: `上一条命令${commandNavigationHint}`, disabled: commandNavigationDisabled, run: () => jumpCommand(-1) },
     { label: `下一条命令${commandNavigationHint}`, disabled: commandNavigationDisabled, run: () => jumpCommand(1) },
     { label: fontSize >= MAX_TERMINAL_FONT_SIZE ? '放大（已最大）' : '放大字号', dividerBefore: true, disabled: fontSize >= MAX_TERMINAL_FONT_SIZE, run: () => zoom(1) },
     { label: fontSize <= MIN_TERMINAL_FONT_SIZE ? '缩小（已最小）' : '缩小字号', disabled: fontSize <= MIN_TERMINAL_FONT_SIZE, run: () => zoom(-1) },
-    { label: status === 'exited' ? '重启终端' : '重新连接', run: reconnect },
+  ];
+  const sessionActions: MenuAction[] = [
+    ...(!compactToolbar || !statusLabel ? [{ label: status === 'exited' ? '重启终端' : '重新连接', disabled: connecting, dividerBefore: compactToolbar, run: reconnect }] : []),
     ...(onOpenSettings ? [{ label: '终端设置…', dividerBefore: true, run: onOpenSettings }] : []),
-  ])();
+    ...(extraMenuActions ?? []),
+  ];
+  const menuActions = [...selectionActions, ...controlActions, ...outputActions, ...sessionActions];
 
   useEffect(() => {
     const host = hostRef.current;
@@ -778,7 +811,8 @@ export function TerminalPanel({
     let restoring = false;
     let fitPending = false;
     let lastSize = '';
-    let appearanceDirty = false;
+    const measurable = () => !document.hidden && activeRef.current && host.isConnected && host.clientWidth > 0 && host.clientHeight > 0;
+    let appearanceDirty = !measurable();
     let mayFocus = active;
     setConnecting(true);
     setError(null);
@@ -915,21 +949,31 @@ export function TerminalPanel({
     let webgl: WebglAddon | null = null;
     let loadingWebgl = false;
     let wantsWebgl = false;
+    let foregroundChars = 0;
+    const releaseWebgl = () => {
+      if (!webgl) return;
+      const previous = webgl;
+      webgl = null;
+      // Both a tab switch and context loss can recreate the DOM renderer
+      // while hidden. It must remeasure glyphs even on an unchanged grid.
+      if (!measurable()) appearanceDirty = true;
+      try { previous.dispose(); } catch { /* 已经释放 */ }
+    };
     const updateRenderer = (visible: boolean) => {
-      wantsWebgl = visible && appearanceRef.current.gpuAcceleration !== 'off';
+      if (!visible) foregroundChars = 0;
+      const gpu = appearanceRef.current.gpuAcceleration ?? 'auto';
+      wantsWebgl = visible && (gpu === 'on' || (gpu === 'auto' && foregroundChars >= AUTO_WEBGL_CHARS));
       if (!wantsWebgl) {
-        try { webgl?.dispose(); } catch { /* 已经释放 */ }
-        webgl = null;
+        releaseWebgl();
         return;
       }
-      if (!ready || webgl || loadingWebgl || document.hidden || disposed) return;
+      if (!ready || webgl || loadingWebgl || disposed || !measurable()) return;
       loadingWebgl = true;
       void import('@xterm/addon-webgl').then(({ WebglAddon }) => {
-        if (!wantsWebgl || !activeRef.current || document.hidden || disposed || failed) return;
+        if (!wantsWebgl || disposed || failed || !measurable()) return;
         const next = new WebglAddon();
         next.onContextLoss(() => {
-          try { next.dispose(); } catch { /* 已经释放 */ }
-          if (webgl === next) webgl = null;
+          if (webgl === next) releaseWebgl();
         });
         term.loadAddon(next);
         webgl = next;
@@ -940,17 +984,19 @@ export function TerminalPanel({
     updateRendererRef.current = updateRenderer;
     terminalRef.current = term;
     searchRef.current = search;
-    fitRef.current = () => {
-      try { fit.fit(); } catch { /* 面板隐藏时没有几何信息 */ }
-    };
-
     const fitTerminal = () => {
       frame = 0;
-      if (disposed || restoring || document.hidden || !activeRef.current || !host.isConnected || host.clientWidth <= 0 || host.clientHeight <= 0) return;
+      if (disposed || restoring || !measurable()) return;
+      // Most tab switches keep the same grid. No resize means no need to
+      // enqueue an empty write behind a potentially large output backlog.
+      if (ready && lastSize === `${term.cols}:${term.rows}`) {
+        const proposed = fit.proposeDimensions?.();
+        if (proposed?.cols === term.cols && proposed.rows === term.rows) return;
+      }
       let fitSequence = restoredSequence;
       let fitRetries = 0;
       const applyFit = () => {
-        if (disposed || failed || restoring || document.hidden || !activeRef.current || !host.isConnected || host.clientWidth <= 0 || host.clientHeight <= 0) { fitPending = false; return; }
+        if (disposed || failed || restoring || !measurable()) { fitPending = false; return; }
         // Output received after the first barrier is queued behind it. Wait for
         // that output too instead of parsing it after this geometry change,
         // bounded so continuous server logs cannot starve resizing forever.
@@ -987,10 +1033,14 @@ export function TerminalPanel({
       frame = requestAnimationFrame(fitTerminal);
     };
     const applyAppearance = () => {
-      if (disposed || document.hidden || !activeRef.current) { appearanceDirty = true; return; }
+      if (disposed || !measurable()) {
+        appearanceDirty = true;
+        return;
+      }
       appearanceDirty = false;
       applyTerminalColorOptions(term, appearanceRef.current, host);
       term.options.fontFamily = fontFamilyOf(appearanceRef.current.fontFamily);
+      term.options.fontSize = appearanceRef.current.fontSize;
       term.options.lineHeight = appearanceRef.current.lineHeight;
       term.options.letterSpacing = appearanceRef.current.letterSpacing ?? 0;
       term.options.cursorStyle = appearanceRef.current.cursorStyle;
@@ -998,6 +1048,7 @@ export function TerminalPanel({
       term.refresh(0, term.rows - 1);
       scheduleFit();
     };
+    applyAppearanceRef.current = applyAppearance;
     const backgroundOutput: string[] = [];
     let backgroundChars = 0;
     let backgroundNeedsResync = false;
@@ -1035,6 +1086,10 @@ export function TerminalPanel({
       }
       try {
         term.write(output);
+        if (foregroundChars < AUTO_WEBGL_CHARS) {
+          foregroundChars += output.length;
+          if (foregroundChars >= AUTO_WEBGL_CHARS) updateRenderer(activeRef.current);
+        }
       } catch {
         failSynchronization();
       }
@@ -1082,14 +1137,16 @@ export function TerminalPanel({
     document.addEventListener('keydown', onInteraction, true);
     // The bundled face works offline. Repaint after it loads: xterm may have
     // already painted shell output using the system fallback on first open.
-    void document.fonts.load('14px "Studio Terminal Symbols"', '\uf07b\uf15b\ue0b0\udb80\udf7b').then(() => {
-      if (disposed) return;
-      setFontWarning(false);
-      applyAppearance();
-    }).catch(() => {
-      // A missing optional symbol face must not block a working shell.
-      if (!disposed) setFontWarning(true);
-    });
+    const symbolFont = '14px "Studio Terminal Symbols"';
+    const symbols = '\uf07b\uf15b\ue0b0\udb80\udf7b';
+    if (!document.fonts.check?.(symbolFont, symbols)) {
+      void document.fonts.load(symbolFont, symbols).then(() => {
+        if (!disposed) applyAppearance();
+      }).catch(() => {
+        // A missing optional symbol face must not block a working shell.
+        if (!disposed) setFontWarning(true);
+      });
+    }
     fitTerminal();
 
     const applyEvent = (event: TerminalEvent) => {
@@ -1196,7 +1253,11 @@ export function TerminalPanel({
         }
       })
       : { dispose: () => {} };
-    const resizeObserver = new ResizeObserver(scheduleFit);
+    const resizeObserver = new ResizeObserver(() => {
+      if (appearanceDirty) applyAppearance();
+      else scheduleFit();
+      if (wantsWebgl && !webgl && !loadingWebgl) updateRenderer(activeRef.current);
+    });
     resizeObserver.observe(host);
     const appearanceObserver = new MutationObserver(applyAppearance);
     appearanceObserver.observe(document.documentElement, {
@@ -1237,12 +1298,18 @@ export function TerminalPanel({
       // only when the authoritative snapshot already includes all of them.
       if (droppedSequence > snapshot.sequence) { failSynchronization(); return; }
       restoredSequence = snapshot.sequence;
-      if (snapshot.replay) {
+      const replay = snapshot.replay;
+      // A new, blank PTY already matches the fitted terminal unless the panel
+      // changed size during attachment. In that case restore the original size.
+      if (replay && snapshot.createdNow && !replay.truncated && !replay.steps.length
+          && replay.cols === term.cols && replay.rows === term.rows) {
+        lastSize = `${term.cols}:${term.rows}`;
+      } else if (replay) {
         restoring = true;
-        const restored = await restoreTerminalReplay(term, snapshot.replay, () => !disposed && !failed);
+        const restored = await restoreTerminalReplay(term, replay, () => !disposed && !failed);
         restoring = false;
         if (!restored) return;
-        setHistoryTruncated(snapshot.replay.truncated);
+        setHistoryTruncated(replay.truncated);
       }
       if (disposed) return;
       if (droppedSequence > snapshot.sequence) { failSynchronization(); return; }
@@ -1254,7 +1321,7 @@ export function TerminalPanel({
       pendingChars = 0;
       if (failed) return;
       scheduleFit();
-      if (mayFocus && !document.hidden && document.hasFocus() && host.isConnected) term.focus();
+      if (mayFocus && activeRef.current && !document.hidden && document.hasFocus() && host.isConnected) term.focus();
       stopWatchingFocus();
       updateRenderer(activeRef.current);
     }).catch((cause) => {
@@ -1296,81 +1363,41 @@ export function TerminalPanel({
       term.dispose();
       terminalRef.current = null;
       searchRef.current = null;
-      fitRef.current = null;
+      applyAppearanceRef.current = null;
       transportRef.current?.detach?.(id);
     };
   }, [cwd, id, remoteHostId, retryRevision, openLink, writeToPty]);
 
-  // 终端标签在工具窗口中保持挂载，切回时只恢复几何与焦点，不重新回放整段输出。
+  // Restore a mounted tab before paint. Waiting an extra frame can leave
+  // keyboard input on the tab button while the shell is already visible.
   const wasActiveRef = useRef(active);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const entered = !wasActiveRef.current && active;
     wasActiveRef.current = active;
-    // Hidden tabs stay mounted so their PTY history is preserved. Release the
-    // optional WebGL context as soon as a tab leaves the foreground; otherwise
-    // each tab switch keeps another context alive until the whole stack closes.
-    if (!active) {
-      setPendingPaste(null);
-      // A persistent hidden xterm can otherwise keep its textarea focused and
-      // continue consuming keyboard input after the user switches tabs.
-      terminalRef.current?.blur();
-      if (!keepRenderer) updateRendererRef.current?.(false);
-      return;
-    }
     if (!entered || document.hidden) return;
-    if (keepRenderer) {
-      // Tool panel re-expand kept the selected tab's DOM layout and WebGL
-      // context alive; flush buffered output right away to avoid a 1-frame jump.
-      resumeActiveRef.current?.();
-      const frame = requestAnimationFrame(() => {
-        if (!document.activeElement?.closest('[role="dialog"]')) focusTerminal();
-      });
-      return () => cancelAnimationFrame(frame);
-    }
-    const frame = requestAnimationFrame(() => {
-      resumeActiveRef.current?.();
-      // Restoring a tab can also open a header dialog. Keep its keyboard focus.
-      if (!document.activeElement?.closest('[role="dialog"]')) focusTerminal();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [active, keepRenderer, focusTerminal]);
+    resumeActiveRef.current?.();
+    if (!document.activeElement?.closest('dialog[open], [role="dialog"], [role="alertdialog"]')) focusTerminal();
+  }, [active, focusTerminal]);
 
   useEffect(() => {
-    if (!keepRenderer && !active) updateRendererRef.current?.(false);
+    if (active) return;
+    setPendingPaste(null);
+    setMenu(null);
+    setMoreMenu(null);
+    setScriptsMenu(null);
+    terminalRef.current?.blur();
+    if (!keepRenderer) updateRendererRef.current?.(false);
   }, [keepRenderer, active]);
 
   // 主题、字体、行高、字间距、对比度、GPU 加速、光标与内边距：只改渲染参数，不重建会话。
   useEffect(() => {
-    const term = terminalRef.current;
-    const host = hostRef.current;
-    if (!term || !host) return;
     const previous = appliedAppearanceRef.current;
-    if (previous.themeId === appearance.themeId
-      && previous.customThemes === appearance.customThemes
-      && previous.backgroundMode === appearance.backgroundMode
-      && previous.customBackground === appearance.customBackground
-      && previous.gpuAcceleration === appearance.gpuAcceleration
-      && previous.contrastMode === appearance.contrastMode
-      && previous.contrastRatio === appearance.contrastRatio
-      && previous.fontLigatures === appearance.fontLigatures
-      && previous.fontFamily === appearance.fontFamily
-      && previous.lineHeight === appearance.lineHeight
-      && previous.letterSpacing === appearance.letterSpacing
-      && previous.cursorStyle === appearance.cursorStyle
-      && previous.cursorBlink === appearance.cursorBlink
-      && previous.padding === appearance.padding) return;
-    const gpuChanged = previous.gpuAcceleration !== appearance.gpuAcceleration;
+    if (previous === appearance) return;
     appliedAppearanceRef.current = appearance;
-    if (gpuChanged) updateRendererRef.current?.(activeRef.current);
-    applyTerminalColorOptions(term, appearance, host);
-    term.options.fontFamily = fontFamilyOf(appearance.fontFamily);
-    term.options.lineHeight = appearance.lineHeight;
-    term.options.letterSpacing = appearance.letterSpacing ?? 0;
-    term.options.cursorStyle = appearance.cursorStyle;
-    term.options.cursorBlink = appearance.cursorBlink ?? true;
-    fitRef.current?.();
-    term.refresh(0, term.rows - 1);
+    if (previous.gpuAcceleration !== appearance.gpuAcceleration) updateRendererRef.current?.(activeRef.current);
+    applyAppearanceRef.current?.();
   }, [
+    appearance.fontSize,
     appearance.themeId,
     appearance.customThemes,
     appearance.backgroundMode,
@@ -1409,22 +1436,12 @@ export function TerminalPanel({
     if (typeof next.wordSeparator === 'string' && next.wordSeparator.length > 0) term.options.wordSeparator = next.wordSeparator;
   }, [behavior]);
 
-  // 字号变化只改渲染参数，不重建会话。
-  useEffect(() => {
-    const term = terminalRef.current;
-    if (!term || term.options.fontSize === fontSize) return;
-    term.options.fontSize = fontSize;
-    fitRef.current?.();
-    term.refresh(0, term.rows - 1);
-    term.focus();
-  }, [fontSize]);
-
   // 面板内的组合键：复制、粘贴、搜索、清屏、缩放、新终端。
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.isComposing) return;
+      if (isComposingKey(event)) return;
       const intent = terminalKeyIntent({
         key: event.key,
         metaKey: event.metaKey,
@@ -1472,6 +1489,21 @@ export function TerminalPanel({
     },
   }), [searchCaseSensitive, searchRegex, searchWholeWord]);
 
+  function stepSearch(backward: boolean) {
+    if (!searchQuery) return;
+    try {
+      if (backward) searchRef.current?.findPrevious(searchQuery, searchOptions());
+      else searchRef.current?.findNext(searchQuery, searchOptions());
+    } catch { /* 正则表达式尚未输入完整。 */ }
+  }
+
+  function closeSearch() {
+    setSearchOpen(false);
+    setSearchQuery('');
+    searchRef.current?.clearDecorations();
+    terminalRef.current?.focus();
+  }
+
   // 搜索结果随输入实时高亮，⌘F 打开时预先放入当前选区。
   useEffect(() => {
     if (!searchOpen) return;
@@ -1492,8 +1524,9 @@ export function TerminalPanel({
     ? [...extraScripts, ...workspaceScripts]
     : workspaceScripts;
   const scriptMenuItems: MenuAction[] = allScripts.map((script, idx) => ({
+    id: 'script-' + idx,
     label: script.name,
-    hint: script.command,
+    description: compactToolbar ? script.command : undefined,
     dividerBefore: Boolean(extraScripts?.length && idx === extraScripts.length && workspaceScripts.length > 0),
     disabled: !running,
     run: () => runWorkspaceScript(script.command),
@@ -1532,12 +1565,47 @@ export function TerminalPanel({
   const shellDisplay = shortShellName(shell);
   const displayPath = workingDirectory ? splitDisplayPath(workingDirectory) : null;
   const liveTone = error ? 'is-error' : running ? 'is-running' : 'is-exited';
-  const toolbarNode = (
+  const liveText = statusLabel || (connecting ? '连接中' : error ? '未连接' : running ? '运行中' : status === 'exited' ? `已退出${exitCode === undefined ? '' : ` · ${exitCode}`}` : '未连接');
+  const sessionHint = [liveText, shell && shellDisplay, toolbarHint, displayPath?.full].filter(Boolean).join(' · ');
+  const alertText = !running || statusLabel ? liveText
+    : fontWarning ? '字体加载失败' : failedCommands ? `${failedCommands} 条失败` : '';
+  function compactMenuItems(): MenuAction[] {
+    const navigate = (page?: 'scripts' | 'output') => setMoreMenu(current => current && { ...current, page });
+    if (moreMenu?.page) {
+      const items = moreMenu.page === 'scripts' ? scriptMenuItems : [...selectionActions, ...outputActions];
+      return [{ label: '返回终端操作', navigation: 'back', run: () => navigate() }, ...items];
+    }
+    const items: MenuAction[] = [];
+    if (scriptMenuItems.length) {
+      items.push({ label: '运行快捷命令与项目脚本', navigation: 'forward', disabled: !running, run: () => navigate('scripts') });
+    }
+    if (failedCommands) items.push({ label: '跳到最近失败命令', run: jumpToFailure });
+    items.push(...controlActions,
+      { label: '复制工作目录', disabled: !workingDirectory, run: copyWorkingDirectory },
+      { label: '输出与字号', navigation: 'forward', run: () => navigate('output') },
+      ...sessionActions);
+    return items;
+  }
+  const moreButton = (
+    <button type="button" className="icon-button terminal-more"
+      aria-label="更多终端操作" aria-expanded={Boolean(moreMenu)} aria-haspopup="menu"
+      title={compactToolbar ? `更多终端操作\n${sessionHint}` : '更多'}
+      onClick={event => setMoreMenu(moreMenu ? null : { anchor: event.currentTarget })}>
+      <MoreHorizontal aria-hidden="true" />
+    </button>
+  );
+  const toolbarNode = compactToolbar ? (
+    <div className="terminal-compact-tools">
+      {alertText && (!connecting || showConnecting || statusLabel) &&
+        <span role="status" data-error={Boolean(error || failedCommands || fontWarning)}>{alertText}</span>}
+      {moreButton}
+    </div>
+  ) : (
     <header className={`terminal-toolbar${inStageHeader ? ' is-in-stage-header' : ''}`}>
       <div className="terminal-toolbar-info">
         <span className={`terminal-live-state ${liveTone}`}>
           <i aria-hidden="true" />
-          {statusLabel || (connecting ? '连接中' : error ? '未连接' : running ? '运行中' : status === 'exited' ? `已退出${exitCode === undefined ? '' : ` · ${exitCode}`}` : '未连接')}
+          {liveText}
         </span>
         <span className="terminal-shell" title={shell ? `${shell} · ${workingDirectory}` : workingDirectory}>
           {!inStageHeader && <TerminalIcon aria-hidden="true" />}
@@ -1554,7 +1622,7 @@ export function TerminalPanel({
               aria-label={copiedCwd ? `已复制路径 ${workingDirectory}` : `复制目录路径 ${workingDirectory}`}
               onClick={copyWorkingDirectory}
             >
-              <code className="terminal-cwd-text" title={workingDirectory}>
+              <code className="terminal-cwd-text">
                 {displayPath.prefix && <span className="terminal-cwd-prefix">{displayPath.prefix}</span>}
                 <span className="terminal-cwd-leaf">{displayPath.leaf}</span>
               </code>
@@ -1581,32 +1649,19 @@ export function TerminalPanel({
         {fontWarning && <span className="terminal-font-warning" role="status" aria-label="图标字体加载失败，请重新连接终端" title="图标字体加载失败，请重新连接终端"><TriangleAlert aria-hidden /></span>}
         <div className="terminal-toolbar-actions" role="group" aria-label="终端操作">
           {allScripts.length > 0 && <button
-            ref={scriptsButtonRef}
-            type="button"
+            type="button" className="icon-button"
             aria-label="运行快捷命令与项目脚本" aria-expanded={Boolean(scriptsMenu)} aria-haspopup="menu"
             title={`运行快捷命令与项目脚本（${allScripts.length} 项）`}
             disabled={!running}
-            onClick={() => {
-              const rect = scriptsButtonRef.current?.getBoundingClientRect();
-              if (rect) setScriptsMenu({ x: rect.right - 8, y: rect.bottom + 4 });
-            }}
+            onClick={event => setScriptsMenu(scriptsMenu ? null : event.currentTarget)}
           ><Play /></button>}
-          <button type="button" aria-label="搜索终端输出" aria-expanded={searchOpen} title={`搜索终端输出 ${formatShortcut('Mod+F')}`} disabled={connecting || Boolean(error)} onClick={openSearch}><Search /></button>
-          <button type="button" aria-label="清屏" title={`清屏 ${formatShortcut('Mod+K')}`} disabled={connecting || Boolean(error)} onClick={clearScreen}><Eraser /></button>
-          <button type="button" className="terminal-interrupt" aria-label="中断当前命令" title="中断当前命令（Ctrl+C）" disabled={connecting || status !== 'running' || Boolean(error)} onClick={interrupt}><Square /></button>
-          {onNewTerminal && <button type="button" aria-label="新建终端" title={`新建终端 ${formatShortcut(newTerminalShortcut)}`} onClick={onNewTerminal}><Plus /></button>}
-          <button type="button" aria-label={status === 'exited' ? '重启终端' : '重新连接终端'} title={status === 'exited' ? '重启终端' : '重新连接'} onClick={reconnect}><RotateCw /></button>
+          <button type="button" className="icon-button" aria-label="搜索终端输出" aria-expanded={searchOpen} title={`搜索终端输出 ${formatShortcut('Mod+F')}`} disabled={connecting || Boolean(error)} onClick={openSearch}><Search /></button>
+          <button type="button" className="icon-button" aria-label="清屏" title={`清屏 ${formatShortcut('Mod+K')}`} disabled={connecting || Boolean(error)} onClick={clearScreen}><Eraser /></button>
+          <button type="button" className="icon-button terminal-interrupt" aria-label="中断当前命令" title="中断当前命令（Ctrl+C）" disabled={connecting || status !== 'running' || Boolean(error)} onClick={interrupt}><Square /></button>
+          {onNewTerminal && <button type="button" className="icon-button" aria-label="新建终端" title={`新建终端 ${formatShortcut(newTerminalShortcut)}`} onClick={onNewTerminal}><Plus /></button>}
+          <button type="button" className="icon-button" aria-label={status === 'exited' ? '重启终端' : '重新连接终端'} title={status === 'exited' ? '重启终端' : '重新连接'} onClick={reconnect}><RotateCw /></button>
           {toolbarActions}
-          <button
-            ref={moreButtonRef}
-            type="button"
-            aria-label="更多终端操作" aria-expanded={Boolean(moreMenu)} aria-haspopup="menu"
-            title="更多"
-            onClick={() => {
-              const rect = moreButtonRef.current?.getBoundingClientRect();
-              if (rect) setMoreMenu({ x: rect.right - 8, y: rect.bottom + 4 });
-            }}
-          ><MoreHorizontal /></button>
+          {moreButton}
         </div>
       </div>
     </header>
@@ -1620,26 +1675,25 @@ export function TerminalPanel({
   >
     {headerPortalTarget ? createPortal(toolbarNode, headerPortalTarget) : (suppressInlineToolbar ? null : toolbarNode)}
     {searchOpen && <div className="terminal-search" role="search">
-      <Search aria-hidden="true" />
-      <input
-        ref={searchInputRef}
-        value={searchQuery}
-        autoFocus
-        placeholder="搜索输出"
-        aria-label="搜索终端输出"
-        onChange={(event) => setSearchQuery(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') { event.preventDefault(); setSearchOpen(false); setSearchQuery(''); terminalRef.current?.focus(); return; }
-          if (event.key === 'Enter') {
+      <div className="search-field">
+        <Search aria-hidden="true" />
+        <input
+          ref={searchInputRef}
+          value={searchQuery}
+          autoFocus
+          type="search"
+          placeholder="搜索输出"
+          aria-label="搜索终端输出"
+          onChange={(event) => setSearchQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (isComposingKey(event.nativeEvent) || (event.key !== 'Escape' && event.key !== 'Enter')) return;
             event.preventDefault();
-            if (!searchQuery) return;
-            try {
-              if (event.shiftKey) searchRef.current?.findPrevious(searchQuery, searchOptions(false));
-              else searchRef.current?.findNext(searchQuery, searchOptions(false));
-            } catch { /* 正则不合法时静默 */ }
-          }
-        }}
-      />
+            event.stopPropagation();
+            if (event.key === 'Escape') closeSearch();
+            else stepSearch(event.shiftKey);
+          }}
+        />
+      </div>
       <button
         type="button"
         className="terminal-search-toggle"
@@ -1667,9 +1721,9 @@ export function TerminalPanel({
       <span className="terminal-search-hits" aria-live="polite">
         {searchHits.count === 0 ? (searchQuery ? '0' : '') : `${searchHits.index + 1}/${searchHits.count}`}
       </span>
-      <button type="button" aria-label="上一个结果" title={`上一个 ${formatShortcut('Shift+Enter')}`} onClick={() => { if (!searchQuery) return; try { searchRef.current?.findPrevious(searchQuery, searchOptions(false)); } catch { /* ignore */ } }}><ChevronUp /></button>
-      <button type="button" aria-label="下一个结果" title="下一个 Enter" onClick={() => { if (!searchQuery) return; try { searchRef.current?.findNext(searchQuery, searchOptions(false)); } catch { /* ignore */ } }}><ChevronDown /></button>
-      <button type="button" aria-label="关闭搜索" title="关闭" onClick={() => { setSearchOpen(false); setSearchQuery(''); terminalRef.current?.focus(); }}><X /></button>
+      <button type="button" className="icon-button" aria-label="上一个结果" title={`上一个 ${formatShortcut('Shift+Enter')}`} onClick={() => stepSearch(true)}><ChevronUp /></button>
+      <button type="button" className="icon-button" aria-label="下一个结果" title="下一个 Enter" onClick={() => stepSearch(false)}><ChevronDown /></button>
+      <button type="button" className="icon-button" aria-label="关闭搜索" title="关闭搜索" onClick={closeSearch}><X /></button>
     </div>}
     {active && running && pendingPaste !== null && <TerminalPasteDialog
       text={pendingPaste.text}
@@ -1757,7 +1811,7 @@ export function TerminalPanel({
           ><Sparkles aria-hidden="true" /><span>AI 解释</span></button>
           <button
             type="button"
-            title="复制选中文本"
+            aria-label="复制选中文本" title="复制选中文本"
             onClick={() => { void copySelection(); }}
           ><Copy aria-hidden="true" /></button>
         </div>
@@ -1765,7 +1819,7 @@ export function TerminalPanel({
       {error && <div className="terminal-error" role="alert">
         <button
           type="button"
-          className="terminal-error-close"
+          className="terminal-error-close icon-button"
           aria-label="关闭异常提示"
           title="关闭"
           onClick={() => setError(null)}
@@ -1774,24 +1828,20 @@ export function TerminalPanel({
         </button>
         <strong>终端连接异常</strong>
         <span>{error}</span>
-        <div className="terminal-error-actions">
-          <button
-            type="button"
-            className="is-primary"
-            onClick={() => {
-              setError(null);
-              setConnecting(true);
-              setRetryRevision((value) => value + 1);
-            }}
-          >重试</button>
-          <button type="button" onClick={() => setError(null)}>关闭</button>
-        </div>
+        <button type="button" className="primary-button" onClick={() => {
+          setError(null);
+          setConnecting(true);
+          setRetryRevision(value => value + 1);
+        }}>重试</button>
       </div>}
       {!isAtBottom && !connecting && !error && <JumpToLatestButton label="跳到最新输出" onClick={scrollToBottom} />}
     </div>
-    {scriptsMenu && <ActionMenu x={scriptsMenu.x} y={scriptsMenu.y} onClose={() => setScriptsMenu(null)} items={scriptMenuItems} />}
+    {scriptsMenu && <ActionMenu anchor={scriptsMenu} placement="below" align="end" onClose={() => setScriptsMenu(null)} items={scriptMenuItems} />}
     {menu && <ActionMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menuActions} />}
-    {moreMenu && <ActionMenu x={moreMenu.x} y={moreMenu.y} onClose={() => setMoreMenu(null)} items={menuActions} />}
+    {active && moreMenu && (compactToolbar
+      ? <ActionMenu key={moreMenu.page ?? 'session'} anchor={moreMenu.anchor} placement="above" align="end"
+          hint={sessionHint} items={compactMenuItems()} onClose={() => setMoreMenu(null)} />
+      : <ActionMenu anchor={moreMenu.anchor} placement="below" align="end" onClose={() => setMoreMenu(null)} items={menuActions} />)}
     {fingerprintChallenge && (
       <FingerprintConfirmDialog
         challenge={fingerprintChallenge}

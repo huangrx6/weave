@@ -4,20 +4,39 @@
  * Durable 工具 Hook 在执行可能修改工作区的工具前请求确认。桌面端把请求
  * 转发给渲染进程，显示统一样式的风险确认卡片，再把用户的选择回传给 Hook。
  *
- * 同一时间只允许一个确认框：扩展连续触发时排队，关闭窗口未响应按拒绝处理。
+ * 不同对话可以同时等待确认。同一对话内按顺序处理，缺少归属的请求共用一个队列。
  */
 
 const { randomUUID } = require('node:crypto');
 const { getWindow } = require('../../core/state.cjs');
+const { approvalOwner } = require('../../core/conversation-owner.cjs');
 const { publishMenuBarEvent } = require('../../services/menu-bar/events.cjs');
 
 /** 用户长时间不处理时按拒绝处理，避免工具调用永久挂起。 */
 const CONFIRM_TIMEOUT_MS = 10 * 60 * 1000;
 
-const queue = [];
-let active = null;
+const queues = new Map();
+const active = new Map();
+const pumping = new Set();
 let registered = false;
 const listeners = new Set();
+const events = [];
+
+// Freeze the issuing branch at admission, before a parallel turn can change the
+// thread's resume target. Never interpret a temporary Durable ID in the project DB.
+function desktopOwner(sessionId, temporaryConversationId) {
+  try {
+    const owner = approvalOwner(sessionId, temporaryConversationId);
+    if (!owner) return;
+    // A generated title can contain part of the first user message.
+    const { redactString } = require('../logs/index.cjs');
+    const { getCachedSecretValues } = require('../secrets/index.cjs');
+    return { ...owner, title: redactString(owner.title, { secretValues: getCachedSecretValues() }) };
+  } catch {
+    // A missing or obsolete binding must not bypass the existing confirmation.
+    return undefined;
+  }
+}
 
 function serializeConfirmation(req) {
   if (!req) return null;
@@ -35,9 +54,22 @@ function serializeConfirmation(req) {
   };
 }
 
+function desktopConfirmation(req) {
+  const payload = serializeConfirmation(req);
+  if (req.owner) payload.owner = { ...req.owner };
+  return payload;
+}
+
 function emitConfirmationEvent(event) {
-  for (const listener of listeners) {
-    try { listener(event); } catch { /* isolate subscriber */ }
+  // A subscriber may resolve synchronously. All observers must see requested
+  // before resolved, including when a successor is ready immediately.
+  events.push(event);
+  if (events.length > 1) return;
+  while (events.length) {
+    for (const listener of [...listeners]) {
+      try { listener(events[0]); } catch { /* isolate subscriber */ }
+    }
+    events.shift();
   }
 }
 
@@ -46,11 +78,27 @@ function subscribeConfirmations(listener) {
   return () => listeners.delete(listener);
 }
 
+function invalidation(request) {
+  const { win, contents } = request;
+  if (request.closed || win !== getWindow() || win.isDestroyed() || !contents ||
+      contents !== win.webContents || contents.isDestroyed() || contents.isCrashed?.()) {
+    return { accepted: false, windowClosed: true };
+  }
+  if (request.signal?.aborted) return { accepted: false, cancelled: true };
+  if (performance.now() >= request.deadline) return { accepted: false, timedOut: true };
+}
+
+// A delayed timer or another abort listener must not expose an expired action.
+function actionableRequests() {
+  for (const request of [...active.values()]) {
+    const reason = invalidation(request);
+    if (reason) settle(request.id, reason);
+  }
+  return [...active.values()];
+}
+
 function listPendingConfirmations() {
-  const items = [];
-  if (active) items.push(serializeConfirmation(active));
-  for (const req of queue) items.push(serializeConfirmation(req));
-  return items;
+  return actionableRequests().map(serializeConfirmation);
 }
 
 /**
@@ -60,9 +108,8 @@ function listPendingConfirmations() {
  */
 function resolveConfirmation(id, { accepted, source = 'remote' } = {}) {
   if (typeof id !== 'string' || !id) return { resolved: false };
-  if (!active || active.id !== id) return { resolved: false };
   const ok = settle(id, {
-    accepted: Boolean(accepted),
+    accepted: accepted === true,
     remember: undefined,
     source,
     dismissDesktop: source !== 'desktop',
@@ -74,11 +121,21 @@ function resolveConfirmation(id, { accepted, source = 'remote' } = {}) {
 function registerConfirmationIpc(ipcMain) {
   if (registered) return;
   registered = true;
-  ipcMain.on('pi:confirm-response', (_event, payload) => {
+  function ownsRequest(event, request) {
+    const contents = request?.contents;
+    return contents && !contents.isDestroyed() && event.sender === contents
+      && event.senderFrame !== null && event.senderFrame === contents.mainFrame;
+  }
+  ipcMain.handle('pi:pending-confirmations', event =>
+    actionableRequests().filter(request => ownsRequest(event, request)).map(desktopConfirmation));
+  ipcMain.on('pi:confirm-response', (event, payload) => {
     if (!payload || typeof payload.id !== 'string') return;
+    const request = active.get(payload.id);
+    if (!ownsRequest(event, request)) return;
     settle(payload.id, {
-      accepted: Boolean(payload.accepted),
-      remember: ['session', 'workspace', 'always'].includes(payload.remember)
+      accepted: payload.accepted === true,
+      remember: payload.accepted === true && ['session', 'workspace', 'always'].includes(payload.remember)
+        && request.rememberScopes?.includes(payload.remember)
         ? payload.remember
         : undefined,
       source: 'desktop',
@@ -101,20 +158,31 @@ function requestPolicyConfirmation({
   title,
   message,
 }, signal, options = {}) {
-  if (signal?.aborted) return Promise.resolve({ accepted: false });
+  if (signal?.aborted) return Promise.resolve({ accepted: false, cancelled: true });
   const timeoutMs = Number.isFinite(options?.timeoutMs) && options.timeoutMs > 0
     ? Math.min(options.timeoutMs, CONFIRM_TIMEOUT_MS)
     : CONFIRM_TIMEOUT_MS;
   return new Promise((resolve) => {
+    const owner = desktopOwner(sessionId, options?.temporaryConversationId);
+    const win = getWindow();
+    if (signal?.aborted) return resolve({ accepted: false, cancelled: true });
+    if (!win || win.isDestroyed()) return resolve({ accepted: false, windowClosed: true });
+    const key = owner?.key || '';
+    const queue = queues.get(key) || [];
+    queues.set(key, queue);
     const request = {
       id: randomUUID(),
+      win,
+      contents: win.webContents,
+      signal,
+      owner,
       sessionId,
       cwd,
       tool,
       decision,
       explanation,
       risk,
-      rememberScopes,
+      rememberScopes: Array.isArray(rememberScopes) ? [...rememberScopes] : [],
       title,
       message,
       timeoutMs,
@@ -124,66 +192,108 @@ function requestPolicyConfirmation({
       },
     };
     function onAbort() {
-      if (active === request) { settle(request.id, { accepted: false, cancelled: true }); return; }
+      if (active.has(request.id)) { settle(request.id, { accepted: false, cancelled: true }); return; }
       const index = queue.indexOf(request);
       if (index >= 0) queue.splice(index, 1);
-      request.resolve({ accepted: false });
+      request.resolve({ accepted: false, cancelled: true });
     }
     queue.push(request);
     signal?.addEventListener('abort', onAbort, { once: true });
-    pump();
+    if (queue.length === 1) showNext(key);
   });
 }
 
-/** 显示队首请求；窗口不存在时直接拒绝全部等待项。 */
-function pump() {
-  if (active || queue.length === 0) return;
-  const win = getWindow();
-  if (!win || win.isDestroyed()) {
-    while (queue.length > 0) queue.shift().resolve({ accepted: false });
+function onWindowClosed() {
+  // Mark all affected queues before emitting any events to a remote subscriber.
+  for (const queue of queues.values()) {
+    for (const request of queue) {
+      if (request.win === this || request.contents === this) request.closed = true;
+    }
+  }
+  for (const request of [...active.values()]) {
+    if (request.closed) settle(request.id, { accepted: false, windowClosed: true });
+  }
+}
+
+/** 仅队首请求开始计时。连续取消或 IPC 发送失败时迭代推进，避免重入。 */
+function showNext(key) {
+  if (pumping.has(key)) return;
+  pumping.add(key);
+  const queue = queues.get(key);
+  try {
+    while (queue.length && !active.has(queue[0].id)) {
+      const reason = invalidation(queue[0]);
+      if (reason) queue.shift().resolve(reason);
+      else present(queue[0]);
+    }
+    if (!queue.length) queues.delete(key);
+  } finally {
+    pumping.delete(key);
+  }
+}
+
+function present(request) {
+  const { id, owner, sessionId, win, contents } = request;
+  if (![...active.values()].some(item => item.win === win)) {
+    win.once('closed', onWindowClosed);
+    contents.once?.('destroyed', onWindowClosed);
+    contents.once?.('render-process-gone', onWindowClosed);
+  }
+  active.set(id, request);
+  request.deadline = performance.now() + request.timeoutMs;
+  request.timer = setTimeout(() => settle(id, { accepted: false, timedOut: true }), request.timeoutMs);
+  try {
+    contents.send('pi:confirm-request', desktopConfirmation(request));
+  } catch {
+    // No prompt reached the user. Refuse it without publishing a phantom request.
+    settle(id, { accepted: false, windowClosed: true });
     return;
   }
-
-  active = queue.shift();
-  active.win = win;
-  const id = active.id;
-  active.timer = setTimeout(() => settle(id, { accepted: false, timedOut: true }), active.timeoutMs || CONFIRM_TIMEOUT_MS);
-  active.onClosed = () => settle(active.id, { accepted: false, windowClosed: true });
-  win.once('closed', active.onClosed);
-  if (active.sessionId) {
+  if (!active.has(id)) return;
+  if (sessionId || owner) {
+    request.attention = true;
     publishMenuBarEvent({
       type: 'attention',
-      id: active.sessionId,
+      id: sessionId || owner.key,
       kind: 'approval',
-      label: active.title || '等待授权',
+      label: owner ? '等待确认' : request.title || '等待授权',
+      ...(owner && { approvalOwner: owner.key, cwd: owner.cwd }),
     });
   }
-  const serialized = serializeConfirmation(active);
-  win.webContents.send('pi:confirm-request', serialized);
-  emitConfirmationEvent({ type: 'requested', confirmation: serialized });
+  if (!active.has(id)) return;
+  request.published = true;
+  emitConfirmationEvent({ type: 'requested', confirmation: serializeConfirmation(request) });
 }
 
 /** 结束当前请求并继续下一个；stale 响应（旧 id）直接忽略。 */
 function settle(id, result) {
-  if (!active || active.id !== id) return false;
-  const current = active;
-  active = null;
+  const current = active.get(id);
+  if (!current) return false;
+  const expired = invalidation(current);
+  if (expired) result = expired;
+  active.delete(id);
   clearTimeout(current.timer);
-  try { current.win.removeListener('closed', current.onClosed); } catch { /* 窗口已销毁 */ }
-  if ((result?.cancelled || result?.timedOut || result?.dismissDesktop) && !current.win.isDestroyed() && !current.win.webContents.isDestroyed()) {
-    current.win.webContents.send('pi:confirm-dismissed', id);
+  current.resolve(result);
+  if (![...active.values()].some(item => item.win === current.win)) {
+    current.win.removeListener('closed', onWindowClosed);
+    current.contents.removeListener?.('destroyed', onWindowClosed);
+    current.contents.removeListener?.('render-process-gone', onWindowClosed);
   }
-  if (current.sessionId) publishMenuBarEvent({ type: 'attention-cleared', id: current.sessionId });
-  emitConfirmationEvent({
+  if (!result.windowClosed && (result.cancelled || result.timedOut || result.dismissDesktop)) {
+    try { current.contents.send('pi:confirm-dismissed', id); } catch { /* best effort after settlement */ }
+  }
+  const key = current.owner?.key || '';
+  if (current.attention) publishMenuBarEvent({ type: 'attention-cleared', id: current.sessionId || key });
+  if (current.published) emitConfirmationEvent({
     type: 'resolved',
     id: current.id,
     sessionId: current.sessionId || '',
     accepted: Boolean(result?.accepted),
-    source: result?.source || (result?.timedOut ? 'timeout' : result?.cancelled ? 'cancelled' : 'desktop'),
+    source: result.source || (result.timedOut ? 'timeout' : 'cancelled'),
   });
-  current.resolve(result);
-  pump();
-  return true;
+  queues.get(key).shift();
+  showNext(key);
+  return !expired;
 }
 
 module.exports = {

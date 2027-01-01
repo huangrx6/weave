@@ -1,7 +1,7 @@
 .settings-tabs {
   --tab-count: 1;
   --active-tab: 0;
-  --tab-gap: var(--segment-inset);
+  --tab-gap: var(--space-half);
   position: relative;
   display: grid;
   grid-template-columns: repeat(var(--tab-count), minmax(0, 1fr));

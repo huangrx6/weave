@@ -638,7 +638,7 @@ export function RemoteTunnelsView({
 
       {tunnels.length === 0 ? (
         <SettingsEmptyState
-          variant="inline" scene="ports"
+          variant="inline"
           title="暂无端口映射"
         />
       ) : compactListNode}

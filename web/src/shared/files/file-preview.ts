@@ -149,11 +149,6 @@ export function previewFormatForFile(filePath: string, mimeType = '', kind = 'te
   return 'unsupported';
 }
 
-/** Open visual and binary files in the viewer when reviewing a change. */
-export function prefersFilePreview(path: string, binary = false) {
-  return binary || ['image', 'audio', 'video', 'pdf', 'unsupported'].includes(previewFormatForFile(path));
-}
-
 /** Fixed-width rows keep unknown formats inspectable without loading the entire file. */
 export function formatByteSample(sample: string) {
   const bytes = sample.match(/../g) || [];

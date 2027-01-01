@@ -86,10 +86,8 @@ export function RemotePlacementLaunchDialog({
 
   return (
     <SettingsDialog
-      wide
       className="remote-placement-launch-dialog"
       title="新建后台任务"
-      description="在远程服务器启动命令行或 AI 任务并实时查看输出。"
       action="立即运行"
       busyAction="正在启动任务…"
       busy={busy}
@@ -99,8 +97,8 @@ export function RemotePlacementLaunchDialog({
       onClose={onClose}
       onSubmit={() => { void handleSubmit(); }}
     >
-      <div className="remote-form-sections">
-        <section className="remote-form-section">
+      <div className="studio-form-sections">
+        <section className="studio-form-section">
           <h3>任务信息</h3>
           <div className="remote-editor-grid">
             <label className="remote-field">
@@ -150,10 +148,9 @@ export function RemotePlacementLaunchDialog({
           </div>
         </section>
 
-        <section className="remote-form-section">
-          <h3>执行命令与安全选项</h3>
+        <section className="studio-form-section">
           <label className="remote-field">
-            <span>要在服务器上执行的命令</span>
+            <span>在服务器上执行的命令</span>
             <textarea
               rows={3}
               required
@@ -161,7 +158,7 @@ export function RemotePlacementLaunchDialog({
               value={command}
               onChange={(event) => setCommand(event.target.value)}
             />
-            <small>任务会在服务器后台独立运行，关闭当前页面也不会中断。</small>
+            <small>任务在远程主机后台运行，可实时查看输出。关闭页面不会中断任务。</small>
           </label>
 
           <label className="remote-fp-checkbox">

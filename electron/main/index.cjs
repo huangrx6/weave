@@ -40,6 +40,7 @@ const { startRemoteControlOnStartup, shutdownRemoteControl } = require('./domain
 const { stopDesktopControlHelper } = require('./domains/desktop-control/service/index.cjs');
 const { stopSpeechRuntime } = require('./domains/speech/index.cjs');
 const { createWindow, showMainWindow, installMenu, watchSystemTheme, concealFullscreenWindowsForQuit } = require('./services/window/index.cjs');
+const { configureWindowCompositing } = require('./services/window/material.cjs');
 const { BACKGROUND_SCHEME } = require('./domains/appearance/background-media.cjs');
 const { EXTENSION_VIEW_SCHEME } = require('./domains/extensions/extension-view.cjs');
 const { registerBackgroundProtocol } = require('./domains/appearance/background.cjs');
@@ -95,6 +96,7 @@ const primaryInstance = installSingleInstanceGuard(app, () => {
 });
 
 if (primaryInstance) {
+  configureWindowCompositing(app.commandLine);
   if (!overrideProfile) {
     const previous = path.join(path.dirname(studioData), dev ? '.pi-studio-dev' : '.pi-studio');
     moveLegacyDirectory(previous, studioData);
@@ -154,10 +156,12 @@ if (primaryInstance) {
     steps: [
       [{ label: 'scheduled plans', run: stopPlanScheduler, timeoutMs: 8_000 }],
       [
+        { label: 'workspace boards', run: () => require('./domains/board/index.cjs').shutdownWorkspaceBoards(), timeoutMs: 4_000 },
         { label: 'team orchestrator', run: shutdownTeamOrchestrator, timeoutMs: 4_000 },
         { label: 'conversation watches', run: closeConversationWatches, timeoutMs: 3_000 },
         { label: 'temporary chats', run: shutdownTemporaryChats, timeoutMs: 3_000 },
         { label: 'terminal sessions', run: shutdownTerminalSessions, timeoutMs: 2_000 },
+        { label: 'dev studio', run: () => require('./domains/dev-studio/index.cjs').shutdownDevStudio(), timeoutMs: 3_000 },
         { label: 'remote host sessions', run: shutdownRemoteHosts, timeoutMs: 2_000 },
         { label: 'remote control sessions', run: shutdownRemoteControl, timeoutMs: 2_000 },
         { label: 'computer use helper', run: stopDesktopControlHelper, timeoutMs: 2_000 },
@@ -268,15 +272,16 @@ if (primaryInstance) {
       await initializeDurableRuntime();
       const runtimeReadyMs = Math.round(process.uptime() * 1000);
       try {
-        recoverTeamThreadsOnStartup();
-      } catch (error) {
-        console.warn('[pi-studio] 团队任务崩溃恢复跳过', error?.message || error);
-      }
-      try {
         recoverPlacementsOnStartup();
       } catch (error) {
-        console.warn('[pi-studio] 远程托管任务崩溃恢复跳过', error?.message || error);
+        console.warn('[pi-studio] 远程托管任务崩溃恢复跳过', error?.code || error?.name);
       }
+      try {
+        recoverTeamThreadsOnStartup();
+      } catch (error) {
+        console.warn('[pi-studio] 团队任务崩溃恢复跳过', error?.code || error?.name);
+      }
+      require('./domains/board/index.cjs').startWorkspaceBoards();
       void startRemoteControlOnStartup().catch((error) => {
         console.warn('[pi-studio] 远程控制启动同步跳过', error?.message || error);
       });

@@ -7,6 +7,7 @@
  */
 
 const DEV = process.env.PI_STUDIO_DEV === '1';
+const DEV_URL = DEV ? require('./dev-server.cjs').devServer().origin + '/' : undefined;
 const DEFAULT_CWD = process.env.PI_WORKSPACE ?? process.cwd();
 
 let mainWindow;
@@ -22,6 +23,7 @@ function setWindow(win) {
 module.exports = {
   DEFAULT_CWD,
   DEV,
+  DEV_URL,
   getWindow,
   setWindow,
 };

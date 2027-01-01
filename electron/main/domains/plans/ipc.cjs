@@ -22,7 +22,11 @@ function registerPlanIpc() {
   ipcMain.handle('pi:plan-risk-preview', (_event, input = {}) => {
     const store = planScheduler().store;
     const riskOpts = store.riskOptions();
-    const fp = computePlanRiskFingerprint(input, riskOpts);
+    const fp = computePlanRiskFingerprint({
+      ...input,
+      prompt: typeof input.prompt === 'string' ? input.prompt.trim() : '',
+      modelRef: typeof input.modelRef === 'string' ? input.modelRef.trim().slice(0, 200) : '',
+    }, riskOpts);
     const exfiltration = evaluatePlanExfiltrationRisk({
       configSnapshot: {
         projectCwd: input.projectCwd ?? null,

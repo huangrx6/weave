@@ -7,7 +7,6 @@
  *   per-turn request lookup, CSV/JSON export, and historical cost recalculation.
  */
 
-const path = require('node:path');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const {
   getStudioModelsRuntimeSync,
@@ -22,6 +21,7 @@ const {
   settleRequestEventCost,
 } = require('./pricing-engine.cjs');
 const { getWindow } = require('../../core/state.cjs');
+const { listExternalTurns, readExternalTurn } = require('./external-turns.cjs');
 
 const USAGE_DISPLAY_CURRENCY_KEY = 'studio.usage.displayCurrency';
 const USAGE_USD_TO_CNY_RATE_KEY = 'studio.usage.usdToCnyRate';
@@ -55,7 +55,15 @@ function resolveRequestAttribution(db, request = {}) {
   let workspace = '';
   let traceConversationKey = '';
 
-  if (rawId) {
+  if (rawId.startsWith('temp:') && ['temporary', 'title', 'compaction'].includes(sourceKind)) {
+    // Chat and project stores have independent numeric sequences.
+    const chat = db.getTemporaryChat(rawId.slice(5));
+    conversationPublicId = rawId;
+    // Until a real title exists this field is a prefix of the first prompt.
+    // Live titles come from the chat join. Do not copy that prompt into the ledger.
+    conversationTitle = ['manual', 'group', 'auto-generated'].includes(chat?.titleSource)
+      ? chat.title : '聊天空间';
+  } else if (rawId) {
     // 1. Direct Studio conversation
     const direct = db.getConversation(rawId);
     if (direct) {
@@ -82,7 +90,7 @@ function resolveRequestAttribution(db, request = {}) {
         if (temp) {
           sourceKind = isCompaction ? 'compaction' : 'temporary';
           conversationPublicId = `temp:${temp.id}`;
-          conversationTitle = temp.title || '临时对话';
+          conversationTitle = temp.title || '聊天空间';
           traceConversationKey = conversationPublicId;
         }
       } catch {
@@ -132,7 +140,9 @@ function resolveRequestAttribution(db, request = {}) {
   const attempt = Number.isSafeInteger(Number(request.attempt)) && Number(request.attempt) > 0
     ? Number(request.attempt)
     : 1;
-  const traceRequestId = taskId ? `${taskId}:${attempt}` : '';
+  // Room selection has its own request ID and no Durable task.
+  const traceRequestId = sourceKind === 'temporary' && rawId.startsWith('temp:') && request.requestId?.startsWith('discussion:')
+    ? request.requestId : taskId ? `${taskId}:${attempt}` : '';
 
   return {
     sourceKind,
@@ -169,6 +179,15 @@ function resolveCredentialType(db, providerId) {
   }
 }
 
+function isUsageCollectionEnabled(db) {
+  try {
+    return db.getExtension(METRICS_EXTENSION_ID)?.enabled !== false;
+  } catch {
+    // If the opt-out state cannot be read, skip collection without blocking chat.
+    return false;
+  }
+}
+
 function broadcastRequestEventRecorded(payload) {
   try {
     const win = getWindow();
@@ -185,6 +204,9 @@ function broadcastRequestEventRecorded(payload) {
  */
 function handleCompletedModelRequest(request, options = {}) {
   const db = options.database || getStudioDatabase();
+  // The user can disable collection while a request is still in flight.
+  // Refuse the entire write, including daily totals, detail and notifications.
+  if (!isUsageCollectionEnabled(db)) return { inserted: false };
   const attribution = resolveRequestAttribution(db, request);
   const provider = db.getProvider(request.providerId);
   const modelRow = request.providerId && request.modelId
@@ -207,10 +229,13 @@ function handleCompletedModelRequest(request, options = {}) {
     fxRate: usdToCnyRate,
   });
 
-  const normalizedCost = settled.costUsd;
+  // Share a single day and workspace between the durable total and its
+  // retained detail, including standalone calls with only a start time.
+  const startedAt = Number.isFinite(request.at ?? request.startedAt) ? request.at ?? request.startedAt : Date.now();
+  const workspace = attribution.workspace || (typeof request.workspace === 'string' ? request.workspace.trim().slice(0, 4096) : '');
   const recordForLegacy = {
-    ...request,
-    cost: normalizedCost,
+    ...request, at: startedAt, workspace,
+    cost: settled.costUsd,
   };
   db.recordUsageRequest(recordForLegacy);
   if (attribution.conversationId && db.hasDurableConversation(attribution.conversationId)) {
@@ -219,12 +244,12 @@ function handleCompletedModelRequest(request, options = {}) {
 
   const inserted = db.recordRequestEvent({
     requestId: request.requestId,
-    startedAt: request.at ?? request.startedAt,
+    startedAt, day: request.day,
     finishedAt: request.finishedAt,
     conversationId: attribution.conversationId,
     conversationPublicId: attribution.conversationPublicId,
     conversationTitle: attribution.conversationTitle,
-    workspace: attribution.workspace,
+    workspace,
     sourceKind: attribution.sourceKind,
     providerId: request.providerId,
     modelId: request.modelId,
@@ -270,22 +295,34 @@ function handleCompletedModelRequest(request, options = {}) {
 // Historical drawing calls stay readable in the request ledger.
 const BOARD_PHASES = new Set(['sketch', 'check', 'compose', 'final', 'manual']);
 
-function buildNamingLookup(db) {
+function cacheHistoryLookup(db) {
+  let known;
+  return (providerId, modelId) => {
+    known ??= new Set(db.listUsageCacheModels().map(row => JSON.stringify([row.provider_id, row.model_id])));
+    return known.has(JSON.stringify([providerId, modelId]));
+  };
+}
+
+function buildNamingLookup(db, projectIndex = db.usageProjectIndex()) {
   const providers = new Map(db.listProviders().map((entry) => [entry.id, entry.name]));
   const models = new Map(
     db.listModels().map((entry) => [`${entry.providerId}/${entry.modelId}`, entry.name]),
   );
-  const workspaces = new Map(db.listWorkspaces().map((entry) => [entry.cwd, entry.name]));
   return {
     providerName: (providerId) => providers.get(providerId) || providerId,
     displayName: (providerId, modelId) => models.get(`${providerId}/${modelId}`) || modelId,
-    workspaceName: (cwd) => (cwd ? (workspaces.get(cwd) || path.basename(cwd) || cwd) : ''),
+    project(cwd) {
+      const workspace = projectIndex.resolve(cwd);
+      return { workspace, workspaceName: projectIndex.name(workspace) };
+    },
+    hasCacheHistory: cacheHistoryLookup(db),
   };
 }
 
-function cacheHitRatioForEvent(event) {
+function cacheHitRatioForEvent(event, hasCacheHistory) {
   const totalInput = event.inputTokens + event.cacheReadTokens + event.cacheWriteTokens;
-  if (totalInput <= 0 || event.cacheReadTokens + event.cacheWriteTokens <= 0) return null;
+  if (totalInput <= 0) return null;
+  if (event.cacheReadTokens + event.cacheWriteTokens <= 0 && !hasCacheHistory(event.providerId, event.modelId)) return null;
   return Math.min(1, Math.max(0, event.cacheReadTokens / totalInput));
 }
 
@@ -327,6 +364,67 @@ function sanitizeTpsSample({ tps, durationMs, ttftMs, outputTokens }) {
   return rawTps > 0 && rawTps <= MAX_REASONABLE_TPS ? rawTps : 0;
 }
 
+// Snapshot a single submission at settlement. The request drawer intentionally
+// merges resumed answers to a question, whereas a reply owns just its attempt.
+function readTeamTurnMetrics({ threadId, answerEventId, engineId, managedCli, sessionId, startedAt, durationMs }, options = {}) {
+  const db = options.database || getStudioDatabase();
+  if (!threadId || !answerEventId || db.getExtension(METRICS_EXTENSION_ID)?.enabled === false) return;
+  if (engineId !== 'pi-studio' && !managedCli) {
+    // External engines report per execution, without individual request timings.
+    const row = db.db.prepare(`
+      SELECT total_tokens AS totalTokens, input_tokens AS inputTokens, output_tokens AS outputTokens,
+             cache_read_tokens AS cacheReadTokens, cache_write_tokens AS cacheWriteTokens, cost_usd AS costUsd
+      FROM weave_external_usage WHERE request_id = ? AND engine_id = ?
+    `).get(`external:${threadId}:${answerEventId}`, engineId);
+    if (row) return Object.fromEntries(Object.entries(row).filter(([, value]) => Number.isFinite(value)));
+    return;
+  }
+
+  // Interrupted submissions also own the requests they finished before stopping.
+  const session = sessionId || db.teamAnswerSessions(threadId, answerEventId, { doneOnly: false }).get(answerEventId);
+  if (!session) return;
+  const rows = db.db.prepare(`
+    SELECT input_tokens AS inputTokens, output_tokens AS outputTokens, cache_read_tokens AS cacheReadTokens,
+           cache_write_tokens AS cacheWriteTokens, duration_ms AS durationMs, ttft_ms AS ttftMs, tps,
+           usage_incomplete, cost_usd, pricing_status,
+           CASE WHEN json_valid(cost_breakdown_json) THEN json_extract(cost_breakdown_json, '$.referenceCostUsd') END AS reference
+    FROM weave_request_events
+    WHERE conversation_public_id = ? AND source_kind = 'conversation'
+      AND finished_at >= ? AND started_at BETWEEN ? AND ?
+  `).all(session, startedAt, startedAt, startedAt + durationMs);
+  if (!rows.length) return;
+
+  const tokens = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  const tokenKeys = Object.keys(tokens);
+  let modelDurationMs = 0, tpsSum = 0, tpsCount = 0, ttftSum = 0, ttftCount = 0;
+  let costUsd = 0, referenceCostUsd = 0, priced = true, completeUsage = true;
+  for (const row of rows) {
+    modelDurationMs += row.durationMs;
+    // During streaming a provisional speed can be estimated from character
+    // counts. Only retain speeds backed by a completed output token count.
+    const tps = row.outputTokens > 0 && !row.usage_incomplete ? sanitizeTpsSample(row) : 0;
+    if (tps > 0) { tpsSum += tps; tpsCount++; }
+    if (Number.isFinite(row.ttftMs)) { ttftSum += row.ttftMs; ttftCount++; }
+    for (const key of tokenKeys) tokens[key] += row[key];
+    if (row.usage_incomplete) completeUsage = false;
+    if (row.pricing_status === 'unpriced') priced = false;
+    costUsd += row.cost_usd;
+    referenceCostUsd += row.cost_usd || (Number.isFinite(row.reference) ? row.reference : 0);
+  }
+  const totalTokens = tokens.inputTokens + tokens.outputTokens + tokens.cacheReadTokens + tokens.cacheWriteTokens;
+  // A partial sum would look like the cost and usage of the entire answer.
+  const costKnown = completeUsage && priced;
+  return {
+    requestCount: rows.length,
+    ...(completeUsage && totalTokens > 0 ? { ...tokens, totalTokens } : {}),
+    ...(modelDurationMs > 0 ? { modelDurationMs } : {}),
+    ...(tpsCount ? { avgTps: Math.round(tpsSum * 10 / tpsCount) / 10 } : {}),
+    ...(ttftCount ? { avgTtftMs: Math.round(ttftSum / ttftCount) } : {}),
+    ...(costKnown ? { costUsd } : {}),
+    ...(costKnown && referenceCostUsd > costUsd ? { referenceCostUsd } : {}),
+  };
+}
+
 function formatEventForRenderer(event, naming) {
   const phase = event.sourceKind === 'diagram' ? event.requestId.split(':', 3)[2] : undefined;
   const cleanTps = sanitizeTpsSample({
@@ -337,6 +435,7 @@ function formatEventForRenderer(event, naming) {
   });
   return {
     requestId: event.requestId,
+    ...(event.chatReceipt && { chatReceipt: event.chatReceipt }),
     startedAt: event.startedAt,
     finishedAt: event.finishedAt,
     day: event.day,
@@ -360,7 +459,7 @@ function formatEventForRenderer(event, naming) {
     cacheReadTokens: event.cacheReadTokens,
     cacheWriteTokens: event.cacheWriteTokens,
     cacheWrite1hTokens: event.cacheWrite1hTokens,
-    cacheHitRatio: cacheHitRatioForEvent(event),
+    cacheHitRatio: cacheHitRatioForEvent(event, naming.hasCacheHistory),
     usageIncomplete: event.usageIncomplete,
     costUsd: event.costUsd,
     costNative: event.costNative,
@@ -371,8 +470,7 @@ function formatEventForRenderer(event, naming) {
     conversationPublicId: event.conversationPublicId,
     conversationTitle: event.conversationTitle,
     conversationExists: event.conversationExists,
-    workspace: event.workspace,
-    workspaceName: naming.workspaceName(event.workspace),
+    ...naming.project(event.workspace),
     sourceKind: event.sourceKind,
     ...(BOARD_PHASES.has(phase) && { boardPhase: phase }),
     ...(event.boardAttempt && { boardAttempt: event.boardAttempt }),
@@ -417,16 +515,20 @@ function queryRequestEventsPage(payload = {}, options = {}) {
   const rawConversationId = typeof payload.conversationId === 'string' && payload.conversationId !== '__all__'
     ? payload.conversationId.trim()
     : '';
+  const includeMembers = payload.includeThreadMembers === true;
   const threadTargets = rawConversationId.startsWith('thread:') && rawConversationId.length > 'thread:'.length
-    ? resolveThreadConversationTargets(db, rawConversationId.slice('thread:'.length).trim())
+    ? resolveThreadConversationTargets(db, rawConversationId.slice('thread:'.length).trim(), includeMembers)
     : undefined;
+  const projectIndex = db.usageProjectIndex();
   const result = db.queryRequestEvents({
+    projectIndex,
     query: payload.query,
     providerId: payload.providerId || providerId,
     modelId: payload.modelId || modelId,
     conversationId: threadTargets ? undefined : (rawConversationId || undefined),
     threadTargets,
-    workspace: payload.workspace && payload.workspace !== 'all' ? payload.workspace : undefined,
+    workspace: typeof payload.workspace === 'string' && payload.workspace !== 'all' ? payload.workspace : undefined,
+    includeRemoved: payload.includeRemoved !== false,
     sourceKind: payload.sourceKind && payload.sourceKind !== 'all' ? payload.sourceKind : undefined,
     outcome: payload.outcome && payload.outcome !== 'all' ? payload.outcome : undefined,
     pricingGroup: payload.pricingGroup && payload.pricingGroup !== 'all' ? payload.pricingGroup : undefined,
@@ -439,10 +541,19 @@ function queryRequestEventsPage(payload = {}, options = {}) {
     offset: Number.isSafeInteger(Number(payload.offset)) ? Math.max(0, Number(payload.offset)) : 0,
     limit: Number(payload.limit) || 50,
   });
-  const naming = buildNamingLookup(db);
+  const naming = buildNamingLookup(db, projectIndex);
   const currency = readUsageCurrencySettings(db);
   return {
-    items: result.items.map((event) => formatEventForRenderer(event, naming)),
+    ...(threadTargets && payload.includeExternalTurns === true
+      ? listExternalTurns(db.db, threadTargets.threadIds, payload) : {}),
+    items: result.items.map((event) => {
+      const item = formatEventForRenderer(event, naming);
+      if (threadTargets && includeMembers) {
+        item.threadId = threadTargets.publicOwners.get(event.conversationPublicId)
+          || threadTargets.durableOwners.get(event.conversationId);
+      }
+      return item;
+    }),
     nextCursor: encodeCursor(result.nextCursor),
     totalCount: result.totalCount,
     summary: result.summary,
@@ -466,19 +577,22 @@ function readRequestEventDetail({ requestId, includeTrace = false } = {}, option
   if (event.traceConversationKey && event.traceRequestId) {
     trace = db.getRequestTrace(event.traceConversationKey, event.traceRequestId);
   }
-  if (!trace && event.traceConversationKey && event.startedAt > 0) {
+  // A room can select several speakers in one second. A timestamp cannot
+  // identify a chat request, especially for older rows without a trace key.
+  const chat = event.traceConversationKey?.startsWith('temp:') || event.conversationPublicId?.startsWith('temp:');
+  if (!trace && !chat && event.traceConversationKey && event.startedAt > 0) {
     trace = db.findMatchingRequestTraceByTime(event.traceConversationKey, event.startedAt);
   }
   let traceUnavailableReason;
   if (!trace) {
-    if (event.sourceKind === 'title' || event.sourceKind === 'other' || event.sourceKind === 'diagram') {
+    if ((chat && !event.traceRequestId) || event.sourceKind === 'title' || event.sourceKind === 'other' || event.sourceKind === 'diagram') {
       traceUnavailableReason = 'not_captured';
     } else {
       traceUnavailableReason = 'pruned';
     }
   }
   return {
-    event: { ...formatted, hasTrace: Boolean(trace) || formatted.hasTrace },
+    event: { ...formatted, hasTrace: Boolean(trace) },
     ...(trace ? { trace } : {}),
     ...(traceUnavailableReason ? { traceUnavailableReason } : {}),
   };
@@ -486,11 +600,13 @@ function readRequestEventDetail({ requestId, includeTrace = false } = {}, option
 
 function listRequestEventFilterOptions(payload = {}, options = {}) {
   const db = options.database || getStudioDatabase();
-  const naming = buildNamingLookup(db);
-  const workspace = payload.workspace && payload.workspace !== 'all' ? payload.workspace : undefined;
+  const projectIndex = db.usageProjectIndex();
+  const naming = buildNamingLookup(db, projectIndex);
+  const workspace = typeof payload.workspace === 'string' && payload.workspace !== 'all' ? payload.workspace : undefined;
+  const includeRemoved = payload.includeRemoved !== false;
 
   const catalogModels = db.listModels();
-  const usedModels = db.listRequestEventModels({ workspace });
+  const usedModels = db.listRequestEventModels({ workspace, includeRemoved, projectIndex });
   const usedKeys = new Set(usedModels.map((item) => `${item.providerId}/${item.modelId}`));
   const modelMap = new Map();
   for (const item of catalogModels) {
@@ -525,15 +641,17 @@ function listRequestEventFilterOptions(payload = {}, options = {}) {
   ));
 
   const conversations = db.listRequestEventConversations({
+    projectIndex,
     query: payload.conversationQuery,
     workspace,
+    includeRemoved,
     limit: 100,
   }).map((item) => ({
     ...item,
-    workspaceName: naming.workspaceName(item.workspace),
+    ...naming.project(item.workspace),
   }));
 
-  const projects = db.usageProjects();
+  const projects = projectIndex.projects.filter(project => includeRemoved || !project.removed);
   const currency = readUsageCurrencySettings(db);
   return {
     models,
@@ -546,6 +664,7 @@ function listRequestEventFilterOptions(payload = {}, options = {}) {
 
 function listTurnRequests(payload = {}, options = {}) {
   const db = options.database || getStudioDatabase();
+  const externalTurn = readExternalTurn(db.db, payload.boardEventId);
   const events = db.listTurnRequestEvents({
     conversationId: payload.conversationId,
     boardEventId: payload.boardEventId,
@@ -557,6 +676,7 @@ function listTurnRequests(payload = {}, options = {}) {
   const naming = buildNamingLookup(db);
   const currency = readUsageCurrencySettings(db);
   return {
+    ...(externalTurn ? { externalTurn } : {}),
     items: events.map((event) => formatEventForRenderer(event, naming)),
     displayCurrency: currency.displayCurrency,
     usdToCnyRate: currency.usdToCnyRate,
@@ -650,52 +770,54 @@ function serializeRequestEventsExport(items, format = 'csv') {
   return `\ufeff${lines.join('\n')}`;
 }
 
-function resolveThreadConversationTargets(db, threadId) {
-  const publicIds = new Set();
-  const durableIds = new Set();
+function resolveThreadConversationTargets(db, threadId, includeMembers = false) {
+  const publicOwners = new Map();
+  const durableOwners = new Map();
   let primaryConversationId = '';
-  try {
-    const threadRow = db.db.prepare(
-      'SELECT durable_conversation_id FROM weave_team_threads WHERE id = ?',
-    ).get(threadId);
-    const primary = typeof threadRow?.durable_conversation_id === 'string'
-      ? threadRow.durable_conversation_id.trim()
-      : '';
-    if (primary) {
-      primaryConversationId = primary;
-      publicIds.add(primary);
+  const threads = db.db.prepare(`
+    SELECT id, durable_conversation_id AS sessionId FROM weave_team_threads
+    WHERE id = ? OR (parent_thread_id = ? AND workspace = (
+      SELECT workspace FROM weave_team_threads WHERE id = ?
+    ))
+  `).all(threadId, includeMembers ? threadId : null, threadId);
+  // Deleted thread projections can still have historical request records.
+  if (!threads.length) threads.push({ id: threadId });
+
+  // "." immediately follows "-" in SQLite's binary collation. This range
+  // finds literal "prefix-" branches by index, including ledger records
+  // whose conversation was deleted, without treating % or _ as wildcards.
+  const sessions = db.db.prepare(`
+    SELECT public_id AS publicId, id AS durableId FROM weave_conversations
+    WHERE public_id = :prefix OR (public_id >= :prefix || '-' AND public_id < :prefix || '.')
+    UNION ALL
+    SELECT DISTINCT conversation_public_id, NULL FROM weave_request_events
+    WHERE conversation_public_id >= :prefix || '-' AND conversation_public_id < :prefix || '.'
+  `);
+  const overlapping = db.db.prepare('SELECT id FROM weave_team_threads WHERE id >= ? AND id < ?');
+  for (const { id, sessionId } of threads) {
+    const prefix = 'team-task-' + id;
+    publicOwners.set(prefix, id);
+    if (sessionId) {
+      const primary = db.getConversation(sessionId);
+      publicOwners.set(primary?.publicId || sessionId, id);
+      if (primary?.id) durableOwners.set(String(primary.id), id);
+      else if (/^\d+$/.test(sessionId)) durableOwners.set(sessionId, id);
+      if (id === threadId) primaryConversationId = sessionId;
     }
-  } catch {
-    // team_threads may not exist in isolated usage-only unit tests.
-  }
-  const exactPrefix = `team-task-${threadId}`;
-  const likePattern = `${exactPrefix}-%`;
-  try {
-    const convRows = db.db.prepare(
-      'SELECT id, public_id FROM weave_conversations WHERE public_id = ? OR public_id LIKE ?',
-    ).all(exactPrefix, likePattern);
-    for (const row of convRows) {
-      if (row?.id !== undefined && row?.id !== null) durableIds.add(String(row.id));
-      if (typeof row?.public_id === 'string' && row.public_id.trim()) {
-        publicIds.add(row.public_id.trim());
-        if (!primaryConversationId) primaryConversationId = row.public_id.trim();
+    // A different thread named "a-b" owns its own branches, even when
+    // requesting "a". Do not infer membership from the textual prefix.
+    const others = overlapping.all(id + '-', id + '.').map(row => 'team-task-' + row.id);
+    for (const { publicId, durableId } of sessions.all({ ':prefix': prefix })) {
+      if (others.some(other => publicId === other || publicId.startsWith(other + '-'))) continue;
+      publicOwners.set(publicId, id);
+      if (durableId != null) {
+        durableOwners.set(String(durableId), id);
+        if (id === threadId && !primaryConversationId) primaryConversationId = publicId;
       }
     }
-  } catch {
-    // Ignore if conversations table is unavailable in minimal test fixtures.
   }
-  if (primaryConversationId) {
-    const primaryConv = db.getConversation(primaryConversationId);
-    if (primaryConv?.id) durableIds.add(String(primaryConv.id));
-    if (primaryConv?.publicId) publicIds.add(String(primaryConv.publicId));
-  }
-  return {
-    exactPrefix,
-    likePattern,
-    publicIds: [...publicIds],
-    durableIds: [...durableIds],
-    primaryConversationId: primaryConversationId || exactPrefix,
-  };
+  return { publicOwners, durableOwners, threadIds: threads.map(thread => thread.id),
+    primaryConversationId: primaryConversationId || 'team-task-' + threadId };
 }
 
 function readConversationMetricsSummary(payload = {}, options = {}) {
@@ -739,50 +861,53 @@ function readConversationMetricsSummary(payload = {}, options = {}) {
     };
   }
 
+  const isChat = rawCid.startsWith('temp:');
   const isThreadScope = rawCid.startsWith('thread:') && rawCid.length > 'thread:'.length;
   let publicId = rawCid;
   let primaryConversationId = rawCid;
   let durableIds = [];
+  let externalUsage;
   let rows = [];
 
   if (isThreadScope) {
     const threadId = rawCid.slice('thread:'.length).trim();
     const targets = resolveThreadConversationTargets(db, threadId);
+    // Native external executions only provide turn totals. Keep these separate
+    // from managed CLI requests, which are metered by Durable.
+    const external = db.db.prepare(`
+      SELECT COUNT(*) AS turns,
+        CASE WHEN COUNT(u.total_tokens) = COUNT(*) THEN SUM(u.total_tokens) END AS totalTokens
+      FROM weave_team_thread_events a JOIN weave_external_usage u
+        ON u.request_id = 'external:' || a.thread_id || ':' || a.id
+      WHERE a.thread_id = ? AND a.kind = 'agent_turn' AND a.resolved = 1
+    `).get(threadId);
+    if (external.turns) externalUsage = { ...external };
     publicId = rawCid;
     primaryConversationId = targets.primaryConversationId;
-    durableIds = targets.durableIds;
-    const clauses = ['conversation_public_id = ?', 'conversation_public_id LIKE ?'];
-    const params = [targets.exactPrefix, targets.likePattern];
-    if (targets.publicIds.length > 0) {
-      clauses.push(`conversation_public_id IN (${targets.publicIds.map(() => '?').join(', ')})`);
-      params.push(...targets.publicIds);
-    }
-    if (targets.durableIds.length > 0) {
-      clauses.push(`conversation_id IN (${targets.durableIds.map(() => '?').join(', ')})`);
-      params.push(...targets.durableIds);
-    }
+    durableIds = [...targets.durableOwners.keys()];
+    const { clauses, params } = db.buildRequestEventsWhere({ threadTargets: targets });
     rows = db.db.prepare(`
       SELECT
         request_id, started_at, finished_at, source_kind, provider_id, model_id,
-        status, tps, ttft_ms, duration_ms,
+        status, tps, ttft_ms, duration_ms, usage_incomplete, pricing_status,
         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
         cost_usd, cost_breakdown_json,
         conversation_public_id, trace_conversation_key, trace_request_id
-      FROM weave_request_events
-      WHERE ${clauses.join(' OR ')}
+      FROM weave_request_events e
+      WHERE ${clauses.join(' AND ')}
       ORDER BY started_at ASC, request_id ASC
     `).all(...params);
   } else {
-    const conv = db.getConversation(rawCid);
+    const conv = isChat ? undefined : db.getConversation(rawCid);
     const durableId = conv?.id ? String(conv.id) : rawCid;
     publicId = conv?.publicId ? String(conv.publicId) : rawCid;
     primaryConversationId = publicId;
-    durableIds = [durableId];
+    durableIds = isChat ? [] : [durableId];
 
     rows = db.db.prepare(`
       SELECT
         request_id, started_at, finished_at, source_kind, provider_id, model_id,
-        status, tps, ttft_ms, duration_ms,
+        status, tps, ttft_ms, duration_ms, usage_incomplete, pricing_status,
         input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
         cost_usd, cost_breakdown_json,
         conversation_public_id, trace_conversation_key, trace_request_id
@@ -792,12 +917,16 @@ function readConversationMetricsSummary(payload = {}, options = {}) {
     `).all(publicId, durableId, rawCid);
   }
 
+  let usageIncomplete = false;
+  let costIncomplete = false;
   let steps = 0;
   let compactionCount = 0;
   let inputTokens = 0;
   let outputTokens = 0;
   let cacheReadTokens = 0;
   let cacheWriteTokens = 0;
+  let cacheEligibleInput = 0;
+  const hasCacheHistory = cacheHistoryLookup(db);
   let billedCostUsd = 0;
   let referenceCostUsd = 0;
   let modelDurationMs = 0;
@@ -817,6 +946,10 @@ function readConversationMetricsSummary(payload = {}, options = {}) {
   const allTpsPoints = [];
 
   for (const row of rows) {
+    if (row.usage_incomplete) usageIncomplete = true;
+    if (row.usage_incomplete || row.pricing_status === 'unpriced') costIncomplete = true;
+    latestTps = 0;
+    latestTtftMs = null;
     if (row.conversation_public_id) seenBranches.add(String(row.conversation_public_id));
     if (row.source_kind === 'compaction') {
       compactionCount += 1;
@@ -831,6 +964,9 @@ function readConversationMetricsSummary(payload = {}, options = {}) {
     outputTokens += out;
     cacheReadTokens += cr;
     cacheWriteTokens += cw;
+    if (cr + cw > 0 || (inp > 0 && hasCacheHistory(row.provider_id, row.model_id))) {
+      cacheEligibleInput += inp + cr + cw;
+    }
     const reqTotal = inp + out + cr + cw;
     if (row.source_kind !== 'compaction' && reqTotal > 0) {
       latestContextTokens = reqTotal;
@@ -853,7 +989,7 @@ function readConversationMetricsSummary(payload = {}, options = {}) {
     referenceCostUsd += refUsd;
     const dur = Math.max(0, Number(row.duration_ms) || 0);
     modelDurationMs += dur;
-    const tps = sanitizeTpsSample({
+    const tps = row.usage_incomplete ? 0 : sanitizeTpsSample({
       tps: row.tps,
       durationMs: dur,
       ttftMs: row.ttft_ms,
@@ -882,7 +1018,7 @@ function readConversationMetricsSummary(payload = {}, options = {}) {
   }
 
   let latestTraceStats = null;
-  if (!isThreadScope && latestContextRow) {
+  if (!isThreadScope && !isChat && latestContextRow) {
     try {
       let trace = null;
       if (latestContextRow.trace_conversation_key && latestContextRow.trace_request_id) {
@@ -903,7 +1039,9 @@ function readConversationMetricsSummary(payload = {}, options = {}) {
   }
 
   const runtime = options.metricsRuntime || getActiveMetricsRuntime();
-  const liveSnapshots = runtime?.liveSessionSnapshot
+  const liveSnapshots = isChat
+    ? [require('../temporary-chat/index.cjs').chatMetricsSnapshot(rawCid.slice(5))].filter(Boolean)
+    : runtime?.liveSessionSnapshot
     ? durableIds.map((id) => runtime.liveSessionSnapshot(id)).filter(Boolean)
     : [];
   let sanitizedLiveTps = 0;
@@ -943,14 +1081,14 @@ function readConversationMetricsSummary(payload = {}, options = {}) {
     if (live.liveTtftMs !== undefined) {
       latestTtftMs = live.liveTtftMs;
     }
-    if (live.recentModel) recentModel = live.recentModel;
-    if (live.recentProvider) recentProvider = live.recentProvider;
+    if (live.running && live.recentModel) recentModel = live.recentModel;
+    if (live.running && live.recentProvider) recentProvider = live.recentProvider;
   }
 
   const totalInput = inputTokens + cacheReadTokens + cacheWriteTokens;
   const totalTokens = totalInput + outputTokens;
-  const cacheHitRatio = totalInput > 0 && (cacheReadTokens + cacheWriteTokens) > 0
-    ? Math.min(1, Math.max(0, cacheReadTokens / totalInput))
+  const cacheHitRatio = cacheEligibleInput > 0
+    ? Math.min(1, Math.max(0, cacheReadTokens / cacheEligibleInput))
     : null;
   const avgTps = tpsCount > 0 ? tpsSum / tpsCount : sanitizedLiveTps;
   const avgTtftMs = ttftCount > 0 ? ttftSum / ttftCount : latestTtftMs;
@@ -961,7 +1099,10 @@ function readConversationMetricsSummary(payload = {}, options = {}) {
     primaryConversationId,
     branchCount: seenBranches.size,
     runningBranches,
-    hasData: steps > 0 || liveRunning || totalTokens > 0,
+    hasData: rows.length > 0 || liveRunning || totalTokens > 0,
+    usageIncomplete,
+    costIncomplete,
+    ...(externalUsage && { externalUsage }),
     steps: steps + liveSteps,
     compactionCount,
     inputTokens,
@@ -995,6 +1136,7 @@ function readConversationMetricsSummary(payload = {}, options = {}) {
 }
 
 module.exports = {
+  isUsageCollectionEnabled,
   USAGE_DISPLAY_CURRENCY_KEY,
   USAGE_USD_TO_CNY_RATE_KEY,
   handleCompletedModelRequest,
@@ -1003,6 +1145,7 @@ module.exports = {
   queryRequestEventsPage,
   readConversationMetricsSummary,
   readRequestEventDetail,
+  readTeamTurnMetrics,
   readUsageCurrencySettings,
   recalculateModelCosts,
   resolveRequestAttribution,

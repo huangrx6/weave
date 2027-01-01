@@ -553,7 +553,7 @@ test('an MCP disconnect cannot rebuild or reconnect after runtime shutdown start
     reconnectTimer: undefined,
   };
   current.entries.set('late-disconnect', entry);
-  mcpTest.watchClient(current, runtime, 'late-disconnect', client, {});
+  mcpTest.watchClient(current, runtime, 'late-disconnect', client);
   mcpTest.scheduleReconnect(current, runtime, 'late-disconnect');
   assert.equal(current.reconnectTimers.size, 1);
 
@@ -593,11 +593,6 @@ test('a changed MCP client stays alive until its active tool call finishes', asy
   const durable = {
     defineTool: (definition) => definition,
   };
-  const piAi = {
-    Type: {
-      Unsafe: (schema) => schema,
-    },
-  };
   const Mcp = {
     toLlmContent: () => [{ type: 'text', text: 'ok' }],
   };
@@ -611,7 +606,6 @@ test('a changed MCP client stays alive until its active tool call finishes', asy
     'mcp__docs__search',
     'deferred',
     durable,
-    piAi,
     Mcp,
   );
   const running = tool.execute({}, {}, {});
@@ -653,7 +647,7 @@ test('MCP stderr diagnostics are bounded and redact configured secrets', () => {
   const transport = {
     stderr: `${'log line\n'.repeat(1_500)}server printed ${secret}\nlast line`,
   };
-  const diagnostic = mcpTest.diagnosticTail(transport, {}, [secret]);
+  const diagnostic = mcpTest.diagnosticTail(transport, [secret]);
   assert.ok(Buffer.byteLength(diagnostic) <= 8 * 1024);
   assert.doesNotMatch(diagnostic, new RegExp(secret));
   assert.match(diagnostic, /\[redacted\]/);
@@ -662,7 +656,6 @@ test('MCP stderr diagnostics are bounded and redact configured secrets', () => {
   const failure = mcpTest.failureWithDiagnostics(
     new Error('connection failed'),
     transport,
-    {},
     [secret],
   );
   assert.match(failure.message, /connection failed/);

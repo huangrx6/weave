@@ -18,7 +18,7 @@
 
 .permission-policy-presets { display: grid; gap: var(--space-2); }
 .permission-preset, .permission-disclosure > .pi-accordion-trigger {
-  width: calc(100% + var(--space-2) * 2); margin-inline: calc(0px - var(--space-2)); padding-inline: var(--space-2);
+  width: calc(100% + var(--optical-bleed-x) * 2); margin-inline: calc(-1 * var(--optical-bleed-x)); padding-inline: var(--optical-bleed-x);
 }
 .permission-preset {
   display: grid; grid-template-columns: minmax(0, 1fr) var(--icon-md); align-items: center; gap: var(--space-3);
@@ -76,7 +76,6 @@
 .permission-policy-default > .pi-select { width: 112px; max-width: 100%; }
 
 .permission-disclosure { border-top: 1px solid var(--divider); }
-.permission-policy-chain { margin-top: var(--space-3); }
 .permission-disclosure > .pi-accordion-trigger { min-height: var(--settings-row-height); margin-block: 0; }
 .permission-disclosure[open] > .pi-accordion-trigger, .permission-policy-preview[open] > .pi-accordion-trigger { margin-bottom: 0; }
 .permission-disclosure .pi-accordion-label { justify-content: space-between; }
@@ -92,21 +91,18 @@
   color: var(--muted);
   font: var(--weight-medium) var(--text-caption)/1 var(--font);
 }
-.permission-chain-details, .permission-disclosure-body, .permission-preview-body { display: grid; gap: var(--space-3); min-width: 0; }
-.permission-chain-details, .permission-disclosure-body { padding-block: var(--space-1) var(--space-3); }
-.permission-chain-details, .permission-disclosure-body > p, .permission-save-state > span { color: var(--muted); }
-.permission-chain-details dl, .permission-policy-rows, .permission-rule-list { display: grid; }
-.permission-chain-details dl > div, .permission-preview-matches li {
+.permission-disclosure-body, .permission-preview-body { display: grid; gap: var(--space-3); min-width: 0; }
+.permission-disclosure-body { padding-block: var(--space-1) var(--space-3); }
+.permission-disclosure-body > p, .permission-save-state > span { color: var(--muted); }
+.permission-policy-rows, .permission-rule-list { display: grid; }
+.permission-preview-matches li {
   display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-3);
   padding-block: var(--space-1);
 }
-.permission-chain-details dd { color: var(--text); }
-.permission-policy-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) 112px var(--settings-icon-hit); gap: var(--space-2); align-items: center;
-  padding-block: var(--space-2); border-bottom: 1px solid var(--divider);
-}
+.permission-policy-row { border-bottom: 1px solid var(--divider); }
+.permission-policy-row .pi-select { flex: none; width: 112px; }
 .permission-policy-row-key code, .permission-preview-result code {
-  padding: 1px var(--space-2);
+  padding: var(--space-px) var(--space-2);
   border-radius: var(--radius-tag);
   background: var(--inline-code-bg);
   font: var(--font-code);
@@ -128,9 +124,9 @@
 .permission-rule { display: grid; min-width: 0; gap: var(--space-3); padding-block: var(--space-3); border-top: 1px solid var(--divider); }
 .permission-rule:last-child { padding-bottom: 0; }
 .permission-rule-title {
-  display: grid; grid-template-columns: minmax(0, 1fr) var(--settings-icon-hit); gap: var(--space-2); align-items: end;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: end;
 }
-.permission-rule-title > button { margin-block-end: calc((var(--settings-control-height) - var(--settings-icon-hit)) / 2); }
+.permission-rule-title > button { margin-block-end: calc((var(--settings-control-height) - var(--icon-button)) / 2); }
 .permission-rule-fields {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 112px; gap: var(--space-3); align-items: end;
 }
@@ -162,7 +158,7 @@
 .permission-preview-matches ul { list-style: none; padding: 0; }
 .permission-preview-matches code { color: var(--text); }
 .permission-policy-actions, .permission-save-buttons {
-  display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2);
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--action-gap);
 }
 .permission-policy-actions {
   justify-content: space-between;
@@ -188,22 +184,34 @@
 }
 @container settings-preferences (max-width: 320px) {
   .permission-policy-default, .permission-rule-fields { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .permission-policy-row { grid-template-columns: minmax(0, 1fr) 76px var(--settings-icon-hit); }
+  .permission-policy-row .pi-select { width: 76px; }
   .permission-policy-default > .pi-select { width: 100%; }
 }
 
-.permission-card-badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
-.permission-card-meta { display: grid; gap: var(--space-2); }
-.permission-card-desc { color: var(--muted); font: var(--font-description); overflow-wrap: anywhere; }
-
 .permission-live-groups { margin-top: var(--space-5); }
 
-.settings-dialog.permission-profile-dialog[data-size=wide] { width: 44rem; }
-.permission-profile-dialog .dialog-footer-hint { flex: 1 1 auto; }
-.permission-profile-editor { min-width: 0; }
+/* In the modal the policy fields are outside the preferences page. */
+.permission-profile-editor { min-width: 0; container: settings-preferences / inline-size; }
 .permission-profile-editor p { margin: 0; }
+.permission-profile-editor .permission-embedded-section {
+  padding: var(--dialog-gutter);
+  background: var(--surface-section);
+}
+.permission-profile-editor .permission-embedded-preview { background: var(--surface-section); }
+.permission-profile-editor .permission-rule-title > button {
+  margin-block-end: calc((var(--dialog-field-height) - var(--icon-button)) / 2);
+}
+.permission-profile-editor :is(.permission-preview-form, .permission-policy-add) > button {
+  min-height: var(--dialog-field-height);
+}
+@container settings-preferences (width > 460px) {
+  .permission-profile-editor .permission-preview-form:not(:has(label + label)) {
+    grid-template-columns: minmax(0, 260px) auto;
+    justify-content: start;
+  }
+}
 .permission-embedded-section {
-  padding: var(--space-4) 18px;
+  padding: var(--space-4) var(--settings-group-inset);
   border: 1px solid var(--divider);
   border-radius: var(--radius-card);
   background: var(--surface-subtle);
@@ -221,6 +229,17 @@
   padding-inline: var(--space-3);
   background: var(--surface-raised);
 }
+@container settings-form (min-width: 720px) {
+  .permission-profile-editor .permission-policy-presets {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--dialog-field-gap);
+  }
+  .permission-profile-editor .permission-preset { align-items: start; gap: var(--space-2); }
+  .permission-profile-editor .permission-preset-check { margin-block-start: var(--space-half); }
+  .permission-profile-editor .permission-preview-form:has(label + label) {
+    grid-template-columns: minmax(180px, 25%) minmax(0, 1fr) auto;
+  }
+}
 .permission-embedded-preview {
   border: 1px solid var(--divider);
   border-radius: var(--radius-card);
@@ -230,7 +249,7 @@
 .permission-profile-editor .permission-embedded-preview > .pi-accordion-trigger {
   width: 100%;
   margin-inline: 0;
-  padding: 13px 18px;
+  padding: var(--dialog-field-gap) var(--dialog-gutter);
   font-size: var(--text-label);
   font-weight: var(--weight-semibold);
 }
@@ -241,7 +260,7 @@
   line-height: var(--leading-normal);
 }
 .permission-profile-editor .permission-preview-body {
-  padding: 0 18px 16px;
+  padding: 0 var(--dialog-gutter) var(--dialog-gutter);
 }
 .permission-live-body .permission-embedded-section,
 .permission-live-body .permission-embedded-preview {
@@ -289,7 +308,6 @@
   background: var(--settings-page-bg);
 }
 
-/* Monochrome Architectural Security Console */
 .perm-console {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -328,14 +346,7 @@
 .perm-col-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: 20px;
-}
-.perm-col-index {
-  color: var(--faint);
-  font: var(--weight-medium) var(--text-caption)/1 var(--mono);
-  letter-spacing: 0.04em;
+  min-height: var(--space-5);
 }
 .perm-live-tag {
   display: inline-flex;
@@ -392,7 +403,7 @@
   font: var(--font-description);
   line-height: var(--leading-body);
 }
-.perm-spec-list {
+.perm-col .perm-spec-list {
   display: grid;
   gap: var(--space-1);
   margin: auto 0 0;
@@ -415,29 +426,6 @@
   font-weight: var(--weight-medium);
   text-align: end;
 }
-.perm-col-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--divider);
-  color: var(--muted);
-  font-size: var(--text-caption);
-  font-weight: var(--weight-medium);
-  transition: color var(--transition-fast);
-}
-.perm-col-foot svg {
-  width: var(--icon-xs);
-  height: var(--icon-xs);
-  transition: transform var(--transition-fast);
-}
-.perm-col:hover .perm-col-foot {
-  color: var(--text);
-}
-.perm-col:hover .perm-col-foot svg {
-  transform: translateX(2px);
-}
-
 .permission-custom-section { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
 .permission-custom-heading {
   display: inline-flex;
@@ -448,7 +436,7 @@
   font: var(--weight-medium) var(--text-caption)/var(--leading-tight) var(--font);
 }
 .permission-custom-heading span {
-  padding: 1px var(--space-2);
+  padding: var(--space-px) var(--space-2);
   border-radius: var(--radius-round);
   border: 1px solid var(--divider);
   font-variant-numeric: tabular-nums;
@@ -490,7 +478,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .perm-col,
-  .perm-col-foot svg,
   .perm-custom-row {
     transition: none;
     transform: none;

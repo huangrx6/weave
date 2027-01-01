@@ -2,9 +2,9 @@
  * 实时指标、调用记录流水与用量账本仓库（从 studio-db.cjs 拆分）。
  */
 const {
-  activeProjectIds,
   addDailyUsage,
-  listUsageProjects,
+  usageProjectIndex,
+  repairUsageDailyCosts,
   usageWorkspace,
 } = require("./usage-projects.cjs");
 const {
@@ -30,7 +30,60 @@ const {
   usageDay,
 } = require("./db-helpers.cjs");
 
+const { cacheModels, insertExternalUsage, readUsageBreakdown } = require('./usage-breakdown.cjs');
+
+const cacheKnown = `(e.cache_read_tokens > 0 OR e.cache_write_tokens > 0
+  OR (e.provider_id, e.model_id) IN (${cacheModels}))`;
+const promptTokens = '(e.input_tokens + e.cache_read_tokens + e.cache_write_tokens)';
+
+// Personal and project Durable IDs can be identical. Only the public temp:
+// namespace identifies a chat. Some old records only kept it in conversation_id.
+const chatSource = "(e.workspace = '' AND e.source_kind IN ('temporary', 'title', 'compaction'))";
+const chatKey = `CASE WHEN ${chatSource}
+  AND COALESCE(NULLIF(e.conversation_public_id, ''), e.conversation_id) GLOB 'temp:?*'
+  THEN COALESCE(NULLIF(e.conversation_public_id, ''), e.conversation_id) END`;
+const publicKey = `COALESCE(${chatKey}, e.conversation_public_id)`;
+const conversationJoins = `
+  LEFT JOIN weave_conversations c ON c.public_id = e.conversation_public_id AND ${chatKey} IS NULL
+  LEFT JOIN weave_temporary_chats chat ON chat.id = substr(${chatKey}, 6)`;
+const conversationExists = '(c.public_id IS NOT NULL OR chat.id IS NOT NULL)';
+const requestFields = `
+  e.*, ${publicKey} AS resolved_public_id,
+  COALESCE(chat.title, c.title) AS live_conversation_title,
+  ${conversationExists} AS conversation_exists,
+  EXISTS (
+    SELECT 1 FROM weave_conversation_request_traces t
+    WHERE t.conversation_id = e.trace_conversation_key AND t.request_id = e.trace_request_id
+  ) AS has_trace`;
+
+function conversationScope(id) {
+  // Keep the indexed public ID constraint even when looking for legacy rows.
+  return id.startsWith('temp:')
+    ? `(e.conversation_public_id IN (?, '') AND ${chatKey} = ?)`
+    : `((e.conversation_public_id = ? OR e.conversation_id = ?) AND ${chatKey} IS NULL)`;
+}
+
+function appendProjectFilter(studio, { workspace, includeRemoved, projectIndex }, column, clauses, params) {
+  const selected = typeof workspace === 'string' && workspace !== '__all__' ? workspace : undefined;
+  if (selected === undefined && includeRemoved !== false) return;
+  const keys = (projectIndex || usageProjectIndex(studio)).workspaces(selected, includeRemoved);
+  clauses.push(column + ' IN (SELECT value FROM json_each(?))');
+  params.push(JSON.stringify(keys));
+}
+
 class UsageRepo {
+  listUsageCacheModels() {
+    return this.db.prepare(cacheModels).all();
+  }
+
+  recordExternalUsage(row) {
+    return insertExternalUsage(this.db, row);
+  }
+
+  usageBreakdown(scope) {
+    return readUsageBreakdown(this.db, this.usageDayFilter(scope));
+  }
+
   /**
    * Persist only numeric request telemetry needed to restore the metrics
    * extension after an app restart. Histories are bounded per conversation.
@@ -275,27 +328,17 @@ class UsageRepo {
       clauses.push('e.model_id = ?');
       params.push(filter.modelId.trim());
     }
-    if (filter.threadTargets && typeof filter.threadTargets === 'object') {
-      const targetClauses = ['e.conversation_public_id = ?', 'e.conversation_public_id LIKE ?'];
-      params.push(filter.threadTargets.exactPrefix, filter.threadTargets.likePattern);
-      if (Array.isArray(filter.threadTargets.publicIds) && filter.threadTargets.publicIds.length > 0) {
-        targetClauses.push(`e.conversation_public_id IN (${filter.threadTargets.publicIds.map(() => '?').join(', ')})`);
-        params.push(...filter.threadTargets.publicIds);
-      }
-      if (Array.isArray(filter.threadTargets.durableIds) && filter.threadTargets.durableIds.length > 0) {
-        targetClauses.push(`e.conversation_id IN (${filter.threadTargets.durableIds.map(() => '?').join(', ')})`);
-        params.push(...filter.threadTargets.durableIds);
-      }
-      clauses.push(`(${targetClauses.join(' OR ')})`);
+    if (filter.threadTargets) {
+      const { publicOwners, durableOwners } = filter.threadTargets;
+      clauses.push(`(e.conversation_public_id IN (SELECT value FROM json_each(?))
+        OR e.conversation_id IN (SELECT value FROM json_each(?))) AND ${chatKey} IS NULL`);
+      params.push(JSON.stringify([...publicOwners.keys()]), JSON.stringify([...durableOwners.keys()]));
     } else if (typeof filter.conversationId === 'string' && filter.conversationId.trim()) {
       const cid = filter.conversationId.trim();
-      clauses.push('(e.conversation_public_id = ? OR e.conversation_id = ?)');
+      clauses.push(conversationScope(cid));
       params.push(cid, cid);
     }
-    if (typeof filter.workspace === 'string' && filter.workspace !== '__all__') {
-      clauses.push('e.workspace = ?');
-      params.push(filter.workspace);
-    }
+    appendProjectFilter(this, filter, 'e.workspace', clauses, params);
     if (filter.sourceKind === 'diagram' || filter.sourceKind === 'other') {
       clauses.push(`e.source_kind = 'other' AND e.request_id ${filter.sourceKind === 'other' ? 'NOT ' : ''}GLOB ?`);
       params.push(DIAGRAM_REQUEST_PREFIX + '*');
@@ -330,7 +373,7 @@ class UsageRepo {
       clauses.push("e.pricing_status = 'unpriced'");
     }
     if (filter.lowCacheOnly) {
-      clauses.push('(e.cache_read_tokens + e.cache_write_tokens > 0 AND CAST(e.cache_read_tokens AS REAL) / MAX(1, e.input_tokens + e.cache_read_tokens + e.cache_write_tokens) < 0.5)');
+      clauses.push(`${cacheKnown} AND e.cache_read_tokens * 2 < ${promptTokens}`);
     }
     if (filter.retriesOnly) {
       clauses.push('e.attempt > 1');
@@ -348,7 +391,7 @@ class UsageRepo {
         e.model_id LIKE ? ESCAPE '\\'
         OR e.provider_id LIKE ? ESCAPE '\\'
         OR e.conversation_title LIKE ? ESCAPE '\\'
-        OR COALESCE(c.title, '') LIKE ? ESCAPE '\\'
+        OR COALESCE(chat.title, c.title, '') LIKE ? ESCAPE '\\'
         OR e.workspace LIKE ? ESCAPE '\\'
         OR e.error_message LIKE ? ESCAPE '\\'
         OR e.request_id LIKE ? ESCAPE '\\'
@@ -367,11 +410,11 @@ class UsageRepo {
       : 50;
     const { clauses, params } = this.buildRequestEventsWhere(filter);
     const baseWhere = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-    const joins = `
-      LEFT JOIN weave_conversations c ON c.public_id = e.conversation_public_id
+    const searchJoins = typeof filter.query === 'string' && filter.query.trim() ? `
+      ${conversationJoins}
       LEFT JOIN weave_model_catalog mc ON mc.provider_id = e.provider_id AND mc.model_id = e.model_id
       LEFT JOIN weave_model_providers mp ON mp.id = e.provider_id
-    `;
+    ` : '';
 
     const summaryRow = this.db.prepare(`
       SELECT
@@ -388,20 +431,9 @@ class UsageRepo {
         COALESCE(SUM(CASE WHEN e.pricing_status IN ('provider_reported', 'user_override', 'catalog_exact', 'catalog_inferred') THEN e.cost_usd ELSE 0 END), 0) AS total_cost_usd,
         COALESCE(SUM(CASE WHEN e.pricing_status IN ('provider_reported', 'user_override', 'catalog_exact', 'catalog_inferred') AND e.cost_currency = 'CNY' THEN e.cost_native ELSE 0 END), 0) AS total_native_cny,
         COALESCE(SUM(CASE WHEN e.pricing_status IN ('provider_reported', 'user_override', 'catalog_exact', 'catalog_inferred') AND e.cost_currency = 'USD' THEN e.cost_usd ELSE 0 END), 0) AS total_native_usd,
-        COALESCE(SUM(CASE WHEN EXISTS (
-          SELECT 1 FROM weave_request_events ce
-          WHERE ce.provider_id = e.provider_id
-            AND ce.model_id = e.model_id
-            AND (ce.cache_read_tokens + ce.cache_write_tokens) > 0
-        ) THEN e.cache_read_tokens ELSE 0 END), 0) AS cache_eligible_read,
-        COALESCE(SUM(CASE WHEN EXISTS (
-          SELECT 1 FROM weave_request_events ce
-          WHERE ce.provider_id = e.provider_id
-            AND ce.model_id = e.model_id
-            AND (ce.cache_read_tokens + ce.cache_write_tokens) > 0
-        ) THEN (e.input_tokens + e.cache_read_tokens + e.cache_write_tokens) ELSE 0 END), 0) AS cache_eligible_total
+        COALESCE(SUM(CASE WHEN ${cacheKnown} THEN ${promptTokens} ELSE 0 END), 0) AS cache_eligible_total
       FROM weave_request_events e
-      ${joins}
+      ${searchJoins}
       ${baseWhere}
     `).get(...params);
 
@@ -412,7 +444,7 @@ class UsageRepo {
       const midRow = this.db.prepare(`
         SELECT e.duration_ms
         FROM weave_request_events e
-        ${joins}
+        ${searchJoins}
         ${baseWhere}
         ORDER BY e.duration_ms ASC
         LIMIT 1 OFFSET ?
@@ -438,17 +470,9 @@ class UsageRepo {
       ? Math.max(0, filter.offset)
       : 0;
     const rows = this.db.prepare(`
-      SELECT
-        e.*,
-        c.title AS live_conversation_title,
-        (c.public_id IS NOT NULL) AS conversation_exists,
-        EXISTS (
-          SELECT 1 FROM weave_conversation_request_traces t
-          WHERE t.conversation_id = e.trace_conversation_key
-            AND t.request_id = e.trace_request_id
-        ) AS has_trace
+      SELECT ${requestFields}
       FROM weave_request_events e
-      ${joins}
+      ${searchJoins || conversationJoins}
       ${pageWhere}
       ORDER BY e.finished_at DESC, e.request_id DESC
       LIMIT ? OFFSET ?
@@ -472,7 +496,7 @@ class UsageRepo {
         unpricedCount: Number(summaryRow?.unpriced_count) || 0,
         inferredCount: Number(summaryRow?.inferred_count) || 0,
         avgCacheHitRatio: cacheEligibleTotal > 0
-          ? Math.min(1, Math.max(0, (Number(summaryRow?.cache_eligible_read) || 0) / cacheEligibleTotal))
+          ? Math.min(1, Math.max(0, (Number(summaryRow?.total_cache_read) || 0) / cacheEligibleTotal))
           : null,
         medianDurationMs,
         totalInputTokens: tokenCount(summaryRow?.total_input),
@@ -490,17 +514,9 @@ class UsageRepo {
     const id = typeof requestId === 'string' ? requestId.trim() : '';
     if (!id) return undefined;
     const row = this.db.prepare(`
-      SELECT
-        e.*,
-        c.title AS live_conversation_title,
-        (c.public_id IS NOT NULL) AS conversation_exists,
-        EXISTS (
-          SELECT 1 FROM weave_conversation_request_traces t
-          WHERE t.conversation_id = e.trace_conversation_key
-            AND t.request_id = e.trace_request_id
-        ) AS has_trace
+      SELECT ${requestFields}
       FROM weave_request_events e
-      LEFT JOIN weave_conversations c ON c.public_id = e.conversation_public_id
+      ${conversationJoins}
       WHERE e.request_id = ?
     `).get(id);
     return normalizeRequestEventRow(row);
@@ -515,22 +531,14 @@ class UsageRepo {
       ? [...new Set(taskIds.map((v) => String(v ?? '').trim()).filter(Boolean))]
       : [];
     const select = (where, params, maxRows = safeLimit) => this.db.prepare(`
-        SELECT
-          e.*,
-          c.title AS live_conversation_title,
-          (c.public_id IS NOT NULL) AS conversation_exists,
-          EXISTS (
-            SELECT 1 FROM weave_conversation_request_traces t
-            WHERE t.conversation_id = e.trace_conversation_key
-              AND t.request_id = e.trace_request_id
-          ) AS has_trace
+        SELECT ${requestFields}
         FROM weave_request_events e
-        LEFT JOIN weave_conversations c ON c.public_id = e.conversation_public_id
+        ${conversationJoins}
         WHERE ${where}
         ORDER BY e.started_at, e.request_id
         LIMIT ?
       `).all(...params, maxRows);
-    const scope = '(e.conversation_public_id = ? OR e.conversation_id = ?)';
+    const scope = conversationScope(cid);
     // Resume appends a new answer to the same question. Match the question
     // within this thread, never a turn number, a parent, or a single time span.
     const turns = answer ? this.db.prepare(`
@@ -594,32 +602,28 @@ class UsageRepo {
     return rows.map(normalizeRequestEventRow);
   }
 
-  listRequestEventConversations({ query = '', workspace, limit = 80 } = {}) {
+  listRequestEventConversations({ query = '', workspace, includeRemoved, projectIndex, limit = 80 } = {}) {
     const safeLimit = Number.isSafeInteger(limit) ? Math.max(1, Math.min(200, limit)) : 80;
-    const clauses = ["e.conversation_public_id <> ''"];
-    const params = [];
-    if (typeof workspace === 'string' && workspace !== '__all__') {
-      clauses.push('e.workspace = ?');
-      params.push(workspace);
-    }
+    const { clauses, params } = this.buildRequestEventsWhere({ workspace, includeRemoved, projectIndex });
+    clauses.push(`${publicKey} <> ''`);
     if (typeof query === 'string' && query.trim()) {
       const needle = `%${query.trim().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
-      clauses.push("(COALESCE(c.title, e.conversation_title) LIKE ? ESCAPE '\\' OR e.workspace LIKE ? ESCAPE '\\')");
+      clauses.push("(COALESCE(chat.title, c.title, e.conversation_title) LIKE ? ESCAPE '\\' OR e.workspace LIKE ? ESCAPE '\\')");
       params.push(needle, needle);
     }
     return this.db.prepare(`
       SELECT
-        e.conversation_public_id AS id,
-        COALESCE(c.title, MAX(e.conversation_title)) AS title,
+        ${publicKey} AS id,
+        COALESCE(chat.title, c.title, MAX(e.conversation_title)) AS title,
         MAX(e.workspace) AS workspace,
-        (c.public_id IS NOT NULL) AS conversation_exists,
-        COALESCE(c.archived, 0) AS archived,
+        ${conversationExists} AS conversation_exists,
+        COALESCE(chat.archived, c.archived, 0) AS archived,
         COUNT(*) AS requests,
         MAX(e.finished_at) AS last_at
       FROM weave_request_events e
-      LEFT JOIN weave_conversations c ON c.public_id = e.conversation_public_id
+      ${conversationJoins}
       WHERE ${clauses.join(' AND ')}
-      GROUP BY e.conversation_public_id
+      GROUP BY ${publicKey}
       ORDER BY last_at DESC
       LIMIT ?
     `).all(...params, safeLimit).map((row) => ({
@@ -633,17 +637,12 @@ class UsageRepo {
     }));
   }
 
-  listRequestEventModels({ workspace } = {}) {
-    const clauses = [];
-    const params = [];
-    if (typeof workspace === 'string' && workspace !== '__all__') {
-      clauses.push('workspace = ?');
-      params.push(workspace);
-    }
+  listRequestEventModels({ workspace, includeRemoved, projectIndex } = {}) {
+    const { clauses, params } = this.buildRequestEventsWhere({ workspace, includeRemoved, projectIndex });
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     return this.db.prepare(`
       SELECT provider_id, model_id, COUNT(*) AS requests
-      FROM weave_request_events
+      FROM weave_request_events e
       ${where}
       GROUP BY provider_id, model_id
       ORDER BY requests DESC
@@ -659,24 +658,25 @@ class UsageRepo {
     const where = onlyUnpriced
       ? "WHERE provider_id = ? AND model_id = ? AND pricing_status IN ('unpriced', 'catalog_inferred')"
       : "WHERE provider_id = ? AND model_id = ? AND pricing_status <> 'provider_reported'";
-    const rows = this.db.prepare(`
-      SELECT * FROM weave_request_events ${where}
-    `).all(providerId, modelId);
-    if (!rows.length) return 0;
     const update = this.db.prepare(`
       UPDATE weave_request_events
       SET cost_usd = ?, cost_native = ?, cost_currency = ?, fx_rate_to_usd = ?,
           pricing_status = ?, cost_breakdown_json = ?
       WHERE request_id = ?
     `);
-    let updated = 0;
-    this.transaction(() => {
+    return this.transaction(() => {
+      const rows = this.db.prepare(`
+        SELECT * FROM weave_request_events ${where}
+      `).all(providerId, modelId);
+      const deltas = new Map();
+      let updated = 0;
       for (const raw of rows) {
         const event = normalizeRequestEventRow(raw);
         const settled = calculate(event);
         if (!settled) continue;
+        const cost = usageCost(settled.costUsd);
         update.run(
-          usageCost(settled.costUsd),
+          cost,
           usageCost(settled.costNative),
           normalizeCurrency(settled.costCurrency, 'USD'),
           settled.costCurrency === 'CNY' ? normalizeFxRate(settled.fxRateToUsd) : 1,
@@ -684,10 +684,13 @@ class UsageRepo {
           settled.costBreakdown ? encode(settled.costBreakdown) : '',
           event.requestId,
         );
+        const key = JSON.stringify([event.workspace, event.day]);
+        deltas.set(key, (deltas.get(key) ?? 0) + (cost - event.costUsd));
         updated += 1;
       }
+      if (updated) repairUsageDailyCosts(this.db, { providerId, modelId, deltas });
+      return updated;
     });
-    return updated;
   }
 
   /**
@@ -713,10 +716,14 @@ class UsageRepo {
       cost: usageCost(input.cost),
     };
     return this.transaction(() => {
+      // The detailed event can outlive the bounded replay ledger. Check
+      // both in one write before incrementing daily totals for this ID.
       const inserted = this.db.prepare(`
         INSERT OR IGNORE INTO weave_usage_request_ledger(request_id, recorded_at)
-        VALUES (?, ?)
-      `).run(requestId.slice(0, 320), at);
+        SELECT $id, $at WHERE NOT EXISTS (
+          SELECT 1 FROM weave_request_events WHERE request_id = $id
+        )
+      `).run({ id: requestId.slice(0, 320), at });
       if (Number(inserted.changes) === 0) return false;
       this.db.prepare(addDailyUsage).run(
         input.workspace || usageWorkspace(this.db, input.conversationId),
@@ -740,14 +747,18 @@ class UsageRepo {
   }
 
   usageProjects() {
-    return listUsageProjects(this.db);
+    return usageProjectIndex(this).projects;
   }
 
-  usageDayFilter({ sinceDay, untilDay, workspace, includeRemoved } = {}) {
+  usageProjectIndex() {
+    return usageProjectIndex(this);
+  }
+
+  usageDayFilter(filter = {}) {
+    const { sinceDay, untilDay } = filter;
     const clauses = [];
     const params = [];
-    if (typeof workspace === 'string') { clauses.push('workspace = ?'); params.push(workspace); }
-    if (includeRemoved === false) clauses.push(`(workspace = '' OR workspace IN (${activeProjectIds}))`);
+    appendProjectFilter(this, filter, 'workspace', clauses, params);
     if (sinceDay) { clauses.push('day >= ?'); params.push(sinceDay); }
     if (untilDay) { clauses.push('day <= ?'); params.push(untilDay); }
     return { where: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', params };

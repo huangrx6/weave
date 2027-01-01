@@ -1,0 +1,50 @@
+/* Drafts and messages use the same two-line file label. Opening the file is
+   explicit, so painting a card never requires reading a document or a PDF. */
+.attachment-thumbnail {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-2-5);
+  border-radius: inherit;
+  background: var(--surface-raised);
+  color: var(--text);
+  text-align: left;
+  font-size: var(--text-item);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-medium);
+}
+.attachment-format {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  color: var(--attachment-ink);
+}
+.attachment-format > :is(svg, .studio-file-icon) { width: 100%; height: auto; }
+.attachment-file-info {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-half);
+}
+/* Preserve the separator in names such as “Report 2026” across the split. */
+.attachment-file-info .attachment-stem > span { white-space: pre; }
+.attachment-file-meta {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-description);
+  font-weight: var(--weight-regular);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (width < 144px) {
+  .attachment-thumbnail {
+    gap: var(--space-1-5);
+    padding-inline: var(--space-2);
+    font-size: var(--text-label);
+  }
+  .attachment-format { width: 22px; }
+}

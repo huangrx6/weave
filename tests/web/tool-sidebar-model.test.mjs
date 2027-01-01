@@ -98,3 +98,19 @@ test('compactAgentStatusLabel handles interrupted fallback when state is idle', 
   assert.deepEqual(compactAgentStatusLabel(undefined, true), { tone: 'interrupted', text: '上次中断' });
   assert.equal(compactAgentStatusLabel({ state: 'idle', step: 0, total: 0, action: '', label: '', needsYou: '', error: '' }, false), undefined);
 });
+
+test('the browser only offers resume after an acknowledged, reversible handoff', () => {
+  const tab = { id: 'b1', kind: 'browser', title: '本地页面', agentOwnerKey: 'thread:1' };
+  for (const [flags, label, resumable] of [
+    [{ takingOver: true }, '正在接管', false],
+    [{ stopped: true }, '本轮操作已停止', false],
+    [{}, '已接管此页', true],
+  ]) {
+    const states = { b1: { state: 'paused', ...flags } };
+    for (const selected of ['b1', '']) {
+      const { aiStatus } = partitionSidebarItems([tab], selected, '', states).entries[0];
+      assert.equal(aiStatus.text, label);
+      assert.equal(aiStatus.canResume, resumable);
+    }
+  }
+});

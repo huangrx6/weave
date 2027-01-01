@@ -1,0 +1,183 @@
+/* Size the visible surface, never the full-viewport overlay or a docked drawer. */
+[data-dialog-size], dialog.settings-dialog[data-layout="sheet"] {
+  box-sizing: border-box;
+  max-width: var(--dialog-room-width);
+  max-height: var(--dialog-room-height);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--dialog-surface);
+  border: 1px solid var(--popover-border);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-dialog);
+}
+
+/* Messages and short forms hug their content. Searching or switching pages in
+   a picker, editor or workspace must leave its header and controls in place. */
+[data-dialog-size="xs"] { width: var(--dialog-confirm-width); }
+[data-dialog-size="sm"] { width: var(--dialog-form-width); }
+:is([data-dialog-size="xs"], [data-dialog-size="sm"]) {
+  max-height: var(--dialog-form-height);
+  --dialog-gutter: var(--space-5);
+}
+[data-dialog-size="md"] { width: var(--dialog-picker-width); height: var(--dialog-picker-height); }
+[data-dialog-size="lg"] { width: var(--dialog-editor-width); height: var(--dialog-editor-height); }
+[data-dialog-size="xl"] { width: var(--dialog-work-width); height: var(--dialog-work-height); }
+
+.dialog-frame-header, .dialog-header, .detail-header, .confirm-head, .confirm-desktop-head {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+  gap: var(--space-2);
+  min-height: var(--dialog-header-height);
+  padding: var(--dialog-header-inset) var(--space-3) var(--dialog-header-inset) var(--dialog-gutter);
+  font: var(--dialog-title-font);
+}
+:is(.dialog-frame-header, .dialog-header, .detail-header, .confirm-head) h2 {
+  margin: 0;
+  min-width: 0;
+  font: var(--dialog-title-font);
+  overflow-wrap: anywhere;
+}
+:is(.dialog-frame-header, .dialog-header, .detail-header) > :is(.icon-button, .window-nav-btn) {
+  flex: none;
+  width: var(--icon-button);
+  height: var(--icon-button);
+}
+:is(.dialog-frame-header, .dialog-header, .detail-header) > :is(.icon-button, .window-nav-btn):last-child {
+  margin-inline-start: auto;
+}
+.dialog-header, .detail-header { border-bottom: 1px solid var(--divider); }
+
+:where([data-dialog-size]) .search-field { height: var(--dialog-field-height); }
+
+/* One line per record. Only the title and metadata yield space to actions.
+   Long-form descriptions and warnings belong outside the action line. */
+.dialog-list-row {
+  display: flex;
+  min-width: 0;
+  min-height: var(--header-height);
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--muted);
+  font: var(--font-label);
+  white-space: nowrap;
+}
+button.dialog-list-row {
+  width: 100%;
+  text-align: start;
+  border-radius: var(--radius-control);
+  transition: background-color var(--motion-press);
+}
+:where(button.dialog-list-row:enabled):is(:hover, :focus-visible) { background: var(--nav-hover-bg); }
+.dialog-row-title, .dialog-row-meta, .dialog-footer-start > :is(span, small):not(.info-hint) {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dialog-row-title {
+  flex: 1;
+  color: var(--text);
+  font: var(--font-body);
+  font-size: var(--text-item);
+}
+.dialog-row-meta { max-width: 38%; color: var(--muted); font: var(--font-label); }
+.dialog-row-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+.dialog-row-actions > button, .dialog-text-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: var(--icon-button);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font: var(--font-label);
+  white-space: nowrap;
+  transition: color var(--motion-press), background-color var(--motion-press);
+
+  &.is-emphasized { color: var(--text); background: var(--surface-soft); }
+  &:enabled:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--text); background: var(--control-hover-bg); }
+  &:enabled:active { background: var(--control-pressed-bg); }
+  &.is-danger-hover:enabled:is(:hover, :focus-visible) { color: var(--error); background: var(--error-soft); }
+  &:focus-visible { outline: 1.5px solid var(--focus-color); outline-offset: 1px; }
+  &:disabled { color: var(--faint); cursor: not-allowed; }
+  & > svg { width: var(--icon-sm); height: var(--icon-sm); }
+}
+:is(.dialog-list-row, .dialog-footer-start) .switch {
+  width: var(--space-8);
+  height: 18px;
+  padding: var(--space-half);
+  & > span { height: 14px; width: 14px; }
+  &.is-on > span { transform: translateX(14px); }
+  &:active:enabled > span { width: 16px; }
+  &.is-on:active:enabled > span { transform: translateX(12px); }
+}
+
+/* Only modal detail panels opt in. Docked panels have their own footer. */
+.dialog-frame-footer, .dialog-footer, :where([data-dialog-size]) > .detail-footer,
+.confirm-actions, .confirm-desktop-actions {
+  display: flex;
+  align-items: center;
+  justify-content: safe flex-end;
+  flex: none;
+  min-width: 0;
+  min-height: calc(var(--dialog-action-height) + var(--space-4) + 1px);
+  gap: var(--action-gap);
+  padding: var(--space-2) var(--dialog-gutter);
+  border-top: 1px solid var(--divider);
+  white-space: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  font: var(--font-label);
+}
+.dialog-footer-start, .confirm-desktop-right {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--action-gap);
+  color: var(--muted);
+  font: var(--font-label);
+}
+.dialog-footer-start { flex: 1 1 auto; }
+.confirm-desktop-right { flex: none; margin-inline-start: auto; }
+:is(.dialog-frame-footer, .dialog-footer, :where([data-dialog-size]) > .detail-footer,
+    .confirm-actions, .confirm-desktop-actions, .confirm-desktop-right) > button:not(.icon-button, .switch),
+.dialog-footer-start :is(.settings-outline, .secondary-button) {
+  flex: none;
+  min-width: 72px;
+  height: var(--dialog-action-height);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  white-space: nowrap;
+  font: var(--font-label);
+
+  &:is(.settings-outline, .secondary-button, .confirm-cancel, .spatial-secondary-btn):not(.danger-button, .is-accent) {
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+    &:enabled:is(:hover, :focus-visible, [aria-expanded="true"]) { background: var(--control-hover-bg); color: var(--text); }
+    &:enabled:active { background: var(--control-pressed-bg); }
+    &:disabled { color: var(--faint); }
+    &.is-danger-hover:enabled:is(:hover, :focus-visible) { background: var(--error-soft); color: var(--error); }
+  }
+}
+@media (max-width: 520px) {
+  .dialog-list-row { gap: var(--space-2); }
+  .dialog-row-actions { gap: 0; }
+  .dialog-row-actions > button, .dialog-text-action { padding-inline: var(--space-1); }
+  .dialog-frame-footer, .dialog-footer, :where([data-dialog-size]) > .detail-footer,
+  .confirm-actions, .confirm-desktop-actions { padding-inline: var(--space-3); gap: var(--space-1); }
+  .dialog-footer-start, .confirm-desktop-right { gap: var(--space-1); }
+}

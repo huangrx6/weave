@@ -1,6 +1,5 @@
 /* ---- 输入区尺寸 -------------------------------------------------------
- * 输入框在空闲时只占一行：12px 内边距 + 一行正文 + 32px 工具条，
- * 整体约 88px；输入变长后由编辑区自然长高，超出上限后内部滚动。
+ * 正文左边缘与聊天空间保持一致。输入变长后由编辑区自然长高，超出上限后内部滚动。
  */
 
 .composer {
@@ -14,7 +13,7 @@
   min-height: 76px;
   max-height: 260px;
   overflow-y: auto;
-  padding: 15px 16px 8px;
+  padding: var(--space-4) var(--space-4) var(--space-2);
   border: 0;
   outline: 0;
   color: var(--text);
@@ -32,9 +31,9 @@
   pointer-events: none;
 }
 
-.composer:has(:is(.composer-editor, .temporary-textarea, .tr-composer-input):focus),
+.composer:has(.composer-editor:focus),
 .composer.is-drag-over {
-  border-color: var(--accent);
+  border-color: var(--field-focus-border);
   box-shadow: inset 0 1px 0 var(--composer-highlight), var(--composer-focus-shadow);
 }
 
@@ -47,5 +46,5 @@
 }
 
 .composer-bar {
-  padding: 2px 9px 6px;
+  padding: var(--space-half) var(--space-2) var(--space-1-5);
 }

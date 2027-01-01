@@ -9,12 +9,11 @@
   flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--action-gap);
 }
 
 .remote-heading-actions svg,
 .remote-drawer-actions svg,
-.remote-file-input-row button svg,
 .remote-tunnels-inline-header button svg,
 .remote-placement-log-head button svg {
   width: var(--icon-sm);
@@ -127,7 +126,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  padding: 2px var(--space-2);
+  padding: var(--space-half) var(--space-2);
   border-radius: var(--radius-tag);
   font-size: var(--text-caption);
   font-weight: var(--weight-medium);
@@ -199,12 +198,6 @@
   font-size: var(--text-caption);
   line-height: var(--leading-normal);
   overflow-wrap: anywhere;
-}
-
-.remote-dialog-stack {
-  display: grid;
-  gap: var(--space-3);
-  min-width: 0;
 }
 
 .remote-cli-chip.is-installed,

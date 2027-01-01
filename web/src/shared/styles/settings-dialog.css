@@ -1,9 +1,12 @@
-dialog.settings-dialog[data-size="wide"] { width: var(--dialog-editor-width); }
 dialog.settings-dialog > form {
   display: flex;
   flex-direction: column;
   max-height: calc(var(--dialog-form-height) - 2px);
   overflow: hidden;
+}
+dialog.settings-dialog:is([data-dialog-size="md"], [data-dialog-size="lg"], [data-dialog-size="xl"], [data-layout="sheet"]) > form {
+  height: 100%;
+  max-height: none;
 }
 dialog.settings-dialog .dialog-body {
   container: settings-form / inline-size;
@@ -12,119 +15,65 @@ dialog.settings-dialog .dialog-body {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: var(--space-4) var(--space-5);
+  padding: var(--dialog-gutter);
   scroll-padding-block: var(--space-3);
 }
-dialog.settings-dialog .dialog-body:has(> fieldset > .sidebar-confirm-name:only-child) {
-  display: flex;
-  align-items: center;
-  padding-block: var(--space-4);
+.dialog-body fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.settings-dialog .dialog-body > fieldset:has(> .settings-field) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dialog-gutter);
+}
+.dialog-body .field-wide { grid-column: 1 / -1; }
+.dialog-body small { color: var(--muted); font: var(--font-description); }
+.settings-dialog .dialog-description {
+  margin: 0 0 var(--dialog-gutter);
+  color: var(--muted);
+  font: var(--font-description);
+  overflow-wrap: anywhere;
 }
 
-dialog.settings-dialog .dialog-header {
-  flex: none;
-  min-height: var(--dialog-header-height);
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--dialog-header-inset) var(--space-4);
-  border-bottom: 1px solid var(--divider);
-  background: var(--dialog-surface);
+/* Short forms read as a single surface. Keep a divider for scrolling editors. */
+.settings-dialog:is([data-dialog-size="xs"], [data-dialog-size="sm"]) {
+  & > form { padding-block: var(--space-1) var(--space-2); }
+  & .dialog-header { border-bottom-color: transparent; }
+  & .dialog-body { padding-block: var(--space-2) var(--space-3); }
+  & .dialog-footer { border-top-color: transparent; }
 }
-dialog.settings-dialog .dialog-header:has(p) { align-items: flex-start; }
-dialog.settings-dialog .dialog-header > div { min-width: 0; }
-dialog.settings-dialog .dialog-title-row { min-width: 0; min-height: var(--icon-button); align-items: center; }
-dialog.settings-dialog .dialog-header h2 {
-  min-width: 0; margin: 0; overflow-wrap: anywhere;
-  font: var(--font-subtitle);
-}
-dialog.settings-dialog .dialog-header p { margin: 2px 0 0; font: var(--font-description); }
-dialog.settings-dialog .dialog-header > .icon-button {
-  flex: none; width: var(--icon-button); height: var(--icon-button); margin: 0;
-}
-dialog.settings-dialog .dialog-footer {
-  flex: none;
-  margin-top: 0;
-  flex-wrap: wrap;
-  padding: var(--space-2) var(--space-5);
-  border-top: 1px solid var(--divider);
-  background: var(--dialog-surface);
-}
-.settings-dialog .dialog-footer > button {
-  flex-shrink: 0;
-  min-height: var(--control-sm);
-  height: auto;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-control);
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-}
-.settings-dialog .dialog-footer-hint .settings-outline {
-  min-height: var(--control-sm);
-  height: auto;
-  padding: 0 var(--space-3);
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-}
-.settings-dialog .dialog-footer-hint .settings-outline:hover:not(:disabled) {
-  border-color: var(--divider);
-  background: var(--surface-hover);
-  color: var(--text);
-}
-.settings-dialog .dialog-footer-hint { flex: 1 1 200px; font: var(--font-description); overflow-wrap: anywhere; }
+
+.settings-dialog .dialog-title-row { display: flex; align-items: center; gap: var(--space-1); min-width: 0; min-height: var(--icon-button); }
+.settings-dialog .dialog-header h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-dialog .dialog-error {
-  margin: 0 var(--space-5) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--error-soft);
+  color: var(--error);
+}
+.settings-dialog .dialog-footer-note { color: var(--muted); }
+.dialog-footer-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--dialog-action-height);
+  color: var(--text-2);
+  font: var(--font-label);
+  white-space: normal;
+  cursor: pointer;
+}
+.dialog-footer-option input { margin: 0; flex: none; }
+.dialog-footer-option:has(:disabled) { color: var(--muted); cursor: default; }
+.settings-dialog .dialog-footer-note,
+.settings-dialog .dialog-error {
+  flex: none;
+  margin: var(--space-2) var(--dialog-gutter) var(--space-3);
   max-height: 20dvh;
   overflow: auto;
+  overflow-wrap: anywhere;
   overscroll-behavior: contain;
   font: var(--font-description);
 }
-.settings-dialog .dialog-body textarea:disabled {
-  background: var(--surface-soft);
-  color: var(--muted);
-  cursor: not-allowed;
-  resize: none;
-}
 
-/* Rich editors open as a spacious, single-scroll floating sheet over the workspace
-   instead of a full-screen edge-to-edge takeover with heavy sticky bars. */
-dialog.settings-dialog[data-layout="page"] {
-  width: var(--dialog-editor-width);
-  height: var(--dialog-editor-height);
-  max-height: var(--dialog-room-height);
-  margin: auto;
-  padding: 0;
-  border: 1px solid var(--studio-panel-border);
-  border-radius: var(--radius-panel);
-  background: var(--dialog-surface);
-  box-shadow: var(--shadow-dialog);
-}
-dialog.settings-dialog[data-layout="page"] > form {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  border: 0;
-  box-shadow: none;
-  border-radius: 0;
-  margin: 0;
-  background: transparent;
-}
-dialog.settings-dialog[data-layout="page"] :is(.dialog-header, .dialog-body, .dialog-footer) {
-  padding-inline: clamp(14px, 2vw, var(--space-6));
-}
-dialog.settings-dialog[data-layout="page"] .dialog-body {
-  padding-top: var(--space-4);
-  padding-bottom: var(--space-4);
-}
-dialog.settings-dialog[data-layout="page"] .dialog-footer {
-  padding-block: var(--space-2);
-}
-dialog.settings-dialog[data-layout="page"] .dialog-error {
-  margin-inline: var(--space-6);
-}
 dialog.detail-overlay[data-page] {
   inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
   margin: 0; padding: 0; border: none; border-radius: 0; background: var(--studio-background);
@@ -134,14 +83,14 @@ dialog.detail-overlay[data-page] > .detail-dialog {
   border-radius: 0; margin: 0; background: var(--studio-background);
 }
 dialog.detail-overlay[data-page] > .detail-dialog > :is(.detail-header,.detail-body,.detail-footer) {
-  padding-inline: max(var(--space-5), calc((100% - 960px) / 2));
+  padding-inline: max(var(--space-5), calc((100% - var(--page-list-width)) / 2));
 }
 dialog.detail-overlay[data-page] > .detail-dialog > .detail-header {
   min-height: max(var(--header-height), calc(44px / var(--window-zoom, 1)));
   padding-inline-start: max(
     var(--space-5),
     calc(var(--space-3) + var(--traffic-light-gutter, 0px)),
-    calc((100% - 960px) / 2)
+    calc((100% - var(--page-list-width)) / 2)
   );
   -webkit-app-region: drag;
 }
@@ -152,6 +101,5 @@ dialog.settings-dialog[data-layout="sheet"] {
   position: fixed; inset: var(--space-2) var(--space-2) var(--space-2) auto;
   max-height: none; height: calc(100% - 2 * var(--space-2)); width: min(440px, 96vw); margin: 0;
 }
-dialog.settings-dialog[data-layout="sheet"] > form { height: 100%; max-height: none; }
 dialog.settings-dialog[data-layout="sheet"] .plan-form-pair { grid-template-columns: 1fr; }
 dialog.settings-dialog[data-layout="sheet"][open]::backdrop { animation: none; backdrop-filter: none; background: var(--mix-scrim-26); }

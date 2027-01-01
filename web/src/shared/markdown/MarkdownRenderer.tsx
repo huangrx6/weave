@@ -5,18 +5,19 @@
  * 再加载。安全边界与链接行为仍由这个单一实现负责。
  */
 import { createContext, memo, useContext, useEffect, useMemo, useState } from 'react';
-import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { quotedStrong } from './markdown-quoted-strong.ts';
-import { Check, CircleAlert, Copy, WrapText } from 'lucide-react';
+import { MarkdownCodeBlock, MarkdownCodeSettings, MarkdownDiagramBlock } from './MarkdownCodeBlock';
 import { safeMarkdownImageSource } from '../lib/safe-url.ts';
 import rehypeLocalPaths from './rehype-local-paths.ts';
 import { createRehypeMentions } from './rehype-mentions.ts';
-import { MarkdownActions, MarkdownImageRenderer } from './markdown-actions';
+import { MarkdownActions, MarkdownImageRenderer, MarkdownMentions } from './markdown-actions';
 import { MarkdownPathLink } from './MarkdownPathLink';
-import { localHrefPath, resolvePathToken } from '../files/file-path-links.ts';
+import { localHrefPath } from '../files/file-path-links.ts';
 import { hasMarkdownCode } from './markdown-code.ts';
 import { copyMarkdownSource } from './markdown-copy';
+import { splitStreamingMarkdown } from './streaming-markdown-text';
 import { decodeMathCodeToken, protectMarkdownMath } from './markdown-math.ts';
 import {
   loadMarkdownHighlighter,
@@ -93,54 +94,6 @@ const MARKDOWN_REMARK_PLUGINS = [remarkGfm, () =>
   (tree: import('mdast').Root, file: { toString(): string }) => quotedStrong(tree, file.toString())];
 const MARKDOWN_REHYPE_BASE = [rehypeLocalPaths];
 
-/**
- * 代码块外壳：语言标签、换行与复制。文件源码视图会关闭这层 chrome，保留同一套
- * Markdown/高亮解析，但把代码直接铺在编辑器式的内容面上。
- *
- * 代码块本身仍由 `<pre><code>` 承担，这里只加一层 chrome；语言从
- * rehype 挂在 code 上的 `language-*` class 里取。换行仅影响排版，不改变复制原文。
- */
-function MarkdownCodeBlock({ language, children }: { language: string; children: React.ReactNode }) {
-  const [wrap, setWrap] = useState(false);
-  const [result, setResult] = useState<'copied' | 'failed' | null>(null);
-  useEffect(() => {
-    if (!result) return;
-    const timer = setTimeout(() => setResult(null), 1800);
-    return () => clearTimeout(timer);
-  }, [result]);
-  const label = result === 'copied' ? '已复制' : result === 'failed' ? '复制失败，请手动选择代码' : '复制代码';
-  const CopyIcon = result === 'copied' ? Check : result === 'failed' ? CircleAlert : Copy;
-  return <div className="markdown-code" data-wrap={wrap || undefined}>
-    <div className="markdown-code-bar">
-      <span className="markdown-code-language" title={language || undefined}>{language || 'text'}</span>
-      <button
-        type="button"
-        className="markdown-code-wrap"
-        aria-label="代码自动换行"
-        aria-pressed={wrap}
-        title={wrap ? '关闭自动换行' : '自动换行'}
-        onClick={() => setWrap(current => !current)}
-      ><WrapText aria-hidden="true" /></button>
-      <button
-        type="button"
-        className={`markdown-code-copy${result ? ' is-' + result : ''}`}
-        aria-label={label}
-        title={label}
-        onClick={async (event) => {
-          const text = event.currentTarget.closest('.markdown-code')?.querySelector('pre')?.textContent ?? '';
-          try {
-            await navigator.clipboard.writeText(text);
-            setResult('copied');
-          } catch {
-            setResult('failed');
-          }
-        }}
-      ><CopyIcon aria-hidden="true" /></button>
-    </div>
-    {children}
-  </div>;
-}
-
 function markdownUrl(url: string, key: string) {
   if (key === 'src') {
     if (/^data:image\//i.test(url)) return safeMarkdownImageSource(url);
@@ -151,15 +104,23 @@ function markdownUrl(url: string, key: string) {
 }
 
 const InsideMarkdownLink = createContext(false);
-const MarkdownCodeChromeContext = createContext(true);
+const MarkdownCodeMode = createContext<'source' | 'live' | 'ready'>('ready');
+const MarkdownPartOffset = createContext(0);
 
 const MarkdownPre: NonNullable<Components['pre']> = ({ node, children, ...props }) => {
-  const codeChrome = useContext(MarkdownCodeChromeContext);
+  const mode = useContext(MarkdownCodeMode);
+  const offset = useContext(MarkdownPartOffset) + (node?.position?.start.offset ?? 0);
+  if (mode === 'source') return <pre {...props} className="markdown-source-pre">{children}</pre>;
   const code = node?.children?.find((child) => child.type === 'element' && child.tagName === 'code');
   const className = (code && 'properties' in code ? code.properties?.className : undefined) as string[] | undefined;
   const language = (className ?? []).find((name) => name.startsWith('language-'))?.slice('language-'.length) ?? '';
   const pre = <pre {...props}>{children}</pre>;
-  return codeChrome ? <MarkdownCodeBlock language={language}>{pre}</MarkdownCodeBlock> : <pre {...props} className="markdown-source-pre">{children}</pre>;
+  // Only settled Markdown goes through layout. Incomplete live fences stay readable.
+  if (mode === 'ready' && /^(mermaid|mmd)$/i.test(language) && code?.type === 'element') {
+    const source = code.children.map(child => child.type === 'text' ? child.value : '').join('');
+    return <MarkdownDiagramBlock key={source} language={language} source={source} offset={offset}>{pre}</MarkdownDiagramBlock>;
+  }
+  return <MarkdownCodeBlock key={offset} language={language} offset={offset}>{pre}</MarkdownCodeBlock>;
 };
 
 /**
@@ -167,21 +128,35 @@ const MarkdownPre: NonNullable<Components['pre']> = ({ node, children, ...props 
  * components 会导致所有节点重挂载，流式输出时会明显掉帧。
  */
 const components: Components = {
+  mark({ node, children, className, ...props }) {
+    const mentions = useContext(MarkdownMentions);
+    if (mentions && className === 'tr-inline-mention' && typeof children === 'string') {
+      const onClick = mentions.action(children.slice(1));
+      const label = <span className="ref-chip-label">{children}</span>;
+      return onClick
+        ? <button type="button" className="ref-chip is-mention" title={'点名 ' + children} onClick={onClick}>{label}</button>
+        : <span className="ref-chip is-mention">{label}</span>;
+    }
+    return <span {...props} className={className}>{children}</span>;
+  },
   table({ node, children, ...props }) {
     return <div className="markdown-table-scroll" tabIndex={0} role="region" aria-label="表格">
       <table {...props}>{children}</table>
     </div>;
+  },
+  th({ node, children, ...props }) {
+    return <th {...props}><span className="markdown-cell">{children}</span></th>;
+  },
+  td({ node, children, ...props }) {
+    return <td {...props}><span className="markdown-cell">{children}</span></td>;
   },
   a({ href, children, node, ...props }) {
     const actions = useContext(MarkdownActions);
     const content = <InsideMarkdownLink.Provider value>{children}</InsideMarkdownLink.Provider>;
     // Local paths detected by rehypeLocalPaths carry dataPath instead of a URL.
     const dataPath = (node?.properties as Record<string, unknown> | undefined)?.dataPath;
-    if (typeof dataPath === 'string') {
-      return <MarkdownPathLink path={dataPath}>{content}</MarkdownPathLink>;
-    }
-    const localPath = localHrefPath(href || '');
-    const localTarget = localPath ? resolvePathToken(localPath, actions.cwd) : null;
+    const localPath = typeof dataPath === 'string' ? dataPath : localHrefPath(href || '');
+    if (localPath) return <MarkdownPathLink path={localPath}>{content}</MarkdownPathLink>;
     // node 是 react-markdown 的 AST 节点；解构出来是为了避免它被 ...props 透传到 DOM。
     return <a {...props} href={href} onClick={(event) => {
       // 页内锚点与无链接不拦截，保持默认滚动行为。
@@ -189,10 +164,6 @@ const components: Components = {
       // 先统一阻止默认导航：这是 Electron 窗口，相对链接或 file: 链接
       // 会把整个渲染进程导航走，模型输出又不可信，不能交给浏览器处理。
       event.preventDefault();
-      if (localTarget) {
-        (actions.openLocalFile || actions.openFile)?.(localTarget);
-        return;
-      }
       // http(s)：宿主 openLink 走浏览器设置（工作台/系统）；无宿主时回落系统浏览器。
       if (/^https?:\/\//i.test(href)) {
         if (actions.openLink) actions.openLink(href);
@@ -218,6 +189,18 @@ const components: Components = {
     return <img {...props} src={safeSrc} alt={alt || ''} loading="lazy" referrerPolicy="no-referrer" />;
   },
 };
+
+// Memoize the parser, not a DOM container. Paragraph spacing, full selection
+// and copy must see one continuous message through the final stream update.
+const MarkdownPart = memo(function MarkdownPart({ source, plugins }: {
+  source: string;
+  plugins: Options['rehypePlugins'];
+}) {
+  return <ReactMarkdown urlTransform={markdownUrl} components={components}
+    remarkPlugins={MARKDOWN_REMARK_PLUGINS} rehypePlugins={plugins} skipHtml>
+    {source}
+  </ReactMarkdown>;
+});
 
 /**
  * Markdown 渲染组件。
@@ -265,25 +248,33 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
       });
   }, [children, highlighter, highlighterStatus, streaming]);
 
+  // A previous reply may already have loaded the highlighter.
+  const activeHighlighter = streaming ? null : highlighter;
   const rehypePlugins = useMemo(
     () => {
-      if (!highlighter && !mentionPlugin) return MARKDOWN_REHYPE_BASE;
+      if (!activeHighlighter && !mentionPlugin) return MARKDOWN_REHYPE_BASE;
       return [
         ...MARKDOWN_REHYPE_BASE,
         ...(mentionPlugin ? [mentionPlugin] : []),
-        ...(highlighter ? [highlighter] : []),
+        ...(activeHighlighter ? [activeHighlighter] : []),
       ];
     },
-    [highlighter, mentionPlugin],
+    [activeHighlighter, mentionPlugin],
   );
 
-  const preparedSource = useMemo(() => protectMarkdownMath(children), [children]);
+  const parts = useMemo(() => streaming ? splitStreamingMarkdown(children) : null, [children, streaming]);
+  const head = parts?.frozen || children;
+  // Node positions refer to the text seen by the parser, after math protection.
+  const protectedHead = useMemo(() => protectMarkdownMath(head), [head]);
 
-  return <MarkdownCodeChromeContext.Provider value={codeChrome}>
+  return <MarkdownCodeMode.Provider value={!codeChrome ? 'source' : streaming ? 'live' : 'ready'}>
     <div className="markdown" onCopy={(event) => copyMarkdownSource(event, children)}>
-      <ReactMarkdown urlTransform={markdownUrl} components={components} remarkPlugins={MARKDOWN_REMARK_PLUGINS} rehypePlugins={rehypePlugins} skipHtml>
-        {preparedSource}
-      </ReactMarkdown>
+      <MarkdownCodeSettings>
+        <MarkdownPart source={protectedHead} plugins={rehypePlugins} />
+        {parts?.frozen && <MarkdownPartOffset.Provider value={protectedHead.length}>
+          <MarkdownPart source={protectMarkdownMath(parts.live)} plugins={rehypePlugins} />
+        </MarkdownPartOffset.Provider>}
+      </MarkdownCodeSettings>
     </div>
-  </MarkdownCodeChromeContext.Provider>;
+  </MarkdownCodeMode.Provider>;
 });

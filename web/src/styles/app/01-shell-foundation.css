@@ -45,7 +45,8 @@ summary::-webkit-details-marker { display: none; }
 button:focus-visible, summary:focus-visible { outline: 1.5px solid var(--focus-color); outline-offset: -1.5px; }
 dialog:is(:focus, :focus-visible),
 dialog > form:is(:focus, :focus-visible),
-[tabindex="-1"]:is(:focus, :focus-visible),
+/* Roving focus can land on a button whose next Tab stop is elsewhere. */
+[tabindex="-1"]:not(:where(button, a[href], input, select, textarea, summary, [contenteditable=true], [role=tab], [role=option], [role=menuitem], [role=treeitem])):is(:focus, :focus-visible),
 [role="tabpanel"]:is(:focus, :focus-visible),
 [role="region"]:is(:focus, :focus-visible),
 [role="tree"]:is(:focus, :focus-visible),
@@ -70,42 +71,98 @@ button.danger-button:active:not(:disabled) {
   background: var(--error-button-active);
 }
 button.danger-button:focus-visible { outline-offset: 2px; }
-input[type="checkbox"]:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; }
-/* 输入框取最近一层容器的底色。独立浮窗与画布内嵌面板分别处理。 */
-:where(.settings-preference-card, .settings-card, .settings-resource-card, .mcp-server-list, .request-events-table-card, .pi-side-drawer) {
-  --field-bg: var(--field-elevated-bg);
-  --field-hover-bg: var(--field-elevated-hover-bg);
-  --field-focus-bg: var(--field-bg);
+input[type="checkbox"]:focus-visible { outline: 1.5px solid var(--focus-color); outline-offset: 2px; }
+
+/* Text fields, composite fields and picker buttons share one surface. */
+input:where(:not([type="checkbox"])), select, textarea, :where(.search-field, .field-frame),
+.pi-select-trigger, .pi-date-trigger, .pi-time-trigger,
+.thread-model-trigger.model-field-trigger {
+  min-width: 0;
+  border: var(--field-border-width) solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--input-surface, var(--field-bg));
+  transition: border-color var(--transition), background-color var(--transition), box-shadow var(--transition);
 }
-:where(dialog, .settings-dialog, .desktop-mapping-modal, .detail-dialog:not(.pi-side-drawer > .detail-dialog), .popover-surface) {
-  --field-bg: var(--field-floating-bg);
-  --field-hover-bg: var(--field-floating-hover-bg);
-  --field-focus-bg: var(--field-bg);
+input:where(:not([type="checkbox"])), select, textarea {
+  padding: 0 var(--space-3);
+  font-size: var(--text-label);
+  outline: none;
+}
+input:where(:not([type="checkbox"])), select { height: var(--control); }
+textarea { padding-block: var(--space-2-5); line-height: var(--leading-body); }
+/* Auto-growing composers and full-pane editors opt out in their own styles. */
+:where(textarea:not(.monaco-editor *, .xterm *)) {
+  min-height: var(--control);
+  resize: vertical;
+}
+textarea:is(:read-only, [aria-hidden=true]) { resize: none; }
+
+/* Change the fill through a variable so borderless editors can stay transparent. */
+input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"],
+  .field-inner, .search-field > *, .field-frame > *)),
+select, textarea {
+  &:hover:not(:disabled, :focus) {
+    --input-surface: var(--field-hover-bg);
+    border-color: var(--field-hover-border);
+  }
+  &:focus {
+    --input-surface: var(--field-focus-bg);
+    border-color: var(--field-focus-border);
+    box-shadow: var(--input-focus-shadow, var(--field-focus-shadow));
+  }
+  &:disabled {
+    color: var(--disabled-text);
+    border-color: var(--divider);
+    cursor: not-allowed;
+  }
+}
+:is(.search-field, .field-frame):hover:not(:focus-within, .is-disabled, :has(> input:disabled)),
+:is(.pi-select-trigger, .pi-time-trigger, .pi-date-trigger):hover:not(:disabled, .is-open, :focus-visible),
+.thread-model-trigger.model-field-trigger:hover:not(:disabled, [aria-expanded=true], :focus-visible) {
+  --input-surface: var(--field-hover-bg);
+  border-color: var(--field-hover-border);
+}
+:is(.search-field, .field-frame):has(> input:focus),
+:is(.pi-select-trigger, .pi-time-trigger, .pi-date-trigger):is(.is-open, :focus-visible),
+.thread-model-trigger.model-field-trigger:is([aria-expanded=true], :focus-visible) {
+  --input-surface: var(--field-focus-bg);
+  border-color: var(--field-focus-border);
+  box-shadow: var(--field-focus-shadow);
+  outline: none;
+}
+:is(.search-field, .field-frame):is(.is-disabled, :has(> input:disabled)),
+:is(.pi-select-trigger, .pi-time-trigger, .pi-date-trigger):disabled,
+.thread-model-trigger.model-field-trigger:disabled {
+  color: var(--disabled-text);
+  border-color: var(--divider);
+  cursor: not-allowed;
 }
 
-input:not([type="checkbox"]), select { min-width: 0; height: var(--control); padding: 0 var(--space-3); border: var(--field-border-width) solid var(--border); border-radius: var(--radius-control); background: var(--input-surface, var(--field-bg)); font-size: var(--text-label); outline: none; transition: border-color var(--transition), background-color var(--transition), box-shadow var(--transition); }
-:where(textarea) { min-width: 0; padding: 10px var(--space-3); border: var(--field-border-width) solid var(--border); border-radius: var(--radius-control); background: var(--field-bg); font-size: var(--text-label); line-height: var(--leading-body); outline: none; transition: border-color var(--transition), background-color var(--transition), box-shadow var(--transition); }
-textarea::-webkit-resizer {
+/* The frame owns the focus indicator. The inner editor only lays out text. */
+:where(.search-field) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--control);
+  flex: none;
+  padding: 0 var(--space-3);
+  color: var(--muted);
+}
+:where(.search-field) > svg { width: var(--icon-sm); height: var(--icon-sm); flex: none; }
+:where(.search-field, .field-frame) > input, input:where(.field-inner) {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
   background: transparent;
-  border-right: 1.5px solid transparent;
-  border-bottom: 1.5px solid transparent;
-  border-bottom-right-radius: var(--radius-tag);
+  color: var(--text);
 }
-textarea:is(:hover, :focus)::-webkit-resizer {
-  border-right-color: var(--mix-muted-45);
-  border-bottom-color: var(--mix-muted-45);
-}
-input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea { border-width: var(--field-border-width); }
-/* Composite fields own their surface. A transparent inner input stays transparent on hover. */
-input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]):hover:not(:disabled, :focus) {
-  --input-surface: var(--field-hover-bg);
-  border-color: var(--border-hover);
-}
-select:hover:not(:disabled, :focus), textarea:hover:not(:disabled, :focus) { border-color: var(--border-hover); background: var(--field-hover-bg); }
-input:not([type="checkbox"]):focus, select:focus, textarea:focus { border-color: var(--focus-color); outline: none; }
-input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]):disabled,
-select:disabled, textarea:disabled { color: var(--disabled-text); border-color: var(--divider); }
-input:is([type="radio"], [type="range"], [type="file"]):focus { box-shadow: var(--focus-ring); }
+/* Search fields with their own trailing clear button need only one ×. */
+.search-field > input[type="search"]:has(+ button[type="button"])::-webkit-search-cancel-button { display: none; }
+input:is([type="radio"], [type="range"], [type="file"], [type="color"]):focus { box-shadow: var(--focus-ring); }
 
 /* Hide Chromium's bulky native number spinners globally; keyboard ↑/↓ stepping stays intact and
    settings rows that need visual increment buttons use the shared <Stepper /> control. */
@@ -127,7 +184,8 @@ input[type="checkbox"]:checked { border-color: var(--control-fill); background: 
 input[type="checkbox"]:checked::after { opacity: 1; transform: rotate(45deg) translate(-1px, -1px) scale(1); }
 input[type="checkbox"]:disabled { cursor: not-allowed; opacity: .48; }
 select { cursor: pointer; }
-svg.lucide { width: var(--icon-md); height: var(--icon-md); stroke-width: var(--icon-stroke); flex: none; }
+/* Fallback portraits use the same box as a chosen avatar. */
+svg.lucide:not(:where(.team-bot-avatar, .subagent-avatar)) { width: var(--icon-md); height: var(--icon-md); stroke-width: var(--icon-stroke); flex: none; }
 :where(.studio-package-mark) { width: var(--icon-md); height: var(--icon-md); }
 ::selection { background: var(--selection); color: var(--selection-text); }
 kbd { font: inherit; font-size: var(--text-caption); color: var(--faint); }
@@ -158,106 +216,40 @@ isolation 建立独立层叠上下文。按钮、输入框和图标尺寸统一�
 .icon-button { display: inline-grid; place-items: center; width: var(--icon-button); height: var(--icon-button); flex: none; padding: 0; border-radius: var(--radius-control); color: var(--icon); transition: color var(--transition-fast), opacity var(--motion-press); }
 .icon-button > svg { transition: scale var(--motion-press); }
 .icon-button:enabled:active > svg { scale: .97; }
-/* 图标按钮的图标一律 sm：不再让各面板自己把盒子改成 24/29/32 或把图标改成 13/15。 */
 .icon-button svg { width: var(--icon-sm); height: var(--icon-sm); }
+.icon-button.is-compact, .search-field > .icon-button {
+  width: var(--icon-button-compact);
+  height: var(--icon-button-compact);
+  & > svg { width: var(--icon-xs); height: var(--icon-xs); }
+}
 /* 视觉等大补偿：Lucide 的 X 仅占 24px 视框的 50%，而 Maximize2/Minimize2 占 75%。
  * 在全局工具栏图标按钮中做光学等比补偿，确保关闭、放大、还原、固定与返回图标视觉大小一致。 */
-:is(.icon-button, .spatial-icon-btn, .desktop-pip-icon-btn, .terminal-toolbar > button) svg.lucide-x {
+:is(.icon-button, .terminal-toolbar > button) svg.lucide-x {
   width: 17px;
   height: 17px;
 }
-:is(.icon-button, .spatial-icon-btn, .desktop-pip-icon-btn, .terminal-toolbar > button) svg:is(.lucide-maximize-2, .lucide-minimize-2) {
+:is(.icon-button, .terminal-toolbar > button) svg:is(.lucide-maximize-2, .lucide-minimize-2) {
   width: 13.5px;
   height: 13.5px;
 }
-:is(.icon-button, .spatial-icon-btn, .desktop-pip-icon-btn) svg:is(.lucide-pin, .lucide-pin-off) {
+:is(.icon-button) svg:is(.lucide-pin, .lucide-pin-off) {
   width: 14px;
   height: 14px;
 }
-:is(.icon-button, .spatial-icon-btn) svg:is(.lucide-arrow-left, .lucide-panel-left-close, .lucide-panel-left-open) {
-  width: 15px;
-  height: 15px;
+.icon-button svg:is(.lucide-arrow-left, .lucide-panel-left, .lucide-panel-right) {
+  width: var(--icon-md);
+  height: var(--icon-md);
 }
 .icon-button:focus-visible { outline: 1.5px solid var(--focus-color); outline-offset: -1.5px; }
-.text-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; padding: 2px 6px; border-radius: var(--radius-tag); color: var(--muted); font-size: inherit; line-height: 1.3; white-space: nowrap; transition: background var(--transition), color var(--transition); }
-.text-button:hover:not(:disabled) { background: var(--surface-soft); color: var(--text); }
+.text-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); flex: none; padding: var(--space-half) var(--space-1-5); border-radius: var(--radius-tag); color: var(--muted); font-size: inherit; line-height: 1.3; white-space: nowrap; transition: background var(--transition), color var(--transition); }
+.text-button:hover:not(:disabled) { background: var(--nav-hover-bg); color: var(--text); }
 .text-button svg { flex: none; }
-.brand-mark { width: var(--icon-xl); height: var(--icon-xl); display: block; object-fit: contain; flex: none; }
-.preview-badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: var(--radius-tag); font-size: var(--text-caption); color: var(--faint); background: var(--surface-soft); white-space: nowrap; }
+.preview-badge { display: inline-flex; align-items: center; padding: var(--space-px) var(--space-2); border-radius: var(--radius-tag); font-size: var(--text-caption); color: var(--faint); background: var(--surface-soft); white-space: nowrap; }
 .state-dot { display: inline-block; width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--success); }
 .state-dot.is-busy { background: var(--accent); animation: pulse 1.5s ease-in-out infinite; }
 
 /* Sidebar */
-.brand { position: relative; height: 44px; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-1); flex: none; }
-.brand-name { font-size: var(--text-label); font-weight: var(--weight-bold); letter-spacing: -.4px; white-space: nowrap; }
-.brand .collapse { margin-left: auto; }
 .nav-row, .settings-nav-row { width: 100%; min-height: var(--row-height); display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-3); border-radius: var(--radius-control); color: var(--muted); text-align: left; font-size: var(--text-label); }
-.app-hub-canvas {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.app-hub-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: var(--space-7) var(--session-gutter) var(--space-8);
-}
-.app-hub-frame {
-  width: 100%;
-  max-width: 64rem;
-  margin-inline: auto;
-  display: grid;
-  gap: var(--space-5);
-}
-.app-hub-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-}
-.app-hub-heading {
-  min-width: 0;
-  flex: 1 1 260px;
-}
-.app-hub-heading h1 {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--text-title);
-  font-weight: var(--weight-semibold);
-  letter-spacing: -.4px;
-  line-height: var(--leading-tight);
-}
-.app-hub-frame:has(.plugin-detail-page) > .app-hub-header { display: none; }
-.app-hub-toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.app-hub-canvas .switch {
-  position: relative;
-  width: 40px;
-  height: 24px;
-  padding: 3px;
-  border: 0;
-  border-radius: var(--radius-round);
-  transition: background-color var(--motion-switch);
-}
-.app-hub-canvas .switch > span {
-  display: block;
-  width: 18px;
-  height: 18px;
-  border: 0;
-  border-radius: 50%;
-  box-shadow: var(--settings-thumb-shadow);
-  transition: transform var(--motion-switch);
-}
-.app-hub-canvas .switch.is-on > span {
-  transform: translateX(16px);
-}
 .main-app-heading {
   display: flex;
   min-width: 0;
@@ -274,38 +266,15 @@ isolation 建立独立层叠上下文。按钮、输入框和图标尺寸统一�
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.workspace-head { min-height: var(--icon-button-compact); display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: var(--space-3) var(--space-2) var(--space-1); color: var(--faint); font-size: var(--text-label); font-weight: var(--weight-medium); }
-.workspace-head > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-head > div { display: flex; align-items: center; flex: none; }
-.workspace-head .icon-button { width: var(--icon-button-compact); height: var(--icon-button-compact); }
-.workspace-list { flex: 1; min-height: 0; overflow: auto; padding-bottom: var(--space-3); }
-.workspace-row { width: 100%; height: var(--sidebar-project-height); display: flex; align-items: center; gap: 6px; padding: 0 var(--space-2); padding-inline-end: var(--workspace-row-end, var(--space-2)); border-radius: var(--radius-control); color: var(--muted); text-align: left; font-size: var(--text-label); font-weight: var(--weight-regular); }
-.workspace-row.is-active { color: var(--text); }
 .session-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-row .chevron { width: var(--icon-xs); height: var(--icon-xs); opacity: .65; transition: transform var(--motion-switch); }
-.workspace-row .chevron:not(.open) { transform: rotate(-90deg); }
-.sessions { container: sidebar-sessions / inline-size; margin: 0 0 var(--space-1); margin-inline-start: var(--space-5); }
-.session-row { display: flex; align-items: center; gap: 6px; width: 100%; height: var(--sidebar-session-height); padding: 0 var(--space-2); padding-inline-start: var(--space-3); border-radius: var(--radius-control); color: var(--muted); text-align: left; font-size: var(--text-label); }
-.session-row.empty { color: var(--faint); }
+.session-row { display: flex; align-items: center; gap: var(--space-1-5); width: 100%; height: var(--sidebar-session-height); padding: 0 var(--space-2); padding-inline-start: var(--space-3); border-radius: var(--radius-control); color: var(--muted); text-align: left; font-size: var(--text-label); }
 .session-meta { display: flex; align-items: center; justify-content: flex-end; flex: none; }
 .session-time { max-width: 54px; overflow: hidden; color: var(--faint); font-size: var(--text-caption); font-variant-numeric: tabular-nums; line-height: 16px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .session-running { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 16px; --live-tone: var(--loading); color: var(--loading); }
 .session-running > svg { width: var(--icon-sm); height: var(--icon-sm); }
 .bottom-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; height: var(--row-height); padding: 0 var(--space-3); border-radius: var(--radius-control); color: var(--muted); }
-.status { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--faint); font-size: var(--text-caption); white-space: nowrap; }
+.status { margin-left: auto; display: flex; align-items: center; gap: var(--space-1-5); color: var(--faint); font-size: var(--text-caption); white-space: nowrap; }
 .status i { width: 5px; height: 5px; background: var(--success); border-radius: 50%; }
-.workspace-search, .settings-search, .search-field { display: flex; align-items: center; gap: var(--space-2); height: var(--control); flex: none; border: var(--field-border-width) solid var(--border); border-radius: var(--radius-control); background: var(--field-bg); padding: 0 var(--space-3); color: var(--faint); transition: border-color var(--transition); }
-:is(.workspace-search, .settings-search, .search-field):hover:not(:focus-within) { border-color: var(--border-hover); background: var(--field-hover-bg); }
-.workspace-search { margin-bottom: var(--space-2); }
-:is(.workspace-search, .settings-search, .search-field) input {
-  --field-bg: var(--transparent);
-  --field-hover-bg: var(--transparent);
-  --field-focus-bg: var(--transparent);
-}
-.workspace-search input, .settings-search input, .search-field input { width: 100%; height: 100%; padding: 0; border: 0; box-shadow: none !important; background: var(--transparent); }
-.workspace-search:focus-within, .settings-search:focus-within, .search-field:focus-within { border-color: var(--focus-color); box-shadow: none; }
-.sidebar-empty { padding: var(--space-3) var(--space-2); color: var(--faint); font-size: var(--text-description); line-height: var(--leading-normal); }
 
 /* Shared desktop micro-motion for popovers, menus, disclosures and tool panes. */
 @keyframes pi-popover-in {
@@ -333,13 +302,7 @@ isolation 建立独立层叠上下文。按钮、输入框和图标尺寸统一�
   to { opacity: 1; }
 }
 
-:is(
-  .pi-date-popover,
-  .sidebar-action-menu,
-  .model-popover,
-  .extension-chip-popover,
-  .changes-jump
-) {
+.pi-date-popover {
   animation: pi-popover-in var(--motion-popover);
   transform-origin: top center;
 }
@@ -347,9 +310,7 @@ isolation 建立独立层叠上下文。按钮、输入框和图标尺寸统一�
 :is(
   .composer-picker,
   .context-usage-panel,
-  .queued-panel,
-  .composer-feedback,
-  .composer-model-hint
+  .composer-feedback
 ) {
   animation: pi-popover-up var(--motion-popover);
   transform-origin: bottom center;
@@ -359,12 +320,8 @@ isolation 建立独立层叠上下文。按钮、输入框和图标尺寸统一�
 .outline-preview { animation: pi-popover-side var(--motion-enter); transform-origin: left center; }
 
 :is(
-  .agent-overview,
   .agent-context-view,
-  .conversation-trace-page,
-  .conversation-tasks-page,
-  .temporary-chat,
-  .app-hub-canvas
+  .temporary-chat
 ) {
   animation: pi-pane-in var(--motion-enter);
 }
@@ -373,22 +330,12 @@ isolation 建立独立层叠上下文。按钮、输入框和图标尺寸统一�
   :is(
     .pi-select-menu,
     .pi-date-popover,
-    .sidebar-action-menu,
-    .model-popover,
-    .extension-chip-popover,
-    .changes-jump,
     .composer-picker,
     .context-usage-panel,
-    .queued-panel,
     .composer-feedback,
-    .composer-model-hint,
     .outline-preview,
-    .agent-overview,
     .agent-context-view,
-    .conversation-trace-page,
-    .conversation-tasks-page,
-    .temporary-chat,
-    .app-hub-canvas
+    .temporary-chat
   ) {
     animation: none;
   }

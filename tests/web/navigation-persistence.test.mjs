@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { savedChatTarget } from '../../web/src/shell/hooks/useSessionNavigation.ts';
 import {
   DEFAULT_NAVIGATION_STATE,
   NAVIGATION_STORAGE_KEY,
@@ -16,6 +17,22 @@ function memoryStorage(initial = {}) {
     setItem: (key, value) => { map.set(key, String(value)); },
   };
 }
+
+test('reopening an archived group loads its transcript even when its reading layout was saved', async () => {
+  const rows = [
+    { id: 'active', archived: false },
+    { id: 'archived-group', archived: true, group: { revision: 1, members: [{ id: 'a' }, { id: 'b' }] } },
+  ];
+  const api = {
+    temporaryHistory: async options => rows.filter(row => !row.archived || options?.includeArchived),
+    readLayout: async (owner, surface) => surface === 'center' &&
+      ['temporary:archived-group', 'temporary:draft'].includes(owner) ? { chatScroll: 123 } : null,
+  };
+  assert.equal(await savedChatTarget('archived-group', api), 'history');
+  assert.equal(await savedChatTarget('active', api), 'history');
+  assert.equal(await savedChatTarget('draft', api), 'draft');
+  assert.equal(await savedChatTarget('missing', api), undefined);
+});
 
 test('readCachedNavigation returns defaults on empty or corrupt storage', () => {
   assert.deepEqual(readCachedNavigation(memoryStorage()), DEFAULT_NAVIGATION_STATE);

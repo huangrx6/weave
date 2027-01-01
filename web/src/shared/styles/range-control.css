@@ -1,26 +1,24 @@
 .settings-range-control {
-  --range-track-size: var(--space-1);
-  --range-thumb-size: 14px;
+  --range-track-size: 3px;
+  --range-thumb-size: 13px;
   display: grid;
-  align-content: start;
-  gap: var(--space-1);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: var(--settings-control-height);
   min-width: 0;
-  padding: var(--space-2) var(--range-inset, var(--space-3));
-  border-radius: var(--radius-control);
   cursor: pointer;
-  transition: background-color var(--transition-fast);
 }
 
-.settings-range-control:not(.is-disabled):is(:hover, :has(input:focus-visible)) {
-  background: var(--settings-hover-bg);
+.settings-range-control:not(.is-disabled):is(:hover, :focus-within) output {
+  color: var(--text);
 }
 
-.settings-range-copy { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
 .settings-range-heading { display: grid; min-width: 0; gap: var(--space-1); }
 .settings-range-heading strong { color: var(--text); font: var(--font-label); }
 .settings-range-description { color: var(--muted); font: var(--font-description); }
-.settings-range-copy output {
-  flex: none;
+.settings-range-control output {
+  justify-self: end;
   color: var(--muted);
   font-size: var(--text-description);
   font-weight: var(--weight-medium);
@@ -30,6 +28,7 @@
 .settings-range-control input[type="range"] {
   display: block;
   width: 100%;
+  min-width: 0;
   height: var(--space-6);
   margin: 0;
   padding: 0;
@@ -78,16 +77,12 @@
   box-shadow: var(--settings-thumb-shadow);
 }
 
-.settings-range-control input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--focus-color); outline-offset: 2px; }
-.settings-range-control input:focus-visible::-moz-range-thumb { outline: 2px solid var(--focus-color); outline-offset: 2px; }
-.settings-range-control input:active::-webkit-slider-thumb { background: var(--accent); }
-.settings-range-control input:active::-moz-range-thumb { background: var(--accent); }
+.settings-range-control input:focus-visible::-webkit-slider-thumb { outline: 1px solid var(--focus-color); outline-offset: 2px; }
+.settings-range-control input:focus-visible::-moz-range-thumb { outline: 1px solid var(--focus-color); outline-offset: 2px; }
+.settings-range-control input:enabled:is(:hover, :active)::-webkit-slider-thumb { background: var(--accent); }
+.settings-range-control input:enabled:is(:hover, :active)::-moz-range-thumb { background: var(--accent); }
 .settings-range-control.is-disabled { --accent: var(--disabled-text); cursor: not-allowed; }
 .settings-range-control.is-disabled .settings-range-heading strong { color: var(--disabled-text); }
-
-@media (prefers-reduced-motion: reduce) {
-  .settings-range-control { transition: none; }
-}
 
 @media (forced-colors: active) {
   .settings-range-control input[type="range"] {

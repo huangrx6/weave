@@ -8,11 +8,12 @@
 .installed-skill-group {
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
-  background: var(--surface-subtle);
+  background: var(--settings-card-bg);
   overflow: hidden;
 }
 
 .installed-skill-group .pi-accordion > summary {
+  background: var(--surface-subtle);
   min-height: var(--settings-row-height);
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
@@ -46,7 +47,7 @@
 }
 .installed-skill-group-heading .pi-accordion-badge {
   margin-inline-start: auto;
-  padding: 2px var(--space-2);
+  padding: var(--space-half) var(--space-2);
   border: 1px solid var(--divider);
   border-radius: var(--radius-tag);
   background: var(--tint-neutral);
@@ -58,12 +59,12 @@
 .installed-skill-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  background: var(--divider);
-  gap: 1px;
+  gap: var(--space-px);
 }
 .installed-skill-row {
   display: grid;
-  background: var(--surface);
+  /* Paint only the grid gaps so every cell shares the group's backing. */
+  box-shadow: 1px 0 var(--divider), 0 1px var(--divider);
 }
 .installed-skill-row:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .installed-skill-row .resource-row {
@@ -108,16 +109,17 @@
   .installed-skill-list { grid-template-columns: minmax(0, 1fr); }
 }
 
+.resource-filters + .installed-skill-diagnostics { margin-top: var(--space-3); }
 .installed-skill-diagnostics {
-  margin-top: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--warning-border);
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--border);
   border-radius: var(--radius-card);
-  background: var(--warning-soft);
+  background: var(--settings-card-bg);
 }
-.installed-skill-diagnostics h3 { margin: 0; color: var(--text); font-size: var(--text-subtitle); font-weight: var(--weight-semibold); }
-.installed-skill-diagnostics ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; }
-.installed-skill-diagnostics li { padding: var(--space-2) 0; border-top: 1px solid var(--divider); }
+.installed-skill-diagnostics.pi-accordion > .pi-accordion-trigger { padding-inline: var(--space-4); margin-bottom: 0; }
+.installed-skill-diagnostics .pi-accordion-badge { color: var(--warning); background: transparent; }
+.installed-skill-diagnostics ul { list-style: none; margin: 0; padding: 0 var(--space-4); }
+.installed-skill-diagnostics li { padding: var(--space-3) 0; border-top: 1px solid var(--divider); }
 .installed-skill-diagnostics code { color: var(--muted); font: var(--text-code)/var(--leading-body) var(--mono); overflow-wrap: anywhere; }
 .installed-skill-diagnostics p { margin: var(--space-1) 0 0; color: var(--warning); font-size: var(--text-description); line-height: var(--leading-body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .installed-skill-actions button:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; border-radius: var(--radius-control); }
@@ -125,31 +127,19 @@
 .detail-dialog.skill-directories-dialog { width: min(520px, 100%); }
 .skill-directories-dialog .detail-header { flex: none; align-items: center; }
 .skill-directories-dialog .detail-body { padding-block: var(--space-1) var(--space-2); }
-.skill-directory-list { margin: 0; }
+.skill-directory-list { margin: 0; padding-inline: var(--block-inset); }
 .skill-directory-list > div { display: grid; gap: var(--space-1); padding-block: var(--space-3); }
 .skill-directory-list > div + div { border-top: 1px solid var(--divider); }
 .skill-directory-list dt { font-size: var(--text-label); font-weight: var(--weight-medium); }
 .skill-directory-list dd { margin: 0; }
 .skill-directory-list code { color: var(--muted); font: var(--text-code)/var(--leading-normal) var(--mono); overflow-wrap: anywhere; user-select: text; }
 
-.pi-side-drawer[data-page] .skill-directory-list {
-  background: var(--studio-surface);
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-card);
-  padding-inline: var(--space-5);
-}
 .pi-side-drawer[data-page] .skill-directory-list > div {
   grid-template-columns: minmax(110px, 24%) minmax(0, 1fr);
   gap: var(--space-4);
   padding-block: var(--space-5);
 }
 
-.pi-side-drawer:not([data-page]) .skill-directory-list {
-  background: var(--studio-surface);
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-card);
-  padding-inline: var(--space-3);
-}
 .skill-directory-list > div { grid-template-columns: minmax(0, 1fr); }
 
 @container (min-width: 731px) {

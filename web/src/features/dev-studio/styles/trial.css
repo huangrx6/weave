@@ -1,0 +1,124 @@
+.ds-inspector .ds-trial, .ds-capture { overflow-wrap: anywhere; }
+.dev-studio .ds-inspector .ds-scroll .ds-copy-args {
+  display: flex; width: 100%; justify-content: center; height: 32px; margin-block: var(--space-2) var(--space-1-5);
+  background: var(--success-soft); color: var(--success); font-weight: var(--weight-semibold);
+}
+.dev-studio .ds-inspector .ds-scroll button.ds-copy-args:enabled:hover {
+  background: var(--success); color: var(--surface-canvas);
+}
+.ds-pause-trial details pre { font: var(--font-code); white-space: pre-wrap; user-select: text; }
+.ds-pause-trial summary, .ds-capture summary { cursor: pointer; margin-block: var(--space-2); }
+.dev-studio .ds-inspector .ds-capture button.ds-arm {
+  color: var(--muted); font: var(--font-description); width: 100%;
+}
+.ds-inspector .ds-pause-trial .ds-trial-row small {
+  min-width: 0; max-width: 65%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ds-inspector .ds-pause-trial .ds-plan details + h4 { margin-top: var(--space-3-5); }
+.ds-inspector .ds-pause-trial .ds-needs .ds-trial-field input { margin-top: var(--space-1-5); }
+.ds-inspector .ds-pause-trial .ds-outcome[data-blocked=true] b { color: var(--warning); }
+.ds-inspector .ds-pause-trial .ds-outcome b { text-align: right; }
+.ds-inspector .ds-scroll.ds-pause-trial > section { padding-block: var(--space-2-5); }
+.ds-inspector .ds-pause-trial .ds-replay-result .ds-outcome { margin-block: var(--space-3-5); }
+.ds-inspector .ds-pause-trial .ds-outcome[data-exception=true] b { color: var(--error); }
+.ds-inspector .ds-pause-trial [role=alert] { color: var(--error); }
+.ds-inspector .ds-pause-trial section > code { display: block; }
+.ds-inspector .ds-pause-trial .ds-step-detail + .ds-step-detail { margin-top: var(--space-1-5); }
+.ds-trial .pi-select, .ds-trial .pi-select-trigger { width: 100%; min-width: 0; }
+.ds-trial-row, .ds-trial h4, .ds-trial-var, .ds-number > div, .ds-presets {
+  display: flex; justify-content: space-between; align-items: center; gap: var(--space-2);
+}
+.ds-trial .pi-select + .ds-trial-row { margin-top: var(--space-1); }
+.ds-trial .ds-kind { flex: none; width: auto; }
+.ds-trial .ds-kind .pi-select-trigger {
+  gap: var(--space-1); padding: var(--space-px) 0 var(--space-px) var(--space-1-5); min-height: 21px; height: 21px;
+  font: var(--font-description); color: var(--muted); background: transparent; border: 0; box-shadow: none;
+}
+.ds-kind .pi-select-trigger svg { width: var(--icon-xs); }
+.ds-inspector .ds-trial > section { padding-block: var(--space-3); }
+.ds-trial .ds-result-fields { margin: var(--space-1) 0 0; font: var(--font-code); color: var(--text-2); }
+.ds-result-fields > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.ds-result-fields dd { margin: 0; color: var(--text); text-align: right; }
+.ds-trial .ds-trial-row button, .ds-trial h4 button { color: var(--text-2); font: var(--font-description); }
+.ds-trial-field + .ds-trial-field { margin-top: var(--space-2-5); }
+.ds-trial-field .ds-trial-row { margin-bottom: var(--space-1-5); }
+.ds-trial code, .ds-trial-field :is(textarea, input) { font: var(--font-code); }
+.ds-trial-field :is(textarea, input:not([type=range])) {
+  display: block; width: 100%; padding-block: var(--space-1-5);
+  color: var(--text); line-height: var(--leading-body);
+}
+.ds-trace:focus-visible {
+  outline: 2px solid var(--control-accent); outline-offset: -2px;
+}
+.ds-trial-field .ds-number input[type=number] {
+  font: var(--font-item); font-size: var(--text-metric); text-align: center;
+  font-variant-numeric: tabular-nums; padding: var(--space-1) 0;
+}
+.ds-number input[type=range] { width: 100%; accent-color: var(--success); margin: var(--space-2) 0; cursor: pointer; }
+.dev-studio .ds-trial :is(.ds-presets, .ds-number) button {
+  border: 1px solid var(--border); background: var(--surface-canvas);
+}
+.dev-studio .ds-number > div:first-child button { width: 28px; flex: none; border-radius: 50%; padding: 0; }
+.dev-studio .ds-trial .ds-presets button { flex: 1; min-width: 0; overflow: hidden; font-variant-numeric: tabular-nums; }
+.dev-studio .ds-trial .ds-presets button[aria-pressed=true] {
+  color: var(--success); background: var(--success-soft); border-color: var(--success);
+}
+.ds-trial .ds-outcome + .ds-outcome, .ds-step-detail + .ds-step-detail { margin-top: var(--space-2-5); }
+.ds-trial .ds-outcome b, .ds-trial .ds-step-detail:last-child b { color: var(--success); font-weight: var(--weight-semibold); }
+.ds-trial .ds-outcome[data-exception=true] b, .ds-trial p[role=alert] { color: var(--error); }
+.ds-trial .ds-outcome code, .ds-step-detail code {
+  display: block; white-space: pre-wrap; padding-top: var(--space-1); color: var(--text-2); line-height: var(--leading-body);
+}
+.ds-trial-var { align-items: baseline; padding-block: var(--space-1); }
+.ds-trial-var code:first-child { flex: none; max-width: 42%; }
+.ds-trial-var code:last-child { min-width: 0; text-align: right; color: var(--success); }
+.ds-trial-var span, .ds-step-detail code span { color: var(--muted); }
+.dev-studio .ds-inspector > footer button.ds-trial-switch { color: var(--success); width: 100%; justify-content: space-between; }
+.dev-studio .ds-inspector > footer button.ds-trial-switch:disabled { color: var(--muted); }
+.dev-studio .monaco-editor .studio-trial-line { background: var(--success-soft); }
+.dev-studio .monaco-editor .studio-trial-value { color: var(--muted) !important; }
+.dev-studio .monaco-editor .studio-trial-selected { color: var(--success) !important; font-weight: var(--weight-semibold); }
+.ds-replay-pairs { flex: 1; min-height: 0; overflow: auto; padding-block: var(--space-1) var(--space-2-5); }
+.ds-replay-pairs > div {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-4);
+  min-height: 32px; height: 50%; color: var(--text-2);
+}
+.ds-replay-pairs > div + div { border-top: 1px solid var(--divider); }
+.ds-replay-pairs strong { font: var(--font-label); }
+.ds-replay-pairs code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: var(--font-code); }
+.ds-replay-pairs svg, .ds-replay-pairs code:last-child { color: var(--muted); }
+.ds-replay-pairs [data-result=done] code:last-child { color: var(--success); }
+.ds-replay-pairs [data-result=thrown] code:last-child { color: var(--error); }
+.ds-replay-pairs [data-result=blocked] code:last-child { color: var(--warning); }
+.ds-compare .ds-output-head { flex: none; }
+.ds-compare .ds-legend { display: inline-flex; align-items: center; gap: var(--space-1-5); margin-inline: auto var(--space-2-5); }
+.ds-legend i { width: 7px; height: 7px; border-radius: 50%; background: var(--error); }
+.ds-legend i:last-of-type { margin-left: var(--space-1-5); background: var(--success); }
+.ds-trace-window { flex: 1; min-height: 50px; overflow: auto; display: flex; align-items: center; container-type: size; }
+.ds-trace {
+  position: relative; display: flex; width: 100%; height: min(100%, 168px); touch-action: none;
+  user-select: none; cursor: ew-resize; color: var(--muted);
+}
+.ds-compare .ds-trace svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ds-trace path { fill: none; stroke: currentColor; stroke-width: 2px; vector-effect: non-scaling-stroke; opacity: .75; }
+.ds-trace-step { flex: 1; position: relative; min-width: 0; }
+.ds-trace-step span {
+  position: absolute; inset-inline: 5px; text-align: center; bottom: calc(70% + 5px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: var(--font-description);
+}
+.ds-trace-step span:last-child { bottom: auto; top: calc(70% + 5px); }
+.ds-trace-step i {
+  position: absolute; display: block; border: 2px solid currentColor; border-radius: 50%;
+  left: 50%; top: 50%; translate: -50% -50%; height: 10px; width: 10px; background: var(--surface-canvas);
+}
+.ds-trace [data-side=base] { color: var(--error); top: 30%; }
+.ds-trace [data-side=current] { color: var(--success); top: 70%; }
+.ds-trace-step[data-active=true] { color: var(--success); }
+.ds-trace-step[data-active=true] span { font-weight: var(--weight-semibold); }
+.ds-trace-step[data-active=true] i {
+  background: currentColor; height: 11px; width: 11px; outline: 1px solid currentColor;
+  outline-offset: 2px; box-shadow: 0 0 0 2px var(--surface-canvas);
+}
+@container (height < 78px) {
+  .ds-trace-step span { display: none; }
+}

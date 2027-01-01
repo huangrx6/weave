@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { forgetEditorView } from '../../shared/files/editor-state';
 import type { CodeLocation, PiWorkspace } from '../../types/workspace';
 import type { TurnDiff, TurnDiffFile } from '../../types/chat-types';
-import type { GitDiffSource, GitTab } from '../../types/git-types';
+import type { GitDiffSource, GitRepository, GitWorkspacePage } from '../../types/git-types';
 import type { PanelFileSource } from '../layout/app-types';
 import { errorText } from '../../shared/lib/error-text';
 import type { MenuAction } from '../../shared/ui/ActionMenu';
@@ -102,8 +102,9 @@ export function useAppWorkbenchController({
       files: { mode: 'name', query: '', expanded: [], ...layout.files, ...change },
     }));
   const openFilesTab = () => update((x) => ({ ...x, panelCollapsed: false, side: 'files' }));
-  const openGitTab = (page?: GitTab) =>
-    update((x) => ({ ...x, panelCollapsed: false, side: 'git', gitPage: page ?? x.gitPage }));
+  const [gitRequest, setGitRequest] = useState<{ page: GitWorkspacePage; cwd?: string; repository?: GitRepository }>();
+  const openGitTab = (page: GitWorkspacePage = 'changes', cwd?: string, repository?: GitRepository) =>
+    setGitRequest({ page, cwd, repository });
   const activate = useCallback((id: string) => update(x => {
     const active = id === 'chat' && shared && sessionId ? 'conversation:' + sessionId : id;
     return { ...x, active };
@@ -343,6 +344,8 @@ export function useAppWorkbenchController({
     closePanel,
     openFilesTab,
     openGitTab,
+    gitRequest,
+    closeGit: () => setGitRequest(undefined),
   };
 }
 

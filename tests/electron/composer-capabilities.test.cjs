@@ -100,6 +100,9 @@ test('temporary capability catalog exposes only open plugins, MCP servers, and n
     { name: 'disabled-skill', description: '停用技能', scope: 'user', available: true, ownerPluginId: 'studio.disabled', path: '/tmp/disabled/SKILL.md' },
   ];
   const targetPath = require.resolve('../../electron/main/runtime/composer-capabilities.cjs');
+  const chatPath = require.resolve('../../electron/main/domains/temporary-chat/chat-capabilities.cjs');
+  const cachedChat = require.cache[chatPath];
+  delete require.cache[chatPath];
   const cached = require.cache[targetPath];
   delete require.cache[targetPath];
   Module._load = function patchedLoad(request, parent, isMain) {
@@ -155,7 +158,18 @@ test('temporary capability catalog exposes only open plugins, MCP servers, and n
       .map(row => `${row.option.type}:${row.option.name}`);
     assert.ok(withMountable.includes('plugin:未开放插件'));
     assert.ok(!withMountable.includes('plugin:已停用插件'));
+    const { capabilityCatalog } = require(chatPath);
+    const skillToken = '$[skill:closed-guide%23id|closed-guide]';
+    const resolve = access => resolveCapabilityReferences(skillToken, () => capabilityCatalog(access, selection));
+    assert.ok(capabilityCatalog({}, selection, true).some(row => row.option.name === 'closed-guide'));
+    assert.match(resolve({}).context, /<skill name="closed-guide">body<\/skill>/);
+    assert.deepEqual(extractReferencedPluginIds(skillToken), []);
+    assert.throws(() => resolve({ room: true }), /技能当前不可用/);
+    assert.throws(() => resolve({ skillsDisabled: true }), /技能当前不可用/);
+    assert.throws(() => resolve({ actor: { toolProfileId: 'restricted' } }), /技能当前不可用/);
   } finally {
+    if (cachedChat) require.cache[chatPath] = cachedChat;
+    else delete require.cache[chatPath];
     Module._load = originalLoad;
     if (cached) require.cache[targetPath] = cached;
     else delete require.cache[targetPath];

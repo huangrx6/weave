@@ -1,0 +1,12 @@
+{
+  "chat": { "label": "聊天" },
+  "image": { "label": "图片生成", "pattern": "gpt-image|dall-e|imagen|image(?:-gen(?:eration)?)?|stable-diffusion|flux" },
+  "speech": { "label": "语音合成", "pattern": "tts|text[-_ ]?to[-_ ]?speech" },
+  "transcription": {
+    "label": "语音转写",
+    "modes": [
+      { "value": "file", "label": "文件转写", "pattern": "transcribe|transcription|whisper|asr|stt|speech[-_ ]?to[-_ ]?text", "description": "录音结束后上传 · /audio/transcriptions" },
+      { "value": "realtime", "label": "实时转写", "pattern": "(?:live|realtime)[-_. ](?:transcrib(?:e|ing)|transcription|asr|stt)", "description": "录音时分段发送 · /realtime" }
+    ]
+  }
+}

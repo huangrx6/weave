@@ -9,6 +9,7 @@
 
 const crypto = require('node:crypto');
 const { performance } = require('node:perf_hooks');
+const { isPrivateDispatch } = require('../../runtime/role-memory.cjs');
 
 const METRICS_EXTENSION_ID = 'builtin:studio-metrics';
 const METRICS_SOURCE_ID = 'builtin:studio-metrics/live';
@@ -54,6 +55,7 @@ const REDACT_ERROR_PATTERNS = [
 
 function sanitizeErrorSummary(value) {
   if (typeof value !== 'string' || !value.trim()) return '';
+  if (isPrivateDispatch()) return '模型请求失败，已隐藏可能包含记忆的错误详情。';
   let text = value.replace(/\s+/g, ' ').trim();
   for (const [pattern, replacement] of REDACT_ERROR_PATTERNS) {
     text = text.replace(pattern, replacement);
@@ -412,6 +414,7 @@ class ExtractedMetricsContext {
 class MetricsRuntime {
   constructor(options = {}) {
     this.enabled = options.enabled !== false;
+    this.collectionEnabled = options.collectionEnabled;
     this.now = typeof options.now === 'function' ? options.now : () => performance.now();
     this.clock = typeof options.clock === 'function' ? options.clock : Date.now;
     this.idFactory = typeof options.idFactory === 'function'
@@ -465,6 +468,7 @@ class MetricsRuntime {
   }
 
   close() {
+    this.collectionEnabled = undefined;
     this.enabled = false;
     this.clear();
   }
@@ -598,6 +602,11 @@ class MetricsRuntime {
   }
 
   startSpan(parentContext, options, callback) {
+    // A long-running group can start another speaker or tool round after
+    // the user toggles metrics. Re-check at request boundaries, never per token.
+    if (this.collectionEnabled && (!this.enabled || options?.name === 'pi.ai.request' || options?.name === 'pi.ai.poll')) {
+      this.setEnabled(this.collectionEnabled());
+    }
     const callbackFn = typeof callback === 'function' ? callback : () => undefined;
     if (!this.enabled) {
       if (this.noopContext) return this.noopContext.startSpan(options, callbackFn);
@@ -854,12 +863,11 @@ class MetricsRuntime {
       const chars = nonNegative(attributes?.chars);
       const request = record.request;
       request.outputChars += chars;
+      if (!record.session || !this.wantsStreamProgress(record.session.id)) return;
       request.liveTps = estimateRequestRate(request, elapsedMs(request.startedAtMonotonic, this.now()));
-      if (record.session) {
-        record.session.stage = attributes?.type === 'thinking' ? '思考中' : '生成中';
-        this.pushTpsSample(record.session, request.liveTps);
-        this.markChanged(record.session);
-      }
+      record.session.stage = attributes?.type === 'thinking' ? '思考中' : '生成中';
+      this.pushTpsSample(record.session, request.liveTps);
+      this.markChanged(record.session);
       return;
     }
     if (name === 'pi.durable.checkpoint' && record.name === 'pi.durable.phase') {
@@ -961,7 +969,10 @@ class MetricsRuntime {
       nonNegative(request.durationMs),
       elapsedMs(request.startedAtMonotonic, record.settledAtMonotonic),
     );
-    request.ttftMs = request.ttftMs === undefined
+    // The managed CLI emits only a terminal event. Its first event time is
+    // process completion, not the model's time to first token.
+    const bufferedCli = request.api === 'weave-cli';
+    request.ttftMs = bufferedCli || request.ttftMs === undefined
       ? undefined
       : Math.min(request.ttftMs, request.durationMs);
     request.liveTps = requestRate(request) || request.liveTps;
@@ -991,6 +1002,7 @@ class MetricsRuntime {
           output: request.output,
           cacheRead: request.cacheRead,
           cacheWrite: request.cacheWrite,
+          ...(bufferedCli && { usageIncomplete: !(request.input || request.output || request.cacheRead || request.cacheWrite) }),
           outputChars: request.outputChars,
           streamedChars: request.streamedChars,
           cost: request.cost,
@@ -1042,6 +1054,17 @@ class MetricsRuntime {
     }
     session.running = true;
     return session.currentRun;
+  }
+
+  // Completed replies use final provider usage. Only an explicit live view
+  // needs to measure partial messages (which can include large tool inputs).
+  wantsStreamProgress(id) {
+    if (!this.enabled) return false;
+    if (this.sessions.get(conversationId(id))?.sampleUntil > this.now()) return true;
+    for (const { context } of this.providerSubscriptions.values()) {
+      if (!context.sessionId || context.sessionId === id) return true;
+    }
+    return false;
   }
 
   recordStreamProgress(id, sample) {
@@ -1447,6 +1470,9 @@ class MetricsRuntime {
     const session = this.sessions.get(key);
     if (!session) return null;
     const nowMono = this.now();
+    // An open metrics panel polls at 1.2 s. Bound partial-message sampling
+    // to this session and let it expire even if the window goes away.
+    session.sampleUntil = nowMono + 3000;
     const request = session.currentRequest || session.lastRequest;
     const liveRequest = session.currentRequest && !session.currentRequest.completed
       ? session.currentRequest

@@ -19,7 +19,7 @@ export function GitSettingsList<T>({ items, label, placeholder, searchText, page
   const current = Math.min(page, lastPage);
   const start = current * pageSize;
   return <>
-    {searchable && <label className="git-list-search">
+    {searchable && <label className="search-field git-list-search">
       <Search aria-hidden="true" />
       <input type="search" aria-label={placeholder} placeholder={placeholder} value={query}
         onChange={e => { setQuery(e.target.value); setPage(0); }} />

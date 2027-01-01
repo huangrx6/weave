@@ -1,7 +1,7 @@
 import { changePanelSelection } from '../../shared/lib/studio-transition';
 import { PathLabel } from '../../shared/files/PathLabel';
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FileText, Folder, FolderOpen, PanelLeftClose, PanelLeftOpen, RotateCw } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FileText, Folder, FolderOpen, PanelLeft, RotateCw } from 'lucide-react';
 import { LoadingState } from '../../shared/ui/LoadingState';
 import { DetailDialog } from '../../shared/ui/DetailDialog';
 import { SettingsToast } from '../../shared/settings/SettingsToast';
@@ -73,7 +73,7 @@ function SkillDetailContent({ skill, busy, error, refreshing = false, onRefresh,
   const treeAction = hideTree ? '显示技能目录' : '隐藏技能目录';
   const treeToggle = canHideTree && <button type="button" className="icon-button skill-tree-visibility"
     title={treeAction} aria-label={treeAction} aria-expanded={!hideTree} onClick={() => changePanelSelection(hideTree, !hideTree, setHideTree)}>
-    {hideTree ? <PanelLeftOpen /> : <PanelLeftClose />}
+    <PanelLeft aria-hidden="true" />
   </button>;
   return <>
     <div className="skill-detail-hero">

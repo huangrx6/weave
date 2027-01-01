@@ -160,7 +160,7 @@ function numeric(value) {
 function formatQuotaMetric(field, raw, credential = '') {
   // Only configured, formatted scalar metrics cross IPC, never arbitrary text
   // returned by an endpoint (including echoed headers or an error response).
-  const metric = { label: field.label, value: null, summary: field.summary };
+  const metric = { label: field.label, value: null, summary: field.summary, format: field.format };
   if (raw === undefined) return { ...metric, issue: '未返回此字段' };
   if (credential && (typeof raw === 'number' || typeof raw === 'string') && String(raw).includes(credential)) return { ...metric, issue: '无法显示此值' };
   if (field.format === 'enum') {

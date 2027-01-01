@@ -1,3 +1,24 @@
+.conversation-prompt {
+  display: flex;
+  flex-direction: column;
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--space-2-5) var(--space-4);
+  border-radius: var(--radius-panel);
+  background: var(--thread-prompt);
+  font: var(--chat-prose);
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+.conversation-prompt .user-text { white-space: pre-wrap; }
+.conversation-prompt .user-text-viewport.is-collapsed { mask-image: var(--round-end-mask); }
+.conversation-prompt .user-text-toggle { color: var(--muted); }
+.conversation-prompt .user-text-toggle:is(:hover, :focus-visible) { color: var(--text); }
+@container (width < 640px) {
+  .conversation-prompt { padding: var(--space-2) var(--space-3); }
+}
+
 .user-message {
   display: flex;
   flex-direction: column;
@@ -8,87 +29,106 @@
   max-width: 100%;
 }
 
-.user-message > .user-bubble {
-  width: max-content;
-  min-width: 0;
-  max-width: min(85%, 680px);
-  overflow-wrap: break-word;
-  white-space: normal;
-}
-
-/* Leave editing forms the full width. Align read-only replies with project chat. */
-.message.user:not(.is-editing) {
-  flex-direction: row-reverse;
-  align-items: center;
-  gap: var(--space-2);
-}
+/* Keep the toolbar below the bubble and leave editing forms the full width. */
 .message.user:not(.is-editing) > .user-message {
   width: fit-content;
-  max-width: min(82%, 680px);
-}
-.message.user:not(.is-editing) .user-bubble {
-  max-width: 100%;
-  padding-block: 10px;
-  border: none;
-  background: var(--accent-soft);
-  overflow-wrap: anywhere;
+  max-width: 88%;
 }
 @container (width < 640px) {
-  .message.user:not(.is-editing) > .user-message { max-width: calc(100% - var(--icon-button) - var(--space-2)); }
+  .message.user:not(.is-editing) > .user-message { max-width: calc(100% - var(--space-6)); }
 }
 
+/* All media share one wrapping row above the bubble, including mixed messages. */
 .user-attachments {
-  width: max-content;
-  max-width: min(100%, 680px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+  --thumb-height: 76px;
+}
+.user-attachments.has-files {
+  --thumb-height: clamp(50px, 7.4cqi, 58px);
+  gap: clamp(var(--space-1-5), 1cqi, var(--space-2));
 }
 
-.user-attachments .conversation-image-gallery {
+.t2-msg-user-bubble > .user-attachments + .conversation-prompt { margin-block-start: var(--space-2); }
+.user-attachments :is(.conversation-image-gallery, .conversation-image-strip) { display: contents; }
+.user-attachments :is(.conversation-image-tile, .prompt-image-missing, .prompt-image-loading) {
   flex: none;
-  width: max-content;
-  max-width: none;
-  margin: 0;
-}
-
-.user-attachments .conversation-image-strip {
-  width: auto;
-  max-width: none;
-  gap: var(--attachment-gap);
+  width: var(--thumb-height);
+  max-width: 100%;
+  height: var(--thumb-height);
+  border-radius: var(--radius-card);
   padding: 0;
-  overflow: visible;
 }
-
-.user-attachments .conversation-image-tile,
-.user-attachments .attachment-card {
-  flex: none;
-  height: var(--attachment-card-height);
-  border-radius: var(--radius-control);
+.user-attachments > .conversation-image-gallery:only-child .conversation-image-tile:only-child {
+  --thumb-height: 100px;
+}
+.user-attachments .conversation-image-tile {
+  display: flex;
+  justify-content: center;
+  border: 0;
+  background: transparent;
   box-shadow: none;
 }
-
-.user-attachments .conversation-image-tile {
-  width: var(--attachment-image-width);
-  padding: 2px;
-  touch-action: auto;
+.user-attachments .conversation-image-tile.is-ready {
+  width: max-content;
+  min-width: min(100%, var(--thumb-height) * .75);
+  max-width: min(100%, var(--thumb-height) * 1.7);
+  filter: var(--prompt-image-edge);
 }
-
+.user-attachments.has-files :is(.conversation-image-tile, .prompt-image-missing, .prompt-image-loading) {
+  width: clamp(68px, 10cqi, 84px);
+}
 .user-attachments .conversation-image-tile img {
+  width: auto;
+  height: var(--thumb-height);
+  flex: auto;
   min-width: 0;
-  min-height: 0;
-  border-radius: var(--radius-inner);
+  object-fit: cover;
+  border-radius: 0;
 }
-
-.user-attachments .attachment-card {
-  width: var(--attachment-file-width);
-  min-width: 0;
-  max-width: none;
-  margin: 0;
-  gap: var(--attachment-gap);
-  padding: 0 var(--space-2);
+.user-attachments.has-files .conversation-image-tile img { width: 100%; }
+.prompt-image-missing, .prompt-image-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  color: var(--muted);
+  overflow: hidden;
+  text-align: center;
+  line-height: var(--leading-tight);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  font-size: var(--text-caption);
 }
+.prompt-image-missing > svg { width: var(--icon-md); height: var(--icon-md); }
 
-.user-attachments :is(.conversation-image-tile, .attachment-card):focus-visible {
-  outline: 2px solid var(--focus-color);
-  outline-offset: 0;
+.attachment-card {
+  flex: none;
+  width: clamp(120px, 18.5cqi, 152px);
+  max-width: 100%;
+  height: var(--thumb-height);
+  container-type: inline-size;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+button.attachment-card:hover { border-color: var(--border-hover); }
+button.attachment-card:focus-visible { outline-offset: 1px; }
+.attachment-actions-menu.action-menu .action-menu-hint {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
 .message-edit .composer-editor { min-height: 84px; max-height: 320px; width: 100%; overflow-y: auto; outline: 0; }

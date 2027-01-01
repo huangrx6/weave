@@ -27,7 +27,7 @@ function ToolNamePicker({ tools, used, onChoose, onCancel }: {
       event.preventDefault(); event.stopPropagation(); onCancel();
     }
   }}>
-    <div className="harness-tool-search">
+    <div className="search-field harness-tool-search">
       <Search aria-hidden="true" />
       <input autoFocus role="combobox" aria-label="工具名称" aria-autocomplete="list" aria-expanded="true"
         aria-controls={listId} aria-activedescendant={selected >= 0 ? listId + '-' + selected : undefined}

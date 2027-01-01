@@ -1,4 +1,4 @@
-import type { ComponentProps, Dispatch, MutableRefObject, ReactNode, RefObject, SetStateAction } from 'react';
+import type { ComponentProps, MutableRefObject, ReactNode, RefObject } from 'react';
 import { Keyboard } from 'lucide-react';
 import { ExtensionDetailDialog } from '../../features/extensions/ExtensionDetailDialog';
 import { ExtensionDisplaySettings } from '../../features/extensions/ExtensionDisplaySettings';
@@ -7,8 +7,7 @@ import { McpDetailDialog } from '../../features/mcp/McpDetailDialog';
 import { SkillDetailDialog } from '../../features/skills/SkillDetailDialog';
 import { UpdateDialog } from '../../features/update/UpdateDialog';
 import type { ExtensionHostItem, ExtensionInstallPreview } from '../../types/extension-types';
-import type { ConfirmRequest } from '../../shared/ui/ConfirmDialog';
-import { FullPermissionDialog, ToolConfirmDialog } from '../../shared/ui/ConfirmDialog';
+import { FullPermissionDialog } from '../../shared/ui/ConfirmDialog';
 import { DetailDialog } from '../../shared/ui/DetailDialog';
 import { SHORTCUT_ACTIONS, SHORTCUT_GROUPS, formatShortcut, normalizeShortcuts } from '../../shared/lib/shortcuts';
 import { getActivePreferences } from '../../shared/lib/preferences';
@@ -21,8 +20,6 @@ export type AppDialogsProps = {
   confirmation: {
     actionDialog: ReactNode;
     settingsLeaveDialog: ReactNode;
-    request: ConfirmRequest | null;
-    setRequest: Dispatch<SetStateAction<ConfirmRequest | null>>;
     fullPermissionOpen: boolean;
     fullPermissionAck: boolean;
     setFullPermissionAck: (acknowledged: boolean) => void;
@@ -99,14 +96,6 @@ export function AppDialogs({
     <>
       {confirmation.actionDialog}
       {confirmation.settingsLeaveDialog}
-      {confirmation.request && <ToolConfirmDialog
-        request={confirmation.request}
-        onRespond={(response) => {
-          const id = confirmation.request!.id;
-          confirmation.setRequest(null);
-          window.piApi.confirmResponse({ id, ...response });
-        }}
-      />}
       {confirmation.fullPermissionOpen && <FullPermissionDialog
         acknowledged={confirmation.fullPermissionAck}
         onAcknowledgedChange={confirmation.setFullPermissionAck}

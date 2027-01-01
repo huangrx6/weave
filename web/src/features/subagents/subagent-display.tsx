@@ -32,13 +32,6 @@ export function liveDuration(child: SubagentChild, now: number): number | undefi
   return undefined;
 }
 
-export function tokenCount(value?: number): string {
-  if (value === undefined) return '—';
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(value >= 10_000 ? 0 : 1)}k`;
-  return String(value);
-}
-
 export function statusIcon(status: SubagentChild['status']) {
   if (status === 'queued') return <Clock3 />;
   if (status === 'running' || status === 'pending') return <LoadingIndicator />;
@@ -47,15 +40,6 @@ export function statusIcon(status: SubagentChild['status']) {
   if (status === 'stopped') return <CircleStop />;
   if (status === 'paused') return <Pause />;
   return <CheckCircle2 />;
-}
-
-export function needsAttention(child: SubagentChild): boolean {
-  const { status } = child;
-  return Boolean(child.supervisorRequests?.length) || status === 'waiting' || status === 'failed' || status === 'paused';
-}
-
-export function isActive(status: SubagentChild['status']): boolean {
-  return status === 'running' || status === 'pending';
 }
 
 export function hasEnded(status: SubagentChild['status']): boolean {

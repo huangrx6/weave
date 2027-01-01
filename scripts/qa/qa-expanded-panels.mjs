@@ -7,14 +7,15 @@ import path from 'node:path';
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 import { materialFileTheme } from '../icons/material-file-theme.ts';
+import { panelDimensions } from '../../web/src/shared/ui/panel-width.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const output = path.join(root, '.qa/expanded-panels');
+const output = path.join(root, '.qa', 'expanded-panels');
 await mkdir(output, { recursive: true });
 const server = await createServer({
   root, configFile: false, cacheDir: path.join(output, 'vite'), esbuild: { jsx: 'automatic' },
   server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
-  optimizeDeps: { entries: ['scripts/qa/fixtures/expanded-panels.tsx'] },
+  optimizeDeps: { entries: ['scripts/qa/fixtures/expanded-panels.tsx'], include: ['remark-parse', 'unified'] },
   plugins: [materialFileTheme(), {
     name: 'expanded-panels-qa',
     configureServer(server) {
@@ -38,10 +39,12 @@ try {
   await page.goto(server.resolvedUrls.local[0], { timeout: 60000, waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.examples, {}, { timeout: 60000 });
   const pageBodies = {
-    commit: '.git-commit-diff-body', inspector: '.t2-inspector-scroll', mixed: '.t2-inspector-scroll', changes: '.t2-inspector-scroll',
-    decisions: '.needs-you-body', plan: '.pdd-body', report: '.plan-run-drawer-body',
+    chatMemory: '.chat-memory-body', summary: '.thread-summary-scroll',
+    task: '.board-task-detail', delivery: '.team-delivery-batch',
+    commit: '.git-commit-diff-body',
+    plan: '.pdd-body', report: '.plan-run-drawer-body',
     threadCalls: '.req-thread-list-scroll', requests: '[data-panel-workspace]', remotes: '.remote-ide-split', request: '.req-detail-scroll', host: '.remote-drawer-body',
-    preset: '.t2-drawer-body', template: '.t2-drawer-body', sources: '.web-sources-list',
+    preset: '.role-detail', template: '.t2-drawer-body', sources: '.web-sources-list',
     skills: '.skill-source-panel fieldset', skill: '.skill-detail-hero',
     quota: '.quota-detail-body', update: '.update-body', plugin: '.plugin-detail-drawer-body',
     shortcuts: '.shortcut-list', mcp: '.mcp-detail-body',
@@ -58,6 +61,55 @@ try {
     await page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled' });
   };
   const button = name => drawer.getByRole('button', { name, exact: true });
+  async function checkInbox() {
+    const trigger = page.getByRole('button', { name: '打开收件箱', exact: true });
+    const inbox = page.getByRole('dialog', { name: '收件箱', exact: true });
+    const rows = inbox.locator('.ny-row');
+    const open = async () => {
+      await trigger.press('Enter');
+      await rows.first().waitFor();
+      assert.ok(await inbox.evaluate(el => el.matches(':modal') && el.contains(document.activeElement)));
+      assert.equal(await drawer.count(), 0);
+    };
+    const checkClosed = async () => {
+      await inbox.waitFor({ state: 'detached' });
+      assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+      assert.ok(await trigger.evaluate(el => el === document.activeElement));
+    };
+    await open();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    assert.ok(await inbox.getByRole('button', { name: '刷新收件箱' }).evaluate(el => el === document.activeElement));
+    for (const width of [1440, 1920, 980, 760, 560, 480, 420, 340]) {
+      await page.setViewportSize({ width, height: width === 760 ? 630 : 900 });
+      await page.evaluate(width => {
+        document.documentElement.dataset.theme = width === 760 ? 'dark' : 'light';
+        document.documentElement.style.setProperty('--window-zoom', width === 760 ? '.8' : '1');
+      }, width);
+      const fits = () => inbox.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return box.left >= -1 && box.top >= -1 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1 &&
+          [...el.querySelectorAll('header, .needs-you-body, .ny-list, .ny-scroll'), el]
+            .every(node => node.scrollWidth <= node.clientWidth + 1);
+      });
+      assert.ok(await fits(), 'inbox bounds at ' + width);
+      if (width <= 560) {
+        await rows.nth(1).click();
+        const back = inbox.getByRole('button', { name: '返回列表' });
+        await back.waitFor();
+        assert.ok(await fits(), 'inbox detail bounds at ' + width);
+        if (width === 340) await page.keyboard.press('Escape');
+        else await back.click();
+        await inbox.locator('.ny-row[aria-current=true]:focus').waitFor();
+      }
+      if ([1440, 760, 340].includes(width)) await shot('decisions-' + width);
+    }
+    await inbox.getByRole('button', { name: '关闭收件箱' }).click();
+    await checkClosed();
+    await open();
+    await page.keyboard.press('Escape');
+    await checkClosed();
+  }
   // A wide split and an expanded page must use the same inner column.
   async function checkDetailColumn(name) {
     const bounds = await drawer.evaluate((panel, selector) => {
@@ -118,8 +170,9 @@ try {
     assert.deepEqual(issues.slice(0, 5), [], name + ' at ' + width + ' needs single-line paths with full values');
   }
   const examples = await page.evaluate(() => window.examples);
-  for (const name of examples) {
-    if (process.env.PANELS && !process.env.PANELS.split(',').includes(name)) continue;
+  const requested = process.env.PANELS?.split(',') ?? examples;
+  for (const name of requested) assert.ok(examples.includes(name), 'Unknown panel ' + name);
+  for (const name of requested) {
     try {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.evaluate(name => {
@@ -127,16 +180,68 @@ try {
         document.documentElement.style.setProperty('--window-zoom', '1');
         window.showPanel(name);
       }, name);
+      if (name === 'decisions') {
+        await checkInbox();
+        console.log(name, 'passed');
+        continue;
+      }
+      if (name === 'emptyDiff') {
+        await page.getByText('暂无文件变更').waitFor();
+        await page.getByRole('button', { name: '查看并信任脚本' }).waitFor();
+        assert.match(await page.locator('.t2-diff-environment').innerText(), /独立工作树/);
+        console.log(name, 'passed');
+        continue;
+      }
       if (name === 'diff') {
         const rows = page.locator('.t2-diff-files-list .t2-changed-file');
         await rows.nth(1).click();
         assert.equal(await rows.nth(1).getAttribute('aria-current'), 'true');
         assert.equal(await rows.count(), 242);
-        assert.ok(await rows.evaluateAll(nodes => nodes.every(row =>
-          row.clientWidth >= row.scrollWidth && row.clientHeight === nodes[0].clientHeight)));
+        for (const width of [1440, 980, 760, 420]) {
+          await page.setViewportSize({ width, height: 900 });
+          assert.ok(await rows.evaluateAll(nodes => nodes.every(row => {
+            const stats = row.querySelector('.t2-diff-file-stats');
+            return row.offsetHeight === nodes[0].offsetHeight && row.scrollWidth <= row.clientWidth &&
+              stats.getBoundingClientRect().right <= row.getBoundingClientRect().right;
+          })), 'file rows must keep one height with visible stats');
+          assert.ok(await page.locator('.t2-diff-environment').evaluate(el => el.scrollWidth <= el.clientWidth));
+          assert.ok(await page.locator('.t2-diff-base').evaluate(el => el.scrollWidth <= el.clientWidth));
+          assert.ok((await page.locator('.t2-diff-viewer').boundingBox()).width >= 300);
+          if (width === 1440 || width === 420) await shot('diff-' + width);
+        }
+        const search = page.getByRole('searchbox', { name: '筛选变更文件' });
+        await search.fill('Browser/service');
+        assert.equal(await rows.count(), 1);
+        await rows.first().click();
+        assert.equal(await page.evaluate(() => window.selectedPath), 'electron/main/domains/browser/service/downloads.cjs');
+        await search.fill('non-existing');
+        assert.equal(await rows.count(), 0);
+        assert.equal(await page.locator('.t2-diff-viewer-path').count(), 0);
+        await page.getByRole('button', { name: '清空筛选' }).click();
+        assert.equal(await rows.count(), 242);
         await page.getByRole('button', { name: '含批注 (1)' }).click();
         assert.equal(await rows.count(), 1);
         assert.equal(await rows.first().getAttribute('title'), 'electron/main/core/db/models-repo.cjs');
+        assert.equal(await page.locator('.t2-diff-viewer-path').innerText(), 'electron/main/core/db/models-repo.cjs');
+        const scripts = page.getByRole('button', { name: '查看并信任脚本' });
+        const confirm = page.getByRole('dialog', { name: '信任此项目的脚本？' });
+        await scripts.click();
+        assert.match(await confirm.innerText(), /pnpm install[\s\S]*pnpm test/);
+        await confirm.getByRole('button', { name: '取消' }).click();
+        await confirm.waitFor({ state: 'hidden' });
+        assert.deepEqual(await page.evaluate(() => window.trustRequests), []);
+        await scripts.click();
+        await page.evaluate(() => {
+          window.setup = { ...window.setup, contentHash: 'changed', config: { ...window.setup.config, verifyCommand: 'pnpm lint' } };
+        });
+        await confirm.getByRole('button', { name: '信任脚本' }).click();
+        await page.getByText('项目脚本已变更，请重新查看并确认。').waitFor();
+        assert.deepEqual(await page.evaluate(() => window.trustRequests), []);
+        await scripts.click();
+        assert.match(await confirm.innerText(), /pnpm lint/);
+        await confirm.getByRole('button', { name: '信任脚本' }).click();
+        await page.locator('.t2-diff-script code').waitFor();
+        assert.deepEqual(await page.evaluate(() => window.trustRequests), [{ cwd: '/demo/weave-studio', trusted: true }]);
         console.log(name, 'passed');
         continue;
       }
@@ -163,6 +268,24 @@ try {
         const frame = page.locator('.studio-panel-frame');
         assert.equal(await frame.getAttribute('data-mode'), 'split');
         await checkPanelEdges(drawer, false);
+        const groups = { chatMemory: 4, summary: 2, task: 4, delivery: 3 };
+        if (name in groups) {
+          const cards = drawer.locator(pageBodies[name] + ' > .panel-block');
+          await cards.last().waitFor();
+          if (name === 'chatMemory') {
+            await cards.filter({ hasText: '确认记住' }).getByText('待确认 · 1').waitFor();
+            await cards.filter({ hasText: '添加记忆' }).getByText('已记住 · 2').waitFor();
+            assert.equal(await cards.filter({ hasText: '本次提供给模型' }).getByRole('button').count(), 0);
+          } else if (name === 'summary') {
+            await drawer.getByRole('button', { name: /调用记录.*2 次请求/ }).waitFor();
+            assert.equal(await cards.filter({ hasText: '会话信息' }).locator('.summary-row').count(), 2);
+          }
+          assert.equal(await cards.count(), groups[name]);
+          assert.ok(await cards.evaluateAll(nodes => nodes.every((node, i) =>
+            parseFloat(getComputedStyle(node).borderWidth) > 0 &&
+            (!i || node.getBoundingClientRect().top > nodes[i - 1].getBoundingClientRect().bottom)
+          )), name + ' groups must have visible borders and space between them');
+        }
         if (name === 'threadCalls') {
           await drawer.locator('.req-event-row').nth(1).click();
           await drawer.locator('.req-metrics-grid').waitFor();
@@ -176,17 +299,24 @@ try {
             await page.setViewportSize({width, height: 900});
             await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
           };
-          const defaultWidth = (await drawer.boundingBox()).width;
+          const stage = page.locator('.spatial-stage');
+          const expectedWidth = async preferred =>
+            panelDimensions(await stage.evaluate(el => el.clientWidth), preferred).panelWidth;
+          const defaultWidth = await expectedWidth(null);
+          assert.equal((await drawer.boundingBox()).width, defaultWidth);
           await grip.press('ArrowLeft');
           assert.equal((await drawer.boundingBox()).width, defaultWidth + 24);
           await resize(1000);
           await grip.dblclick();
+          const preferred = await expectedWidth(null) - 24;
           await grip.press('ArrowRight');
-          assert.equal((await drawer.boundingBox()).width, 434);
+          assert.equal((await drawer.boundingBox()).width, preferred);
           await resize(942);
-          assert.equal((await drawer.boundingBox()).width, 434);
+          assert.equal((await drawer.boundingBox()).width, preferred);
           await resize(820);
-          assert.equal((await drawer.boundingBox()).width, 426);
+          const clamped = await expectedWidth(preferred);
+          assert.ok(clamped < preferred, 'narrow workspace must constrain the saved width');
+          assert.equal((await drawer.boundingBox()).width, clamped);
           await resize(350);
           const workspace = await page.locator('.spatial-workspace').boundingBox();
           assert.equal((await drawer.boundingBox()).width, workspace.width);
@@ -196,7 +326,7 @@ try {
           await frame.locator('.studio-panel-tab:not(.is-source)').click();
           assert.equal(await frame.getAttribute('data-mode'), 'detail');
           await resize(1440);
-          assert.equal((await drawer.boundingBox()).width, 434);
+          assert.equal((await drawer.boundingBox()).width, preferred);
           await grip.dblclick();
           assert.equal((await drawer.boundingBox()).width, defaultWidth);
           await grip.press('ArrowRight');
@@ -305,44 +435,9 @@ try {
           document.documentElement.dataset.theme = zoom === 1 ? 'light' : 'dark';
           document.documentElement.style.setProperty('--window-zoom', String(zoom));
         }, zoom);
-        const pageBounds = await drawer.boundingBox();
         await checkPanelEdges(drawer, true);
         assert.equal(await page.locator('dialog:modal').count(), name === 'tool' ? 1 : 0);
         if (width !== 980) await shot(name + (width === 760 ? '-compact' : width === 1920 ? '-wide' : ''));
-        if (name === 'changes' || name === 'mixed') {
-          const files = drawer.locator('.t2-insp-files');
-          const rows = files.locator('.t2-changed-file');
-          assert.equal(await rows.count(), 242);
-          assert.ok(await rows.evaluateAll(nodes => nodes.every(row => {
-            const stats = row.querySelector('.t2-diff-file-stats');
-            const name = row.querySelector('.t2-file-name');
-            return row.offsetHeight === nodes[0].offsetHeight && row.scrollWidth <= row.clientWidth &&
-              name.offsetHeight < row.clientHeight && stats.getBoundingClientRect().right <= row.getBoundingClientRect().right;
-          })), 'file rows must keep one height with visible stats');
-          if (name === 'changes') {
-            assert.equal(await drawer.locator('.t2-insp-board').isVisible(), false);
-            assert.ok((await files.boundingBox()).width > pageBounds.width * .52);
-            const input = drawer.getByRole('searchbox');
-            await input.fill('Browser/service');
-            assert.equal(await rows.count(), 1);
-            await rows.first().click();
-            assert.equal(await page.evaluate(() => window.selectedPath), 'electron/main/domains/browser/service/downloads.cjs');
-            await input.fill('non-existing');
-            assert.equal(await rows.count(), 0);
-            await button('清空筛选').click();
-            assert.equal(await rows.count(), 242);
-          }
-        }
-        if (name === 'inspector' || name === 'mixed') {
-          const main = await drawer.locator('.t2-bb-list').boundingBox();
-          const files = await drawer.locator('.t2-insp-files').boundingBox();
-          if (pageBounds.width >= 900) {
-            assert.ok(Math.abs(main.width - files.width) < 1 && Math.max(main.width, files.width) <= 860,
-              'two equal reading columns at ' + pageBounds.width);
-          }
-          else assert.ok([main, files].every(box => box.x >= pageBounds.x && box.x + box.width <= pageBounds.x + pageBounds.width));
-          assert.ok(pageBounds.width >= 900 ? main.x + main.width < files.x : main.y + main.height < files.y);
-        }
         if (name === 'request' || name === 'requests') {
           const [timing, costs] = await drawer.locator('.req-detail-section').evaluateAll(
             cards => cards.map(node => node.getBoundingClientRect().top));
@@ -365,34 +460,15 @@ try {
         if (width === 1920 || width === 760) {
           await page.evaluate(() => { document.documentElement.dataset.windowFullscreen = 'true'; });
           await checkPage(name, width, zoom, true);
-          if (width === 1920 && name === 'changes') await shot(name + '-fullscreen');
           if (width !== 760) await page.evaluate(() => { document.documentElement.dataset.windowFullscreen = 'false'; });
         }
       }
       assert.ok(await drawer.locator('.studio-panel-heading').first()
         .evaluate(el => parseFloat(getComputedStyle(el).paddingLeft) < 50), name + ' fullscreen inset');
-      {
-        if (name === 'inspector') {
-          await drawer.locator('.t2-bb-data-toggle').first().click();
-          await drawer.locator('[title="人工修改黑板 JSON"]').nth(1).click();
-          await drawer.locator('.t2-bb-json-input').fill('{"draft": true}');
-        }
-        await page.setViewportSize({ width: 1440, height: 900 });
-        await button('退出全屏视图').click();
-        await button('放大面板').waitFor();
-        assert.ok((await drawer.boundingBox()).width < 700);
-        if (name === 'changes') {
-          const rows = drawer.locator('.t2-changed-file');
-          assert.equal(await rows.count(), 242);
-          assert.ok(await rows.evaluateAll(nodes => nodes.every(row =>
-            row.clientWidth >= row.scrollWidth && row.clientHeight === nodes[0].clientHeight)));
-          await shot(name + '-restored');
-        }
-        if (name === 'inspector') {
-          await drawer.locator('.t2-bb-data[open]').waitFor();
-          assert.equal(await drawer.locator('.t2-bb-json-input').inputValue(), '{"draft": true}');
-        }
-      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await button('退出全屏视图').click();
+      await button('放大面板').waitFor();
+      assert.ok((await drawer.boundingBox()).width < 700);
       console.log(name, 'passed');
     } catch (error) {
       errors.push(name + ': ' + error.message);

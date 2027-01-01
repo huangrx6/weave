@@ -1,0 +1,7 @@
+{
+  "soul": { "title": "性格与工作方式", "file": "SOUL.md", "scope": "跟随角色，跨项目使用" },
+  "user": { "title": "用户偏好", "file": "USER.md", "scope": "仅此角色，跨项目使用" },
+  "project": { "title": "项目经验", "file": "MEMORY.md", "scope": "仅此角色，同项目内复用" },
+  "team": { "title": "团队共识", "file": "TEAM.md", "scope": "同一项目内的团队共享" },
+  "tasks": { "title": "任务与进度", "file": "TASKS.md", "scope": "按工作空间查看，同步自任务看板" }
+}

@@ -4,6 +4,7 @@
 const { defineLazyFacade } = require('../../core/domain-facade.cjs');
 
 module.exports = defineLazyFacade({}, [
+  [() => require('./sensitive-input.cjs'), ['scanSensitiveInput']],
   [() => require('./config-references.cjs'), [
     'providerCredential', 'resolveProviderCredential', 'readNamedSecrets',
     'connectionSecretNames', 'validateConnectionSecrets',
@@ -31,6 +32,6 @@ module.exports = defineLazyFacade({}, [
     'guardSensitiveInput',
   ]],
   [() => require('./secret-tool-runtime.cjs'), [
-    'createSecretAwareRegistry',
+    'createSecretAwareRegistry', 'createToolOutputRedactor',
   ]],
 ]);

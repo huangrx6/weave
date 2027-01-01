@@ -1,12 +1,8 @@
-html.tool-panel-page, html.tool-panel-page body { background: transparent; }
-
-.tool-panel-page #root {
-  display: grid;
-  padding: 0;
-}
 .tool-window-frame {
   position: relative;
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
   min-width: 0;
   min-height: 0;
 }
@@ -33,23 +29,12 @@ html.tool-panel-page, html.tool-panel-page body { background: transparent; }
   color: var(--text);
 }
 .tool-window-frame[data-detached] > .tool-window:has(> .tool-group) {
-  padding: var(--tool-top-inset, var(--space-2)) var(--space-2) 6px;
+  padding: var(--tool-top-inset, var(--space-2)) var(--space-2) var(--space-1-5);
 }
 .tool-window-frame:has(> .spatial-header) {
-  --tool-top-inset: 0px;
+  --tool-top-inset: 0;
   grid-template-rows: auto minmax(0, 1fr);
   background: var(--studio-chrome);
-}
-.tool-window-frame > .spatial-header .tool-titlebar-action {
-  width: var(--icon-button);
-  height: var(--icon-button);
-  padding: 0;
-  color: var(--muted);
-  -webkit-app-region: no-drag;
-}
-.tool-window-frame > .spatial-header .tool-titlebar-action svg {
-  width: var(--icon-md);
-  height: var(--icon-md);
 }
 /* An agent stage embedded in the panel content area has no frame of its own. */
 .tool-window-frame[data-bare] > .tool-window { background: var(--surface); }
@@ -82,66 +67,22 @@ html.tool-panel-page, html.tool-panel-page body { background: transparent; }
 }
 :root[data-platform='darwin']:not([data-window-fullscreen='true']) .tool-window-frame[data-host-mode='split'] .tool-stage-header {
   height: calc(48px / var(--window-zoom, 1) - 2px);
-  padding-bottom: 2px;
+  padding-bottom: var(--space-half);
 }
 .tool-window-frame[data-host-mode='space'] .tool-stage-header {
   height: 38px;
-  padding: 0 var(--space-3);
+  padding: 0 var(--content-gutter);
   background: var(--studio-background);
   border-bottom: 1px solid var(--divider);
 }
-.tool-switcher-leading {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  padding-inline-end: 6px;
-  margin-inline-end: 2px;
-  border-inline-end: 1px solid var(--divider);
+/* Inset the controls, leaving native page and terminal viewport bounds intact. */
+.tool-window-frame:is([data-host-mode='space'], [data-bare]) .browser-toolbar,
+.tool-window-frame[data-host-mode='space'] :is(.terminal-search, .extension-view-feedback),
+.tool-window-frame[data-host-mode='space'] .tool-content > .extension-page {
+  padding-inline: var(--content-gutter);
 }
-.tool-switcher-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  max-width: min(260px, 68%);
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--text);
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-  cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
-}
-.tool-switcher-btn:hover,
-.tool-switcher-btn[aria-expanded='true'] {
-  background: var(--nav-hover-bg);
-}
-.tool-switcher-compact {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  width: auto;
-  height: 28px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--muted);
-}
-.tool-switcher-compact:hover,
-.tool-switcher-compact[aria-expanded='true'] {
-  background: var(--nav-hover-bg);
-  color: var(--text);
-}
-.tool-switcher-caret {
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--muted);
+.tool-window-frame[data-host-mode='space'] .terminal-panel .terminal-stage {
+  margin-inline: var(--content-gutter);
 }
 
 .tool-stage {
@@ -213,9 +154,9 @@ html.tool-panel-page, html.tool-panel-page body { background: transparent; }
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   height: 42px;
-  padding: 0 12px;
+  padding: 0 var(--space-3);
   background: var(--surface-subtle);
   border-bottom: 1px solid var(--divider);
   user-select: none;
@@ -234,60 +175,15 @@ html.tool-panel-page, html.tool-panel-page body { background: transparent; }
   from { translate: 0 3px; opacity: 0; }
   to { translate: none; opacity: 1; }
 }
-.tool-stage-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  color: var(--muted);
-  font-size: var(--text-label);
-}
-.tool-stage-title svg { flex: none; width: var(--icon-sm); height: var(--icon-sm); }
-.tool-stage-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tool-tab {
-  display: flex;
-  width: var(--tool-tab-width);
-  align-items: center;
-  height: 30px;
-  padding-right: 4px;
-  border-radius: var(--radius-control);
-  color: var(--muted);
-  cursor: default;
-  transition: background-color var(--transition-fast), color var(--transition-fast);
-}
-.tool-tab:hover { background: var(--nav-hover-bg); color: var(--text); }
-.tool-tab[data-active='true'] {
-  background: var(--studio-surface);
-  color: var(--text);
-  box-shadow: var(--segment-active-shadow);
-}
-.tool-tab button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  height: 100%;
-  padding: 0 4px;
-  border-radius: var(--radius-inner);
-  color: inherit;
-  font-size: var(--text-label);
-}
-.tool-tab > button:first-child { flex: 1; height: 100%; padding-inline: 10px 4px; }
-.tool-tab[data-active='true'] > button:first-child { font-weight: var(--weight-medium); }
-.tool-tab button span.tool-tab-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
+.tool-tab { width: var(--tool-tab-width); }
+.tool-tab-title { flex: 1 1 auto; }
 .tool-tab-origin {
   display: inline-flex;
   flex: 0 1 auto;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-half);
   max-width: 68px;
-  padding: 1px 5px;
+  padding: var(--space-px) var(--space-1);
   border: 1px solid var(--border);
   border-radius: var(--radius-tag);
   background: var(--surface-soft);
@@ -302,78 +198,21 @@ html.tool-panel-page, html.tool-panel-page body { background: transparent; }
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.tool-tab[data-agent-tab='true'] > button:first-child > svg:first-child {
-  color: var(--accent);
-}
-.tool-tab.is-editing {
-  padding-inline: var(--space-2);
-  background: var(--surface-canvas);
-  color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--focus-color);
-}
+.tool-tab[data-agent-tab='true'] { --tab-icon-color: var(--accent); }
 .tool-tab-rename {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   height: 100%;
   min-width: 0;
 }
-/* 焦点只画在外层标签胶囊上，覆盖全局 input 默认内边距与 focus 阴影避免框内套框和撑高溢出。 */
-.tool-tab-rename input.tool-tab-input {
-  flex: 1;
-  width: 100%;
-  min-width: 0;
-  height: 100%;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text);
+.tool-tab-input {
   font: var(--font-label);
   font-weight: var(--weight-medium);
   line-height: 1;
-  box-shadow: none !important;
-  outline: none !important;
-}
-.tool-tab-rename input.tool-tab-input:is(:hover, :focus, :focus-visible) {
-  border: 0;
-  background: transparent;
-  box-shadow: none !important;
-  outline: none !important;
-}
-.tool-tab .tool-tab-close {
-  flex: none;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border-radius: var(--radius-inner);
-  color: var(--muted);
-  opacity: 0;
-  transition: opacity var(--transition-fast), background-color var(--transition-fast), color var(--transition-fast);
 }
 .tool-tab svg { width: var(--icon-sm); height: var(--icon-sm); }
-.tool-tab .tool-tab-close svg { width: 13px; height: 13px; }
-.tool-tab[data-active='true'] .tool-tab-close { opacity: .72; }
-.tool-tab:is(:hover, :focus-within) .tool-tab-close { opacity: 1; }
-.tool-window-controls {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-  margin-left: auto;
-}
-.tool-window-controls .icon-button {
-  width: var(--icon-button);
-  height: var(--icon-button);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--muted);
-}
 .tool-tabs .icon-button svg { width: var(--icon-sm); height: var(--icon-sm); }
 .tool-tabs-menu { max-width: calc(100vw - 16px); overflow-y: auto; overscroll-behavior: contain; }
 .tool-tabs-menu > button { justify-content: flex-start; }
@@ -403,7 +242,7 @@ html.tool-panel-page, html.tool-panel-page body { background: transparent; }
   object-fit: fill;
   pointer-events: none;
 }
-.tool-message { margin: auto; padding: 20px; color: var(--muted); }
+.tool-message { margin: auto; padding: var(--space-5); color: var(--muted); }
 
 /* Phase B: AI tab status dot, panel top status bar, inline close confirmation, and top-strip inline toast. */
 .tool-tab-agent-dot {
@@ -441,9 +280,9 @@ html.tool-panel-page, html.tool-panel-page body { background: transparent; }
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-height: 30px;
-  padding: 4px 10px;
+  padding: var(--space-1) var(--space-2-5);
   border-bottom: 1px solid var(--error-border);
   background: var(--error-soft);
   color: var(--text);
@@ -461,15 +300,15 @@ html.tool-panel-page, html.tool-panel-page body { background: transparent; }
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .tool-bar-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   height: 22px;
   max-width: 180px;
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -494,8 +333,8 @@ html.tool-panel-page, html.tool-panel-page body { background: transparent; }
 .pi-toast-inline-bar {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 5px 10px;
+  gap: var(--space-1);
+  padding: var(--space-1-5) var(--space-2-5);
 }
 .pi-toast-inline-bar .pi-toast,
 .pi-toast-inline-bar .settings-toast {
@@ -507,7 +346,7 @@ html.tool-panel-page, html.tool-panel-page body { background: transparent; }
 }
 .tool-tab-interrupted {
   flex: none;
-  padding: 1px 5px;
+  padding: var(--space-px) var(--space-1);
   border-radius: var(--radius-tag);
   border: 1px solid var(--warning-border);
   background: var(--warning-soft);
@@ -518,8 +357,8 @@ html.tool-panel-page, html.tool-panel-page body { background: transparent; }
 /* Stage header: traditional horizontal browser tab strip + independently grouped panel controls */
 .tool-stage-header {
   height: 44px;
-  padding: 0 10px 0 12px;
-  gap: 8px;
+  padding: 0 var(--space-2-5) 0 var(--space-3);
+  gap: var(--space-2);
   background: var(--studio-background);
   border-bottom: 1px solid var(--divider);
 }
@@ -535,7 +374,7 @@ html.tool-panel-page, html.tool-panel-page body { background: transparent; }
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
 }
 .tool-browser-new-tab {
@@ -565,7 +404,7 @@ html.tool-panel-page, html.tool-panel-page body { background: transparent; }
   padding: 0;
   border-bottom: 0;
   background: transparent;
-  gap: 10px;
+  gap: var(--space-2-5);
 }
 .tool-stage-terminal-slot .terminal-live-state {
   font-size: var(--text-caption);
@@ -578,19 +417,8 @@ html.tool-panel-page, html.tool-panel-page body { background: transparent; }
   max-width: clamp(160px, 34vw, 400px);
 }
 .tool-stage-terminal-slot .terminal-toolbar-actions {
-  gap: 2px;
+  gap: var(--space-half);
 }
-.tool-stage-terminal-slot .terminal-toolbar-actions > button {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-control);
-  color: var(--muted);
-}
-.tool-stage-terminal-slot .terminal-toolbar-actions > button svg {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-}
-
 /* The host reports the workspace below the native title bar. Keep content edges
    flush with that area and leave the webview and terminal at their own scale. */
 @media (min-width: 820px) {
@@ -601,8 +429,8 @@ html.tool-panel-page, html.tool-panel-page body { background: transparent; }
   }
   .tool-window-frame[data-host-mode='detached'] .tool-stage-header {
     height: 44px;
-    padding: 0 12px 0 14px;
-    gap: 10px;
+    padding: 0 var(--space-3) 0 var(--space-3-5);
+    gap: var(--space-2-5);
   }
   .tool-window-frame .tool-tab-list { --tool-tab-width: clamp(160px, 16vw, 236px); }
   .tool-window-frame .browser-toolbar { padding: var(--space-2) var(--space-4); gap: var(--space-2); }

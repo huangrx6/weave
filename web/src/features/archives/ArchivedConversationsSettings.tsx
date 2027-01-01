@@ -39,7 +39,7 @@ export function ArchivedConversationsSettings({ workspaces, onRestore, onDelete,
   const [query, setQuery] = useState('');
   const [pins, setPins] = useState<PinFilter>('all');
   const [project, setProject] = useState('all');
-  const [menu, setMenu] = useState<{ cwd: string; x: number; y: number; anchor: HTMLButtonElement } | null>(null);
+  const [menu, setMenu] = useState<{ cwd: string; anchor: HTMLButtonElement } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const pendingRef = useRef<Pending | null>(null);
   const mounted = useRef(false);
@@ -125,7 +125,7 @@ export function ArchivedConversationsSettings({ workspaces, onRestore, onDelete,
   return <div className="settings-preference-page archived-conversations-settings" ref={rootRef} tabIndex={-1} aria-label="归档会话">
     <SettingsPageHeader title="归档会话"
       actions={total > 0 && (
-        <div className="archive-search" role="search" aria-label="搜索归档会话">
+        <div className="search-field archive-search" role="search" aria-label="搜索归档会话">
           <Search aria-hidden="true" />
           <input ref={searchRef} type="search" aria-label="搜索归档会话" placeholder="搜索已归档的会话" value={query}
             onChange={event => setQuery(event.target.value)}
@@ -151,7 +151,6 @@ export function ArchivedConversationsSettings({ workspaces, onRestore, onDelete,
             heading="h2"
             title="还没有归档会话"
             description="归档的会话会保留在这里，可随时恢复。"
-            scene="archives"
           />
         : groups.length === 0
         ? <SettingsEmptyState
@@ -165,7 +164,6 @@ export function ArchivedConversationsSettings({ workspaces, onRestore, onDelete,
               setProject('all');
               clearSearch();
             }}>清除全部筛选</button>}
-            scene="search"
           />
         : groups.map(workspace => {
             const label = workspaceLabel(workspace);
@@ -178,8 +176,7 @@ export function ArchivedConversationsSettings({ workspaces, onRestore, onDelete,
                   aria-haspopup="menu" aria-expanded={menu?.cwd === workspace.cwd} disabled={locked}
                   onClick={event => {
                     if (menu?.cwd === workspace.cwd) { setMenu(null); return; }
-                    const box = event.currentTarget.getBoundingClientRect();
-                    setMenu({ cwd: workspace.cwd, x: box.right, y: box.bottom + 4, anchor: event.currentTarget });
+                    setMenu({ cwd: workspace.cwd, anchor: event.currentTarget });
                   }}>
                   {pending?.action === 'delete-group' && pending.id === workspace.cwd ? <LoadingIndicator /> : <Ellipsis />}
                 </button>
@@ -215,7 +212,7 @@ export function ArchivedConversationsSettings({ workspaces, onRestore, onDelete,
             </section>;
           })}
     </div>
-    {menu && menuGroup && <ActionMenu x={menu.x} y={menu.y} anchor={menu.anchor} align="end" onClose={() => setMenu(null)} items={[{
+    {menu && menuGroup && <ActionMenu anchor={menu.anchor} placement="below" align="end" onClose={() => setMenu(null)} items={[{
       label: filtered ? `删除筛选出的 ${menuGroup.sessions.length} 个会话` : '删除项目中的全部归档会话',
       destructive: true, disabled: locked,
       run: () => void run({ id: menuGroup.cwd, action: 'delete-group' },

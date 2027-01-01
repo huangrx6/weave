@@ -22,7 +22,7 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   min-height: 38px;
-  padding: 5px var(--space-3);
+  padding: var(--space-1) var(--space-3);
   border-bottom: 1px solid var(--divider);
   background: var(--surface-raised);
   color: var(--text-2);
@@ -33,67 +33,35 @@
 .fv-bar-group {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: var(--space-half);
   min-width: 0;
 }
 
 .fv-bar-divider {
   width: 1px;
   height: 16px;
-  margin: 0 4px;
+  margin: 0 var(--space-1);
   background: var(--divider);
   flex: none;
 }
 
-.fv-bar-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-width: 26px;
-  height: 26px;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-inner);
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--text-caption);
+.fv-bar .text-button {
+  height: var(--icon-button);
+  padding-inline: var(--space-1-5);
   font-weight: var(--weight-medium);
   white-space: nowrap;
-  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
-
-.fv-bar-btn svg {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  flex: none;
-}
-
-.fv-bar-btn:hover:not(:disabled) {
-  color: var(--text);
-}
-
-.fv-bar-btn[aria-pressed="true"],
-.fv-bar-btn.is-active {
-  border-color: var(--border-strong);
-}
-
-.fv-bar-btn:disabled {
-  opacity: 0.38;
-  cursor: default;
-}
-
-.fv-bar-btn:focus-visible {
-  outline: 2px solid var(--focus-color);
-  outline-offset: -1px;
-}
+.fv-bar .text-button svg { width: var(--icon-sm); height: var(--icon-sm); }
+.fv-bar button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--border-strong); }
 
 .fv-bar-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   height: 22px;
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--divider);
   border-radius: var(--radius-tag);
   background: var(--tint-neutral);
@@ -103,79 +71,31 @@
   white-space: nowrap;
 }
 
-.fv-bar-search {
+.search-field.fv-bar-search {
   display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-inner);
-  background: var(--bg);
-  color: var(--text-3);
+  flex: 0 1 auto;
+  max-width: 100%;
+  gap: var(--space-1-5);
+  height: var(--control-sm);
+  padding-inline: var(--space-2);
 }
 
-.fv-bar-search:focus-within {
-  border-color: var(--accent);
-}
+.fv-bar-search > svg { width: var(--icon-xs); height: var(--icon-xs); }
+.fv-bar-search input { flex: 0 1 150px; width: 150px; font-size: var(--text-caption); }
 
-.fv-bar-search svg {
-  width: var(--icon-xs);
-  height: var(--icon-xs);
-  flex: none;
-}
-
-.fv-bar-search input {
-  width: 150px;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--text);
-  font-size: var(--text-caption);
-}
-
-.fv-bar-search input::placeholder {
-  color: var(--text-3);
-}
-
-.fv-bar-search-clear {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border-radius: var(--radius-round);
-  color: var(--text-3);
-}
-
-.fv-bar-search-clear:hover {
-  color: var(--text);
-}
-
-.fv-page-input {
+input.fv-page-input {
   width: 42px;
-  height: 24px;
-  padding: 0 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-inner);
-  background: var(--bg);
-  color: var(--text);
+  height: var(--icon-button);
+  padding: 0 var(--space-1);
   font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
-.fv-page-input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .fv-page-total {
   color: var(--text-3);
   font-size: var(--text-caption);
-  padding: 0 3px;
+  padding: 0 var(--space-1);
 }
 
 .fv-zoom-label {
@@ -206,8 +126,8 @@
 .fv-sidebar-tabs {
   flex: none;
   display: flex;
-  gap: 2px;
-  padding: 6px;
+  gap: var(--space-half);
+  padding: var(--space-1-5);
   border-bottom: 1px solid var(--divider);
 }
 
@@ -227,7 +147,7 @@
 }
 
 .fv-sidebar-tabs button[aria-selected="true"] {
-  background: var(--tint-neutral);
+  background: var(--selected-bg);
   color: var(--text);
 }
 
@@ -245,8 +165,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: 6px;
+  gap: var(--space-1);
+  padding: var(--space-1-5);
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
@@ -287,7 +207,7 @@
 .fv-outline-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-half);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -297,9 +217,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: var(--space-1-5);
   width: 100%;
-  padding: 5px 8px;
+  padding: var(--space-1-5) var(--space-2);
   border-radius: var(--radius-inner);
   color: var(--text-2);
   font-size: var(--text-caption);
@@ -348,6 +268,8 @@
 
 /* PDF continuous page stack */
 .fv-pdf-pages {
+  /* A zoomed page must start inside the scrollable area, including its left edge. */
+  min-width: min-content;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -403,7 +325,7 @@
   right: 8px;
   bottom: 8px;
   z-index: 3;
-  padding: 1px 6px;
+  padding: var(--space-px) var(--space-1-5);
   border-radius: var(--radius-tag);
   background: var(--surface-floating);
   border: 1px solid var(--border);
@@ -468,7 +390,7 @@
 
 .fv-xlsx-table th,
 .fv-xlsx-table td {
-  padding: 5px 10px;
+  padding: var(--space-1) var(--space-2-5);
   border-right: 1px solid var(--divider);
   border-bottom: 1px solid var(--divider);
   text-align: start;
@@ -537,8 +459,8 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 6px var(--space-3);
+  gap: var(--space-1);
+  padding: var(--space-1-5) var(--space-3);
   border-top: 1px solid var(--divider);
   background: var(--surface-raised);
   overflow-x: auto;
@@ -548,9 +470,9 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--button-icon-gap);
   height: 26px;
-  padding: 0 10px;
+  padding: 0 var(--space-2-5);
   border: 1px solid transparent;
   border-radius: var(--radius-inner);
   color: var(--text-2);

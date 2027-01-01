@@ -98,6 +98,8 @@ fi
 
 if [[ "${PI_STUDIO_REUSE_RENDERER:-}" == true && -s dist/renderer/index.html && -s dist/renderer/tools.html ]]; then
   echo "Using the desktop renderer built by CI"
+  # The shared Linux renderer cache does not include the macOS native addon.
+  node scripts/build/build-window-zoom.mjs
 else
   pnpm run build
 fi

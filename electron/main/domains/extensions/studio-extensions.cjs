@@ -100,7 +100,7 @@ function extensionDistributionService() {
   if (!distribution) {
     distribution = createExtensionDistributionService({
       userDataPath: studioDataDirectory(),
-      appVersion: typeof app.getVersion === 'function' ? app.getVersion() : '0.0.0',
+      appVersion: typeof app?.getVersion === 'function' ? app.getVersion() : '0.0.0',
       officialRoot: officialExtensionsRoot(),
       normalizeManifest,
       recordExecutionTrust: (...args) => getStudioDatabase().recordExtensionTrust(...args),

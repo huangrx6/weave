@@ -23,33 +23,39 @@ export const DISPLAY_STATE_LABEL: Record<TeamThreadDisplayState, string> = {
   settled: '已归档',
 };
 
+export const remoteStateLabels: Record<string, string> = {
+  not_sent: '未发出', start_unknown: '启动待确认', stop_unknown: '停止待确认',
+  running: '正在运行', output_incomplete: '输出不完整', stopped: '已停止', failed: '执行失败', completed: '已完成',
+};
+
 export const SUBSTATE_LABEL: Record<string, string> = {
+  ...remoteStateLabels,
   draft: '草稿',
   queued: '排队中',
+  waiting_task: '等待任务',
+  summary_queued: '等候汇总',
   waiting_deps: '等前置步骤',
   preparing_worktree: '准备副本',
   working: '运行中',
   orchestrating: '协作中',
   running: '运行中',
-  stopped: '已停止',
   verifying: '验证中',
   auto_reviewing: 'AI 初审',
   awaiting_permission: '待授权',
-  awaiting_answer: '待决定',
+  awaiting_answer: '待回复',
   awaiting_plan: '计划待审',
   awaiting_plan_approval: '计划待审',
   awaiting_human_reply: '等你回复',
   relay_cap: '已暂停，等你确认',
   interrupted: '已中断',
-  failed: '执行失败',
   answered: '已回复',
   in_review: '待审阅',
-  race_ready: '待选择',
   ready_for_review: '待审阅',
   merged: '已合并',
   applied: '已应用',
   pr_opened: '已建 PR',
   archived: '已归档',
+  accepted: '已收下',
   discarded: '已放弃',
 };
 
@@ -57,12 +63,6 @@ export const DELIVERY_LABEL: Record<TeamDeliveryMode, string> = {
   merge: '合并到分支',
   apply: '应用到工作区',
   pr: '推送并生成 PR',
-};
-
-export const PERMISSION_MODE_LABEL: Record<TeamEnginePermissionMode, string> = {
-  cli_default: '按需确认',
-  workspace_auto: '工作区自动',
-  full_auto: '全自动',
 };
 
 export const REASONING_LABEL: Record<TeamEngineReasoning, string> = {
@@ -76,89 +76,14 @@ export const REASONING_LABEL: Record<TeamEngineReasoning, string> = {
   max: 'Max',
 };
 
-export type SidebarMetric = {
-  text: string;
-  tone: 'neutral' | 'accent' | 'warning' | 'danger' | 'success';
-  diff?: { added: number; removed: number };
-};
-
-/**
- * Returns the SINGLE highest-priority right-hand metric for a sidebar thread row
- * following the v2.0 visual minimalism rule:
- * 1. needs_you  -> urgent decision label
- * 2. running    -> child progress (for orchestrator/race) or elapsed duration
- * 3. ready      -> diff +add -del (or 待审阅)
- * 4. pending    -> 等上游 / 排队中
- * 5. settled    -> 已合并 / 已归档
- */
-export function resolveThreadSidebarMetric(
-  thread: TeamThread,
-  children: readonly TeamThread[] = [],
-  now = Date.now(),
-): SidebarMetric {
-  if (thread.displayState === 'needs_you') {
-    if (thread.internalSubstate === 'awaiting_permission') return { text: '待授权', tone: 'warning' };
-    if (thread.internalSubstate === 'awaiting_plan' || thread.internalSubstate === 'awaiting_plan_approval') {
-      return { text: '计划待审', tone: 'warning' };
-    }
-    if (thread.internalSubstate === 'awaiting_human_reply') return { text: '遇阻', tone: 'warning' };
-    if (thread.internalSubstate === 'relay_cap') return { text: '接力暂停', tone: 'warning' };
-    if (thread.internalSubstate === 'failed') return { text: '失败', tone: 'danger' };
-    if (thread.internalSubstate === 'interrupted') return { text: '中断', tone: 'danger' };
-    if (thread.internalSubstate === 'stopped') return { text: '已停止', tone: 'warning' };
-    return { text: '需处理', tone: 'warning' };
-  }
-  if (thread.displayState === 'running') {
-    if (children.length > 0) {
-      const done = children.filter((c) => c.displayState === 'ready' || c.displayState === 'settled').length;
-      return { text: `${done}/${children.length}`, tone: 'accent' };
-    }
-    const elapsed = Math.max(0, now - (thread.updatedAt || thread.createdAt || now));
-    return { text: formatCompactDuration(elapsed), tone: 'accent' };
-  }
-  if (thread.displayState === 'ready') {
-    if (!thread.changedFiles && thread.kind !== 'race_group') return { text: '已回复', tone: 'success' };
-    if (thread.changedFiles > 0 && (thread.addedLines > 0 || thread.removedLines > 0)) {
-      return {
-        text: `+${thread.addedLines} -${thread.removedLines}`,
-        tone: 'success',
-        diff: { added: thread.addedLines, removed: thread.removedLines },
-      };
-    }
-    return { text: thread.changedFiles ? '待审阅' : SUBSTATE_LABEL[thread.internalSubstate] || '已回复', tone: 'success' };
-  }
-  if (thread.displayState === 'pending') {
-    if (thread.internalSubstate === 'waiting_deps' || (thread.dependsOnIds && thread.dependsOnIds.length > 0)) {
-      return { text: '等上游', tone: 'neutral' };
-    }
-    return { text: '排队中', tone: 'neutral' };
-  }
-  if (thread.internalSubstate === 'merged') return { text: '已合并', tone: 'neutral' };
-  if (thread.internalSubstate === 'applied') return { text: '已应用', tone: 'neutral' };
-  if (thread.internalSubstate === 'pr_opened') return { text: 'PR', tone: 'neutral' };
-  return { text: '已归档', tone: 'neutral' };
+export function roomIdleLabel(thread: TeamThread) {
+  if (!thread.roomId || thread.displayState !== 'ready') return;
+  if (thread.internalSubstate === 'draft') return '未开始';
+  if (thread.internalSubstate === 'waiting_task') return '待命';
+  if (thread.internalSubstate === 'answered' && thread.id === thread.roomId) return '空闲';
 }
 
-export function formatCompactDuration(ms?: number): string {
-  if (!ms || ms < 1000) return '<1s';
-  const totalSec = Math.floor(ms / 1000);
-  if (totalSec < 60) return `${totalSec}s`;
-  const min = Math.floor(totalSec / 60);
-  if (min < 60) return `${min}m`;
-  const hr = Math.floor(min / 60);
-  return `${hr}h`;
-}
-
-export function formatRelativeTime(timestamp?: number, now = Date.now()): string {
-  if (!timestamp) return '';
-  const diff = Math.max(0, now - timestamp);
-  if (diff < 60_000) return '刚刚';
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
-  const days = Math.floor(diff / 86_400_000);
-  if (days < 7) return `${days} 天前`;
-  return new Date(timestamp).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' });
-}
+export { formatRelativeTime } from '../../shared/lib/relative-time.ts';
 
 export function formatDurationMs(ms?: number): string {
   if (!ms || ms < 1000) return '<1s';
@@ -166,11 +91,6 @@ export function formatDurationMs(ms?: number): string {
   const min = Math.floor(totalSec / 60);
   const sec = totalSec % 60;
   return min > 0 ? `${min}m ${sec}s` : `${sec}s`;
-}
-
-export function formatCostUsd(cost?: number): string {
-  if (!cost) return '$0.00';
-  return cost < 0.01 ? `$${cost.toFixed(4)}` : `$${cost.toFixed(2)}`;
 }
 
 export function workspaceLabel(cwd: string): string {
@@ -255,6 +175,11 @@ function decodeGitPath(raw: string): string {
 function parseGitDiffFilePath(headerLine: string): string | null {
   if (!headerLine.startsWith('diff --git ')) return null;
   const rest = headerLine.slice('diff --git '.length);
+  // Git normally leaves ordinary spaces unquoted. For same-path changes the
+  // separator is exactly in the middle, even if the path itself contains " b/".
+  const middle = (rest.length - 1) / 2;
+  if (Number.isInteger(middle) && rest.startsWith('a/') && rest.startsWith(' b/', middle)
+      && rest.slice(2, middle) === rest.slice(middle + 3)) return rest.slice(2, middle);
   const first = readGitPathToken(rest, 0);
   if (!first) return null;
   const second = readGitPathToken(rest, first.end);
@@ -264,8 +189,8 @@ function parseGitDiffFilePath(headerLine: string): string | null {
 }
 
 export function splitUnifiedPatchByFile(patch: string): Record<string, string> {
-  if (!patch) return {};
-  const result: Record<string, string> = {};
+  const result: Record<string, string> = Object.create(null);
+  if (!patch) return result;
   const chunks = patch.split(/^diff --git /m).slice(1);
   for (const chunk of chunks) {
     const headerLine = chunk.split(/\r?\n/, 1)[0] ?? '';
@@ -325,3 +250,9 @@ export async function copyTeamText(text: string): Promise<boolean> {
   }
   return false;
 }
+
+export const BUILTIN_PERMISSION_OPTIONS: { value: TeamEnginePermissionMode; label: string; description: string }[] = [
+  { value: 'cli_default', label: '按权限方案审批', description: '使用指定的权限方案，未指定时使用项目的审批规则。' },
+  { value: 'workspace_auto', label: '帮我批准', description: '读取和搜索等常规操作自动批准，其他操作按规则确认。' },
+  { value: 'full_auto', label: '完全权限', description: '自动批准大多数操作，仍受明确禁止的规则和安全检查限制。' },
+];

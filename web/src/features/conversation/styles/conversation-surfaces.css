@@ -1,7 +1,7 @@
 /* Transcript cards use the same surface and edge as the workbench cards. */
-.app :is(.chat-scroll, .temporary-scroll, .composer-dock) :is(
-  .attachment-card, .conversation-image-tile,
-  .activity-code-block:not(.is-error), .composer-model-hint
+.app :is(.chat-scroll, .temporary-scroll) :is(
+  .conversation-image-tile:where(:not(.user-attachments *)),
+  .activity-code-block:not(.is-error)
 ) {
   background: var(--surface-raised);
   border-color: var(--border);
@@ -13,44 +13,34 @@
 }
 
 /* Nested controls and notes share the surrounding card surface. */
-.app :is(.chat-scroll, .temporary-scroll, .composer-dock) :is(
+.app :is(.chat-scroll, .temporary-scroll) :is(
   .ref-skill-body,
-  .assistant-turn-meta > span,
-  .message-edit-cancel,
-  .composer-feedback.is-info, .code-work-view code,
-  .activity-tool.is-running .activity-tool-status, .compaction-banner
+  .composer-feedback.is-info
 ) {
   background: var(--surface-soft);
 }
 
-.app :is(.chat-scroll, .temporary-scroll, .composer-dock) :is(
-  .attachment-card.is-openable, .conversation-image-tile,
-  .message-edit-cancel:not(:disabled),
+.app :is(.chat-scroll, .temporary-scroll) :is(
+  .conversation-image-tile:where(:not(.user-attachments *)),
   .file-change-item.is-openable,
   .file-change-more:not(:disabled), .file-change-undo:not(:disabled),
-  .queued-panel-head, .queued-item,
-  .queued-actions button:not(:disabled), .ref-skill-body > summary,
-  .composer-model-hint-action
+  .ref-skill-body > summary
 ):hover {
   background: var(--surface-hover);
 }
 
 /* Status panels follow the same semantic colors as their workbench counterparts. */
-.app :is(.chat-scroll, .temporary-scroll, .composer-dock) :is(
-  .conversation-error, .message-error, .activity-code-block.is-error,
-  .activity-tool.is-error .activity-tool-status, .message-edit-error
-) {
+.app :is(.chat-scroll, .temporary-scroll) .activity-code-block.is-error {
   background: var(--error-soft);
 }
 
-.app :is(.chat-scroll, .temporary-scroll, .composer-dock) :is(
+.app :is(.chat-scroll, .temporary-scroll) :is(
   .file-change-incomplete-note, .composer-feedback:not(.is-info)
 ) {
   background: var(--warning-soft);
 }
 
 /* Inline composer controls remain part of the editor rather than opaque pills. */
-.app .composer :is(.composer-mode, .context-usage-trigger, .model-label, .workspace-chip):is(:hover, .is-open, .is-active),
-.app .composer .composer-mode:has(.pi-select-trigger.is-open) {
+.app .composer .model-label:is(:hover, .is-open, .is-active) {
   background: var(--surface-hover);
 }

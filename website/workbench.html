@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>工作台与日常使用 — Weave 文档</title>
-  <meta name="description" content="用对话跟进实时回复，用画板按轮次回看执行过程，再打开代码变更核对结果。">
+  <meta name="description" content="在聊天空间管理 Bot、记忆和房间。在项目空间用画板回看执行过程，打开代码变更核对结果。">
   <link rel="icon" type="image/svg+xml" href="assets/weave-mark.svg">
   <link rel="stylesheet" href="styles/docs.css">
 </head>
@@ -44,7 +44,7 @@
         <span class="search-hint">/</span>
       </label>
       <nav id="docsNav"></nav>
-      <p class="search-empty" id="searchEmpty">没有匹配的章节。试试“工作树”“浏览器”或“终端”。</p>
+      <p class="search-empty" id="searchEmpty">没有匹配的章节。试试「聊天空间」「房间」「工作树」或「终端」。</p>
     </aside>
 
     <main class="docs-main">
@@ -52,23 +52,69 @@
         <header class="article-hero">
           <div class="page-breadcrumb"><a href="guide.html">Weave Docs</a><span>/</span><span>02 · 工作台与日常使用</span></div>
           <h1>工作台与日常使用</h1>
-          <p class="article-lead">用对话跟进实时回复，用画板按轮次回看执行过程，再打开代码变更核对结果。</p>
+          <p class="article-lead">在聊天空间提问、写作、请多位助手核对内容。需要查看本地项目和文件改动时，从左上角「Weave」切换到项目空间。</p>
           <div class="page-toc" aria-label="本页目录">
+            <a href="#chat-space">普通聊天与Bot 私聊</a>
+            <a href="#group-chat">房间与点名</a>
             <a href="#workspaces">项目、工作区与工作树</a>
             <a href="#conversations">对话、画板与续跑</a>
-            <a href="#team-workbench">角色分工与方案比较</a>
+            <a href="#team-workbench">Bot 分工与方案比较</a>
             <a href="#files-changes">代码变更与验收</a>
             <a href="#browser-desktop">内嵌浏览器、终端与桌面操控</a>
           </div>
         </header>
 
+        <section class="doc-section" id="chat-space">
+          <header class="section-heading">
+            <span class="section-kicker">01 / Chat Space</span>
+            <h2 id="chat-space-title">普通聊天与Bot 私聊</h2>
+          </header>
+          <div class="doc-copy">
+            <p>第一次使用，请先<a href="models-harness.html#models">连接一个模型</a>。在「聊天空间」点「普通聊天」右侧的「＋」，直接输入问题就是普通聊天，无需创建 Bot。聊天会保存在本机，用完可以归档或删除。</p>
+            <h3>和同一位助手聊不同的事</h3>
+            <p>点侧栏「Bot」右侧的「管理」，进入「设置 → Bot」。你可以直接新建，也可以从「Bot 模板」开始。写好名称和职责后，同一位 Bot 就能用于私聊、房间和项目，无需重复创建或启用。</p>
+            <p>名称、头像和职责会在各处同步。私聊记忆只在同一位 Bot 的私聊之间使用。聊天和项目的工具、权限分别设置，加入项目时仍要选择成员。</p>
+            <ul>
+              <li><strong>修改上一稿</strong>　点「Bot」里的助手名称继续聊天。想找更早的一期，点它旁边的「…」，选「历史对话」。</li>
+              <li><strong>开始下一期</strong>　点助手旁边的「…」，选「新对话」。新聊天有独立的消息记录，可以沿用这位助手已确认的写作偏好。</li>
+            </ul>
+            <h3>引用以前的消息</h3>
+            <p>要在新周报里引用旧数据，先打开正在写的聊天。在侧栏右键已有的普通聊天或房间，选择「引用到当前聊天」。预览时可以换一条消息、删去无关内容，再点「放入草稿」。摘录会追加到原有草稿中，附件和记忆留在原处，仍需你手动发送。</p>
+            <p>在较宽的窗口中，悬停在对话左侧的刻度上预览每轮内容，点击刻度跳到对应提问。</p>
+            <h3>决定助手记住什么</h3>
+            <ul>
+              <li><strong>保留写法</strong>　选中私聊回答里的文字，点「记住这种写法」。原文只供对照。修改或填写下方的写法要求，点「确认记住」后只保存这条要求。取消就不会新增记忆。</li>
+              <li><strong>调整偏好</strong>　告诉助手「以后周报控制在 500 字以内」。点顶部「记忆」，核对建议后点「确认记住」。以后改成 300 字时，先对照新旧内容，再点「确认替换」。没有建议时也可以手动添加。</li>
+              <li><strong>整理长资料</strong>　可以在材料末尾写「按记住的格式写周报」。助手会结合自己的用途、材料开头和结尾查找相关偏好。想跳过记忆，可说「这次不要使用记忆」。</li>
+            </ul>
+            <p>每位 Bot 分开保存偏好。点「Bot」里助手旁的「…」，选「聊天记忆」，可暂停、编辑或忘记偏好。删除聊天默认保留已确认的记忆，忘记偏好也会保留原来的聊天记录。</p>
+            <h3>写到一半，稍后再发</h3>
+            <p>助手回复时也能编辑下一条，点「排队发送」后可切到别的聊天。修改消息会取消排队。重启后，Weave 会恢复已保存在本机的草稿。排队中尚未发出的消息会回到输入框，等你确认后再发送。</p>
+          </div>
+        </section>
+
+        <section class="doc-section" id="group-chat">
+          <header class="section-heading">
+            <span class="section-kicker">02 / Group Chat</span>
+            <h2 id="group-chat-title">房间与点名</h2>
+          </header>
+          <div class="doc-copy">
+            <p>点侧栏「房间」右侧的「＋」，填写房间名称并选择 2–6 位 Bot。需要新助手时，点「新建 Bot」。保存后会回到选人窗口，之前填写的房间名称和已选成员都会保留。</p>
+            <h3>请谁来回答</h3>
+            <p>直接发送问题，系统会根据问题选择成员。想让核对员检查数据，输入 @ 并选中核对员。想听每个人的意见，选「所有人」。自动选人也可能产生模型用量。</p>
+            <p><strong>点名只决定谁来回答。</strong>房间里的消息和附件对全体成员可见，后来加入的成员也可以看到之前的内容。移除成员后，过去的发言和署名仍会保留。</p>
+            <p>房间不使用私聊记忆和手写偏好。只有开启房间只读工具并单独点名一位 Bot 时，才可在聊天权限范围内使用允许的只读工具。需要操作项目时，选择「在项目中继续」，核对摘录和接收人后再发送。</p>
+          </div>
+        </section>
+
         <section class="doc-section" id="workspaces">
           <header class="section-heading">
-            <span class="section-kicker">01 / Workspaces &amp; Worktrees</span>
+            <span class="section-kicker">03 / Workspaces &amp; Worktrees</span>
             <h2 id="workspaces-title">项目、工作区与工作树</h2>
           </header>
           <div class="doc-copy">
             <p>选择源码所在的目录作为项目。打开已有任务前先核对目录和当前分支，尤其是同一仓库有多个 Git 工作树时。</p>
+            <p>首次打开项目，先选择只读权限，发送「找出启动入口和测试命令，列出依据的文件路径，只读不修改」。检查回答中的文件路径和读取记录，再决定是否继续修改。</p>
             <p>只读调研可共用工作区。需要同时写代码时，给不同方案分配隔离的工作树。两个对话可以共用同一个目录，开始写入前请确认各自的工作树。</p>
             <figure class="doc-shot">
               <img src="assets/screens/projects-light.png" width="1440" height="870" loading="lazy" alt="在项目之间切换前，先确认目录">
@@ -79,34 +125,34 @@
 
         <section class="doc-section" id="conversations">
           <header class="section-heading">
-            <span class="section-kicker">02 / Conversations &amp; /goal</span>
+            <span class="section-kicker">04 / Conversations &amp; /goal</span>
             <h2 id="conversations-title">对话、画板与续跑</h2>
           </header>
           <div class="doc-copy">
-            <p>打开项目中的对话，在「对话」和「画板」之间切换。两边显示相同的提问、回复和执行记录，共用输入框和审批状态。切换视图不会重发问题、重跑工具或额外请求模型。</p>
+            <p>打开项目工作空间，点成员名字继续对话，点「画板」回看问答。切换视图不会重发问题、重跑工具或额外请求模型。</p>
             <ul>
-              <li><strong>跟进当前进度</strong>　在「对话」中按时间顺序阅读。遇到审批请求时，先查看操作范围，再决定是否允许。</li>
+              <li><strong>跟进当前进度</strong>　在成员的对话中按时间顺序阅读。遇到审批请求时，先查看操作范围，再决定是否允许。</li>
               <li><strong>回看某轮问答</strong>　在「画板」中找到该轮提问，核对回复和执行过程。例如一次搜索失败后，可以查看后续是否更换了方法、最后找到了哪些文件。</li>
               <li><strong>中断后继续</strong>　先检查最近完成的步骤和文件变更，再补充要求。提交、发布等操作请先确认是否已经成功，避免重复执行。</li>
             </ul>
-            <p>独立的小问题可以用临时对话。需要接续工程上下文时，回到项目里的原对话。</p>
+            <p>在画板里点「追问」会把问题发给对应成员。「通俗解释」和「图解」默认只保留在画板。要在项目以外讨论某一段，选「在聊天空间中继续」，检查摘录后再发送。</p>
           </div>
         </section>
 
         <section class="doc-section" id="team-workbench">
           <header class="section-heading">
-            <span class="section-kicker">03 / Multi-Agent Team Workbench</span>
-            <h2 id="team-workbench-title">角色分工与方案比较</h2>
+            <span class="section-kicker">05 / Multi-Agent Team Workbench</span>
+            <h2 id="team-workbench-title">Bot 分工与方案比较</h2>
           </header>
           <div class="doc-copy">
             <ol><li>先写明验收条件，例如「分页默认值不变，补充空列表与最后一页测试」。</li><li>在项目中选择「对比两种方案」，为两种方案选择执行者并明确各自能修改的文件。</li><li>对照方案的改动、测试结果和未解决问题。分别检查两份工作树的实际改动。</li><li>检查目标分支。如果发生冲突，按业务意图核对双方修改，在合并结果上重新运行测试。</li></ol>
-            <p><a href="models-harness.html#subagents">了解执行者与 # 角色引用的区别</a>。</p>
+            <p><a href="models-harness.html#subagents">了解执行者与 # Bot 引用的区别</a>。</p>
           </div>
         </section>
 
         <section class="doc-section" id="files-changes">
           <header class="section-heading">
-            <span class="section-kicker">04 / Files &amp; Git</span>
+            <span class="section-kicker">06 / Files &amp; Git</span>
             <h2 id="files-changes-title">代码变更与验收</h2>
           </header>
           <div class="doc-copy">
@@ -117,7 +163,7 @@
 
         <section class="doc-section" id="browser-desktop">
           <header class="section-heading">
-            <span class="section-kicker">05 / Browser, Terminal &amp; Desktop Control</span>
+            <span class="section-kicker">07 / Browser, Terminal &amp; Desktop Control</span>
             <h2 id="browser-desktop-title">内嵌浏览器、内置终端与电脑操控</h2>
             <p>当任务需要验证网页 UI、跑终端命令或操作本机桌面软件时，一切都在你的视线与权限控制内完成。</p>
           </header>

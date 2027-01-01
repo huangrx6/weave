@@ -1,15 +1,11 @@
 .attachment-strip {
-  --attachment-card-height: 48px;
-  --attachment-image-width: 75px;
-  --attachment-file-width: 153px;
-  --attachment-gap: 6px;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: var(--attachment-gap);
+  gap: var(--space-2);
   box-sizing: border-box;
   min-width: 0;
-  padding: 2px;
+  padding: var(--space-half);
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-inline: contain;
@@ -40,55 +36,4 @@
   outline: 2px solid var(--focus-color);
   outline-offset: 1px;
   border-radius: var(--radius-control);
-}
-
-.attachment-strip .attachment-icon {
-  width: var(--control-sm);
-  height: var(--control-sm);
-  --attachment-ink: var(--icon);
-  --attachment-light-ink: var(--attachment-ink);
-  color: var(--mix-attachment-ink-70-text);
-}
-
-:root[data-theme="light"] .attachment-strip .attachment-icon {
-  color: var(--mix-attachment-light-ink-72-text);
-}
-
-.attachment-strip .attachment-icon > :is(svg, .studio-file-icon) {
-  width: calc(var(--icon-xl) - 2px);
-  height: calc(var(--icon-xl) - 2px);
-}
-
-.attachment-strip .attachment-icon > svg {
-  stroke-width: 1.2px;
-}
-
-/* Match the toolbar's visible stroke even at the larger attachment size. */
-.attachment-strip .attachment-icon > svg > * {
-  vector-effect: non-scaling-stroke;
-}
-
-.attachment-file-caption {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-  gap: 2px;
-  font-family: var(--font);
-}
-
-.attachment-file-caption > * {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.attachment-file-caption strong {
-  color: var(--text);
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-}
-
-.attachment-file-caption small {
-  color: var(--muted);
-  font-size: var(--text-caption);
 }

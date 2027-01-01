@@ -8,14 +8,14 @@
   mask: url('../../../../assets/pi-mark.svg') center / contain no-repeat;
 }
 
-/* Shared by first paint and React. Cut through the gaps of the original 64×64
+/* For in-app loading, cut through the gaps of the original 64×64
    mark so the three ribbons can move independently without another logo asset. */
 .loading-weave {
   display: inline-grid;
   flex: none;
   width: var(--loading-mark-size, var(--loading-panel-icon-size));
   aspect-ratio: 1;
-  color: var(--accent);
+  color: var(--brand);
 }
 .loading-weave > .pi-mark {
   grid-area: 1 / 1;
@@ -39,8 +39,8 @@
 }
 @keyframes weave-thread {
   0%, 62%, 100% { opacity: 1; transform: none; }
-  18% { opacity: .48; transform: translateY(4%); }
-  38% { opacity: 1; transform: translateY(-10%); }
+  18% { opacity: .52; transform: translateY(3%); }
+  38% { opacity: 1; transform: translateY(-7%); }
 }
 
 @media (forced-colors: active) {

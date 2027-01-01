@@ -1,3 +1,4 @@
+import { readPopoverSpacing } from './spacing';
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import '../styles/settings-popover.css';
@@ -41,7 +42,7 @@ export function resolvePopoverClipBounds(anchor: Element | null): { top: number;
  */
 export function resolveContentCanvasBounds(
   anchor: Element | null,
-  inset = 10,
+  inset = readPopoverSpacing().canvasInset,
 ): { left: number; top: number; right: number; bottom: number } {
   const region = anchor?.closest<HTMLElement>('.content-region');
   const canvas = region?.querySelector<HTMLElement>(':scope > .shell-canvas') ?? region;
@@ -67,21 +68,18 @@ export function computeAnchoredPopoverPlacement(
   anchor: Element | null,
   options: {
     prefer?: 'above' | 'below';
-    gap?: number;
-    edgePadding?: number;
     maxHeight?: number;
     minPreferredHeight?: number;
   } = {},
 ): { below: boolean; maxHeight: number } {
   const {
     prefer = 'above',
-    gap = 8,
-    edgePadding = 12,
     maxHeight = 480,
     minPreferredHeight = 280,
   } = options;
   if (!anchor) return { below: prefer === 'below', maxHeight };
   const rect = anchor.getBoundingClientRect();
+  const { gap, inset: edgePadding } = readPopoverSpacing();
   const { top: clipTop, bottom: clipBottom } = resolvePopoverClipBounds(anchor);
   const above = Math.max(120, Math.floor(rect.top - clipTop - gap - edgePadding));
   const below = Math.max(120, Math.floor(clipBottom - rect.bottom - gap - edgePadding));

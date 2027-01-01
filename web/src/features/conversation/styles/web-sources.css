@@ -1,5 +1,3 @@
-.message-actions:has(.web-sources-trigger) { opacity: 1; }
-
 .detail-dialog.web-sources-dialog { width: min(460px, 100%); max-height: min(580px, 80dvh); }
 
 .message-action.web-sources-trigger {
@@ -19,17 +17,17 @@
 .web-sources-list { min-height: 0; margin: 0; padding: var(--space-2); list-style: none; overflow-y: auto; overscroll-behavior: contain; }
 .web-sources-list > li { min-width: 0; }
 .web-sources-list a {
-  display: flex; align-items: center; gap: var(--space-3); padding: 10px var(--space-3);
-  border-radius: var(--radius-control); color: var(--text); text-decoration: none;
+  display: flex; align-items: center; gap: var(--space-3);
+  color: var(--text); text-decoration: none;
 }
-.web-sources-list a:is(:hover, :focus-visible) { background: var(--surface-hover); }
+.web-sources-list a:is(:hover, :focus-visible) { background: var(--nav-hover-bg); }
 .web-sources-list a:focus-visible { outline: 2px solid var(--focus-color); outline-offset: -2px; }
 .web-source-mark {
   display: grid; flex: none; place-items: center; width: var(--control); height: var(--control); border-radius: var(--radius-control);
   background: var(--surface-soft); color: var(--text-2); font-size: var(--text-label); font-weight: var(--weight-semibold);
 }
 .web-source-mark svg { width: calc(var(--icon-md) + 1px); height: calc(var(--icon-md) + 1px); }
-.web-source-caption { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; flex: 1; }
+.web-source-caption { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-half); min-width: 0; flex: 1; }
 .web-source-caption strong {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -58,14 +56,8 @@
   gap: var(--space-3);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
 }
-.pi-side-drawer[data-page] .web-sources-list a {
-  padding: var(--space-4);
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-card);
-}
-.pi-side-drawer[data-page] .web-sources-list a:not(:hover, :focus-visible) { background: var(--studio-surface); }
-
 .pi-side-drawer:not([data-page]) .web-sources-dialog {
   .web-sources-list { padding: var(--space-2) var(--panel-inset); }
-  .web-sources-list a { gap: var(--space-2); padding-inline: var(--space-2); }
+  .web-sources-list a { gap: var(--space-2); }
+  .web-sources-list > li + li { margin-top: var(--drawer-gap); }
 }

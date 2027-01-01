@@ -1,0 +1,203 @@
+/* Geometry belongs to the reply, independent of the source of the event. */
+.reply-card {
+  --reply-tone: var(--text-2);
+  --reply-icon-size: var(--icon-lg);
+  --reply-control-size: var(--space-6);
+  --reply-icon-pad: calc((var(--reply-control-size) - var(--reply-icon-size)) / 2);
+  --reply-icon-gap: var(--space-2);
+  --reply-inset: var(--space-4);
+  --reply-bar-height: calc(var(--row-height) + var(--space-5));
+  container: reply / inline-size;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  overflow: clip;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  transition: border-color var(--transition-fast);
+  color: var(--text-1);
+  font: var(--chat-text-detail)/var(--leading-normal) var(--font);
+}
+
+.reply-card[data-tone="info"] { --reply-tone: var(--info); }
+.reply-card[data-tone="success"] { --reply-tone: var(--success); }
+.reply-card[data-tone="warning"] { --reply-tone: var(--warning); }
+.reply-card[data-tone="error"] { --reply-tone: var(--error); }
+
+.reply-card-bar {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: var(--reply-bar-height);
+  align-items: center;
+  gap: var(--reply-icon-gap);
+  padding: var(--space-2) var(--reply-inset);
+  color: var(--text-2);
+  transition: color var(--transition-fast);
+}
+
+.reply-card-bar:has(> .reply-card-toggle) {
+  padding-inline-end: calc(var(--icon-md) + 2 * var(--reply-inset));
+}
+.reply-card-toggle {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: inherit;
+  padding: 0;
+  text-align: start;
+  color: inherit;
+  font: inherit;
+}
+
+summary.reply-card-bar,
+.reply-card-toggle { cursor: pointer; list-style: none; user-select: none; }
+summary.reply-card-bar::-webkit-details-marker { display: none; }
+.reply-card-toggle::after { content: ''; position: absolute; inset: 0; }
+.reply-card:has(> summary:hover, > details > summary.reply-card-bar:hover, > .reply-card-bar > .reply-card-toggle:hover) {
+  border-color: var(--border-strong);
+}
+.reply-card-bar:has(> .reply-card-toggle:hover),
+summary.reply-card-bar:hover { color: var(--text-1); }
+.reply-card-bar:has(> .reply-card-toggle:focus-visible),
+summary.reply-card-bar:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: -2px;
+  border-radius: var(--radius-card);
+}
+.reply-card-bar > .reply-card-toggle:focus-visible { outline: none; }
+
+.reply-card-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--reply-icon-size);
+  height: var(--reply-icon-size);
+  margin: var(--reply-icon-pad);
+}
+/* Keep routine labels neutral. Reserve emphasis for decisions and failures. */
+.reply-card:is([data-tone="warning"], [data-tone="error"]) > .reply-card-bar .reply-card-icon {
+  color: var(--reply-tone);
+}
+.reply-card-bar .reply-card-icon > svg { width: 100%; height: 100%; }
+/* Align smaller file and member icons and their labels with the header. */
+.reply-card-row-icon {
+  --row-icon-pad: calc((var(--reply-control-size) - var(--icon-md)) / 2);
+  margin-inline: var(--row-icon-pad) calc(var(--row-icon-pad) + var(--reply-icon-gap) - var(--space-2));
+}
+.reply-card-title {
+  min-width: 0;
+  flex: 1 1 auto;
+  color: var(--text-1);
+  font-size: var(--chat-font-size);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  text-align: start;
+}
+.reply-card-toggle .reply-card-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reply-card-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--chat-text-detail);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+.reply-card-chevron {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  stroke-width: 1.8;
+  transition: transform var(--motion-switch);
+}
+.reply-card-toggle > .reply-card-chevron {
+  position: absolute;
+  inset-inline-end: var(--reply-inset);
+}
+/* Native summaries and button headers share the same trailing text edge. */
+summary.reply-card-bar > .reply-card-meta + .reply-card-chevron {
+  margin-inline-start: calc(var(--reply-inset) - var(--reply-icon-gap));
+}
+.reply-card-toggle[aria-expanded="true"] .reply-card-chevron,
+.reply-card[open] > summary > .reply-card-chevron {
+  transform: rotate(90deg);
+  transition: transform var(--motion-expand);
+}
+
+.reply-card-actions,
+.reply-card-footer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--action-gap);
+  min-width: 0;
+}
+.reply-card-toggle + .reply-card-actions { gap: var(--space-1); flex: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .reply-card-toggle[aria-expanded="true"] + .reply-card-actions {
+    transition: opacity var(--motion-enter);
+    @starting-style { opacity: 0; }
+  }
+}
+.reply-card-body, .reply-card-footer {
+  min-width: 0;
+  padding: var(--space-3) var(--reply-inset);
+  border-block-start: 1px solid var(--divider);
+  overflow-wrap: anywhere;
+}
+.reply-card-footer { background: var(--surface-subtle); }
+.reply-card > .disclosure-fold > :first-child:not(.reply-card-body) {
+  border-block-start: 1px solid var(--divider);
+}
+.reply-card .reply-card-action {
+  min-height: var(--icon-button-lg);
+  height: auto;
+  max-width: 100%;
+  padding-block: var(--space-1);
+  border-radius: calc(var(--radius-card) - 2px);
+  font-weight: var(--weight-semibold);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: var(--leading-normal);
+}
+.reply-card .reply-card-action:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+.reply-card-icon-action {
+  display: inline-grid;
+  place-items: center;
+  width: var(--icon-button-lg);
+  height: var(--icon-button-lg);
+  padding: 0;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+}
+.reply-card-icon-action > svg { width: var(--icon-md); height: var(--icon-md); }
+.reply-card-icon-action:enabled:hover { color: var(--text-1); background: var(--surface-hover); }
+.reply-card-icon-action:disabled { color: var(--disabled-text); }
+.reply-card-icon-action:focus-visible { outline: 2px solid var(--focus-color); outline-offset: -2px; }
+
+@container reply (max-width: 400px) {
+  .reply-card > * {
+    --reply-inset: var(--space-3);
+  }
+  .reply-card-header:has(> .reply-card-actions) { flex-wrap: wrap; }
+  .reply-card-header:has(> .reply-card-actions) > .reply-card-title { flex-basis: 50%; }
+  .reply-card-header > .reply-card-actions { margin-inline-start: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reply-card, .reply-card-bar, .reply-card .reply-card-action { transition: none; }
+  .reply-card { --motion-switch: 0ms; --motion-expand: 0ms; }
+}

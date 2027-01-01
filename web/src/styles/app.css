@@ -9,6 +9,10 @@
 @import './dsh-scrollbar.css';
 @import './app/01-shell-foundation.css';
 @import '../shared/styles/buttons.css';
+@import '../shared/styles/dialog-frame.css';
+@import '../shared/styles/workbench-tabs.css';
+@import '../shared/styles/disclosure.css';
+@import '../shared/styles/resize-handle.css';
 @import '../shared/styles/theme-transition.css';
 @import '../shared/styles/pi-mark.css';
 @import './loading.css';
@@ -19,10 +23,10 @@
 @import './app/05-shell-refinements.css';
 @import './app/06-workbench.css';
 @import '../shared/styles/markdown.css';
+@import '../shared/styles/reply-card.css';
 @import './app/07-transcript.css';
 @import './app/08-conversation-details.css';
 @import './app/09-theme-surfaces.css';
-@import './app/10-app-chrome.css';
 @import './app/11-agents.css';
 @import './app/12-background.css';
 @import './app/13-extensions.css';
@@ -36,9 +40,8 @@
 @import './app/21-top-row.css';
 @import './app/22-composer.css';
 @import './app/23-wallpaper-inside.css';
-@import './app/24-extension-chip.css';
 @import './app/25-workspace-menu.css';
 @import '../shell/styles/shell-layout.css';
-@import '../features/git/styles/git-settings.css';
 @import '../features/conversation/styles/conversation-surfaces.css';
+@import '../features/conversation/styles/user-message.css';
 @import '../features/appearance/styles/working-glow.css';

@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const rootDir = fileURLToPath(new URL('../..', import.meta.url));
+const rootDir = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const outputPath = path.join(rootDir, 'THIRD_PARTY_NOTICES.md');
 
 /** Licenses whose full text we print once, in addition to the per-package files. */
@@ -27,12 +27,17 @@ function productionGraph() {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });
-  const [root] = JSON.parse(raw);
+  const root = JSON.parse(raw).find(entry => entry.path === rootDir);
+  if (!root) throw new Error('pnpm 未返回桌面项目的依赖图。');
+  return root;
+}
+
+function productionEntries(root) {
   const found = new Map();
   const walk = (node) => {
-    for (const [name, entry] of Object.entries(node.dependencies || {})) {
+    for (const [name, entry] of Object.entries({ ...node.dependencies, ...node.optionalDependencies })) {
       const key = `${name}@${entry.version}`;
-      if (found.has(key)) continue;
+      // pnpm may expand only a later occurrence. Deduplicate the output, not the traversal.
       found.set(key, { name, version: entry.version, dir: entry.path });
       walk(entry);
     }
@@ -41,7 +46,6 @@ function productionGraph() {
   // Omit only our local packages, retaining their transitive dependencies.
   return [...found.values()].filter(entry =>
     entry.name !== '@pi-studio/remote-protocol' || entry.dir !== path.join(rootDir, 'remote/protocol'));
-
 }
 
 function readManifest(dir) {
@@ -91,10 +95,8 @@ function familySource(entry, byName) {
   return undefined;
 }
 
-function collectComponents() {
-  const graph = productionGraph();
-  const byName = new Map();
-  for (const entry of graph) {
+export function collectComponents(root) {
+  const components = productionEntries(root).map(entry => {
     const manifest = readManifest(entry.dir);
     const component = {
       ...entry,
@@ -103,27 +105,23 @@ function collectComponents() {
       text: '',
     };
     if (component.licenseFile) {
-      component.text = fs.readFileSync(path.join(entry.dir, component.licenseFile), 'utf8').trim();
+      component.text = fs.readFileSync(path.join(entry.dir, component.licenseFile), 'utf8')
+        .replace(/\r\n?/g, '\n')
+        .replace(/[ \t]+$/gm, '')
+        .trimEnd();
     }
-    byName.set(entry.name, component);
-  }
-  const components = [];
-  for (const entry of graph) {
-    const component = byName.get(entry.name);
-    if (component.license) {
-      components.push(component);
-      continue;
-    }
-    const family = familySource(entry, byName);
+    return component;
+  });
+  const byName = new Map(components.map(component => [component.name, component]));
+  for (const component of components) {
+    if (component.license) continue;
+    const family = familySource(component, byName);
     if (!family) {
-      throw new Error(`无法确定 ${entry.name}@${entry.version} 的许可证，请手工确认后重试。`);
+      throw new Error(`无法确定 ${component.name}@${component.version} 的许可证，请手工确认后重试。`);
     }
-    components.push({
-      ...component,
-      license: family.license,
-      licenseFile: '',
-      platformOnly: true,
-    });
+    component.license = family.license;
+    component.licenseFile = '';
+    component.platformOnly = true;
   }
   return components.sort((left, right) => (
     left.name.localeCompare(right.name) || left.version.localeCompare(right.version)
@@ -200,7 +198,9 @@ function render(components) {
   return `${lines.join('\n')}\n`;
 }
 
-const components = collectComponents();
-const notice = render(components);
-fs.writeFileSync(outputPath, notice);
-console.log(`已生成 ${path.relative(rootDir, outputPath)}：${components.length} 个运行时组件，${notice.length} 字节。`);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const components = collectComponents(productionGraph());
+  const notice = render(components);
+  fs.writeFileSync(outputPath, notice);
+  console.log(`已生成 ${path.relative(rootDir, outputPath)}：${components.length} 个运行时组件，${Buffer.byteLength(notice)} 字节。`);
+}

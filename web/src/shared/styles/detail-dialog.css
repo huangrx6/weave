@@ -1,38 +1,15 @@
-.detail-dialog > .detail-header {
-  flex: none;
-  align-items: center;
-  min-height: var(--dialog-header-height);
-  padding: var(--dialog-header-inset) var(--space-3) var(--dialog-header-inset) var(--space-4);
-}
-
 .detail-dialog .detail-heading { align-items: center; gap: var(--space-2); min-height: 0; }
-.detail-dialog .detail-heading .detail-icon { width: var(--icon-button); height: var(--icon-button); }
-.detail-dialog .detail-heading h2 {
-  margin: 0;
-  font-size: var(--text-subtitle);
-  font-weight: var(--weight-semibold);
-  line-height: var(--leading-tight);
-  overflow-wrap: anywhere;
+.detail-header .detail-heading > :is(h2, .detail-context) {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.detail-dialog .detail-heading p {
-  margin: 2px 0 0;
+.detail-heading > .detail-context {
+  flex: 1 1 0;
   color: var(--muted);
-  font-size: var(--text-caption);
-  line-height: var(--leading-tight);
-  overflow-wrap: anywhere;
+  font: var(--font-description);
 }
-.detail-dialog .detail-header > .icon-button { width: var(--icon-button); height: var(--icon-button); }
+.detail-heading:has(> .detail-context) > h2 { max-width: max(60%, 13em); }
+.detail-dialog .detail-heading .detail-icon { width: var(--icon-button); height: var(--icon-button); }
 .detail-dialog > .detail-body { min-height: 0; overscroll-behavior: contain; }
-.detail-dialog > .detail-footer {
-  flex: none;
-  flex-wrap: wrap;
-  padding: var(--space-2) var(--space-4);
-}
-.detail-dialog > .detail-footer > :is(.settings-outline, .settings-save) {
-  min-height: var(--control-sm);
-  height: auto;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-control);
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-}

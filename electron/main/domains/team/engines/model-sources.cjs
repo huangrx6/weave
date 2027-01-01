@@ -20,7 +20,6 @@ const MODEL_SOURCES = new Map([
   // known to the bundled Pi runtime, refreshed with public model metadata.
   ['pi-cli', { bundled: true, qualified: true, effort: true }],
   ['aider', { list: ['--list-models', '/'], providers: ['openai', 'anthropic', 'deepseek'], qualified: true }],
-  ['custom-acp', { session: true }],
   ['custom-cli', { configured: true }],
 ]);
 

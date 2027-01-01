@@ -13,6 +13,7 @@
 const { randomUUID } = require('node:crypto');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { encryptValueAsync, decryptValueAsync } = require('../secrets/index.cjs');
+const { hasPendingReceipts } = require('./placement-state-machine.cjs');
 
 const VALID_COMMAND_NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/;
 const VALID_RISK_TIERS = new Set(['dev', 'staging', 'prod']);
@@ -26,10 +27,6 @@ function parseJson(raw, fallback) {
   } catch {
     return fallback;
   }
-}
-
-function isValidProbeCommandName(name) {
-  return typeof name === 'string' && VALID_COMMAND_NAME_RE.test(name);
 }
 
 function normalizeCustomProbeCommands(commands) {
@@ -84,6 +81,12 @@ function normalizePort(value) {
     throw new Error('SSH 端口必须是 1 到 65535 之间的整数');
   }
   return numeric;
+}
+
+function assertIdentityEditable(db, hostId) {
+  if (hasPendingReceipts(db, hostId, null, true)) {
+    throw new Error('这台主机或经它连接的主机仍有运行中或待确认的派发。请先核对任务并取回结果，再修改连接、凭据、风险等级或指纹。');
+  }
 }
 
 function createRemoteHostStore({
@@ -255,6 +258,11 @@ function createRemoteHostStore({
 
     studio.transaction(() => {
       if (existing) {
+        // Encrypting a new secret may yield to a dispatch or another editor.
+        // Never roll back a newer revision, or strand a dispatch mid-flight.
+        const current = db.prepare('SELECT host_revision FROM weave_remote_hosts WHERE id = ?').get(id);
+        if (current?.host_revision !== existing.host_revision) throw new Error('主机设置已变化，请重新打开后再保存。');
+        if (securityChanged) assertIdentityEditable(db, id);
         db.prepare(`
           UPDATE weave_remote_hosts SET
             name = ?, group_name = ?, tags_json = ?, risk_tier = ?,
@@ -318,8 +326,14 @@ function createRemoteHostStore({
 
   function trustFingerprint(id, { algorithm, fingerprint, reset = false } = {}) {
     const db = resolveDb().db;
-    const existing = db.prepare('SELECT host_revision, last_status FROM weave_remote_hosts WHERE id = ?').get(id);
+    const existing = db.prepare('SELECT host_revision, last_status, host_key_algorithm, host_key_fingerprint FROM weave_remote_hosts WHERE id = ?').get(id);
     if (!existing) throw new Error('远程主机不存在');
+    if (!reset && existing.host_key_algorithm && existing.host_key_fingerprint &&
+        existing.host_key_algorithm === algorithm && existing.host_key_fingerprint === fingerprint) {
+      // An unchanged pin needs no revision. A mismatch still needs a new probe.
+      return getHost(id);
+    }
+    assertIdentityEditable(db, id);
     const now = Date.now();
     const nextRevision = Number(existing.host_revision || 1) + 1;
     const nextStatus = existing.last_status === 'fingerprint_mismatch' ? 'unknown' : existing.last_status;
@@ -383,6 +397,7 @@ function createRemoteHostStore({
       throw new Error(`该主机正被「${names}」用作跳板机，请先解除跳板机绑定后再删除`);
     }
     studio.transaction(() => {
+      assertIdentityEditable(db, id);
       db.prepare('DELETE FROM weave_remote_workspaces WHERE host_id = ?').run(id);
       db.prepare('DELETE FROM weave_remote_tunnels WHERE host_id = ?').run(id);
       db.prepare('DELETE FROM weave_remote_host_secrets WHERE host_id = ?').run(id);
@@ -406,7 +421,6 @@ module.exports = {
   VALID_COMMAND_NAME_RE,
   VALID_RISK_TIERS,
   VALID_AUTH_METHODS,
-  isValidProbeCommandName,
   normalizeCustomProbeCommands,
   createRemoteHostStore,
 };

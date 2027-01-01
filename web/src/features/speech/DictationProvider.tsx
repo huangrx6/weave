@@ -72,6 +72,8 @@ export type DictationContextValue = {
   speechState: SpeechStateSnapshot | null;
   elapsedMs: number;
   levels: number[];
+  realtime: boolean;
+  preview: string;
   banner: DictationBanner | null;
   refreshState: () => Promise<SpeechStateSnapshot | null>;
   saveSettings: (patch: Partial<SpeechSettings>) => Promise<SpeechStateSnapshot | null>;
@@ -92,7 +94,7 @@ export type DictationContextValue = {
 
 const DictationContext = createContext<DictationContextValue | null>(null);
 
-const EMPTY_LEVELS = Array.from({ length: 12 }, () => 0.08);
+const EMPTY_LEVELS = Array.from({ length: 12 }, () => 0);
 const SILENCE_RMS_THRESHOLD = 0.012;
 
 export function DictationProvider({
@@ -111,6 +113,8 @@ export function DictationProvider({
   const [speechState, setSpeechState] = useState<SpeechStateSnapshot | null>(null);
   const [phase, setPhase] = useState<DictationPhase>('idle');
   const [elapsedMs, setElapsedMs] = useState(0);
+  const [realtime, setRealtime] = useState(false);
+  const [preview, setPreview] = useState('');
   const [levels, setLevels] = useState<number[]>(EMPTY_LEVELS);
   const [banner, setBanner] = useState<DictationBanner | null>(null);
   const [targetLabel, setTargetLabel] = useState<string>('对话输入框');
@@ -240,6 +244,8 @@ export function DictationProvider({
     const mode = speechStateRef.current?.settings.triggerMode || 'auto';
     syncPhase(createDictationMachineState(mode));
     sessionIdRef.current = null;
+    setRealtime(false);
+    setPreview('');
     targetSnapshotRef.current = null;
     finishingRef.current = false;
   }, [syncPhase]);
@@ -364,7 +370,7 @@ export function DictationProvider({
         tone: 'info',
         message: latest.settings.engine === 'local'
           ? '请先在「设置 → 语音」下载并启用一个本地语音模型。'
-          : '请先在「设置 → 语音」选择一个已配置密钥的云端模型来源。',
+          : '请先在「设置 → 语音」选择可用的服务来源和转写模型。',
         canOpenSettings: true,
       }, 6000);
       return;
@@ -411,6 +417,7 @@ export function DictationProvider({
     }
 
     sessionIdRef.current = started.sessionId;
+    setRealtime(started.realtime);
     chunkQueueRef.current = Promise.resolve();
     lastVoiceAtRef.current = Date.now();
 
@@ -418,11 +425,12 @@ export function DictationProvider({
     try {
       const capture = await startMicrophoneCapture({
         deviceId: latest.settings.microphoneDeviceId,
+        targetRate: started.sampleRate,
         onLevel: (rms) => {
           if (rms >= SILENCE_RMS_THRESHOLD) {
             lastVoiceAtRef.current = Date.now();
           }
-          const normalized = Math.min(1, Math.max(0.08, rms * 8.5));
+          const normalized = Math.min(1, Math.max(0, rms * 8.5));
           setLevels((prev) => [...prev.slice(1), normalized]);
         },
         onPcmChunk: (chunk) => {
@@ -640,6 +648,9 @@ export function DictationProvider({
   useEffect(() => {
     if (typeof window.piApi?.onSpeechEvent !== 'function') return;
     return window.piApi.onSpeechEvent((event) => {
+      if (event?.type === 'session-preview' && event.sessionId === sessionIdRef.current) {
+        if (machineRef.current.phase !== 'cleaning') setPreview(event.text);
+      }
       if (event?.type === 'session-phase' && event.phase === 'cleaning') {
         if (sessionIdRef.current === event.sessionId && machineRef.current.phase === 'transcribing') {
           syncPhase({ ...machineRef.current, phase: 'cleaning' });
@@ -706,6 +717,8 @@ export function DictationProvider({
     speechState,
     elapsedMs,
     levels,
+    realtime,
+    preview,
     banner,
     refreshState,
     saveSettings,
@@ -723,7 +736,7 @@ export function DictationProvider({
     openSpeechSettings: onOpenSpeechSettings,
     openMacPrivacySettings,
   }), [
-    phase, speechState, shortcutLabel, targetLabel, activeTargetElement, inlineHostCount, claimInlineHost, elapsedMs, levels, banner,
+    phase, speechState, shortcutLabel, targetLabel, activeTargetElement, inlineHostCount, claimInlineHost, elapsedMs, levels, realtime, preview, banner,
     refreshState, saveSettings, toggleFromButton, commitSession, skipAiCleanup, cancelSession,
     clearBannerTimer, pauseBannerDismiss, resumeBannerDismiss, copyBannerText, useRawText,
     undoLastInsertion, insertFallbackToComposer, onOpenSpeechSettings, openMacPrivacySettings,

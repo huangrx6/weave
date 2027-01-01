@@ -21,6 +21,7 @@ const { parentPort, workerData } = require('node:worker_threads');
   const {
     files,
     root,
+    searchDir,
     pattern,
     glob,
     limit,
@@ -42,8 +43,14 @@ const { parentPort, workerData } = require('node:worker_threads');
   let scannedBytes = 0;
   let skippedLongLines = 0;
   let budgetReached = false;
+  let searchedFiles = 0;
+  const wildcard = /[*?\[{]/.test(glob);
   for (const file of files) {
-    if (glob && !file.toLowerCase().includes(glob)) continue;
+    if (glob) {
+      const relative = path.relative(searchDir, file).split(path.sep).join('/').toLowerCase();
+      const target = glob.includes('/') ? relative : path.basename(relative);
+      if (wildcard ? !path.posix.matchesGlob(target, glob) : !relative.includes(glob)) continue;
+    }
     let text;
     let handle;
     try {
@@ -62,6 +69,7 @@ const { parentPort, workerData } = require('node:worker_threads');
       await handle?.close().catch(() => {});
     }
     if (text.includes('\u0000')) continue;
+    searchedFiles++;
     const rows = text.split(/\r?\n/);
     for (let index = 0; index < rows.length; index += 1) {
       if (rows[index].length > maxLineCharacters) {
@@ -78,6 +86,7 @@ const { parentPort, workerData } = require('node:worker_threads');
   parentPort.postMessage({
     type: 'result',
     lines,
+    searchedFiles,
     skippedLongLines,
     budgetReached,
   });
@@ -96,6 +105,7 @@ function runGrepWorker(options) {
       workerData: {
         files: options.files,
         root: options.root,
+        searchDir: options.searchDir,
         pattern: options.pattern,
         glob: options.glob,
         limit: options.limit,
@@ -210,7 +220,7 @@ async function walkFiles(root, requested, options = {}) {
   return results;
 }
 
-function createFilesystemTools(durable, piAi, options = {}) {
+function createFilesystemTools(durable, options = {}) {
   const { defineExtension, defineTool } = durable;
   const Type = toolSchema;
   const ls = defineTool({
@@ -230,6 +240,11 @@ function createFilesystemTools(durable, piAi, options = {}) {
           || left.name.localeCompare(right.name)
         ))
         .map((entry) => `${entry.kind === 'directory' ? 'd' : entry.kind === 'symlink' ? 'l' : '-'} ${entry.name}`);
+      if (lines.length) {
+        const directories = result.value.filter(entry => entry.kind === 'directory').length;
+        const links = result.value.filter(entry => entry.kind === 'symlink').length;
+        lines.push(`(Direct entries: ${lines.length}, directories: ${directories}, symlinks: ${links}, other: ${lines.length - directories - links})`);
+      }
       return { output: [{ type: 'text', text: lines.join('\n') || '(empty)' }] };
     },
   });
@@ -269,7 +284,7 @@ function createFilesystemTools(durable, piAi, options = {}) {
     parameters: Type.Object({
       pattern: Type.String({ description: 'Regular expression to search for.' }),
       path: Type.Optional(Type.String({ description: 'File or directory relative to the workspace.' })),
-      glob: Type.Optional(Type.String({ description: 'Optional file-name substring filter.' })),
+      glob: Type.Optional(Type.String({ description: 'Case-insensitive file glob (*.ts at any depth, src/**/*.ts relative to the search directory) or plain substring.' })),
       maxResults: Type.Optional(Type.Number({ minimum: 1, maximum: 1000 })),
     }),
     replay: 'safe',
@@ -297,10 +312,12 @@ function createFilesystemTools(durable, piAi, options = {}) {
         throw new Error(`无效的正则表达式：${error instanceof Error ? error.message : String(error)}`);
       }
       const limit = Math.min(1_000, Math.max(1, Number(args.maxResults) || 200));
-      const glob = String(args.glob || '').toLowerCase();
+      const glob = String(args.glob || '').replaceAll('\\', '/').replace(/^\.\//, '').toLowerCase();
+      if (glob.length > MAX_GREP_PATTERN_LENGTH) throw new Error(`文件过滤条件不能超过 ${MAX_GREP_PATTERN_LENGTH} 个字符`);
       const result = await runGrepWorker({
         files,
         root: resolved.root,
+        searchDir: info.isDirectory() ? absolute : path.dirname(absolute),
         pattern,
         glob,
         limit,
@@ -318,7 +335,8 @@ function createFilesystemTools(durable, piAi, options = {}) {
           ? [`Stopped after ${MAX_GREP_TOTAL_BYTES} bytes; narrow the path or glob for complete results.`]
           : []),
       ];
-      const output = [result.lines.join('\n') || 'No matches.', ...notes].filter(Boolean).join('\n');
+      const empty = result.searchedFiles ? 'No matches.' : 'No text files searched. Check the path, glob and file size limits.';
+      const output = [result.lines.join('\n') || empty, ...notes].filter(Boolean).join('\n');
       return { output: [{ type: 'text', text: output }] };
     },
   });

@@ -6,8 +6,11 @@ const fsp = fs.promises;
 const os = require('node:os');
 const path = require('node:path');
 const { promisify } = require('node:util');
-const { listEngineSpecs, getEngineSpec } = require('./catalog.cjs');
+const { cliEnvironment } = require('./profile.cjs');
+const { listEngineSpecs, getEngineSpec, isValidEngineId, hasLegacyBridge } = require('./catalog.cjs');
 
+const { redactString } = require('../../logs/index.cjs');
+const { recipes, managedInstallation, setupOptions, connectionTarget } = require('./setup-policy.cjs');
 const execFileAsync = promisify(execFile);
 
 const PROBE_TIMEOUT_MS = 1_500;
@@ -414,7 +417,7 @@ function parseVersionText(stdout, stderr) {
     .map((line) => line.trim())
     .filter(Boolean);
   if (!combined.length) return '';
-  return combined[0].slice(0, 120);
+  return redactString(combined[0]).slice(0, 120);
 }
 
 /**
@@ -485,7 +488,7 @@ async function probeBinaryVersion(binaryPath, spec, { env, stat } = {}) {
   if (Array.isArray(spec.versionArgs) && spec.versionArgs.length > 0) {
     try {
       const { stdout, stderr } = await execFileAsync(binaryPath, spec.versionArgs, {
-        env: prependBinaryDirToEnv(env, binaryPath),
+        env: cliEnvironment(spec, prependBinaryDirToEnv(env, binaryPath)),
         timeout: PROBE_TIMEOUT_MS,
         maxBuffer: 128 * 1024,
       });
@@ -493,7 +496,7 @@ async function probeBinaryVersion(binaryPath, spec, { env, stat } = {}) {
     } catch (cause) {
       version = parseVersionText(cause?.stdout, cause?.stderr);
       if (!version) {
-        error = cause?.killed ? '版本探测超时' : (cause?.message || '版本探测失败').slice(0, 120);
+        error = cause?.killed ? '版本探测超时' : '版本探测失败';
       }
     }
   }
@@ -505,6 +508,12 @@ async function probeBinaryVersion(binaryPath, spec, { env, stat } = {}) {
 }
 
 async function probeSingleEngine(spec, { env = buildEnrichedEnv(), customBinary = '', searchDirs, dirIndex } = {}) {
+  if (hasLegacyBridge(customBinary)) {
+    return {
+      ...spec, available: false, binaryPath: '', version: '',
+      error: '请将旧桥接命令改为原生 CLI。', checkedAt: Date.now(),
+    };
+  }
   if (spec.id === 'pi-studio') {
     return {
       ...spec,
@@ -532,6 +541,8 @@ async function probeSingleEngine(spec, { env = buildEnrichedEnv(), customBinary 
     };
   }
 
+  const managed = !customBinary && managedInstallation(spec);
+  if (managed) customBinary = managed.binary;
   let binaryPath = '';
   let binaryStat = null;
   const resolveOne = async (bin) => {
@@ -547,7 +558,7 @@ async function probeSingleEngine(spec, { env = buildEnrichedEnv(), customBinary 
     binaryPath = found.binaryPath;
     binaryStat = found.stat;
   }
-  if (!binaryPath) {
+  if (!binaryPath && !customBinary) {
     for (const bin of spec.binaries || []) {
       const found = await resolveOne(bin);
       if (found.binaryPath) {
@@ -558,48 +569,27 @@ async function probeSingleEngine(spec, { env = buildEnrichedEnv(), customBinary 
     }
   }
 
-  let acpBinaryPath = '';
-  let acpMode = 'none';
-  if (Array.isArray(spec.acpBinaries) && spec.acpBinaries.length > 0) {
-    for (const acpBin of spec.acpBinaries) {
-      const found = await resolveOne(acpBin);
-      if (found.binaryPath) {
-        acpBinaryPath = found.binaryPath;
-        acpMode = 'bridge';
-        break;
-      }
-    }
-  } else if (binaryPath && (spec.protocol === 'acp' || spec.acpNative)) {
-    acpBinaryPath = binaryPath;
-    acpMode = 'native';
-  }
-
-  if (!binaryPath && !acpBinaryPath) {
+  if (!binaryPath) {
     return {
       ...spec,
+      managed: !!managed,
       available: false,
       binaryPath: '',
       version: '',
       error: '',
-      acpAvailable: false,
-      acpBinaryPath: '',
-      acpMode: 'none',
       checkedAt: Date.now(),
     };
   }
 
-  const effectiveBin = binaryPath || acpBinaryPath;
-  const { version, error } = await probeBinaryVersion(effectiveBin, spec, { env, stat: binaryStat });
+  const { version, error } = await probeBinaryVersion(binaryPath, { ...spec, managed: !!managed, binaryPath }, { env, stat: binaryStat });
 
   return {
     ...spec,
+    managed: !!managed,
     available: true,
-    binaryPath: effectiveBin,
+    binaryPath,
     version,
     error,
-    acpAvailable: Boolean(acpBinaryPath),
-    acpBinaryPath,
-    acpMode,
     checkedAt: Date.now(),
   };
 }
@@ -629,6 +619,10 @@ function serializeBinaryOverrides(binaryOverrides) {
   return entries.length ? JSON.stringify(entries) : '';
 }
 
+async function scanLocalPaths(binaryOverrides) {
+  return runDiscoveryScan(mergeLoginAndProcessEnv(await getLoginShellEnv(), process.env), binaryOverrides || {});
+}
+
 async function discoverLocalEngines({ forceRefresh = false, env, binaryOverrides } = {}) {
   if (env) {
     return runDiscoveryScan(env, binaryOverrides || {});
@@ -647,8 +641,9 @@ async function discoverLocalEngines({ forceRefresh = false, env, binaryOverrides
   // Stale-while-revalidate window: return cached immediately and refresh quietly in background.
   if (!forceRefresh && sameKey && age < STALE_TTL_MS) {
     if (!inFlightDiscovery || inFlightDiscoveryKey !== overridesKey) {
-      const bgPromise = runDiscoveryScan(process.env, binaryOverrides || {})
+      const bgPromise = scanLocalPaths(binaryOverrides)
         .then((results) => {
+          if (inFlightDiscovery !== bgPromise) return results;
           cachedDiscovery = results;
           cachedDiscoveryKey = overridesKey;
           cachedAt = Date.now();
@@ -672,8 +667,9 @@ async function discoverLocalEngines({ forceRefresh = false, env, binaryOverrides
     return inFlightDiscovery;
   }
 
-  const scanPromise = runDiscoveryScan(process.env, binaryOverrides || {})
+  const scanPromise = scanLocalPaths(binaryOverrides)
     .then((results) => {
+      if (inFlightDiscovery !== scanPromise) return results;
       cachedDiscovery = results;
       cachedDiscoveryKey = overridesKey;
       cachedAt = Date.now();
@@ -707,6 +703,8 @@ function clearEngineDiscoveryCache() {
   cachedSystemProxy = null;
   cachedSystemProxyAt = 0;
   binaryVersionCache.clear();
+  authCache.clear();
+  cachedLoginShellEnv = null;
 }
 
 function listExecutionHosts() {
@@ -722,14 +720,23 @@ function listExecutionHosts() {
   ];
   try {
     const remoteHosts = require('../../remote-hosts/index.cjs');
-    for (const host of remoteHosts.listHosts() || []) {
+    // Match remote execution without connecting, probing or returning SSH data.
+    const fallbackDirs = new Map();
+    for (const { hostId, remotePath } of remoteHosts.listWorkspaces() || []) {
+      fallbackDirs.set(hostId, fallbackDirs.has(hostId) ? '' : remotePath);
+    }
+    const records = remoteHosts.listHosts() || [];
+    const trusted = new Set(records.filter(host => host.hostKeyFingerprint && host.hostRevision
+      && host.lastStatus !== 'fingerprint_mismatch').map(host => host.id));
+    for (const host of records) {
       hosts.push({
         id: host.id,
         name: host.name || host.host,
         kind: 'remote_ssh',
-        status: host.lastProbeStatus || 'unknown',
+        status: host.lastStatus || 'unknown',
+        trusted: trusted.has(host.id) && (!host.jumpHostId || trusted.has(host.jumpHostId)),
         host: host.host,
-        defaultWorkdir: host.defaultWorkdir || '',
+        defaultWorkdir: host.defaultWorkdir || fallbackDirs.get(host.id) || '',
       });
     }
   } catch {
@@ -750,68 +757,66 @@ async function resolveEngineBinary(engineId, customEngine = {}, options = {}) {
   const env = applyStudioProxyEnv(enriched, systemProxy, proxyCfg);
   const customCmd = typeof customEngine?.binaryPath === 'string' ? customEngine.binaryPath.trim() : '';
   const probe = await probeSingleEngine(spec, { env, customBinary: customCmd });
-  let execEnv = probe.binaryPath ? prependBinaryDirToEnv(env, probe.binaryPath) : env;
-  if (probe.acpBinaryPath && probe.acpBinaryPath !== probe.binaryPath) {
-    execEnv = prependBinaryDirToEnv(execEnv, probe.acpBinaryPath);
-  }
+  const execEnv = probe.binaryPath && !options.forSetup ? prependBinaryDirToEnv(env, probe.binaryPath) : env;
   return { spec, probe, env: execEnv };
 }
 
-// Presence-only auth indicators for external CLIs (never reads secret values, never touches ~/.pi).
-const ENGINE_AUTH_ENV_HINTS = Object.freeze({
-  'claude-code': ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'],
-  codex: ['OPENAI_API_KEY'],
-  'gemini-cli': ['GEMINI_API_KEY', 'GOOGLE_API_KEY'],
-  'antigravity-cli': ['GEMINI_API_KEY', 'GOOGLE_API_KEY'],
-  opencode: ['OPENCODE_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'DEEPSEEK_API_KEY'],
-  'qwen-code': ['DASHSCOPE_API_KEY', 'OPENAI_API_KEY'],
-  'kimi-cli': ['MOONSHOT_API_KEY', 'KIMI_API_KEY'],
-  'codebuddy-cli': ['CODEBUDDY_API_KEY', 'TENCENT_API_KEY'],
-  'cursor-agent': ['CURSOR_API_KEY'],
-  'copilot-cli': ['GITHUB_TOKEN', 'GH_TOKEN'],
-  'factory-droid': ['FACTORY_API_KEY'],
-  aider: ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'DEEPSEEK_API_KEY', 'GEMINI_API_KEY'],
-});
+const authCache = new Map();
 
-const ENGINE_AUTH_DIR_HINTS = Object.freeze({
-  'claude-code': [['.claude']],
-  codex: [['.codex']],
-  'gemini-cli': [['.gemini']],
-  'antigravity-cli': [['.gemini']],
-  opencode: [['.local', 'share', 'opencode'], ['.config', 'opencode']],
-  'qwen-code': [['.qwen']],
-  'kimi-cli': [['.kimi']],
-  'codebuddy-cli': [['.codebuddy']],
-  'cursor-agent': [['.cursor']],
-  'kiro-cli': [['.kiro']],
-  'copilot-cli': [['.config', 'gh']],
-  'factory-droid': [['.factory']],
-});
-
-async function detectEngineAuthHint(engineId, env) {
-  const envKeys = ENGINE_AUTH_ENV_HINTS[engineId] || [];
-  for (const key of envKeys) {
-    if (env && typeof env[key] === 'string' && env[key].trim()) {
-      return { authStatus: 'ready', authDetail: `检测到环境变量 ${key}` };
-    }
-  }
-  const home = os.homedir();
-  const dirHints = ENGINE_AUTH_DIR_HINTS[engineId] || [];
-  for (const segments of dirHints) {
+async function inspectAuth(spec, env, preference, force = false) {
+  const binary = spec.binaryPath;
+  const recipe = recipes.get(spec.id);
+  const configured = { authStatus: 'configured', authDetail: '已配置密钥，尚未验证模型权限或额度' };
+  const unknown = { authStatus: 'unknown', authDetail: '程序可执行，无法确认登录状态。可使用官方登录或配置密钥。' };
+  if (preference?.connection) return preference.connection.target === connectionTarget(spec) ? configured
+    : { authStatus: 'unconfigured', authDetail: '引擎程序来源已变化，请重新绑定密钥' };
+  const keyPresent = recipe?.keys?.some(key => env[key]?.trim());
+  if (keyPresent || (spec.id === 'claude-code' && (env.CLAUDE_CODE_OAUTH_TOKEN || env.ANTHROPIC_AUTH_TOKEN))) return configured;
+  if (!recipe?.status || preference?.binaryOverride) return unknown;
+  const cached = authCache.get(spec.id);
+  if (!force && cached?.binary === binary && Date.now() - cached.at < 60000) return cached.result;
+  const result = (async () => {
     try {
-      await fsp.access(path.join(home, ...segments));
-      return { authStatus: 'ready', authDetail: '检测到本机 CLI 登录/配置目录' };
-    } catch {
-      // Try next indicator.
+      const { stdout } = await execFileAsync(binary, recipe.status, {
+        cwd: os.homedir(), env: cliEnvironment(spec, prependBinaryDirToEnv(env, binary)), timeout: 5000,
+        maxBuffer: 65536, windowsHide: true,
+      });
+      if (spec.id === 'claude-code') {
+        const { loggedIn } = JSON.parse(stdout);
+        if (loggedIn === false) return { authStatus: 'unconfigured', authDetail: '尚未登录，请完成授权或配置密钥' };
+        if (loggedIn !== true) return unknown;
+      }
+      return { authStatus: 'ready', authDetail: 'CLI 已登录，未发起模型请求' };
+    } catch (err) {
+      const text = String(err.stdout || '') + String(err.stderr || '');
+      if (err.code === 1 && (spec.id === 'antigravity-cli' || /not logged in|not signed in|"loggedIn"\s*:\s*false/i.test(text))) {
+        return { authStatus: 'unconfigured', authDetail: '尚未登录，请完成授权或配置密钥' };
+      }
+      return unknown;
     }
-  }
-  return { authStatus: 'unknown', authDetail: 'CLI 可执行（未检测到显式凭据环境变量，如未登录请先在终端完成授权）' };
+  })();
+  authCache.set(spec.id, { binary, result, at: Date.now() });
+  return result;
 }
 
-async function probeLocalEngineHealth(engineId, { env, customBinary = '' } = {}) {
+// Keep version discovery cheap. Only callers that choose or configure local
+// engines need status checks. Missing status support never implies signed out.
+async function localEngineCatalog(settings, forceRefresh = false) {
+  const prefs = settings.engines || {};
+  const binaryOverrides = Object.fromEntries(Object.entries(prefs).map(([id, pref]) => [id, pref.binaryOverride]));
+  const engines = await discoverLocalEngines({ forceRefresh, binaryOverrides });
+  const env = buildEnrichedEnv(mergeLoginAndProcessEnv(await getLoginShellEnv(), process.env));
+  return Promise.all(engines.map(async engine => {
+    const setup = setupOptions(engine, prefs[engine.id], env, resolveBinaryPath);
+    if (!setup) return engine;
+    const auth = engine.available ? await inspectAuth(engine, env, prefs[engine.id], forceRefresh) : {};
+    return { ...engine, setup, ...auth };
+  }));
+}
+
+async function probeLocalEngineHealth(engineId, { env, customBinary = '', preference } = {}) {
   const startedAt = Date.now();
-  const spec = getEngineSpec(engineId);
-  if (!spec) {
+  if (!isValidEngineId(engineId)) {
     return {
       engineId: String(engineId || ''),
       ok: false,
@@ -825,6 +830,7 @@ async function probeLocalEngineHealth(engineId, { env, customBinary = '' } = {})
       durationMs: Math.max(0, Date.now() - startedAt),
     };
   }
+  const spec = getEngineSpec(engineId);
   if (spec.id === 'pi-studio') {
     return {
       engineId: spec.id,
@@ -853,7 +859,7 @@ async function probeLocalEngineHealth(engineId, { env, customBinary = '' } = {})
       version: '',
       binaryPath: '',
       authStatus: 'missing',
-      authDetail: customBinary ? `未在指定路径找到可执行文件：${customBinary}` : '本机 PATH 中未检测到该 CLI',
+      authDetail: probe.error || (customBinary ? `未在指定路径找到可执行文件：${customBinary}` : '本机 PATH 中未检测到该 CLI'),
       mcpSupported,
       checkedAt: Date.now(),
       durationMs: Math.max(0, Date.now() - startedAt),
@@ -872,13 +878,13 @@ async function probeLocalEngineHealth(engineId, { env, customBinary = '' } = {})
     const { stdout, stderr } = await execFileAsync(probe.binaryPath, versionArgs, {
       timeout: HEALTH_PROBE_TIMEOUT_MS,
       maxBuffer: 64 * 1024,
-      env: spawnEnv,
+      env: cliEnvironment(probe, spawnEnv),
     });
     const combined = `${stdout || ''}\n${stderr || ''}`.trim();
     const firstLine = combined.split(/\r?\n/).find((line) => line.trim()) || '';
     const match = firstLine.match(/\b\d+\.\d+(?:\.\d+)?(?:-[\w.-]+)?\b/);
     if (match) liveVersion = match[0];
-    else if (firstLine) liveVersion = firstLine.slice(0, 48);
+    else if (firstLine) liveVersion = redactString(firstLine).slice(0, 48);
   } catch (err) {
     execOk = false;
     if (err?.killed || err?.signal === 'SIGTERM' || err?.code === 'ETIMEDOUT') {
@@ -888,7 +894,7 @@ async function probeLocalEngineHealth(engineId, { env, customBinary = '' } = {})
         .split(/\r?\n/)
         .map((line) => line.trim())
         .find(Boolean);
-      execError = stderrLine || (err instanceof Error ? err.message : String(err));
+      execError = stderrLine ? redactString(stderrLine) : '请检查程序路径及执行权限';
     }
   }
 
@@ -907,7 +913,7 @@ async function probeLocalEngineHealth(engineId, { env, customBinary = '' } = {})
     };
   }
 
-  const hint = await detectEngineAuthHint(spec.id, enrichedEnv);
+  const hint = await inspectAuth(probe, enrichedEnv, preference || { binaryOverride: customBinary }, true);
   return {
     engineId: spec.id,
     ok: true,
@@ -923,12 +929,14 @@ async function probeLocalEngineHealth(engineId, { env, customBinary = '' } = {})
 }
 
 module.exports = {
+  cliEnvironment,
   applyStudioProxyEnv,
   buildEnrichedEnv,
   clearEngineDiscoveryCache,
   collectSearchPathEntries,
   discoverLocalEngines,
   listExecutionHosts,
+  localEngineCatalog,
   mergeLoginAndProcessEnv,
   parseMacScutilProxy,
   prependBinaryDirToEnv,

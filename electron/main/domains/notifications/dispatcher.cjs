@@ -33,7 +33,7 @@ const PRIVACY_COPY = Object.freeze({
   'agent-input': { title: 'Weave 等待你的确认', body: '有智能体需要审批或输入，点击返回处理。' },
   'terminal-bell': { title: 'Weave 终端提醒', body: '后台终端触发了响铃，点击切换查看。' },
   plan: { title: 'Weave 计划提醒', body: '定时计划有新的执行状态，点击查看详情。' },
-  team: { title: 'Weave 团队协作提醒', body: '指挥台有新的协作事项待处理。' },
+  team: { title: 'Weave 团队协作提醒', body: '收件箱有新的协作事项待处理。' },
   'disk-space': { title: 'Weave 存储空间不足', body: '磁盘可用空间偏低，建议前往存储空间清理。' },
   'browser-tabs': { title: 'Weave 浏览器内存建议', body: '后台打开了较多浏览器标签页，建议开启内存节省。' },
   test: { title: 'Weave 测试通知', body: '通知系统已就绪（当前已开启隐私模式）。' },
@@ -222,11 +222,15 @@ function createNotificationDispatcher({
         && activeContext.terminalId === event.terminalId,
       );
     }
-    if (event.category === 'team') {
-      return activeContext.section === 'team';
-    }
+    // A team notification can represent several conversations. A single
+    // visible thread only covers it when all new items share that owner.
+    if (event.category === 'team') return activeContext.section === 'team' &&
+      Boolean(event.conversationId && event.conversationId === activeContext.conversationId);
     if (event.conversationId) {
-      return activeContext.section === 'conversations' && activeContext.conversationId === event.conversationId;
+      if (activeContext.conversationId !== event.conversationId) return false;
+      return activeContext.section === 'conversations'
+        || (activeContext.section === 'team' && event.conversationId.startsWith('thread:'))
+        || (activeContext.section === 'temporary' && event.conversationId.startsWith('temporary:'));
     }
     if (event.cwd && activeContext.cwd) {
       return activeContext.section === 'conversations' && activeContext.cwd === event.cwd;

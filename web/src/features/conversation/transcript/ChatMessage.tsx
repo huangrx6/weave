@@ -1,21 +1,15 @@
-import { Accordion } from '../../../shared/ui/Accordion';
-import { memo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
-import type { ChatAttachment, ChatMessage } from '../../../types/chat-types';
-import { AttachmentFileDetails } from '../composer/AttachmentFileDetails';
-import { AttachmentStrip } from '../composer/AttachmentStrip';
+import { memo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
+import type { ChatMessage } from '../../../types/chat-types';
 import { LoadingIndicator } from '../../../shared/ui/LoadingState';
 import { useToast } from '../../../shared/ui/Toast';
 import { preloadFilePreview } from '../../../shared/files/DeferredFilePreview';
 import { isComposingKey } from '../../../shared/lib/keyboard-navigation';
-import { ConversationImageGallery } from './ConversationImageGallery';
+import { PromptAttachments } from './PromptAttachments';
 import { imagesFromBlocks, textBlocks } from './message-content';
-import { MessageDisclosure } from './MessageDisclosure';
+import { ConversationPrompt } from './ConversationPrompt';
 import { MessageActions } from './MessageActions';
-import { readableComposerReferences, splitMessageText, type Reference } from '../composer/references';
-import { ReferenceChip } from '../composer/ReferenceChip';
+import { readableComposerReferences, splitMessageText } from '../composer/references';
 import { ComposerEditor, type ComposerEditorHandle } from '../composer/ComposerEditor';
-import '../styles/attachment-strip.css';
-import '../styles/user-message.css';
 
 const editCommands = new Set<string>();
 
@@ -49,50 +43,7 @@ function copyPlainUserSelection(event: ClipboardEvent<HTMLDivElement>) {
   event.preventDefault();
 }
 
-function SentFileCard({ attachment, onOpenFile }: {
-  attachment: ChatAttachment;
-  onOpenFile?: (path: string, title?: string) => void;
-}) {
-  const details = <AttachmentFileDetails attachment={attachment} />;
-  if (attachment.path && onOpenFile) {
-    const warmPreview = () => { void preloadFilePreview().catch(() => {}); };
-    return <button type="button" className="attachment-card is-openable" title={attachment.name}
-      aria-label={`打开附件 ${attachment.name}`}
-      onPointerEnter={warmPreview}
-      onFocus={warmPreview}
-      onClick={() => onOpenFile(attachment.path, attachment.name)}>
-      {details}
-    </button>;
-  }
-  return <div className="attachment-card" title={attachment.name}>{details}</div>;
-}
-
-/**
- * 与输入框共用引用徽章及文件类型图标。
- * 技能块还会把展开后的正文收进可折叠详情，避免一屏都是 SKILL.md。
- */
-function MessageReference({ reference }: { reference: Reference }) {
-  return <>
-    <ReferenceChip reference={reference} />
-    {reference.kind === 'skill' && reference.body && <Accordion className="ref-skill-body" summary="技能内容" compact>
-      <pre>{reference.body}</pre>
-    </Accordion>}
-  </>;
-}
-
-/** 用户正文：普通文本原样输出，技能/当前工作区文件引用替换成徽章（不改变消息本身）。 */
-function UserText({ text, cwd }: { text: string; cwd?: string }) {
-  const segments = splitMessageText(text, { cwd });
-  return <MessageDisclosure text={text} contentClass="user-text">
-    {segments.map((segment, index) => {
-      if (segment.kind === 'reference') return <MessageReference key={index} reference={segment.reference} />;
-      const before = segments[index - 1];
-      // Older messages can have prose immediately after an inline reference.
-      const gap = before?.kind === 'reference' && !before.reference.body && /^[\p{L}\p{N}]/u.test(segment.text) ? ' ' : '';
-      return <span key={index}>{gap + segment.text}</span>;
-    })}
-  </MessageDisclosure>;
-}
+const warmPreview = () => { void preloadFilePreview().catch(() => {}); };
 
 /**
  * 单条用户消息气泡。
@@ -105,6 +56,9 @@ function UserText({ text, cwd }: { text: string; cwd?: string }) {
  */
 type ChatMessageViewProps = {
   message: ChatMessage;
+  renderActions?: (message: ChatMessage, text: string) => ReactNode;
+  renderPrefix?: (message: ChatMessage) => ReactNode;
+  renderFiles?: (message: ChatMessage) => ReactNode;
   id?: string;
   cwd?: string;
   onOpenFile?: (path: string, title?: string) => void;
@@ -112,7 +66,7 @@ type ChatMessageViewProps = {
   editDisabled?: boolean;
 };
 
-function ChatMessageViewComponent({ message, id, cwd, onOpenFile, onEdit, editDisabled = false }: ChatMessageViewProps) {
+function ChatMessageViewComponent({ message, id, cwd, onOpenFile, onEdit, editDisabled = false, renderActions, renderFiles, renderPrefix }: ChatMessageViewProps) {
   const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -122,6 +76,7 @@ function ChatMessageViewComponent({ message, id, cwd, onOpenFile, onEdit, editDi
   // 兜底：同一组件被误用于其他角色时不渲染，避免出现空气泡。
   if (message.role !== 'user') return null;
   const text = textBlocks(message.content);
+  const prefix = renderPrefix?.(message);
   const images = imagesFromBlocks(message.content);
   // 历史里技能命令已被展开成 <skill> 块；复制时还原成用户实际输入的命令形式。
   const segments = splitMessageText(text, { cwd });
@@ -133,7 +88,12 @@ function ChatMessageViewComponent({ message, id, cwd, onOpenFile, onEdit, editDi
         ? `/skill:${segment.reference.label}`
         : segment.reference.token)
     .join('');
-  const attachmentCount = images.length + (message.attachments?.length ?? 0);
+  const files = message.attachments?.map(file => ({
+    ...file,
+    source: 'attachment' as const,
+    onOpen: file.path && onOpenFile ? () => onOpenFile(file.path, file.name) : undefined,
+    onPreviewIntent: warmPreview,
+  }));
   const canEdit = Boolean(onEdit && Number.isSafeInteger(message.sourceIndex));
 
   function resizeEdit() {
@@ -203,13 +163,10 @@ function ChatMessageViewComponent({ message, id, cwd, onOpenFile, onEdit, editDi
   }
 
   return <div id={id} className={`message user ${editing ? 'is-editing' : ''}`}
-    onCopy={!editing && segments.length === 1 && segments[0].kind === 'text' ? copyPlainUserSelection : undefined}>
+    onCopy={!editing && !prefix && segments.length === 1 && segments[0].kind === 'text' ? copyPlainUserSelection : undefined}>
     <div className="user-message">
-      {attachmentCount > 0 && <AttachmentStrip className="user-attachments" role="group" aria-label="消息附件"
-        tabIndex={attachmentCount > 1 ? 0 : undefined}>
-        <ConversationImageGallery images={images} inAttachmentStrip />
-        {message.attachments?.map((attachment) => <SentFileCard key={attachment.path} attachment={attachment} onOpenFile={onOpenFile} />)}
-      </AttachmentStrip>}
+      <PromptAttachments images={images} files={files} />
+      {renderFiles?.(message)}
       {editing
         ? <div className="message-edit">
           <div className="message-edit-body">
@@ -228,14 +185,14 @@ function ChatMessageViewComponent({ message, id, cwd, onOpenFile, onEdit, editDi
             />}
           </div>
           <div className="message-edit-actions">
-            <button type="button" className="message-edit-cancel" disabled={savingEdit} onClick={cancelEdit}>取消</button>
-            <button type="button" className="message-edit-send" disabled={savingEdit || !draft.trim()} onClick={() => void saveEdit()}>
+            <button type="button" className="secondary-button" disabled={savingEdit} onClick={cancelEdit}>取消</button>
+            <button type="button" className="primary-button" disabled={savingEdit || !draft.trim()} onClick={() => void saveEdit()}>
               {savingEdit ? <LoadingIndicator /> : null}
               {savingEdit ? '发送中' : (draft.trim() === copyText.trim() ? '重新发送' : '发送')}
             </button>
           </div>
         </div>
-        : text.trim() && <div className="user-bubble"><UserText text={text} cwd={cwd} /></div>}
+        : <ConversationPrompt text={text} prefix={prefix} segments={segments} format="plain" className="user-bubble" />}
     </div>
     {/* 用户消息同样在悬浮时显示复制、编辑与发送时间；复制时带上消息里的图片。 */}
     {!editing && <MessageActions
@@ -246,12 +203,14 @@ function ChatMessageViewComponent({ message, id, cwd, onOpenFile, onEdit, editDi
       align="end"
       onEdit={canEdit ? beginEdit : undefined}
       editDisabled={editDisabled}
-    />}
+    >{renderActions?.(message, copyText)}</MessageActions>}
   </div>;
 }
 
 export const ChatMessageView = memo(ChatMessageViewComponent, (previous, next) =>
   previous.message === next.message
+  && previous.renderActions === next.renderActions && previous.renderFiles === next.renderFiles
+  && previous.renderPrefix === next.renderPrefix
   && previous.id === next.id
   && previous.cwd === next.cwd
   && previous.onOpenFile === next.onOpenFile

@@ -42,19 +42,21 @@ try {
     await mkdir(path.join(profile, 'data', dir), { recursive: true });
     await writeFile(path.join(profile, 'data', dir, 'storage-qa.bin'), Buffer.alloc(size * 1024 ** 2));
   }
-  await page.locator('.sidebar-bottom button[aria-label="设置"]').click();
+  await page.locator('.launch-screen').waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '切换空间' }).click();
+  await page.getByRole('menuitemradio', { name: '系统设置' }).click();
   const nav = page.locator('.settings-navigation');
   const content = page.locator('.settings-content');
   const open = id => nav.locator('[data-settings-page="' + id + '"]').click();
   async function theme(label, value) {
-    await open('general');
+    await open('appearance');
     await content.getByRole('button', { name: label, exact: true }).click();
     await page.waitForFunction(value => document.documentElement.dataset.theme === value, value);
   }
   const storage = content.locator('.device-storage-settings');
   const management = storage.getByRole('region', { name: '数据管理' });
   const archiveButton = management.getByRole('button', { name: '查看归档会话' });
-  const worktreesButton = management.getByRole('button', { name: '管理工作树' });
+  const worktreesButton = management.getByRole('button', { name: '管理代码副本' });
   const folderButton = storage.locator('.storage-locations').getByRole('button', { name: /中显示|显示文件位置/ }).first();
   async function checkManagementButtons() {
     const [folder, archive, worktrees] = await Promise.all([folderButton, archiveButton, worktreesButton].map(button =>
@@ -68,12 +70,10 @@ try {
   }
   const attachmentSize = storage.locator('.storage-legend [data-category=attachments] dd');
   await theme('浅色', 'light');
-  const generalLayout = await preferenceLayout(content, { section: '.preference-group-head h2',
-    control: '.general-radius-options', description: '.general-setting-description' });
-  const search = nav.getByRole('searchbox', { name: '搜索设置' });
-  await search.fill('磁盘');
+  await open('general');
+  const generalLayout = await preferenceLayout(content, { section: '.preference-disclosure-heading',
+    control: '.preference-row-control', description: '.general-setting-description' });
   await open('storage');
-  await search.fill('');
   await attachmentSize.filter({ hasText: /^1 KB$/ }).waitFor();
   await storage.getByRole('button', { name: '清理与优化' }).click();
   await page.getByRole('button', { name: '开始整理', exact: true }).click();
@@ -84,7 +84,7 @@ try {
   await assert.rejects(readFile(cached), { code: 'ENOENT' });
   console.log('Storage cleanup preserved all three quarantine files and removed the model catalog cache file.');
   const storageLayout = await preferenceLayout(storage, { section: '.preference-group-head h2',
-    control: '.preference-group-actions button', description: '.preference-group-head p' });
+    control: '.preference-row-control', description: '.preference-row-copy p' });
   assert.deepEqual(storageLayout, generalLayout);
   await checkManagementButtons();
   await storage.getByRole('button', { name: /^复制完整路径 · 应用/ }).click();
@@ -101,14 +101,14 @@ try {
   await content.getByRole('heading', { level: 1, name: '归档会话' }).waitFor();
   await open('storage');
   await worktreesButton.click();
-  const defaults = page.getByRole('dialog', { name: '共用运行默认值', exact: true });
+  const defaults = page.getByRole('dialog', { name: '子智能体设置', exact: true });
   await page.waitForFunction(() => document.activeElement?.id === 'subagent-worktrees');
   const heading = await defaults.locator('#subagent-worktrees').boundingBox();
   const body = await defaults.locator('.dialog-body').boundingBox();
   assert.ok(heading && body && heading.y >= body.y && heading.y + heading.height <= body.y + body.height);
   await defaults.getByRole('button', { name: '关闭', exact: true }).click();
   await defaults.waitFor({ state: 'detached' });
-  assert.ok(await content.getByRole('button', { name: '共用运行默认值' }).evaluate(node => node === document.activeElement));
+  assert.ok(await content.getByRole('button', { name: '配置子智能体', exact: true }).evaluate(node => node === document.activeElement));
   await theme('深色', 'dark');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(940, 730));
   await open('storage');
@@ -119,7 +119,7 @@ try {
   await page.screenshot({ path: path.join(output, 'dark-narrow.png'), animations: 'disabled' });
   await management.screenshot({ path: path.join(output, 'management-dark.png'), animations: 'disabled' });
   assert.deepEqual(errors, []);
-  console.log('Device storage: search, measured bytes, refresh, native location actions, both management links and two theme layouts passed.');
+  console.log('Device storage: measured bytes, refresh, native location actions, both management links and two theme layouts passed.');
 } finally {
   try { await app?.close(); } finally { await rm(temp, { recursive: true, force: true }); }
 }

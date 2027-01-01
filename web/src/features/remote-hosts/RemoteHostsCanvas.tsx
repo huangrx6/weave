@@ -1,15 +1,14 @@
 import { changePanelSelection } from '../../shared/lib/studio-transition';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Ellipsis,
   FileDown,
-  Pencil,
   Plus,
   RefreshCw,
   Search,
+  Server,
   ShieldCheck,
   Terminal as TerminalIcon,
-  Trash2,
   X,
 } from 'lucide-react';
 import { ShellHeader } from '../../shell/layout/ShellLayout';
@@ -57,9 +56,11 @@ import './styles/remote-hosts.css';
 export function RemoteHostsCanvas({
   view = 'list',
   onExpandSidebar,
+  header,
 }: {
   view?: HostsView;
   onExpandSidebar?: () => void;
+  header?: ReactNode;
 }) {
   const [hosts, setHosts] = useState<RemoteHost[] | null>(null);
   const [platform, setPlatform] = useState<string>(() => window.piApi.platform || 'darwin');
@@ -236,9 +237,9 @@ export function RemoteHostsCanvas({
 
   return (
     <>
-      <ShellHeader className="chat-header main-app-header" onExpandSidebar={onExpandSidebar}>
+      {header ?? <ShellHeader className="chat-header main-app-header" onExpandSidebar={onExpandSidebar}>
         <span className="main-app-title">{headerTitle}</span>
-      </ShellHeader>
+      </ShellHeader>}
       <main className="main shell-canvas remote-hosts-canvas rh-canvas" aria-label={headerTitle}>
         <div className="remote-hosts-scroll rh-canvas-scroll">
           {hosts === null ? (
@@ -343,7 +344,7 @@ export function RemoteHostsCanvas({
               {hosts !== null && hosts.length > 0 && (
                 <>
                   <div className="rh-toolbar-bar">
-                    <label className="rh-search-field">
+                    <label className="search-field rh-search-field">
                       <Search aria-hidden="true" />
                       <input
                         type="search"
@@ -393,7 +394,6 @@ export function RemoteHostsCanvas({
                     <div className="rh-surface rh-filter-empty">
                       <SettingsEmptyState
                         variant="inline"
-                        scene="search"
                         title="暂无匹配主机"
                         description="可调整上方搜索词或状态筛选。"
                       />
@@ -423,7 +423,8 @@ export function RemoteHostsCanvas({
                               onClick={() => changePanelSelection(drawerHostId, host.id, setDrawerHostId)}
                             >
                               <div className="rh-host-cover">
-                                <img src={cover.src} alt="" loading="lazy" className={cover.isCustom ? 'is-custom' : undefined} />
+                                {cover.src ? <img src={cover.src} alt="" loading="lazy" className={cover.isCustom ? 'is-custom' : undefined} />
+                                  : <Server aria-hidden="true" />}
                                 <div className="rh-host-health">
                                   <span className={`remote-risk-badge is-${host.riskTier}`}>{riskTierLabel(host.riskTier)}</span>
                                   <span className="rh-host-status">

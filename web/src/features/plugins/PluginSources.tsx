@@ -1,5 +1,6 @@
+import { SegmentedControl } from '../../shared/settings/SegmentedControl';
 import { PathLabel } from '../../shared/files/PathLabel';
-import { FolderOpen, Globe2, Plus, Trash2 } from 'lucide-react';
+import { Globe2, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { DetailDialog } from '../../shared/ui/DetailDialog';
@@ -70,7 +71,7 @@ export function PluginSources({ onClose, onChanged }: { onClose: () => void; onC
     <DetailDialog side icon={Globe2} layout="form" closeLabel="关闭" label="插件源" className="plugin-package-dialog" onClose={onClose} dismissable={!busy}>{(close) => <>
       <div className="panel-meta">选择在插件目录中显示的来源。</div>
       <div className="detail-body plugin-package-body">
-        {sources ? <ul className="plugin-source-list" aria-label="已配置的来源">
+        {sources ? <ul className="plugin-source-list panel-block is-flush" aria-label="已配置的来源">
           {sources.map(source => <li key={source.id}>
             <div>
               <strong>{source.name}</strong>
@@ -148,17 +149,18 @@ export function AddPluginSourceDialog({ onClose, onAdded }: { onClose: () => voi
     }
   }
 
-  return <SettingsDialog wide className="plugin-form-dialog" title="添加插件源" description="从 Registry JSON 或本地目录读取插件。"
+  return <SettingsDialog className="plugin-form-dialog" title="添加插件源" description="从 Registry JSON 或本地目录读取插件。"
     action="添加来源" busyAction="正在添加…" busy={busy} loading={false} unavailable={picking || !location.trim()}
     autoFocusFirstField={false} error={error || null} onClose={onClose} onSubmit={dismiss => void save(dismiss)}>
-    <div className="plugin-flat-form plugin-source-fields">
+    <div className="plugin-source-fields">
       <div className="plugin-source-top-row">
         <div className="plugin-source-field">
           <span className="plugin-source-field-label">来源类型</span>
-          <div className="settings-segments" role="group" aria-label="插件源类型">
-            <button type="button" aria-pressed={type === 'registry'} disabled={picking} onClick={() => changeType('registry')}>Registry JSON</button>
-            <button type="button" aria-pressed={type === 'directory'} disabled={picking} onClick={() => changeType('directory')}>本地目录</button>
-          </div>
+          <SegmentedControl label="插件源类型" value={type} disabled={picking}
+            onChange={changeType} options={[
+              { value: 'registry', label: 'Registry JSON' },
+              { value: 'directory', label: '本地目录' },
+            ]} />
         </div>
         <label>
           <span>显示名称</span>
@@ -171,8 +173,8 @@ export function AddPluginSourceDialog({ onClose, onAdded }: { onClose: () => voi
           <input id={locationId} value={location} disabled={picking} autoComplete="off" spellCheck={false}
             placeholder={type === 'directory' ? '插件所在的目录路径' : 'HTTPS 地址或本地 JSON 路径'}
             onChange={event => { setLocation(event.target.value); setError(''); }} />
-          <button type="button" className="settings-outline" disabled={picking} onClick={() => void pick()}>
-            <FolderOpen aria-hidden="true" />选择
+          <button type="button" className="dialog-text-action" disabled={picking} onClick={() => void pick()}>
+            选择
           </button>
         </div>
       </div>

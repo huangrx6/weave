@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, FileKey2 } from 'lucide-react';
 import { SettingsDialog } from '../../shared/settings/SettingsDialog';
 import { errorText } from '../../shared/lib/error-text';
 import type { RemoteHost, SshConfigImportCandidate, SshConfigImportPreview } from '../../types/remote-hosts';
@@ -71,10 +71,10 @@ export function SshConfigImportDialog({
 
   return (
     <SettingsDialog
-      wide
+      size="sm"
       className="remote-ssh-import-dialog"
       title="导入本机服务器配置"
-      description={preview?.configPath ? `读取本机配置文件 ${preview.configPath}，不会修改原文件。` : '读取本机已保存的 SSH 服务器配置，不会修改原文件。'}
+      description={preview?.candidates.length ? `从 ${preview.configPath} 导入所选 SSH 主机，不会修改原文件。` : undefined}
       action={selectedCandidates.length > 0 ? `导入所选 (${selectedCandidates.length})` : '导入所选'}
       busyAction="正在导入…"
       busy={busy}
@@ -86,11 +86,12 @@ export function SshConfigImportDialog({
       onSubmit={() => { void handleImport(); }}
     >
       <div className="remote-dialog-stack">
-        {preview && !preview.exists && (
-          <div className="remote-import-empty">
-            <p>未在本机找到配置文件 <code>{preview.configPath}</code>。</p>
-            <p>您可以直接点击「添加主机」手动填写服务器地址和账号密码。</p>
-          </div>
+        {preview && !preview.candidates.length && (
+          <p className="remote-import-empty" role="status">
+            {preview.exists
+              ? <>在 <code>{preview.configPath}</code> 中没有找到可导入的主机。通配符规则会自动跳过。</>
+              : <>未找到 SSH 配置文件 <code>{preview.configPath}</code>。关闭后可手动添加主机。</>}
+          </p>
         )}
 
         {preview && preview.warnings.length > 0 && (
@@ -105,12 +106,6 @@ export function SshConfigImportDialog({
           </div>
         )}
 
-        {preview && preview.exists && preview.candidates.length === 0 && (
-          <div className="remote-import-empty">
-            <p>未在 <code>{preview.configPath}</code> 中发现可直接导入的服务器（通用规则已自动跳过）。</p>
-          </div>
-        )}
-
         {preview && preview.candidates.length > 0 && (
           <div className="remote-import-list">
             {preview.candidates.map((item) => {
@@ -118,37 +113,32 @@ export function SshConfigImportDialog({
               const checked = selected.has(key);
               const disabled = Boolean(item.duplicateOfId);
               return (
-                <label key={key} className={`remote-import-row${disabled ? ' is-duplicate' : ''}`}>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={disabled}
-                    onChange={() => toggle(item)}
-                  />
-                  <div className="remote-import-row-body">
-                    <div className="remote-import-row-head">
-                      <strong>{item.alias}</strong>
-                      <code>{item.username}@{item.host}{item.port === 22 ? '' : `:${item.port}`}</code>
-                      {item.duplicateOfId && (
-                        <span className="remote-host-badge is-muted">
-                          <CheckCircle2 aria-hidden="true" /> 已添加（{item.duplicateOfName}）
+                <div key={key} className={`remote-import-row${disabled ? ' is-duplicate' : ''}`}>
+                  <label className="remote-import-row-head dialog-list-row" data-overflow-hint>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={disabled}
+                      onChange={() => toggle(item)}
+                    />
+                    <span className="dialog-row-title" data-hint-text>{item.alias}</span>
+                    <code className="dialog-row-meta" data-hint-text>{item.username}@{item.host}{item.port === 22 ? '' : `:${item.port}`}</code>
+                    {item.privateKeyPath && <span className="remote-import-key">
+                      <FileKey2 aria-label="密钥文件" />
+                      <span className="dialog-row-meta" data-hint-text>{item.privateKeyPath}</span>
+                    </span>}
+                    {item.duplicateOfId && <span className="remote-import-duplicate dialog-row-meta" data-hint-text>已添加（{item.duplicateOfName}）</span>}
+                  </label>
+                  {item.warnings.length > 0 && (
+                    <div className="remote-import-row-warnings">
+                      {item.warnings.map((warning) => (
+                        <span key={warning} className="remote-host-badge is-warning">
+                          <AlertTriangle aria-hidden="true" /> {warning}
                         </span>
-                      )}
+                      ))}
                     </div>
-                    {item.privateKeyPath && (
-                      <span className="remote-import-meta">密钥文件：{item.privateKeyPath}</span>
-                    )}
-                    {item.warnings.length > 0 && (
-                      <div className="remote-import-row-warnings">
-                        {item.warnings.map((warning) => (
-                          <span key={warning} className="remote-host-badge is-warning">
-                            <AlertTriangle aria-hidden="true" /> {warning}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </label>
+                  )}
+                </div>
               );
             })}
           </div>

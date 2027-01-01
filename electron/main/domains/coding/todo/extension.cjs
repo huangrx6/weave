@@ -438,7 +438,7 @@ function updatePatch(state, task, args) {
   return change;
 }
 
-function archivedTargets(state, args) {
+function archivedTargets(args) {
   if (Array.isArray(args.ids) && args.ids.length > 0) return uniqueIds(args.ids, '任务 IDs');
   if (args.id !== undefined) return [positiveId(args.id)];
   throw new Error('请提供 ids 或 id');
@@ -553,7 +553,7 @@ function applyTodoMutation(inputState, args, nowValue = Date.now()) {
     return { state, changed: true, message: `已结束任务 #${task.id}。` };
   }
   if (action === 'archive') {
-    const ids = archivedTargets(state, args);
+    const ids = archivedTargets(args);
     for (const id of ids) {
       const task = taskById(state, id);
       if (task.status !== 'completed') throw new Error(`任务 #${id} 尚未完成，不能归档`);
@@ -562,7 +562,7 @@ function applyTodoMutation(inputState, args, nowValue = Date.now()) {
     return { state, changed: true, message: `已归档 ${ids.length} 个任务。` };
   }
   if (action === 'restore') {
-    const ids = archivedTargets(state, args);
+    const ids = archivedTargets(args);
     for (const id of ids) {
       const task = taskById(state, id);
       if (!task.archivedAt) throw new Error(`任务 #${id} 未归档`);

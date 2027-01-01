@@ -20,6 +20,7 @@ const {
   subscribeNotificationPreferences,
 } = require('./settings.cjs');
 const { listNotificationSounds, playNotificationSound } = require('./sound.cjs');
+const { subscribeTeamAttention } = require('./team-attention.cjs');
 const { createNotificationDispatcher } = require('./dispatcher.cjs');
 const { createNotificationHealthMonitor } = require('./health-monitor.cjs');
 
@@ -31,8 +32,6 @@ let unsubscribeMenuBar;
 let unsubscribeTeam;
 let unsubscribePrefs;
 let trackedWindow;
-let lastTeamNeedsDecision = 0;
-let lastTeamInReview = 0;
 const runningSessions = new Map();
 const activeNotifications = new Set();
 
@@ -355,6 +354,22 @@ function handleSessionEvent(event) {
   }
   if (event.type === 'attention' && event.id) {
     if (app.isQuitting) return;
+    if (event.approvalOwner) {
+      // Team execution sessions are archived by design. Respect the actual
+      // project's visibility and keep all tool details out of OS history.
+      const hiddenWorkspace = Boolean(event.cwd && getStudioDatabase().getWorkspace(event.cwd)?.hidden);
+      dispatcher.dispatch({
+        category: 'agent-input',
+        urgent: true,
+        conversationId: event.approvalOwner,
+        hiddenWorkspace,
+        dedupeKey: `agent-input:${event.approvalOwner}:approval`,
+        title: event.approvalOwner.startsWith('temporary:') ? '聊天空间等待确认' : '项目对话等待确认',
+        body: '打开收件箱，查看需要你处理的请求。',
+        route: { kind: 'team', view: 'inbox' },
+      });
+      return;
+    }
     const session = runningSessions.get(event.id);
     const titleText = event.title || session?.title || '智能体会话';
     const isApproval = event.kind !== 'input';
@@ -393,49 +408,18 @@ function handleSessionEvent(event) {
   }
 }
 
-function handleTeamChange() {
-  if (app.isQuitting) return;
-  try {
-    const counts = getThreadAttentionSnapshot()?.counts || {};
-    const needsDecision = Number(counts.needsYou || 0);
-    const inReview = Number(counts.ready || 0);
-    if (needsDecision > lastTeamNeedsDecision) {
-      dispatcher.dispatch({
-        category: 'team',
-        urgent: true,
-        dedupeKey: 'team:needs-decision',
-        title: '多智能体工作台有新决策待确认',
-        body: `当前共有 ${needsDecision} 条协作线程等待你的决定。`,
-        route: { kind: 'team', view: 'inbox' },
-      });
-    } else if (inReview > lastTeamInReview) {
-      dispatcher.dispatch({
-        category: 'team',
-        dedupeKey: 'team:in-review',
-        title: '协作线程已产出变更，等待验收',
-        body: `当前共有 ${inReview} 条协作线程处于待验收状态。`,
-        route: { kind: 'team', view: 'inbox' },
-      });
-    }
-    lastTeamNeedsDecision = needsDecision;
-    lastTeamInReview = inReview;
-  } catch {
-    // Ignore team snapshot errors.
-  }
-}
-
 function initializeNotifications() {
   if (initialized) return;
   initialized = true;
   attachMainWindowFocusListener();
-  try {
-    const counts = getThreadAttentionSnapshot()?.counts || {};
-    lastTeamNeedsDecision = Number(counts.needsYou || 0);
-    lastTeamInReview = Number(counts.ready || 0);
-  } catch { /* ignore */ }
-
   unsubscribeMenuBar = subscribeMenuBarEvent(handleSessionEvent);
-  unsubscribeTeam = onTeamStateChanged(handleTeamChange);
+  unsubscribeTeam = subscribeTeamAttention({
+    subscribe: onTeamStateChanged,
+    isQuitting: () => app.isQuitting,
+    read: getThreadAttentionSnapshot,
+    includeWorkspace: cwd => !cwd || !getStudioDatabase().getWorkspace(cwd)?.hidden || getNotificationPreferences().notifyHiddenWorkspaces,
+    dispatch: dispatcher.dispatch,
+  });
   unsubscribePrefs = subscribeNotificationPreferences((next) => {
     if (!next.enabled || !next.dockBadge) dispatcher.clearUnreadBadge();
     broadcastToMain('pi:notifications-changed', next);
@@ -497,7 +481,6 @@ module.exports = {
     dispatcher.setActiveContext(ctx);
   },
   clearNotificationHistory: () => dispatcher.clearHistory(),
-  markNotificationItemRead: (id) => dispatcher.markItemRead(id),
   markAllNotificationsRead: () => dispatcher.markAllRead(),
   navigateNotificationRoute: (route, itemId) => {
     if (typeof itemId === 'string' && itemId) dispatcher.markItemRead(itemId);

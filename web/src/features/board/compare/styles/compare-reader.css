@@ -1,0 +1,82 @@
+.compare-reader, .compare-panes > article {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.compare-reader > header, .compare-source-heading, .compare-source-meta, .compare-passage-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--action-gap);
+  color: var(--muted);
+  font: var(--font-label);
+}
+
+.compare-reader > header {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--divider);
+  flex-wrap: wrap;
+}
+
+.compare-reader > header h2 {
+  margin: 0 auto 0 0;
+  font: var(--font-subtitle);
+  color: var(--text);
+}
+
+.compare-panes {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.compare-panes > article {
+  padding: var(--space-3);
+  gap: var(--space-2);
+  min-height: min-content;
+}
+
+.compare-panes > article + article { border-inline-start: 1px solid var(--divider); }
+.compare-source-heading > strong { font: var(--font-item); }
+.compare-source-heading > .pi-select { flex: 1; }
+
+.compare-source-heading h3, .compare-source-meta span, .compare-passage-actions [data-overflow-hint] {
+  margin: 0;
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.compare-source-heading h3 { font: var(--font-item); color: var(--text); }
+.compare-source-meta { font: var(--font-description); min-height: var(--icon-button-compact); }
+.compare-source-meta button:enabled { color: var(--accent); }
+.compare-passage-actions { flex-wrap: wrap; justify-content: flex-end; }
+.compare-passage-actions span { margin-inline-end: auto; }
+.compare-passage-actions [data-overflow-hint] { min-width: 0; }
+.compare-reader p { color: var(--muted); font: var(--font-label); margin: auto; }
+
+.compare-panes textarea {
+  flex: 1;
+  width: 100%;
+  min-height: calc(4 * var(--chat-prose-line));
+  padding: var(--space-1);
+  background: transparent;
+  border: 0;
+  --input-focus-shadow: none;
+  font: var(--chat-activity);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.compare-panes textarea:focus-visible { outline: 1px solid var(--focus-color); }
+.compare-source-preview { font: var(--chat-activity); overflow-wrap: anywhere; }
+.compare-source-preview > div { color: var(--muted); font: var(--font-label); }
+.compare-source-preview p { margin: var(--chat-paragraph-gap) 0 0; white-space: pre-wrap; user-select: text; }
+.compare-source-preview strong { display: block; font: var(--font-item); }

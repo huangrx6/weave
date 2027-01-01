@@ -1,0 +1,65 @@
+.motion-scene {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.motion-scene > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.motion-scene[data-interactive]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+
+.motion-scene[data-interactive]:active::after {
+  cursor: grabbing;
+}
+
+.motion-scene[data-motion-scene='corner']::after {
+  inset: 0 0 auto;
+  height: 44px;
+}
+
+.motion-scene[data-motion-scene='corner'] > canvas {
+  mask-image: var(--companion-reflection);
+}
+
+.live-glyph--companion {
+  width: 18px;
+  height: 18px;
+}
+
+.live-glyph--companion[data-status] {
+  width: 32px;
+}
+
+.pi-toast-icon > .motion-scene {
+  position: absolute;
+  inset: -3px;
+  width: auto;
+  height: auto;
+}
+
+.pi-toast-icon:has(.motion-scene) > svg {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  z-index: 1;
+  width: var(--icon-xs);
+  height: var(--icon-xs);
+  border-radius: var(--radius-round);
+  background: var(--surface-floating);
+}

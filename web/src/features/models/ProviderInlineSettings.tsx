@@ -6,7 +6,7 @@ import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import { errorText } from '../../shared/lib/error-text';
 import { apiTypeOptions } from '../../shell/layout/app-shell-config';
 import { emptyProviderQuota } from '../../types/provider-quota';
-import { emptyMediaModels, type MediaModelCandidate, type ModelProvider } from './model-settings-types';
+import type { ModelProvider } from './model-settings-types';
 import { ProviderEditorFields, type ProviderEditorDraft } from './ProviderEditorFields';
 import { ProviderQuotaFields } from './ProviderQuotaFields';
 import { ProviderQuotaPanel } from './ProviderQuotaView';
@@ -22,7 +22,6 @@ function buildDraftFromConfig(config: Awaited<ReturnType<typeof window.piApi.pro
     icon: config.icon || '',
     modelsUrl: config.modelsUrl || '',
     quota: config.quota ?? emptyProviderQuota(),
-    mediaModels: config.mediaModels ?? emptyMediaModels(),
     billingMode: config.billingMode ?? 'auto',
     pricingMultiplier: String(config.pricingMultiplier ?? 1),
     pricingCurrency: config.pricingCurrency ?? '',
@@ -39,7 +38,6 @@ function serializeConnectionPart(draft: ProviderEditorDraft): string {
     unlinkSecret: Boolean(draft.unlinkSecret),
     icon: draft.icon.trim(),
     modelsUrl: draft.modelsUrl.trim(),
-    mediaModels: draft.mediaModels,
     billingMode: draft.billingMode,
     pricingMultiplier: draft.pricingMultiplier.trim() || '1',
     pricingCurrency: draft.pricingCurrency,
@@ -54,13 +52,11 @@ function serializeQuotaPart(draft: ProviderEditorDraft): string {
 export function ProviderInlineSettings({
   provider,
   mode,
-  mediaCandidates,
   busy,
   onSaved,
 }: {
   provider: ModelProvider;
   mode: 'connection' | 'quota';
-  mediaCandidates: MediaModelCandidate[];
   busy: boolean;
   onSaved: (payload: ProviderEditorDraft) => Promise<void>;
 }) {
@@ -188,7 +184,6 @@ export function ProviderInlineSettings({
           inline
           includeQuota={false}
           apiTypeOptions={apiTypeOptions}
-          mediaCandidates={mediaCandidates}
           settingsBusy={saving || busy}
         />
       ) : (

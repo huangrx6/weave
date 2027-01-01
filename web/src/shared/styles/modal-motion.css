@@ -3,49 +3,42 @@ dialog:modal::backdrop {
   backdrop-filter: blur(4px);
 }
 
-.native-dialog-motion[open]:not([data-modal-closing]).settings-dialog,
-.native-dialog-motion[open]:not([data-modal-closing]).conversation-action-palette,
-.native-dialog-motion[open]:not([data-modal-closing]) > :is(.detail-dialog, .confirm-card) {
-  will-change: transform, opacity;
-  animation: modal-enter var(--settings-dialog-enter) var(--settings-motion-out) both;
-}
+/* Let Chromium reverse an unfinished entrance in place. Keep type at its
+   native scale and fade the scrim without animating the blur radius. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion=true], .plugin-review-page, .extension-consent-page) {
+    .native-dialog-motion[open]:is(.settings-dialog, .conversation-action-palette, .modal-surface),
+    .native-dialog-motion[open] > :is(.detail-dialog, .confirm-card) {
+      opacity: 1;
+      translate: none;
+      transition: opacity var(--settings-dialog-enter) var(--settings-motion-out),
+        translate var(--settings-dialog-enter) var(--settings-motion-out);
 
-.native-dialog-motion[open][data-modal-closing].settings-dialog,
-.native-dialog-motion[open][data-modal-closing].conversation-action-palette,
-.native-dialog-motion[open][data-modal-closing] > :is(.detail-dialog, .confirm-card) {
-  will-change: transform, opacity;
-  animation: modal-exit var(--settings-dialog-exit) var(--settings-motion-in) both;
-}
+      @starting-style { opacity: 0; translate: 0 4px; }
+    }
 
-.native-dialog-motion[open]:not([data-modal-closing])::backdrop {
-  animation: modal-enter-backdrop var(--settings-dialog-enter) var(--settings-motion-out) both;
-}
+    .native-dialog-motion[open][data-modal-closing]:is(.settings-dialog, .conversation-action-palette, .modal-surface),
+    .native-dialog-motion[open][data-modal-closing] > :is(.detail-dialog, .confirm-card) {
+      opacity: 0;
+      translate: 0 4px;
+      transition-duration: var(--settings-dialog-exit);
+      transition-timing-function: var(--settings-motion-in);
+    }
 
-.native-dialog-motion[open][data-modal-closing]::backdrop {
-  animation: modal-exit-backdrop var(--settings-dialog-exit) var(--settings-motion-in) both;
+    .native-dialog-motion[open]::backdrop {
+      opacity: 1;
+      transition: opacity var(--settings-dialog-enter) var(--settings-motion-out);
+      @starting-style { opacity: 0; }
+    }
+
+    .native-dialog-motion[open][data-modal-closing]::backdrop {
+      opacity: 0;
+      transition: opacity var(--settings-dialog-exit) var(--settings-motion-in);
+    }
+  }
 }
 
 .native-dialog-motion[data-modal-closing] :is(button, input, select, textarea, a, summary) { pointer-events: none; }
-
-@keyframes modal-enter {
-  from { opacity: 0; transform: translateY(5px) scale(.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-@keyframes modal-exit {
-  from { opacity: 1; transform: translateY(0) scale(1); }
-  to { opacity: 0; transform: translateY(4px) scale(.985); }
-}
-
-@keyframes modal-enter-backdrop {
-  from { opacity: 0; backdrop-filter: blur(0px); }
-  to { opacity: 1; backdrop-filter: blur(4px); }
-}
-
-@keyframes modal-exit-backdrop {
-  from { opacity: 1; backdrop-filter: blur(4px); }
-  to { opacity: 0; backdrop-filter: blur(0px); }
-}
 
 .pi-select-menu,
 .action-menu {

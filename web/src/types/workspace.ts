@@ -32,6 +32,14 @@ export type FileContentMatches = {
 };
 export type FileContentResults = { files: FileContentMatches[]; count: number; truncated: boolean };
 
+export type PathInspectRequest = { cwd?: string; paths: string[]; matchSuffix?: boolean };
+export type PathInspectResult = {
+  exists: boolean;
+  kind?: 'file' | 'directory';
+  /** Only returned for a uniquely resolved abbreviation, relative to the project. */
+  matchedPath?: string;
+};
+
 export type CodeLocation = { path: string; line: number; column: number; endLine?: number; endColumn?: number };
 export type CodeQuery = {
   cwd: string; path: string; kind: 'definition' | 'references' | 'tokens';

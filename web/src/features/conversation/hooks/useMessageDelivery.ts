@@ -5,7 +5,6 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type {
   ChatMessage,
   ComposerAttachment,
-  RequestTrace,
 } from '../../../types/chat-types';
 import type {
   ContinueReason,
@@ -45,12 +44,11 @@ import type {
 import { extractComposerMentions, normalizeComposerText, splitMessageText } from '../composer/references';
 import { mergeComposerAttachments, recoverComposerPaste, type PendingComposerPaste } from '../composer/composer-paste';
 import { loadTranscriptWindow } from '../transcript/transcript-load.ts';
-import type { OutlineData } from '../outline/outline-model';
 import { isLongMessage } from '../composer/composer-budget.ts';
 import { parseStudioCommand } from '../composer/composer-command-routes.ts';
 import { longTaskPresentation } from '../tasks/long-task-presentation';
 import type { TurnDiff } from '../../../types/chat-types';
-import type { ModelPickerRequest } from '../../models/ModelPicker';
+import type { ModelPickerRequest } from '../../models/model-picker-requests';
 import type { ComposerMenuState } from '../composer/useComposerSuggestions';
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
@@ -63,7 +61,6 @@ export type SessionStateForPersistence = {
   continueReason?: ContinueReason;
   runStartedAt?: number;
   turnDiffs?: TurnDiff[];
-  totalMessages?: number;
 } | null;
 type SessionState = SessionStateForPersistence;
 
@@ -73,8 +70,6 @@ type MessageDeliveryDependencies = {
   session: SessionState;
   sessionRef: MutableRefObject<SessionState>;
   sessionLoadRef: MutableRefObject<number>;
-  /** 当前会话已载入窗口的分页游标；提交后要跟着新的一页更新。 */
-  transcriptPageRef: MutableRefObject<{ sessionId: string; page: { hasOlder?: boolean; nextCursor?: string } } | null>;
   workspaces: PiWorkspace[];
   workspace: string;
   modelSelection: ModelSelection;
@@ -119,15 +114,9 @@ type MessageDeliveryDependencies = {
   requestRef: MutableRefObject<string | null>;
   modelPickerRequestRef: MutableRefObject<number>;
   setModelPickerRequest: Setter<ModelPickerRequest | null>;
-  openTodoHistory: () => void;
   setSession: Setter<SessionState>;
   setMessages: Setter<ChatMessage[]>;
-  setRequestTraces: Setter<RequestTrace[]>;
   loadState: () => Promise<void>;
-  applyOutline: (data: OutlineData | undefined, messages: ChatMessage[], fallbackStart?: number) => void;
-  refreshOutline: (sessionId: string, generation?: number) => Promise<OutlineData | undefined>;
-  refreshSubagentChildren: (showSpinner?: boolean) => Promise<void>;
-  resumeTranscriptFollow: () => void;
   showComposerFeedback: (message: string, tone?: 'info' | 'warning') => void;
   commandHandlersRef: MutableRefObject<{
     findExtensionCommand: (input: string) => Promise<{ commandId: string; argument: string } | undefined>;
@@ -141,7 +130,6 @@ export function useMessageDelivery({
   session,
   sessionRef,
   sessionLoadRef,
-  transcriptPageRef,
   workspaces,
   workspace,
   modelSelection,
@@ -186,15 +174,9 @@ export function useMessageDelivery({
   requestRef,
   modelPickerRequestRef,
   setModelPickerRequest,
-  openTodoHistory,
   setSession,
   setMessages,
-  setRequestTraces,
   loadState,
-  applyOutline,
-  refreshOutline,
-  refreshSubagentChildren,
-  resumeTranscriptFollow,
   showComposerFeedback,
   commandHandlersRef,
 }: MessageDeliveryDependencies) {
@@ -493,7 +475,6 @@ export function useMessageDelivery({
     if (mode === 'prompt') {
       latestPromptBySessionRef.current.set(submission.sessionId, requestId);
     }
-    resumeTranscriptFollow();
     const optimisticMessage: ChatMessage & { optimisticRequestId: string } = {
       role: 'user',
       content: submission.content,
@@ -555,24 +536,16 @@ export function useMessageDelivery({
       let postCommitError = result.postCommitError || '';
       if (mode === 'prompt' && canApplyPromptResult()) {
         try {
-          const [saved, outline] = await Promise.all([
-            loadTranscriptWindow(window.piApi.conversationPage, submission.sessionId),
-            refreshOutline(submission.sessionId),
-          ]);
+          const saved = await loadTranscriptWindow(window.piApi.conversationPage, submission.sessionId);
           if (canApplyPromptResult() && saved) {
-            transcriptPageRef.current = { sessionId: saved.id, page: saved.page ?? { hasOlder: false } };
             setSession({
               id: saved.id,
               cwd: saved.cwd,
               title: saved.title,
               longTask: saved.longTask,
               turnDiffs: saved.turnDiffs,
-              totalMessages: outline?.totalMessages,
             });
             setMessages(saved.messages.map((message) => ({ ...message })));
-            setRequestTraces(Array.isArray(saved.requestTraces) ? saved.requestTraces : []);
-            if (outline) applyOutline(outline, saved.messages, saved.messageStart);
-            else applyOutline(undefined, saved.messages, saved.messageStart);
           }
         } catch {
           postCommitError ||= '消息已提交，但对话记录暂时无法刷新。';
@@ -675,7 +648,6 @@ export function useMessageDelivery({
     editRequestRef.current = requestId;
     requestRef.current = requestId;
     pendingLocalSubmissionRef.current.set(sessionId, requestId);
-    resumeTranscriptFollow();
     setBusy(true);
     setError(null);
     setRetryInfo(null);
@@ -693,22 +665,15 @@ export function useMessageDelivery({
       if (editRequestRef.current !== requestId || sessionRef.current?.id !== sessionId) return;
       const saved = await loadEditedTranscriptWindow(sessionId, entryId, normalizedText);
       if (editRequestRef.current !== requestId || sessionRef.current?.id !== sessionId) return;
-      const outline = await refreshOutline(sessionId);
-      if (editRequestRef.current !== requestId || sessionRef.current?.id !== sessionId) return;
       if (saved) {
-        transcriptPageRef.current = { sessionId: saved.id, page: saved.page ?? { hasOlder: false } };
         setSession({
           id: saved.id,
           cwd: saved.cwd,
           title: saved.title,
           longTask: saved.longTask,
           turnDiffs: saved.turnDiffs,
-          totalMessages: outline?.totalMessages,
         });
         setMessages(saved.messages.map((message) => ({ ...message })));
-        setRequestTraces(Array.isArray(saved.requestTraces) ? saved.requestTraces : []);
-        if (outline) applyOutline(outline, saved.messages, saved.messageStart);
-        else applyOutline(undefined, saved.messages, saved.messageStart);
       }
     } catch (error) {
       if (admitted) {
@@ -816,8 +781,7 @@ export function useMessageDelivery({
     lock(sourceDraftKey);
     try {
       if (!turnActiveRef.current && original.attachments.length === 0 && text === '/todos') {
-        if (sessionRef.current?.id) openTodoHistory();
-        else showComposerFeedback('本次会话还没有任务清单', 'info');
+        showComposerFeedback('请在工作空间的摘要中查看任务清单', 'info');
         consumeCommand();
         return;
       }
@@ -870,7 +834,6 @@ export function useMessageDelivery({
         setPrompt(latestDraft.text);
         setComposerAttachments(latestDraft.attachments);
         setMessages([]);
-        setRequestTraces([]);
         createdSession = true;
         if (!canContinue()) return;
       }
@@ -1071,7 +1034,6 @@ export function useMessageDelivery({
         requestRef.current = '';
       }
       await loadState();
-      void refreshSubagentChildren(false).catch(() => {});
     } catch (error) {
       if (sessionRef.current?.id === sessionId) setError(errorText(error));
     } finally {
@@ -1107,7 +1069,6 @@ export function useMessageDelivery({
       // keep the stop handler pending or delay the terminal UI event.
       void Promise.all([
         loadState().catch(() => {}),
-        refreshSubagentChildren(false).catch(() => {}),
         window.piApi.conversationSnapshot(sessionId).then((snapshot) => {
           const longTask = snapshot?.longTask;
           if (sessionRef.current?.id === sessionId && longTask) {
@@ -1159,7 +1120,6 @@ export function useMessageDelivery({
       setSession((current) => current?.id === sessionId
         ? { ...current, canContinue: false, continueReason: undefined, runStartedAt: Date.now() }
         : current);
-      resumeTranscriptFollow();
       if (result.postCommitError) {
         showComposerFeedback(result.postCommitError, 'info');
       }

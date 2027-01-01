@@ -24,6 +24,25 @@
   padding: var(--space-3) var(--space-4);
 }
 
+.studio-metrics-reply {
+  display: grid;
+  gap: var(--space-1);
+  padding-block-end: var(--space-3);
+  border-bottom: 1px solid var(--divider);
+  font: var(--font-description);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.studio-metrics-reply strong {
+  font: var(--font-label);
+  color: var(--text);
+}
+.studio-metrics-model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .studio-metrics-loading {
   color: var(--muted);
 }
@@ -38,12 +57,12 @@
 .studio-metrics-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-2-5);
   margin: 0;
 }
 
 .studio-metrics-list--compact {
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .studio-metrics-list--more {
@@ -63,7 +82,7 @@
 .studio-metrics-row dt {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   margin: 0;
   color: var(--muted);
   font-size: var(--text-label);
@@ -88,7 +107,7 @@
 .studio-metrics-live-badge {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: var(--space-px) var(--space-1-5);
   border-radius: var(--radius-chip);
   background: var(--accent-soft);
   color: var(--accent-foreground);
@@ -101,7 +120,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: 10px 12px 8px;
+  padding: var(--space-2-5) var(--space-3) var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--surface-soft);
@@ -178,9 +197,9 @@
 .studio-metrics-more-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   align-self: flex-start;
-  padding: 2px 0;
+  padding: var(--space-half) 0;
   border: 0;
   border-radius: var(--radius-tag);
   background: transparent;
@@ -211,14 +230,14 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding: 8px var(--space-4);
+  padding: var(--space-2) var(--space-4);
   border-top: 1px solid var(--divider);
 }
 
 .studio-metrics-footer .text-button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   font-size: var(--text-caption);
   color: var(--muted);
 }

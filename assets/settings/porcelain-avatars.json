@@ -1,0 +1,38 @@
+{
+  "shapes": {
+    "pebble": "团子", "arch": "圆拱", "square": "软方", "cloud": "云朵",
+    "drop": "水滴", "hex": "六角", "diamond": "菱石", "ears": "尖耳",
+    "capsule": "胶囊", "bud": "双瓣", "shield": "圆盾", "orb": "圆球",
+    "sprout": "嫩芽", "cat": "猫耳", "bunny": "垂耳兔", "bear": "小熊",
+    "puppy": "小狗", "fox": "狐狸", "frog": "青蛙", "chick": "小鸡",
+    "octopus": "章鱼", "star": "星星", "flower": "小花",
+    "ghost": "幽灵", "pudding": "布丁", "mushroom": "蘑菇"
+  },
+  "eyes": {
+    "focus": "专注", "smile": "微笑", "wink": "眨眼", "sparkle": "星星眼",
+    "heart": "心动", "squint": "大笑", "curious": "好奇", "round": "圆眼",
+    "calm": "淡定", "crescent": "弯月", "keen": "认真", "pout": "委屈"
+  },
+  "colors": {
+    "ink": "墨黑", "ivory": "雪白", "rose": "蜜桃", "clay": "蜜橘",
+    "honey": "蜂蜜", "olive": "青提", "pine": "薄荷", "lake": "海盐",
+    "mist": "晴空", "indigo": "蓝莓", "iris": "藤紫", "cocoa": "焦糖"
+  },
+  "materials": {
+    "matte": "磨砂", "jelly": "果冻", "pearl": "珠光", "plush": "毛绒"
+  },
+  "presets": [
+    ["pebble", "focus", "ink"],
+    ["bunny", "curious", "mist"],
+    ["square", "calm", "pine"],
+    ["cloud", "smile", "rose"],
+    ["drop", "focus", "iris"],
+    ["star", "sparkle", "honey"],
+    ["fox", "keen", "lake"],
+    ["cat", "wink", "indigo"],
+    ["frog", "focus", "olive"],
+    ["octopus", "round", "clay"],
+    ["bear", "curious", "cocoa"],
+    ["bud", "crescent", "ivory"]
+  ]
+}

@@ -12,9 +12,6 @@
   background: var(--surface-chrome);
 }
 
-.chat-header .chat-heading h1 { font-size: var(--text-label); font-weight: var(--weight-semibold); letter-spacing: 0; }
-
-
 .spatial-header-right .window-nav-btn.update-entry { position: relative; color: var(--accent); }
 .spatial-header-right .window-nav-btn.update-entry.is-downloaded { color: var(--success); }
 .update-entry .update-ring {
@@ -38,13 +35,10 @@
  * 一行 12px 的弱文字，不加底色、不加分隔线；性能数字只留在悬停提示里。
  */
 
-.status,
-.composer-hint {
+.status {
   color: var(--text-2);
   font-size: var(--text-description);
   font-variant-numeric: tabular-nums;
 }
 
 .status i { width: 5px; height: 5px; }
-
-.composer-hint .hint-divider { color: var(--border-strong); }

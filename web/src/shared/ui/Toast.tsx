@@ -13,6 +13,10 @@ import {
 import { createPortal } from 'react-dom';
 import { AlertTriangle, CircleAlert, CircleCheck, Info, X } from 'lucide-react';
 import { errorText } from '../lib/error-text';
+import { getActivePreferences, type CelebrationStyle } from '../lib/preferences';
+import { Celebration } from './Celebration';
+import { MotionScene } from './motion/MotionScene';
+import type { Companion } from './motion/suites';
 import '../styles/toast.css';
 
 export type ToastTone = 'success' | 'error' | 'warning' | 'info';
@@ -22,6 +26,8 @@ export type ToastItem = {
   message: string;
   tone: ToastTone;
   duration: number;
+  celebration?: CelebrationStyle;
+  companion?: Companion;
   dialog: HTMLDialogElement | null;
 };
 
@@ -36,6 +42,7 @@ type ActionToastEntry = {
 export type ShowToastFn = (message: string, tone?: ToastTone, duration?: number) => void;
 
 export type ToastApi = ShowToastFn & {
+  celebrate: (message: string) => void;
   success: (message: string, duration?: number) => void;
   error: (error: unknown, duration?: number) => void;
   warning: (message: string, duration?: number) => void;
@@ -73,13 +80,16 @@ function normalizeMessage(input: unknown, tone: ToastTone): string {
   return typeof input === 'string' ? input.trim() : String(input ?? '').trim();
 }
 
+type EmitToast = (message: string, tone?: ToastTone, duration?: number, celebrate?: boolean) => void;
+
 function buildToastApi(
-  emit: (message: string, tone?: ToastTone, duration?: number) => void,
+  emit: EmitToast,
   dismiss: (id?: string) => void,
 ): ToastApi {
   const fn = ((message: string, tone: ToastTone = 'success', duration?: number) => {
     emit(message, tone, duration);
   }) as ToastApi;
+  fn.celebrate = message => emit(message, 'success', undefined, true);
   fn.success = (message, duration) => emit(message, 'success', duration);
   fn.error = (error, duration) => {
     const text = normalizeMessage(error, 'error');
@@ -100,7 +110,7 @@ let activeGlobalApi: ToastApi = noopApi;
 
 /** 命令式全局 Toast：在 React 组件外或回调中也可直接调用。 */
 export const toast: ToastApi = buildToastApi(
-  (message, tone, duration) => activeGlobalApi(message, tone, duration),
+  (message, tone, duration, celebrate) => celebrate ? activeGlobalApi.celebrate(message) : activeGlobalApi(message, tone, duration),
   (id) => activeGlobalApi.dismiss(id),
 );
 
@@ -121,17 +131,21 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setItems((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const emit = useCallback<ShowToastFn>((rawMessage, tone = 'success', duration) => {
+  const emit = useCallback<EmitToast>((rawMessage, tone = 'success', duration, celebrate) => {
     const message = normalizeMessage(rawMessage, tone);
     if (!message) return;
     const modal = activeModal();
     const nextDuration = typeof duration === 'number' && duration > 0 ? duration : DEFAULT_DURATIONS[tone];
     const id = `toast-${++seqRef.current}`;
+    // Capture the choice once. Changing the setting must not replay a visible toast.
+    const prefs = celebrate && tone === 'success' ? getActivePreferences() : undefined;
+    const companion = prefs?.motionSuite === 'custom' ? undefined : prefs?.motionSuite;
+    const celebration = companion ? undefined : prefs?.celebrationStyle;
 
     setItems((prev) => {
       // Deduplicate identical active message + tone so rapid retries refresh cleanly.
       const filtered = prev.filter((item) => !(item.message === message && item.tone === tone && item.dialog === modal));
-      const next = [...filtered, { id, message, tone, duration: nextDuration, dialog: modal }];
+      const next = [...filtered, { id, message, tone, duration: nextDuration, dialog: modal, celebration, companion }];
       return next.length > MAX_TOASTS ? next.slice(next.length - MAX_TOASTS) : next;
     });
   }, []);
@@ -265,6 +279,8 @@ function AutoDismissToastCard({ item, onDismiss }: { item: ToastItem; onDismiss:
     <ToastCard
       message={item.message}
       tone={item.tone}
+      celebration={item.celebration}
+      companion={item.companion}
       onClose={() => onDismiss(item.id)}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -273,6 +289,8 @@ function AutoDismissToastCard({ item, onDismiss }: { item: ToastItem; onDismiss:
 }
 
 function ToastCard({
+  celebration,
+  companion,
   message,
   tone,
   children,
@@ -284,6 +302,8 @@ function ToastCard({
   tone: ToastTone;
   children?: ReactNode;
   onClose?: () => void;
+  celebration?: CelebrationStyle;
+  companion?: Companion;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
 }) {
@@ -304,6 +324,8 @@ function ToastCard({
     >
       <span className="pi-toast-icon settings-toast-icon" aria-hidden="true">
         <Icon />
+        {companion && <MotionScene suite={companion} variant="success" />}
+        {celebration && <Celebration style={celebration} />}
       </span>
       <span className="pi-toast-message settings-toast-message">{message}</span>
       {children && <div className="pi-toast-action settings-toast-action">{children}</div>}

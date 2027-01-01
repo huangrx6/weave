@@ -1,5 +1,6 @@
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Disclosure } from '../../shared/ui/useDisclosure';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { SettingsEmptyState } from '../../shared/settings/SettingsEmptyState';
 import {
   ArrowUpRight,
@@ -14,13 +15,11 @@ import {
   Globe,
   HardDrive,
   HelpCircle,
-  Moon,
   Send,
   Server,
   Terminal,
   Trash2,
   UsersRound,
-  Volume2,
 } from 'lucide-react';
 import { SettingsPageHeader } from '../../shared/settings/SettingsPageHeader';
 import { PreferenceGroup, PreferenceRow } from '../../shared/settings/PreferenceGroup';
@@ -104,6 +103,7 @@ export function NotificationSettings({
   const [loadError, setLoadError] = useState('');
   const [testingKind, setTestingKind] = useState<'' | 'completed' | 'input'>('');
   const [machinesOpen, setMachinesOpen] = useState(false);
+  const machinesId = useId();
   const generation = useRef(0);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
@@ -523,6 +523,7 @@ export function NotificationSettings({
               <button
                 type="button"
                 className="nf-machines-trigger"
+                aria-controls={machinesId}
                 aria-expanded={machinesOpen}
                 onClick={() => setMachinesOpen((open) => !open)}
               >
@@ -537,7 +538,7 @@ export function NotificationSettings({
                   <ChevronRight className={`nf-chevron${machinesOpen ? ' is-open' : ''}`} aria-hidden="true" />
                 </span>
               </button>
-              {machinesOpen && (
+              <Disclosure open={machinesOpen} id={machinesId}>{() => (
                 <div className="nf-machines-list">
                   {sources.map((source) => {
                     const checked = prefs.enabledSources[source.id] !== false;
@@ -559,7 +560,7 @@ export function NotificationSettings({
                     );
                   })}
                 </div>
-              )}
+              )}</Disclosure>
             </div>
             <PreferenceRow
               title={(
@@ -582,12 +583,7 @@ export function NotificationSettings({
           {/* 3. 声音、抑制与免打扰 */}
           <PreferenceGroup title="提示音">
             <PreferenceRow
-              title={(
-                <span className="nf-row-title">
-                  <Volume2 aria-hidden="true" />
-                  常规提示音
-                </span>
-              )}
+              title="常规提示音"
               controlClassName="nf-sound-control"
               control={(
                 <div className="nf-sound-picker">
@@ -604,6 +600,7 @@ export function NotificationSettings({
                   <button
                     type="button"
                     className="settings-outline nf-preview-btn"
+                    aria-label="试听常规提示音"
                     disabled={!prefs.enabled || prefs.sound === 'none'}
                     onClick={() => void previewSound(prefs.sound)}
                   >
@@ -631,6 +628,7 @@ export function NotificationSettings({
                   <button
                     type="button"
                     className="settings-outline nf-preview-btn"
+                    aria-label="试听审批和错误提示音"
                     disabled={!prefs.enabled || (prefs.urgentSound === 'same' ? prefs.sound === 'none' : prefs.urgentSound === 'none')}
                     onClick={() => void previewSound(prefs.urgentSound === 'same' ? prefs.sound : prefs.urgentSound)}
                   >
@@ -653,7 +651,7 @@ export function NotificationSettings({
                 />
               )}
             />
-            {prefs.suppressWhenFocused && (
+            <Disclosure open={prefs.suppressWhenFocused}>
               <div className="nf-nested-row">
                 <PreferenceRow
                   title="静音范围"
@@ -668,14 +666,9 @@ export function NotificationSettings({
                   )}
                 />
               </div>
-            )}
+            </Disclosure>
             <PreferenceRow
-              title={(
-                <span className="nf-row-title" title="仅静音常规通知，支持跨午夜。">
-                  <Moon aria-hidden="true" />
-                  免打扰时段
-                </span>
-              )}
+              title={<span title="仅静音常规通知，支持跨午夜。">免打扰时段</span>}
               control={(
                 <Toggle
                   checked={prefs.quietHoursEnabled}
@@ -685,7 +678,7 @@ export function NotificationSettings({
                 />
               )}
             />
-            {prefs.quietHoursEnabled && (
+            <Disclosure open={prefs.quietHoursEnabled}>
               <div className="nf-nested-row">
                 <PreferenceRow
                   title="起止时间"
@@ -722,7 +715,7 @@ export function NotificationSettings({
                   )}
                 />
               </div>
-            )}
+            </Disclosure>
           </PreferenceGroup>
 
           <PreferenceGroup title="通知显示">
@@ -867,7 +860,7 @@ export function NotificationSettings({
             ) : undefined}
           >
             {history.length === 0 ? (
-              <SettingsEmptyState variant="inline" bare scene="notifications" title="暂无通知" />
+              <SettingsEmptyState variant="inline" bare title="暂无通知" />
             ) : (
               <ul className="nf-history-list">
                 {history.map((item) => (

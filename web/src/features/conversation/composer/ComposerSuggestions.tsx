@@ -1,7 +1,8 @@
 import { SubagentAvatar } from '../../subagents/SubagentAvatar';
+import { PluginMark } from '../../../shared/ui/PluginMark';
 import { FileKindIcon } from '../../../shared/files/FileKindIcon';
 import { ChevronLeft, ChevronRight, Command, FileText, Folder, KeyRound, Package, Plug, Sparkles } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { LoadingState } from '../../../shared/ui/LoadingState';
 import { computeAnchoredPopoverPlacement } from '../../../shared/ui/PopoverSurface';
 import type { ComposerCommand, ComposerCommandSource, ComposerMentionOption } from '../../../types/chat-types';
@@ -10,6 +11,10 @@ import { composerCapabilityCategories, type MentionCategory } from './composer-m
 
 type ComposerSuggestionsProps = {
   menu: ComposerMenuState;
+  agentLabel?: string;
+  capabilityCategories?: readonly (typeof composerCapabilityCategories)[number][];
+  capabilityHint?: string;
+  capabilityAction?: ReactNode;
   commandOptions: ComposerCommand[];
   mentionOptions: ComposerMentionOption[];
   loading: boolean;
@@ -18,7 +23,7 @@ type ComposerSuggestionsProps = {
   workspace: string;
   onHover: (index: number) => void;
   onSelect: (index: number) => void;
-  onCategory: (category: MentionCategory) => void;
+  onCategory?: (category: MentionCategory) => void;
   onBack: () => void;
   onOpenMethods: (index: number) => void;
   onRetry: () => void;
@@ -39,6 +44,10 @@ function ComposerSourceIcon({ source }: { source: ComposerCommandSource }) {
 
 export function ComposerSuggestions({
   menu,
+  agentLabel,
+  capabilityCategories = composerCapabilityCategories,
+  capabilityHint,
+  capabilityAction,
   commandOptions,
   mentionOptions,
   loading,
@@ -62,8 +71,6 @@ export function ComposerSuggestions({
     const update = () => {
       const next = computeAnchoredPopoverPlacement(anchor, {
         prefer: 'above',
-        gap: 8,
-        edgePadding: 12,
         maxHeight: 370,
         minPreferredHeight: 240,
       });
@@ -96,6 +103,8 @@ export function ComposerSuggestions({
   const capabilityCategory = composerCapabilityCategories.find(category => category.type === menu.capabilityType);
   const choosingCategory = menu.kind === 'capability' && !capabilityCategory;
   const serverPicker = menu.capabilityType === 'mcp' && !menu.mcpServer;
+  const inFolder = menu.kind === 'file' && !!menu.directory;
+  const folderActive = menu.kind === 'file' && mentionOptions[activeIndex]?.type === 'directory';
   const backLabel = menu.mcpServer ? '返回 MCP 服务列表' : '返回引用类别';
   const optionCount = menu.kind === 'slash' ? commandOptions.length : mentionOptions.length;
   const optionProps = (index: number) => ({
@@ -124,7 +133,7 @@ export function ComposerSuggestions({
         </div>
       ) : (
         <>
-          <div className="composer-reference-categories" role="group" aria-label="引用类别">
+          {onCategory && <div className="composer-reference-categories" role="group" aria-label="引用类别">
             {categories.map(({ key, label, sigil }) => (
               <button
                 type="button"
@@ -136,7 +145,15 @@ export function ComposerSuggestions({
                 <span aria-hidden="true">{sigil}</span>{label}
               </button>
             ))}
-          </div>
+          </div>}
+          {menu.kind === 'file' && <div className="composer-picker-head composer-folder-head">
+            {inFolder ? <button type="button" className="composer-picker-back" onClick={onBack}
+              aria-label={menu.fileParent?.query ? '返回搜索结果' : '返回上一级'} title={menu.directory}
+              onMouseDown={event => event.preventDefault()}>
+              <ChevronLeft aria-hidden /><span>{menu.directory}</span>
+            </button> : <span>{menu.query ? '项目搜索结果' : '项目文件'}</span>}
+            {!loading && !error && <span>{mentionOptions.length} 项</span>}
+          </div>}
           {menu.kind === 'capability' && capabilityCategory && (
             <div className="composer-picker-head">
               <button
@@ -159,7 +176,7 @@ export function ComposerSuggestions({
         className="composer-picker-scroll"
         id="composer-suggestions"
         role="listbox"
-        aria-label={menu.kind === 'secret' ? '密钥引用' : menu.kind === 'slash' ? '命令与技能' : choosingCategory ? '引用类别' : '引用建议'}
+        aria-label={agentLabel ?? (menu.kind === 'secret' ? '密钥引用' : menu.kind === 'slash' ? '命令与技能' : choosingCategory ? '引用类别' : '引用建议')}
         aria-busy={loading}
       >
         {menu.kind === 'slash' && ([
@@ -182,10 +199,10 @@ export function ComposerSuggestions({
             })}
           </div>;
         })}
-        {choosingCategory && (
+        {choosingCategory && capabilityCategories.length > 0 && (
           <div className="composer-picker-group">
-            <div className="composer-picker-label">能力类型<span>{composerCapabilityCategories.length}</span></div>
-            {composerCapabilityCategories.map(({ type, label }, index) => {
+            <div className="composer-picker-label">能力类型<span>{capabilityCategories.length}</span></div>
+            {capabilityCategories.map(({ type, label }, index) => {
               const Icon = categoryIcons[type];
               return <button key={type} {...optionProps(index)}>
                 <span className="composer-option-icon"><Icon aria-hidden="true" /></span>
@@ -196,7 +213,7 @@ export function ComposerSuggestions({
           </div>
         )}
         {menu.kind !== 'slash' && !choosingCategory && mentionOptions.length > 0 && <div className="composer-picker-group">
-          {menu.kind !== 'capability' && menu.kind !== 'secret' && <div className="composer-picker-label">{menu.kind === 'file' ? '工作区文件与目录' : '智能体'}<span>{mentionOptions.length}</span></div>}
+          {menu.kind === 'agent' && <div className="composer-picker-label">{agentLabel || '智能体'}<span>{mentionOptions.length}</span></div>}
           {mentionOptions.map((item, index) => {
             if (item.type === 'secret') return <button key={item.name} {...optionProps(index)}>
               <span className="composer-option-icon"><KeyRound aria-hidden="true" /></span>
@@ -216,31 +233,53 @@ export function ComposerSuggestions({
                 {item.methodCount} 个方法<ChevronRight aria-hidden="true" />
               </button>
             </div>;
-            return <button key={'path' in item ? item.path : item.id} {...optionProps(index)}>
-              <span className={`composer-option-icon is-${item.type}`}>{item.type === 'agent' ? <SubagentAvatar id={item.avatarId} />
+            if ('path' in item) {
+              const folder = item.type === 'directory';
+              const parent = menu.query ? item.path.slice(0, -item.name.length) : '';
+              return <button key={item.path} {...optionProps(index)} title={item.path}
+                aria-label={folder ? '进入文件夹 ' + item.path : undefined}>
+                <span className="composer-option-icon">{folder ? <Folder /> : <FileKindIcon path={item.path} />}</span>
+                <span className="composer-option-main">
+                  <strong>{item.name}</strong>
+                  {parent && <span>{parent}</span>}
+                </span>
+                {folder && <ChevronRight className="composer-option-next" aria-hidden />}
+              </button>;
+            }
+            return <button key={item.id} {...optionProps(index)}>
+              <span className={`composer-option-icon is-${item.type}`}>{item.type === 'agent' ? <SubagentAvatar id={item.avatarId} name={item.name} />
                 : item.type === 'skill' ? <Sparkles /> : item.type === 'mcp' ? <Plug />
-                : item.type === 'plugin' ? (item.iconDataUrl ? <img src={item.iconDataUrl} alt="" /> : <Package />)
-                : item.type === 'directory' ? <Folder /> : <FileKindIcon path={item.path} />}</span>
-              <span className="composer-option-main"><strong>{item.name}{item.type === 'directory' ? '/' : ''}</strong>
+                : <PluginMark id={item.source === 'Weave' ? item.id : undefined} icon={item.iconDataUrl} />}</span>
+              <span className="composer-option-main"><strong>{item.name}</strong>
                 <span title={'source' in item ? item.originalDescription || item.description : undefined}>
-                  {'path' in item ? item.path + (item.type === 'directory' ? '/' : '') : item.type === 'mcp' ? item.originalDescription || item.description : item.description}</span></span>
+                  {item.type === 'mcp' ? item.originalDescription || item.description : item.description}</span></span>
               {'source' in item && !menu.mcpServer && <span className="composer-option-origin" title={item.source + (item.type === 'mcp' ? ' · ' + item.server : '')}>
                 {item.source}{item.type === 'mcp' && <> · {item.server}</>}</span>}
             </button>;
           })}
         </div>}
         {loading && menu.kind !== 'slash' && <div className="composer-picker-empty"><LoadingState>正在读取引用…</LoadingState></div>}
-        {!choosingCategory && !loading && !error && optionCount === 0 && <div className="composer-picker-empty">{menu.kind === 'slash' ? '没有匹配的命令'
-          : menu.kind === 'file' ? workspace ? '没有匹配的文件或目录' : '选择工作区后即可引用文件'
+        {!loading && !error && (choosingCategory ? !capabilityCategories.length : !optionCount) && <div className="composer-picker-empty">{menu.kind === 'slash' ? '没有匹配的命令'
+          : menu.kind === 'file' ? !workspace ? '选择工作区后即可引用文件'
+            : menu.query ? '没有匹配的文件或目录' : '此目录下没有可引用的文件'
           : menu.kind === 'secret' ? '没有匹配的密钥。可在「设置 → 密钥管理」中添加。'
-          : menu.kind === 'agent' ? '没有匹配的子智能体'
+          : menu.kind === 'agent' ? '没有匹配的' + (agentLabel || '子智能体')
+          : capabilityHint || (choosingCategory ? '当前聊天没有可引用的能力'
           : menu.capabilityType === 'plugin' ? '没有匹配的可用插件'
-          : menu.mcpServer ? '这个服务里没有匹配的方法' : serverPicker ? menu.query ? '没有匹配的 MCP 服务或方法' : '没有可引用的 MCP 服务' : '没有匹配的可用技能'}</div>}
+          : menu.mcpServer ? '这个服务里没有匹配的方法' : serverPicker ? menu.query ? '没有匹配的 MCP 服务或方法' : '没有可引用的 MCP 服务' : '没有匹配的可用技能')}</div>}
       </div>
       {error && <div className="composer-picker-empty" role="alert"><span>建议读取失败：{error}</span><button type="button" className="settings-text-button" onClick={onRetry}>重试建议</button></div>}
-      <div className="composer-picker-foot"><span>↑↓ 选择</span><span>{choosingCategory ? '↵ 进入' : serverPicker ? '↵ 引用' : '↵ 确认'}</span>
+      <div className="composer-picker-foot">
+        {(choosingCategory ? capabilityCategories.length > 0 : optionCount > 0) && <>
+          <span>↑↓ 选择</span>
+          <span>{choosingCategory || folderActive ? '↵ 进入' : serverPicker || menu.kind === 'file' ? '↵ 引用' : '↵ 确认'}</span>
+        </>}
+        {folderActive && <span>Tab 引用文件夹</span>}
+        {inFolder && <span>← 返回</span>}
         {serverPicker && mentionOptions[activeIndex]?.type === 'mcp-server' && <span>→ 查看方法</span>}
-        <span>{capabilityCategory ? 'Esc 返回' : 'Esc 关闭'}</span></div>
+        <span>{capabilityCategory ? 'Esc 返回' : 'Esc 关闭'}</span>
+        {menu.kind === 'capability' && capabilityAction}
+      </div>
     </div>
   );
 }

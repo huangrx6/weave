@@ -7,9 +7,10 @@
  * fallback without taking down the app shell or composer.
  */
 import { Component, Suspense, lazy, memo, type ReactNode } from 'react';
+import { LoadingState } from '../ui/LoadingState';
 import { loadMarkdownHighlighter } from './markdown-highlighter-loader';
 import { copyMarkdownSource } from './markdown-copy';
-import { splitStreamingMarkdown, useStreamingMarkdownText } from './streaming-markdown-text';
+import { useStreamingMarkdownText } from './streaming-markdown-text';
 
 export function preloadMarkdownRenderer() {
   return import('./MarkdownRenderer');
@@ -23,6 +24,7 @@ const LazyMarkdownRenderer = lazy(async () => {
   const module = await preloadMarkdownRenderer();
   return { default: module.MarkdownRenderer };
 });
+const BasicMarkdown = lazy(() => import('./BasicMarkdown'));
 
 export class MarkdownBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -35,6 +37,22 @@ export class MarkdownBoundary extends Component<{ children: ReactNode; fallback:
     return this.state.failed ? this.props.fallback : this.props.children;
   }
 }
+
+/** Files have an explicit source tab. Never pass source text off as a preview. */
+export const MarkdownDocument = memo(function MarkdownDocument({ children }: { children: string }) {
+  const fallback = (
+    <MarkdownBoundary fallback={<p role="alert">无法渲染 Markdown，请切换到「源码」查看文件。</p>}>
+      <BasicMarkdown>{children}</BasicMarkdown>
+    </MarkdownBoundary>
+  );
+  return (
+    <Suspense fallback={<LoadingState variant="section">正在渲染 Markdown…</LoadingState>}>
+      <MarkdownBoundary fallback={fallback}>
+        <LazyMarkdownRenderer>{children}</LazyMarkdownRenderer>
+      </MarkdownBoundary>
+    </Suspense>
+  );
+});
 
 type MarkdownProps = {
   children: string;
@@ -52,22 +70,14 @@ export const Markdown = memo(function Markdown({
   mentionNames,
 }: MarkdownProps) {
   const text = useStreamingMarkdownText(children, streaming);
-  const parts = streaming ? splitStreamingMarkdown(text) : null;
-  const plain = (value: string, busy = false) => (
-    <div className="markdown markdown-plain" aria-busy={busy || undefined} onCopy={(event) => copyMarkdownSource(event, value)}>{value}</div>
+  const plain = (busy = false) => (
+    <div className="markdown markdown-plain" aria-busy={busy || undefined} onCopy={(event) => copyMarkdownSource(event, text)}>{text}</div>
   );
-  const render = (value: string, live: boolean) => (
-    <MarkdownBoundary fallback={plain(value)}>
-      <Suspense fallback={plain(value, true)}>
-        <LazyMarkdownRenderer codeChrome={codeChrome} streaming={live} mentionNames={mentionNames}>{value}</LazyMarkdownRenderer>
+  return (
+    <MarkdownBoundary fallback={plain()}>
+      <Suspense fallback={plain(true)}>
+        <LazyMarkdownRenderer codeChrome={codeChrome} streaming={streaming} mentionNames={mentionNames}>{text}</LazyMarkdownRenderer>
       </Suspense>
     </MarkdownBoundary>
   );
-  if (parts?.frozen) {
-    return <>
-      {render(parts.frozen, false)}
-      {parts.live ? render(parts.live, true) : null}
-    </>;
-  }
-  return render(text, streaming);
 });

@@ -36,7 +36,7 @@ export function BrowserEnvironmentMenu({
         <p>「{environment.name}」只授权给当前网站。收起面板会保留授权，关闭标签页即撤销。如需跨站登录，请先在控制中心完成。</p>
         <button type="button" className="settings-outline" disabled={busy} onClick={() => onSwitch()}>切回独立环境</button>
       </> : <p>{temporary
-        ? '当前登录状态只在本次临时对话中使用，删除对话或退出 Weave 后清除。'
+        ? '当前登录状态只在这段聊天中使用，删除对话或退出 Weave 后清除。'
         : '登录状态只在这个对话内共享。需要已有账号时，请选择下方环境。'}</p>}
       {canGrant ? <>
         <div className="browser-environment-options" role="group" aria-label="选择已保存的环境">

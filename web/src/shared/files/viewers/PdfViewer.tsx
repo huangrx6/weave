@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -27,6 +28,9 @@ import {
 } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { FilePreviewResult } from '../../../types/file-preview-types';
+import { ChoiceGroup } from '../../ui/ChoiceGroup';
+import { isComposingKey } from '../../lib/keyboard-navigation';
+import { localMotionEnabled } from '../../lib/motion';
 import { LoadingState } from '../../ui/LoadingState';
 import { clampZoom, dataUrlToUint8Array, formatZoomPercent } from './viewer-bytes';
 import '../../styles/file-viewers.css';
@@ -248,6 +252,7 @@ function PdfThumbnail({
     <button
       ref={buttonRef}
       type="button"
+      aria-current={active ? 'page' : undefined}
       className={`fv-thumb${active ? ' is-active' : ''}`}
       onClick={() => onSelect(pageNumber)}
     >
@@ -269,12 +274,13 @@ export function PdfViewer({ file }: { file: FilePreviewResult }) {
   const [error, setError] = useState<string | null>(null);
 
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageInput, setPageInput] = useState('1');
+  const [pageInput, setPageInput] = useState<string | null>(null);
   const [zoomMode, setZoomMode] = useState<'fit-width' | 'manual'>('fit-width');
   const [manualScale, setManualScale] = useState(1.1);
   const [stageWidth, setStageWidth] = useState(760);
   const [rotation, setRotation] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebarId = useId();
   const [sidebarTab, setSidebarTab] = useState<'thumbs' | 'outline'>('thumbs');
   const [darkPaper, setDarkPaper] = useState(false);
 
@@ -292,7 +298,7 @@ export function PdfViewer({ file }: { file: FilePreviewResult }) {
     setLoading(true);
     setError(null);
     setCurrentPage(1);
-    setPageInput('1');
+    setPageInput(null);
 
     const loadingTask = getDocument({
       data: dataUrlToUint8Array(file.dataUrl),
@@ -380,18 +386,18 @@ export function PdfViewer({ file }: { file: FilePreviewResult }) {
         raf = 0;
         const stageRect = stage.getBoundingClientRect();
         const midY = stageRect.top + stageRect.height * 0.35;
-        let closest = currentPage;
-        let bestDist = Infinity;
-        for (const [pageNumber, el] of pageElementsRef.current.entries()) {
-          const rect = el.getBoundingClientRect();
-          const dist = Math.abs((rect.top + rect.bottom) / 2 - midY);
-          if (dist < bestDist) {
-            bestDist = dist;
-            closest = pageNumber;
-          }
+        // Page wrappers stay in document order even when offscreen canvases
+        // are unloaded. Find the reading line without measuring every page.
+        let low = 1;
+        let high = doc.numPages;
+        while (low < high) {
+          const middle = Math.floor((low + high) / 2);
+          const el = pageElementsRef.current.get(middle);
+          if (!el) return;
+          if (el.getBoundingClientRect().bottom < midY) low = middle + 1;
+          else high = middle;
         }
-        setCurrentPage(closest);
-        setPageInput(String(closest));
+        setCurrentPage(low);
       });
     };
     stage.addEventListener('scroll', onScroll, { passive: true });
@@ -399,15 +405,23 @@ export function PdfViewer({ file }: { file: FilePreviewResult }) {
       stage.removeEventListener('scroll', onScroll);
       if (raf) window.cancelAnimationFrame(raf);
     };
-  }, [doc, currentPage]);
+  }, [doc]);
 
   const jumpToPage = useCallback((target: number) => {
     if (!doc) return;
     const bounded = Math.max(1, Math.min(doc.numPages, Math.round(target)));
     setCurrentPage(bounded);
-    setPageInput(String(bounded));
+    setPageInput(null);
     const el = pageElementsRef.current.get(bounded);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const stage = stageRef.current;
+    if (!el || !stage) return;
+    // Keep horizontal zoom position and leave the containing pane alone.
+    const delta = el.getBoundingClientRect().top - stage.getBoundingClientRect().top
+      - parseFloat(getComputedStyle(stage).paddingTop);
+    stage.scrollBy({
+      top: delta,
+      behavior: localMotionEnabled() && Math.abs(delta) <= stage.clientHeight ? 'smooth' : 'instant',
+    });
   }, [doc]);
 
   const stepZoom = useCallback((delta: number) => {
@@ -416,6 +430,12 @@ export function PdfViewer({ file }: { file: FilePreviewResult }) {
   }, [zoomMode, effectiveScale]);
 
   const numPages = doc?.numPages ?? 0;
+  const commitPage = () => {
+    if (pageInput === null) return;
+    const parsed = Number(pageInput);
+    if (parsed >= 1 && parsed <= numPages && parsed !== currentPage) jumpToPage(parsed);
+    else setPageInput(null);
+  };
 
   if (loading) {
     return <LoadingState variant="panel">正在解析 PDF 文档…</LoadingState>;
@@ -436,6 +456,7 @@ export function PdfViewer({ file }: { file: FilePreviewResult }) {
       className={`fv-shell${darkPaper ? ' is-dark-paper' : ''}`}
       tabIndex={-1}
       onKeyDown={(event) => {
+        if (isComposingKey(event.nativeEvent)) return;
         if ((event.metaKey || event.ctrlKey) && (event.key === '=' || event.key === '+')) {
           event.preventDefault();
           stepZoom(0.15);
@@ -452,72 +473,69 @@ export function PdfViewer({ file }: { file: FilePreviewResult }) {
         <div className="fv-bar-group">
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-pressed={sidebarOpen}
             aria-label="切换页面侧栏"
             title="目录与缩略图"
             onClick={() => setSidebarOpen((open) => !open)}
           >
-            <PanelLeft />
+            <PanelLeft aria-hidden="true" />
           </button>
           <span className="fv-bar-divider" aria-hidden="true" />
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-label="上一页"
             title="上一页"
             disabled={currentPage <= 1}
             onClick={() => jumpToPage(currentPage - 1)}
           >
-            <ChevronLeft />
+            <ChevronLeft aria-hidden="true" />
           </button>
           <input
             type="text"
             inputMode="numeric"
             className="fv-page-input"
             aria-label="当前页码"
-            value={pageInput}
+            value={pageInput ?? String(currentPage)}
             onChange={(event) => setPageInput(event.target.value.replace(/[^0-9]/g, ''))}
-            onBlur={() => {
-              const parsed = Number(pageInput);
-              if (parsed >= 1 && parsed <= numPages) jumpToPage(parsed);
-              else setPageInput(String(currentPage));
-            }}
+            onBlur={commitPage}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                const parsed = Number(pageInput);
-                if (parsed >= 1 && parsed <= numPages) jumpToPage(parsed);
-                else setPageInput(String(currentPage));
+              if (isComposingKey(event.nativeEvent)) return;
+              if (event.key === 'Enter') commitPage();
+              if (event.key === 'Escape' && pageInput !== null) {
+                event.stopPropagation();
+                setPageInput(null);
               }
             }}
           />
           <span className="fv-page-total">/ {numPages}</span>
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-label="下一页"
             title="下一页"
             disabled={currentPage >= numPages}
             onClick={() => jumpToPage(currentPage + 1)}
           >
-            <ChevronRight />
+            <ChevronRight aria-hidden="true" />
           </button>
         </div>
 
         <div className="fv-bar-group">
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-label="缩小"
             title="缩小"
             disabled={effectiveScale <= 0.4}
             onClick={() => stepZoom(-0.15)}
           >
-            <ZoomOut />
+            <ZoomOut aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="fv-bar-btn fv-zoom-label"
+            className="text-button fv-zoom-label"
             aria-label="重置为适应宽度"
             title="点击重置为适应宽度"
             onClick={() => setZoomMode('fit-width')}
@@ -526,43 +544,43 @@ export function PdfViewer({ file }: { file: FilePreviewResult }) {
           </button>
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-label="放大"
             title="放大"
             disabled={effectiveScale >= 3}
             onClick={() => stepZoom(0.15)}
           >
-            <ZoomIn />
+            <ZoomIn aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-pressed={zoomMode === 'fit-width'}
             aria-label="适应宽度"
             title="适应宽度"
             onClick={() => setZoomMode('fit-width')}
           >
-            <Maximize2 />
+            <Maximize2 aria-hidden="true" />
           </button>
           <span className="fv-bar-divider" aria-hidden="true" />
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-label="顺时针旋转 90 度"
             title="旋转 90°"
             onClick={() => setRotation((deg) => (deg + 90) % 360)}
           >
-            <RotateCw />
+            <RotateCw aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-pressed={darkPaper}
             aria-label={darkPaper ? '恢复原纸背景' : '切换护眼暗色纸面'}
             title={darkPaper ? '恢复原纸背景' : '护眼暗色纸面'}
             onClick={() => setDarkPaper((prev) => !prev)}
           >
-            {darkPaper ? <Sun /> : <Moon />}
+            {darkPaper ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
           </button>
         </div>
       </div>
@@ -570,10 +588,12 @@ export function PdfViewer({ file }: { file: FilePreviewResult }) {
       <div className="fv-workspace">
         {sidebarOpen && (
           <aside className="fv-sidebar" aria-label="PDF 导航侧栏">
-            <div className="fv-sidebar-tabs" role="tablist">
+            <ChoiceGroup className="fv-sidebar-tabs" role="tablist" aria-label="PDF 导航方式">
               <button
                 type="button"
                 role="tab"
+                id={`${sidebarId}-thumbs`}
+                aria-controls={sidebarId}
                 aria-selected={sidebarTab === 'thumbs'}
                 onClick={() => setSidebarTab('thumbs')}
               >
@@ -582,13 +602,16 @@ export function PdfViewer({ file }: { file: FilePreviewResult }) {
               <button
                 type="button"
                 role="tab"
+                id={`${sidebarId}-outline`}
+                aria-controls={sidebarId}
                 aria-selected={sidebarTab === 'outline'}
                 onClick={() => setSidebarTab('outline')}
               >
                 目录
               </button>
-            </div>
-            <div className="fv-sidebar-scroll">
+            </ChoiceGroup>
+            <div className="fv-sidebar-scroll" id={sidebarId} role="tabpanel"
+              tabIndex={0} aria-labelledby={`${sidebarId}-${sidebarTab}`}>
               {sidebarTab === 'thumbs' ? (
                 metrics.map((_, index) => (
                   <PdfThumbnail
@@ -606,7 +629,7 @@ export function PdfViewer({ file }: { file: FilePreviewResult }) {
                       <button
                         type="button"
                         className="fv-outline-btn"
-                        style={{ paddingInlineStart: `${8 + item.level * 12}px` }}
+                        style={{ paddingInlineStart: `calc(var(--space-2) + ${item.level} * var(--space-3))` }}
                         disabled={item.pageNumber === null}
                         onClick={() => { if (item.pageNumber) jumpToPage(item.pageNumber); }}
                         title={item.title}

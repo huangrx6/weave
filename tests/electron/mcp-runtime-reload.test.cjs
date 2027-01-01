@@ -26,11 +26,22 @@ const {
   reloadMcpServers,
   testMcpConnection,
   toolName,
+  waitForMcpRequest,
 } = require('../../electron/main/domains/mcp/index.cjs');
 
 const serverFile = path.join(temporary, 'mcp-server.mjs');
 fs.writeFileSync(serverFile, String.raw`
 import readline from 'node:readline';
+import fs from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+if (process.env.GATE) {
+  while (!fs.existsSync(process.env.GATE)) await sleep(25);
+}
+if (process.env.RETRY_MARKER && !fs.existsSync(process.env.RETRY_MARKER)) {
+  fs.writeFileSync(process.env.RETRY_MARKER, 'started');
+  process.exit(1);
+}
 
 if (process.argv.includes('-slim')) {
   process.stderr.write('Unknown arguments: -slim\n');
@@ -431,4 +442,90 @@ test('migrating a live MCP token rebinds the running server and protects subsequ
   db.writeSecretValue(item.name, 'rotated-fixture-token');
   await refreshMcpForSecret(item.name);
   assert.equal(getServer().instructions, 'new {{secret:' + item.name + '}}');
+});
+
+test('startup publishes a ready server independently and preserves unchanged approvals across catalog refresh', async t => {
+  const runtime = { registry: createRegistry() };
+  const db = getStudioDatabase();
+  const gate = path.join(temporary, 'allow-slow');
+  const config = { name: 'slow', transport: 'stdio', command: process.execPath, args: [serverFile], cwd: temporary,
+    env: { GATE: gate }, headers: {}, exposure: 'deferred', toolExposure: {}, timeoutSeconds: 15, enabled: true };
+  db.upsertMcpServer(config);
+  const started = reloadMcpServers(runtime, { startup: true });
+  t.after(async () => {
+    fs.writeFileSync(gate, '');
+    await started;
+    db.removeMcpServer('slow');
+    await closeMcpRuntime();
+  });
+  const tool = name => runtime.registry.snapshot().tools().find(x => x.tool.name === toolName('reload', name))?.tool;
+  await waitFor(() => tool('new_tool'), 'live fast tool');
+  const fast = tool('new_tool');
+  await within(waitForMcpRequest('use reload MCP', () => true), 700, 'ready service blocked on slow server');
+  const cancel = new AbortController();
+  const cancelled = waitForMcpRequest('slow', () => true, cancel.signal);
+  cancel.abort();
+  await assert.rejects(cancelled, { name: 'AbortError' });
+  let resolved = false;
+  const waiting = waitForMcpRequest('mcp__slow__new_tool', () => true).then(() => { resolved = true; });
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.equal(resolved, false);
+  fs.writeFileSync(gate, '');
+  await Promise.all([started, waiting]);
+  assert.ok(mcpSnapshot().tools.some(tool => tool.server === 'slow'));
+  assert.equal(tool('new_tool'), fast);
+  await reloadMcpServers(runtime);
+  assert.equal(tool('new_tool'), fast);
+  const entry = __test.currentState().entries.get('reload');
+  const raw = entry.tools[0];
+  const sibling = { ...raw, name: 'other' };
+  await __test.updateServerTools(runtime, 'reload', entry.client, [{ ...raw }, sibling]);
+  assert.equal(tool('new_tool'), fast);
+  assert.ok(tool('other'));
+  const changed = { ...raw, inputSchema: { type: 'object', properties: { id: { type: 'string' } } } };
+  await __test.updateServerTools(runtime, 'reload', entry.client, [changed]);
+  assert.notEqual(tool('new_tool'), fast);
+  assert.equal(tool('other'), undefined);
+  await __test.updateServerTools(runtime, 'reload', entry.client, [sibling], -1);
+  assert.equal(tool('other'), undefined);
+});
+
+test('failed startup and dropped stdio connections recover independently, without reviving stale tools', async t => {
+  const db = getStudioDatabase();
+  const runtime = { registry: createRegistry() };
+  const config = { name: 'retry', transport: 'stdio', command: process.execPath, args: [serverFile], cwd: temporary,
+    env: { RETRY_MARKER: path.join(temporary, 'retry-once') }, headers: {}, exposure: 'deferred',
+    toolExposure: {}, timeoutSeconds: 10, enabled: true };
+  db.upsertMcpServer(config);
+  t.after(async () => { db.removeMcpServer('retry'); await closeMcpRuntime(); });
+  await reloadMcpServers(runtime, { startup: true });
+  const current = __test.currentState();
+  assert.ok(current.reconnectTimers.has('retry'));
+  await within(waitForMcpRequest('retry MCP', () => true), 6500, 'initial retry');
+  const find = (server) => runtime.registry.snapshot().tools().find(x => x.tool.name === toolName(server, 'new_tool'))?.tool;
+  await waitFor(() => find('retry') && find('reload'), 'both catalogs');
+  const stable = find('reload'), old = find('retry');
+  const first = current.entries.get('retry');
+  await first.client.close();
+  await waitFor(() => current.reconnectTimers.has('retry'), 'disconnect');
+  assert.equal(current.reconnectAttempts.get('retry'), 2);
+  await within(waitForMcpRequest('retry MCP', () => true), 7500, 'reconnect');
+  await waitFor(() => find('retry'), 'reconnected method');
+  assert.notEqual(find('retry'), old);
+  assert.equal(find('reload'), stable);
+  assert.equal(current.errors.some(item => item.server === 'retry'), false);
+  await assert.rejects(old.execute({}, {}, {}), /连接已变化/);
+  await current.entries.get('retry').client.close();
+  db.removeMcpServer('retry');
+  await reloadMcpServers(runtime);
+  assert.ok(!current.reconnectTimers.has('retry') && !current.entries.has('retry'));
+});
+
+test('only the official Context7 stdio client with a known upstream inherits a route', () => {
+  const server = { transport: 'stdio', command: '/bin/npx', args: ['-y', '@upstash/context7-mcp@latest'] };
+  assert.equal(__test.usesContext7Route(server), true);
+  assert.equal(__test.usesContext7Route({ ...server, args: ['unrelated', '@upstash/context7-mcp'] }), false);
+  for (const key of ['https_proxy', 'HTTPS_PROXY', 'NO_PROXY', 'CONTEXT7_API_URL']) {
+    assert.equal(__test.usesContext7Route({ ...server, env: { [key]: '' } }), false);
+  }
 });

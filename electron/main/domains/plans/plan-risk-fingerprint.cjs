@@ -221,10 +221,25 @@ function verifyPlanRiskAcknowledgment(planLike = {}, {
   };
 }
 
+// A new acknowledgment applies only to the current plan. Permissions at tool
+// execution come from the frozen run, including any that have since been revoked.
+function hasStaleRunPermissions(run, current, options) {
+  const snapshot = parseJsonSafe(run.config_snapshot, {});
+  const risk = computePlanRiskFingerprint({
+    ...run,
+    readRoots: snapshot?.readRoots,
+    permissionPolicy: snapshot?.permissionPolicy,
+  }, options);
+  if (risk.fingerprint === current.fingerprint) return false;
+  return risk.requiresConfirmation || PLAN_CAPABILITY_KEYS.some(key =>
+    risk.effectivePolicy.allow[key] && !current.effectivePolicy.allow[key]);
+}
+
 module.exports = {
   RISK_POLICY_VERSION,
   computePlanRiskFingerprint,
   extractUnmanagedRoots,
+  hasStaleRunPermissions,
   sha256Hex,
   verifyPlanRiskAcknowledgment,
 };

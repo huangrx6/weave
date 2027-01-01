@@ -1,5 +1,5 @@
 /**
- * 会话投影、临时会话、Durable 树清理、轮次差异与请求快照仓库（从 studio-db.cjs 拆分）。
+ * 会话投影、个人聊天、Durable 树清理、轮次差异与请求快照仓库（从 studio-db.cjs 拆分）。
  */
 
 const zlib = require('node:zlib');
@@ -99,6 +99,96 @@ function parseMountedPlugins(raw) {
   }
 }
 
+function readGroup(raw) {
+  const group = json(raw, null);
+  const members = group?.members;
+  // A damaged roster must stay a group. Never expose it as a regular chat
+  // (with tools and a different privacy boundary) or hide other history rows.
+  if (!Number.isSafeInteger(group?.revision) || group.revision < 1 || !Array.isArray(members)
+    || members.length < 2 || members.length > 6
+    || members.some(m => !m || typeof m.id !== 'string' || !m.id || typeof m.name !== 'string')
+    || new Set(members.map(m => m.id)).size !== members.length) return { revision: 0, members: [] };
+  return { revision: group.revision, members: members.map(({ id, name, avatarId }) =>
+    ({ id, name, ...(typeof avatarId === 'string' && { avatarId }) })) };
+}
+
+function personalChatRow({ botId, botName, botMissing, groupJson, settingsJson, pinnedAt, ...row }) {
+  return {
+    ...row,
+    settings: json(settingsJson, { modelMode: 'fixed', toolsDisabled: true, skillsDisabled: true, memoryDisabled: true }),
+    archived: Boolean(row.archived),
+    ...(pinnedAt > 0 && { pinnedAt }),
+    ...(groupJson != null ? { group: readGroup(groupJson) } : botId && { botId, botName, botMissing: Boolean(botMissing) }),
+  };
+}
+
+// Shared by normal deletion and rollback if a newly created conversation
+// could not be attached to its local group. Call only inside a transaction.
+function deleteTemporaryStorage(db, durableId) {
+  if (!Number.isSafeInteger(durableId) || durableId <= 0) return;
+  const tableExists = (name) => Boolean(
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name),
+  );
+  const taskIds = tableExists('weave_temporary_tasks')
+    ? db.prepare('SELECT id FROM weave_temporary_tasks WHERE conversation_id = ?')
+      .all(durableId)
+      .map((row) => Number(row.id))
+      .filter((value) => Number.isSafeInteger(value) && value > 0)
+    : [];
+  const entryIds = tableExists('weave_temporary_entries')
+    ? db.prepare('SELECT id FROM weave_temporary_entries WHERE conversation_id = ?')
+      .all(durableId)
+      .map((row) => Number(row.id))
+      .filter((value) => Number.isSafeInteger(value) && value > 0)
+    : [];
+  const submissionIds = tableExists('weave_temporary_submissions')
+    ? db.prepare('SELECT id FROM weave_temporary_submissions WHERE conversation_id = ?')
+      .all(durableId)
+      .map((row) => Number(row.id))
+      .filter((value) => Number.isSafeInteger(value) && value > 0)
+    : [];
+  const documentIds = tableExists('weave_temporary_documents')
+    ? db.prepare(`
+        SELECT id FROM weave_temporary_documents
+        WHERE (scope_kind = 'conversation' AND owner_id = ?)
+          OR (scope_kind = 'task' AND owner_id IN (SELECT value FROM json_each(?)))
+      `).all(durableId, JSON.stringify(taskIds))
+      .map((row) => Number(row.id))
+      .filter((value) => Number.isSafeInteger(value) && value > 0)
+    : [];
+
+  if (documentIds.length) {
+    const encodedDocuments = JSON.stringify(documentIds);
+    if (tableExists('weave_temporary_document_revisions')) {
+      db.prepare(`
+        DELETE FROM weave_temporary_document_revisions
+        WHERE document_id IN (SELECT value FROM json_each(?))
+      `).run(encodedDocuments);
+    }
+    db.prepare(`
+      DELETE FROM weave_temporary_documents
+      WHERE id IN (SELECT value FROM json_each(?))
+    `).run(encodedDocuments);
+  }
+  for (const [table, column] of [
+    ['weave_temporary_submissions', 'conversation_id'],
+    ['weave_temporary_tasks', 'conversation_id'],
+    ['weave_temporary_entries', 'conversation_id'],
+    ['weave_temporary_conversations', 'id'],
+  ]) {
+    if (tableExists(table)) {
+      db.prepare(`DELETE FROM ${table} WHERE ${column} = ?`).run(durableId);
+    }
+  }
+  if (tableExists('weave_temporary_record_ids')) {
+    const recordIds = [durableId, ...entryIds, ...submissionIds, ...taskIds, ...documentIds];
+    db.prepare(`
+      DELETE FROM weave_temporary_record_ids
+      WHERE id IN (SELECT value FROM json_each(?))
+    `).run(JSON.stringify(recordIds));
+  }
+}
+
 class ConversationsRepo {
   // The adapter uses the answer event's UUID as its Durable request id. Use
   // the by_request index to locate the originating session, including older
@@ -120,39 +210,69 @@ class ConversationsRepo {
   }
 
   listTemporaryChats({ includeArchived = false } = {}) {
-    const sql = includeArchived
-      ? `SELECT id, title, title_source AS titleSource, archived, created_at AS createdAt, updated_at AS updatedAt,
-                model_ref AS modelRef, thinking_level AS thinkingLevel
-         FROM weave_temporary_chats ORDER BY archived ASC, updated_at DESC, id`
-      : `SELECT id, title, title_source AS titleSource, archived, created_at AS createdAt, updated_at AS updatedAt,
-                model_ref AS modelRef, thinking_level AS thinkingLevel
-         FROM weave_temporary_chats WHERE archived = 0 ORDER BY updated_at DESC, id`;
-    return this.db.prepare(sql).all().map((row) => ({
-      ...row,
-      archived: Boolean(row.archived),
-    }));
+    return this.db.prepare(`
+      SELECT id, title, title_source AS titleSource, archived, created_at AS createdAt, updated_at AS updatedAt,
+             pinned_at AS pinnedAt, model_ref AS modelRef, thinking_level AS thinkingLevel,
+             bot_id AS botId, bot_name AS botName, bot_missing AS botMissing, group_json AS groupJson,
+             chat_settings_json AS settingsJson
+      FROM weave_temporary_chats ${includeArchived ? '' : 'WHERE archived = 0'}
+      ORDER BY archived ASC, updated_at DESC, id
+    `).all().map(personalChatRow);
   }
 
 
   getTemporaryChat(id) {
     const row = this.db.prepare(`
       SELECT id, title, title_source AS titleSource, archived, created_at AS createdAt, updated_at AS updatedAt,
-             model_ref AS modelRef, thinking_level AS thinkingLevel,
-             durable_id AS durableId, has_images AS hasImages, mounted_plugins_json AS mountedPluginsJson
+             pinned_at AS pinnedAt, model_ref AS modelRef, thinking_level AS thinkingLevel,
+             bot_id AS botId, bot_name AS botName, bot_missing AS botMissing, group_json AS groupJson,
+             durable_id AS durableId, has_images AS hasImages, mounted_plugins_json AS mountedPluginsJson,
+             chat_settings_json AS settingsJson
       FROM weave_temporary_chats WHERE id = ?
     `).get(id);
     if (!row) return undefined;
     const { mountedPluginsJson, ...rest } = row;
-    return { ...rest, archived: Boolean(rest.archived), mountedPlugins: parseMountedPlugins(mountedPluginsJson) };
+    return { ...personalChatRow(rest), mountedPlugins: parseMountedPlugins(mountedPluginsJson) };
   }
 
-  createTemporaryChat({ id, durableId, title, titleSource = 'auto', modelRef, thinkingLevel, hasImages, mountedPlugins = [] }) {
+  createTemporaryChat({ id, durableId, title, titleSource = 'auto', modelRef, thinkingLevel, hasImages, mountedPlugins = [],
+    botId = null, botName = null, group = null, settings = { modelMode: 'fixed' } }) {
+    if (group && (botId || mountedPlugins.length)) throw new Error('房间不能绑定个人会话或插件');
     const now = Date.now();
     this.db.prepare(`
       INSERT INTO weave_temporary_chats
-        (id, durable_id, title, title_source, archived, created_at, updated_at, model_ref, thinking_level, has_images, mounted_plugins_json)
-      VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
-    `).run(id, durableId, title, titleSource, now, now, modelRef, thinkingLevel, Number(hasImages), JSON.stringify(normalizeMountedPlugins(mountedPlugins)));
+        (id, durable_id, title, title_source, archived, created_at, updated_at, model_ref, thinking_level, has_images,
+         mounted_plugins_json, bot_id, bot_name, group_json, chat_settings_json)
+      VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, durableId, title, titleSource, now, now, modelRef, thinkingLevel, Number(hasImages),
+      JSON.stringify(normalizeMountedPlugins(mountedPlugins)), botId, botName, group ? JSON.stringify(group) : null,
+      JSON.stringify(settings));
+  }
+
+  setTemporarySettings(id, settings, modelRef, thinkingLevel) {
+    this.db.prepare(`UPDATE weave_temporary_chats
+      SET chat_settings_json = ?, model_ref = ?, thinking_level = ? WHERE id = ?`)
+      .run(JSON.stringify(settings), modelRef, thinkingLevel, id);
+    return this.getTemporaryChat(id);
+  }
+
+  replaceChatGroup(id, group, generatedTitle) {
+    this.db.prepare(`
+      UPDATE weave_temporary_chats
+      SET group_json = ?, title = CASE WHEN title_source='group' THEN COALESCE(?, title) ELSE title END
+      WHERE id = ? AND group_json IS NOT NULL
+    `).run(JSON.stringify(group), generatedTitle ?? null, id);
+    return this.getTemporaryChat(id);
+  }
+
+  chatGroupsWithMember(botId) {
+    return this.db.prepare(`
+      SELECT id, group_json AS groupJson
+      FROM weave_temporary_chats
+      WHERE group_json IS NOT NULL AND json_valid(group_json) AND EXISTS (
+        SELECT 1 FROM json_each(group_json, '$.members') WHERE type='object' AND json_extract(value, '$.id') = ?
+      )
+    `).all(botId).map(row => ({ id: row.id, group: readGroup(row.groupJson) }));
   }
 
   updateTemporaryChat(id, patch = {}) {
@@ -173,76 +293,36 @@ class ConversationsRepo {
     return this.getTemporaryChat(id);
   }
 
+  setTemporaryChatPinned(id, pinned) {
+    // Keep repeated requests stable, including when two pins share a millisecond.
+    if (pinned) {
+      this.db.prepare(`
+        UPDATE weave_temporary_chats
+        SET pinned_at = MAX(?, (SELECT COALESCE(MAX(pinned_at), 0) + 1 FROM weave_temporary_chats))
+        WHERE id = ? AND archived = 0 AND pinned_at IS NULL
+      `).run(Date.now(), id);
+    } else {
+      this.db.prepare('UPDATE weave_temporary_chats SET pinned_at = NULL WHERE id = ? AND pinned_at IS NOT NULL').run(id);
+    }
+    return this.getTemporaryChat(id);
+  }
+
   deleteTemporaryChat(id) {
-    return this.transaction(() => {
+    const remove = () => {
       const existing = this.getTemporaryChat(id);
       if (!existing) return null;
       this.db.prepare('DELETE FROM weave_temporary_chats WHERE id = ?').run(id);
-      const durableId = Number(existing.durableId);
-      if (Number.isSafeInteger(durableId) && durableId > 0) {
-        const tableExists = (name) => Boolean(
-          this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name),
-        );
-        const taskIds = tableExists('weave_temporary_tasks')
-          ? this.db.prepare('SELECT id FROM weave_temporary_tasks WHERE conversation_id = ?')
-            .all(durableId)
-            .map((row) => Number(row.id))
-            .filter((value) => Number.isSafeInteger(value) && value > 0)
-          : [];
-        const entryIds = tableExists('weave_temporary_entries')
-          ? this.db.prepare('SELECT id FROM weave_temporary_entries WHERE conversation_id = ?')
-            .all(durableId)
-            .map((row) => Number(row.id))
-            .filter((value) => Number.isSafeInteger(value) && value > 0)
-          : [];
-        const submissionIds = tableExists('weave_temporary_submissions')
-          ? this.db.prepare('SELECT id FROM weave_temporary_submissions WHERE conversation_id = ?')
-            .all(durableId)
-            .map((row) => Number(row.id))
-            .filter((value) => Number.isSafeInteger(value) && value > 0)
-          : [];
-        const documentIds = tableExists('weave_temporary_documents')
-          ? this.db.prepare(`
-              SELECT id FROM weave_temporary_documents
-              WHERE (scope_kind = 'conversation' AND owner_id = ?)
-                OR (scope_kind = 'task' AND owner_id IN (SELECT value FROM json_each(?)))
-            `).all(durableId, JSON.stringify(taskIds))
-            .map((row) => Number(row.id))
-            .filter((value) => Number.isSafeInteger(value) && value > 0)
-          : [];
-
-        if (documentIds.length) {
-          const encodedDocuments = JSON.stringify(documentIds);
-          if (tableExists('weave_temporary_document_revisions')) {
-            this.db.prepare(`
-              DELETE FROM weave_temporary_document_revisions
-              WHERE document_id IN (SELECT value FROM json_each(?))
-            `).run(encodedDocuments);
-          }
-          this.db.prepare(`
-            DELETE FROM weave_temporary_documents
-            WHERE id IN (SELECT value FROM json_each(?))
-          `).run(encodedDocuments);
-        }
-        for (const [table, column] of [
-          ['weave_temporary_submissions', 'conversation_id'],
-          ['weave_temporary_tasks', 'conversation_id'],
-          ['weave_temporary_entries', 'conversation_id'],
-          ['weave_temporary_conversations', 'id'],
-        ]) {
-          if (tableExists(table)) {
-            this.db.prepare(`DELETE FROM ${table} WHERE ${column} = ?`).run(durableId);
-          }
-        }
-        if (tableExists('weave_temporary_record_ids')) {
-          const recordIds = [durableId, ...entryIds, ...submissionIds, ...taskIds, ...documentIds];
-          this.db.prepare(`
-            DELETE FROM weave_temporary_record_ids
-            WHERE id IN (SELECT value FROM json_each(?))
-          `).run(JSON.stringify(recordIds));
-        }
-      }
+      this.db.prepare('DELETE FROM weave_conversation_request_traces WHERE conversation_id = ?').run('temp:' + id);
+      deleteTemporaryStorage(this.db, Number(existing.durableId));
       return existing;
+    };
+    return this.db.isTransaction ? remove() : this.transaction(remove);
+  }
+
+  discardUnindexedTemporaryChat(durableId) {
+    this.transaction(() => {
+      if (this.db.prepare('SELECT 1 FROM weave_temporary_chats WHERE durable_id=?').get(durableId)) return;
+      deleteTemporaryStorage(this.db, durableId);
     });
   }
 
@@ -250,11 +330,11 @@ class ConversationsRepo {
     this.db.prepare('DELETE FROM weave_temporary_chats WHERE id = ? AND durable_id = ?').run(id, durableId);
   }
 
-  touchTemporaryChat(id, modelRef, thinkingLevel, hasImages) {
+  touchTemporaryChat(id, modelRef, thinkingLevel, hasImages, settings) {
     this.db.prepare(`
       UPDATE weave_temporary_chats SET updated_at = ?, model_ref = ?, thinking_level = ?,
-        has_images = MAX(has_images, ?) WHERE id = ?
-    `).run(Date.now(), modelRef, thinkingLevel, Number(hasImages), id);
+        has_images = MAX(has_images, ?), chat_settings_json = COALESCE(?, chat_settings_json) WHERE id = ?
+    `).run(Date.now(), modelRef, thinkingLevel, Number(hasImages), settings ? JSON.stringify(settings) : null, id);
   }
 
   listConversations({ includeArchived = true } = {}) {

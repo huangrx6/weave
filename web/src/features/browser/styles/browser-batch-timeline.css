@@ -32,8 +32,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
 }
 .browser-timeline-header { border-bottom: 1px solid var(--divider); }
 .browser-timeline-header h2 {
@@ -67,8 +67,8 @@
 .browser-timeline-status[data-status="unconfirmed"] { color: var(--warning); }
 .browser-timeline-notice,
 .browser-timeline-empty {
-  margin: 0 12px 8px;
-  padding: 8px 10px;
+  margin: 0 var(--space-3) var(--space-2);
+  padding: var(--space-2) var(--space-2-5);
   border-radius: var(--radius-field);
   color: var(--muted);
   font-size: var(--text-caption);
@@ -87,9 +87,9 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 2px 12px 12px;
+  padding: var(--space-half) var(--space-3) var(--space-3);
 }
-.browser-timeline-steps > li + li { margin-top: 6px; }
+.browser-timeline-steps > li + li { margin-top: var(--space-1-5); }
 .browser-timeline-step {
   border: 1px solid var(--border);
   border-radius: var(--radius-field);
@@ -99,8 +99,8 @@
   min-height: 36px;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 8px;
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-2);
   border-radius: inherit;
   list-style: none;
   cursor: pointer;
@@ -114,7 +114,7 @@
 .browser-timeline-step-main strong { font-weight: var(--weight-medium); }
 .browser-timeline-step-main small {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--space-half);
   color: var(--muted);
   font-size: var(--text-caption);
   overflow-wrap: anywhere;
@@ -122,24 +122,24 @@
 .browser-timeline-step[data-status="failed"] .browser-timeline-step-main small { color: var(--error); }
 .browser-timeline-step[data-status="unconfirmed"] .browser-timeline-step-main small { color: var(--warning); }
 .browser-timeline-step-body {
-  padding: 8px 10px;
+  padding: var(--space-2) var(--space-2-5);
   border-top: 1px solid var(--divider);
   font-size: var(--text-caption);
 }
 .browser-timeline-facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 4px 10px;
+  gap: var(--space-1) var(--space-2-5);
   margin: 0;
 }
 .browser-timeline-facts dt { color: var(--muted); }
 .browser-timeline-facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.browser-timeline-phases { margin-top: 8px; }
+.browser-timeline-phases { margin-top: var(--space-2); }
 .browser-timeline-phases li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 8px;
-  padding: 5px 0;
+  gap: var(--space-half) var(--space-2);
+  padding: var(--space-1) 0;
   border-top: 1px solid var(--divider);
 }
 .browser-timeline-phases small { color: var(--muted); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }

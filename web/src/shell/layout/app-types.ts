@@ -125,4 +125,3 @@ export type McpInfo = SettingsSnapshot['mcp'][number];
 export type McpTestResult = Awaited<ReturnType<typeof window.piApi.testMcp>>;
 
 export type PanelFileSource = 'workspace' | 'attachment' | 'diff' | 'external';
-export type InspectorTab = 'progress' | 'subagents';

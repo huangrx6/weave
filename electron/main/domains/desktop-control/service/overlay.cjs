@@ -10,6 +10,8 @@
 const { app, BrowserWindow } = require('electron');
 const { getWindow } = require('../../../core/state.cjs');
 
+const { scopedSpacing } = require('../../appearance/index.cjs');
+
 const BADGE_WIDTH = 74;
 const BADGE_HEIGHT = 30;
 const AUTO_HIDE_MS = 4500;
@@ -19,6 +21,7 @@ const BADGE_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8" />
 <style>
+  ${scopedSpacing(':root')}
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: 100%;
@@ -42,7 +45,7 @@ const BADGE_HTML = `<!doctype html>
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
+    gap: var(--space-1);
     animation: cu-pulse 2.2s ease-in-out infinite;
   }
   .pill svg {
@@ -86,7 +89,6 @@ const BADGE_HTML = `<!doctype html>
 
 let overlayWin = null;
 let hideTimer = null;
-let readyLoaded = false;
 let currentBadgeRect = null;
 let boundMainWin = null;
 
@@ -186,7 +188,8 @@ function ensureOverlayWindow(platform = process.platform) {
   try {
     win.setIgnoreMouseEvents(true, { forward: true });
     if (platform === 'darwin') {
-      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+      // Keep Weave in the Dock when this panel first joins full-screen Spaces.
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
       win.setAlwaysOnTop(true, 'floating');
     } else {
       win.setAlwaysOnTop(true, 'screen-saver');
@@ -195,15 +198,11 @@ function ensureOverlayWindow(platform = process.platform) {
     /* best effort */
   }
 
-  readyLoaded = false;
   const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(BADGE_HTML)}`;
-  win.loadURL(dataUrl).then(() => {
-    readyLoaded = true;
-  }).catch(() => { /* ignore */ });
+  win.loadURL(dataUrl).catch(() => { /* ignore */ });
 
   win.on('closed', () => {
     if (overlayWin === win) overlayWin = null;
-    readyLoaded = false;
   });
 
   overlayWin = win;
@@ -267,7 +266,6 @@ function destroyWindowControlBadge() {
     }
   }
   overlayWin = null;
-  readyLoaded = false;
 }
 
 module.exports = {
@@ -277,5 +275,4 @@ module.exports = {
   showWindowControlBadge,
   hideWindowControlBadge,
   destroyWindowControlBadge,
-  isOverlayLoaded: () => readyLoaded,
 };

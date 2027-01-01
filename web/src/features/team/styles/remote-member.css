@@ -1,0 +1,40 @@
+.weave-composer-tools .remote-member-host {
+  min-width: 0;
+  max-width: 100%;
+}
+.remote-member-host > svg, .remote-member-excerpt > button { flex: none; }
+.remote-member-host > span, .remote-member-excerpt > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.collab-remote-status { overflow-wrap: anywhere; }
+.remote-member-excerpt {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: min(100%, 18em);
+  padding-inline-start: var(--space-2);
+  background: var(--surface-soft);
+  border-radius: var(--radius-field);
+}
+.remote-member-dialog .detail-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dialog-field-gap);
+  overflow-wrap: anywhere;
+  font: var(--font-body);
+  color: var(--text-2);
+}
+.remote-member-dialog .detail-body p { margin: 0; }
+.remote-member-dialog .detail-body textarea {
+  display: block;
+  width: 100%;
+  margin-top: var(--space-2);
+}
+.remote-member-preview {
+  white-space: pre-wrap;
+  user-select: text;
+  line-height: var(--leading-body);
+}

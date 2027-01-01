@@ -8,7 +8,7 @@ const INACTIVE_STATE: ProviderQuotaEntryState = Object.freeze({
 
 export function useProviderQuota(
   providerId?: string,
-  options: { active?: boolean } = {},
+  options: { active?: boolean; revalidateKey?: string } = {},
 ) {
   const active = options.active !== false;
   const effectiveId = active ? providerId : undefined;
@@ -25,10 +25,11 @@ export function useProviderQuota(
 
   const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
+  // A new model can recheck the TTL without replacing the provider subscription.
   useEffect(() => {
     if (!effectiveId) return;
     void store.read(effectiveId, { refresh: false });
-  }, [store, effectiveId]);
+  }, [store, effectiveId, options.revalidateKey]);
 
   const read = useCallback(
     (refresh = false) => store.read(effectiveId, { refresh }),

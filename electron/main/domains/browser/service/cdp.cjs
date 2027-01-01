@@ -5,6 +5,7 @@
  * an explicit site policy allow for action_class=cdp.
  */
 const { getTabWebContents, resolveBrowserTab } = require('./tabs.cjs');
+const { assertNotPaused } = require('./queue.cjs');
 const { assertBrowserCdpAllowed, isBrowserCdpEnabled } = require('./settings.cjs');
 const { raceWithAbort, withTimeout } = require('../../../core/abortable.cjs');
 
@@ -448,6 +449,7 @@ async function sendBrowserCdp(tabId, method, params = {}) {
     throw error;
   }
   const entry = resolveBrowserTab(tabId);
+  assertNotPaused(entry.id);
   if (require('./environments.cjs').isRestrictedGuest(entry.webContentsId)) {
     throw new Error('单站授权期间不可使用完整 CDP');
   }
@@ -500,6 +502,7 @@ function canUseCdpInput(contents) {
 }
 
 async function dispatchCdpMouseMove(contents, tabId, x, y, options = {}) {
+  assertNotPaused(tabId);
   const px = Math.max(0, Math.round(Number(x) || 0));
   const py = Math.max(0, Math.round(Number(y) || 0));
   const buttons = Number.isFinite(options.buttons) ? options.buttons : 0;
@@ -513,6 +516,7 @@ async function dispatchCdpMouseMove(contents, tabId, x, y, options = {}) {
 }
 
 async function dispatchCdpMouseClick(contents, tabId, x, y, options = {}) {
+  assertNotPaused(tabId);
   const px = Math.max(0, Math.round(Number(x) || 0));
   const py = Math.max(0, Math.round(Number(y) || 0));
   const button = ['left', 'middle', 'right'].includes(options.button) ? options.button : 'left';
@@ -522,6 +526,7 @@ async function dispatchCdpMouseClick(contents, tabId, x, y, options = {}) {
   return withScopedCdp(contents, tabId, async (dbg) => {
     await dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: px, y: py, buttons: 0 });
     await options.beforePress?.();
+    assertNotPaused(tabId);
     onInput?.('unknown');
     await dbg.sendCommand('Input.dispatchMouseEvent', {
       type: 'mousePressed', x: px, y: py, button, buttons: buttonMask, clickCount: 1,
@@ -531,6 +536,7 @@ async function dispatchCdpMouseClick(contents, tabId, x, y, options = {}) {
     });
     onInput?.('dispatched');
     if (doubleClick) {
+      assertNotPaused(tabId);
       await dbg.sendCommand('Input.dispatchMouseEvent', {
         type: 'mousePressed', x: px, y: py, button, buttons: buttonMask, clickCount: 2,
       });
@@ -542,6 +548,7 @@ async function dispatchCdpMouseClick(contents, tabId, x, y, options = {}) {
 }
 
 async function dispatchCdpMouseDrag(contents, tabId, { sx, sy, dx, dy }) {
+  assertNotPaused(tabId);
   const x0 = Math.max(0, Math.round(Number(sx) || 0));
   const y0 = Math.max(0, Math.round(Number(sy) || 0));
   const x1 = Math.max(0, Math.round(Number(dx) || 0));
@@ -550,22 +557,29 @@ async function dispatchCdpMouseDrag(contents, tabId, { sx, sy, dx, dy }) {
   const my = Math.round((y0 + y1) / 2);
   return withScopedCdp(contents, tabId, async (dbg) => {
     await dbg.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0, y: y0, buttons: 0 });
+    assertNotPaused(tabId);
     await dbg.sendCommand('Input.dispatchMouseEvent', {
       type: 'mousePressed', x: x0, y: y0, button: 'left', buttons: 1, clickCount: 1,
     });
-    await dbg.sendCommand('Input.dispatchMouseEvent', {
-      type: 'mouseMoved', x: mx, y: my, button: 'left', buttons: 1,
-    });
-    await dbg.sendCommand('Input.dispatchMouseEvent', {
-      type: 'mouseMoved', x: x1, y: y1, button: 'left', buttons: 1,
-    });
-    await dbg.sendCommand('Input.dispatchMouseEvent', {
-      type: 'mouseReleased', x: x1, y: y1, button: 'left', buttons: 0, clickCount: 1,
-    });
+    let point = { x: x0, y: y0 };
+    try {
+      for (const next of [{ x: mx, y: my }, { x: x1, y: y1 }]) {
+        assertNotPaused(tabId);
+        await dbg.sendCommand('Input.dispatchMouseEvent', {
+          type: 'mouseMoved', ...next, button: 'left', buttons: 1,
+        });
+        point = next;
+      }
+    } finally {
+      await dbg.sendCommand('Input.dispatchMouseEvent', {
+        type: 'mouseReleased', ...point, button: 'left', buttons: 0, clickCount: 1,
+      });
+    }
   });
 }
 
 async function dispatchCdpMouseWheel(contents, tabId, { x = 0, y = 0, deltaX = 0, deltaY = 0 }) {
+  assertNotPaused(tabId);
   return withScopedCdp(contents, tabId, (dbg) => dbg.sendCommand('Input.dispatchMouseEvent', {
     type: 'mouseWheel',
     x: Math.max(0, Math.round(Number(x) || 0)),
@@ -576,6 +590,7 @@ async function dispatchCdpMouseWheel(contents, tabId, { x = 0, y = 0, deltaX = 0
 }
 
 async function dispatchCdpKeyPress(contents, tabId, { down, up }) {
+  assertNotPaused(tabId);
   return withScopedCdp(contents, tabId, async (dbg) => {
     await dbg.sendCommand('Input.dispatchKeyEvent', down);
     await dbg.sendCommand('Input.dispatchKeyEvent', up);
@@ -583,6 +598,7 @@ async function dispatchCdpKeyPress(contents, tabId, { down, up }) {
 }
 
 async function dispatchCdpInsertText(contents, tabId, text) {
+  assertNotPaused(tabId);
   return withScopedCdp(contents, tabId, (dbg) => dbg.sendCommand('Input.insertText', {
     text: String(text ?? ''),
   }));

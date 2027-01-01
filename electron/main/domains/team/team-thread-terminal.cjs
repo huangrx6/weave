@@ -5,7 +5,7 @@
  *
  * One terminal slot per `threadId`, always locked to that thread's isolated
  * Worktree (or workspace) with `PI_WORKTREE_PORT` injected:
- * - `shell` mode: interactive login shell for structured engines (Pi Durable / ACP / Stream-CLI).
+ * - `shell` mode: interactive login shell for structured engines (Pi Durable / CLI).
  * - `pty` mode: managed interactive TUI CLI (Orca-style fallback for interactive CLIs).
  *
  * Guarantees:
@@ -29,9 +29,10 @@ const {
 const { studioDataDirectory } = require('../../core/studio-paths.cjs');
 const { getEngineBinaryOverrides, getTeamBot, getTeamSettings } = require('./team-store.cjs');
 const { getThread } = require('./team-thread-store.cjs');
-const { allocateWorktreePort, resolveThreadExecutionCwd } = require('./team-worktree.cjs');
+const { assertActiveMember } = require('./team-group-state.cjs');
+const { allocateWorktreePort, assertRoomCommandAllowed, resolveThreadExecutionCwd } = require('./team-worktree.cjs');
 const { buildInteractiveCliInvocation, getEngineSpec } = require('./engines/catalog.cjs');
-const { buildEnrichedEnv, prependBinaryDirToEnv, resolveEngineBinary } = require('./engines/discovery.cjs');
+const { buildEnrichedEnv, cliEnvironment, prependBinaryDirToEnv, resolveEngineBinary } = require('./engines/discovery.cjs');
 const { killProcessTree } = require('./engines/adapters/process-utils.cjs');
 
 const MAX_REPLAY_CHARS = 256 * 1024;
@@ -62,6 +63,17 @@ function clampDim(value, fallback, min, max) {
   const num = Number(value);
   if (!Number.isFinite(num)) return fallback;
   return Math.min(max, Math.max(min, Math.round(num)));
+}
+
+// Resolve a real, existing directory, including macOS /var -> /private/var aliases.
+// The renderer's expected path is a guard only, never a cwd override.
+function terminalDirectory(cwd) {
+  if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return null;
+  try {
+    return fs.statSync(cwd).isDirectory() ? fs.realpathSync.native(cwd) : null;
+  } catch {
+    return null;
+  }
 }
 
 function createThreadTerminalManager(deps = {}) {
@@ -227,7 +239,7 @@ function createThreadTerminalManager(deps = {}) {
       return;
     }
     if (!session.flushTimer) {
-      session.flushTimer = setTimeout(() => flushOutput(session), BATCH_MS);
+      session.flushTimer = setTimeout(() => flushOutput(session), seq === 1 ? 0 : BATCH_MS);
     }
   }
 
@@ -307,24 +319,50 @@ function createThreadTerminalManager(deps = {}) {
     return { ok: true };
   }
 
+  function checkedTarget(thread, expected) {
+    if (!thread) throw new Error('线程不存在');
+    if (thread.executionHostId && thread.executionHostId !== 'local') {
+      throw new Error('远程对话请使用远程主机终端');
+    }
+    const target = resolveCwd(thread);
+    const actual = terminalDirectory(target.cwd);
+    // The generic resolver can fall back to the project when the binding is missing.
+    if (thread.worktreeId && (!target.isolated || !actual || actual === terminalDirectory(thread.workspace))) {
+      throw new Error('对话工作树不可用，请重新检查工作目录');
+    }
+    if (!expected || expected !== actual) {
+      throw new Error('终端工作目录已变更或不可用，请重新打开开发视图');
+    }
+    return target;
+  }
+
   async function startThreadTerminal(threadId, options = {}) {
     const thread = loadThread(threadId);
     if (!thread) throw new Error('线程不存在');
+    assertActiveMember(thread);
 
+    const guarded = options.expectedCwd !== undefined;
+    const expected = guarded ? terminalDirectory(options.expectedCwd) : null;
+    const verified = guarded ? checkedTarget(thread, expected) : null;
     if (thread.executionHostId && thread.executionHostId !== 'local' && (options.mode === 'pty'
         || (!options.mode && getEngineSpec(thread.engineId).protocol === 'pty'))) {
-      throw new Error('远程智能体无法在本地终端恢复，请使用远程主机终端');
+      throw new Error('远程 Bot 无法在本地终端恢复，请使用远程主机终端');
     }
+
+    const reuse = session => {
+      if (guarded && (session.startDirectory !== expected || session.worktreeId !== thread.worktreeId)) {
+        throw new Error('终端仍在原工作目录中运行，请确认后重启终端');
+      }
+      return toDto(threadId, session, { includeReplay: true });
+    };
     const existing = sessions.get(threadId);
-    if (existing && existing.ptyProcess && existing.status === 'running' && !options.forceRestart) {
-      return toDto(threadId, existing, { includeReplay: true });
+    if (existing?.ptyProcess && existing.status === 'running' && !options.forceRestart) {
+      return reuse(existing);
     }
-    if (existing && existing.ptyProcess) cleanupProcess(existing);
-    enforceActiveSessionCap(threadId);
 
     const cols = clampDim(options.cols, 100, 20, 400);
     const rows = clampDim(options.rows, 28, 6, 160);
-    const target = resolveCwd(thread);
+    const target = verified || resolveCwd(thread);
     const port = await allocateWorktreePort(thread.id).catch(() => 0);
     const spec = getEngineSpec(thread.engineId);
     const requestedMode = options.mode === 'pty' || options.mode === 'shell'
@@ -345,26 +383,28 @@ function createThreadTerminalManager(deps = {}) {
       ...(port ? { PI_WORKTREE_PORT: String(port) } : {}),
     };
 
-    if (requestedMode === 'pty' && spec.supportsTerminal) {
-      const preset = thread.botPresetId ? loadBot(thread.botPresetId) : null;
+    if (requestedMode === 'pty') {
+      if (!spec.supportsTerminal) throw new Error('此引擎不支持交互式 CLI。');
+      const preset = thread.botPresetId ? loadBot(thread.botPresetId, thread.workspace) : null;
       const bot = preset?.engineId === spec.id ? preset : null;
       const overrides = getEngineBinaryOverrides();
-      const resolved = await resolveEngineBinary(spec.id, bot?.customEngine || (overrides[spec.id] ? { binaryPath: overrides[spec.id] } : undefined));
-      if (resolved?.probe?.available && resolved.probe.binaryPath) {
-        command = resolved.probe.binaryPath;
-        const inv = buildInteractiveCliInvocation(spec, {
-          bot: {
-            engineModel: thread.model,
-            engineReasoning: thread.reasoning,
-            enginePermissionMode: thread.permissionMode,
-            customEngine: bot?.customEngine,
-          },
-          sessionId: options.resume !== false ? thread.engineSessionId : '',
-          isolated: target.isolated,
-        });
-        args = inv.args;
-        spawnEnv = prependBinaryDirToEnv(spawnEnv, command);
-      }
+      const customEngine = { ...bot?.customEngine, binaryPath: bot?.customEngine?.binaryPath || overrides[spec.id] };
+      const inv = buildInteractiveCliInvocation(spec, {
+        bot: {
+          engineModel: thread.model,
+          engineReasoning: thread.reasoning,
+          enginePermissionMode: thread.permissionMode,
+          customEngine,
+        },
+        sessionId: spec.supportsResume && options.resume !== false ? thread.engineSessionId : '',
+        isolated: target.isolated,
+        room: Boolean(thread.roomId || target.roomId || target.shared),
+      });
+      const { probe } = await resolveEngineBinary(spec.id, customEngine);
+      if (!probe.available || !probe.binaryPath) throw new Error(probe.error || `未找到 ${spec.name}，请检查 CLI 路径。`);
+      command = probe.binaryPath;
+      args = inv.args;
+      spawnEnv = cliEnvironment(probe, prependBinaryDirToEnv(spawnEnv, command));
     }
 
     if (!command) {
@@ -390,6 +430,21 @@ function createThreadTerminalManager(deps = {}) {
       }
     }
 
+    // Port allocation and executable discovery both yield. Validate again before
+    // replacing a live PTY, and don't overwrite another launch that finished first.
+    if (guarded) {
+      const current = loadThread(threadId);
+      const latest = checkedTarget(current, expected);
+      if (current.worktreeId !== thread.worktreeId || latest.cwd !== target.cwd) {
+        throw new Error('对话工作目录已变更，请重新打开开发视图');
+      }
+    }
+    if (thread.roomId) assertRoomCommandAllowed(thread);
+    const active = sessions.get(threadId);
+    if (active !== existing && active?.ptyProcess && active.status === 'running') return reuse(active);
+    if (existing?.ptyProcess) cleanupProcess(existing);
+    enforceActiveSessionCap(threadId);
+
     const replay = createTerminalReplay({ cols, rows, maxChars: MAX_REPLAY_CHARS });
     const startedAt = now();
     const session = {
@@ -399,6 +454,8 @@ function createThreadTerminalManager(deps = {}) {
       cols,
       rows,
       cwd: target.cwd,
+      startDirectory: expected || terminalDirectory(target.cwd),
+      worktreeId: thread.worktreeId,
       branchName: thread.branchName || '',
       isolated: target.isolated,
       port,
@@ -561,6 +618,7 @@ function createThreadTerminalManager(deps = {}) {
 const defaultManager = createThreadTerminalManager();
 
 module.exports = {
+  loadNodePtySafe,
   MAX_ACTIVE_THREAD_TERMINALS,
   MAX_REPLAY_CHARS,
   createThreadTerminalManager,

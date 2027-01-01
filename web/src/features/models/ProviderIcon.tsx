@@ -165,6 +165,18 @@ function resolveIconKey(provider: string): string {
   return key;
 }
 
+/** Aggregators can serve several model families under one provider. */
+export function modelIconKey(provider: string, model: string, name: string) {
+  const aliases: Record<string, string> = { claude: 'anthropic', glm: 'zhipu', gpt: 'openai', grok: 'xai' };
+  for (const label of [(model || '').split('/').at(-1), name]) {
+    const family = resolveIconKey((label || '').replace(/\s+/g, '-'));
+    if (Object.hasOwn(providerIcons, family)) return family;
+    const prefix = family.split(/[-_]/)[0];
+    if (Object.hasOwn(aliases, prefix)) return aliases[prefix];
+  }
+  return provider;
+}
+
 function CustomBrandMark({ mark }: { mark: CustomMark }) {
   switch (mark) {
     case 'openai':

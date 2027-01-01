@@ -6,44 +6,6 @@
   min-width: 0;
 }
 
-.pi-date-trigger {
-  display: flex;
-  width: 100%;
-  height: var(--control-sm);
-  align-items: center;
-  gap: 7px;
-  padding: 0 8px 0 9px;
-  border: var(--field-border-width) solid var(--border-strong);
-  border-radius: var(--radius-field);
-  background: var(--field-bg);
-  color: var(--text);
-  font: var(--text-label) var(--font);
-  text-align: left;
-}
-
-.pi-date-trigger:hover:not(:disabled, .is-open, :focus-visible) {
-  background: var(--field-hover-bg);
-  border-color: var(--border-hover);
-}
-
-.pi-date-trigger.is-open,
-.pi-date-trigger:focus-visible {
-  border-color: var(--focus-color);
-  box-shadow: none;
-  outline: none;
-}
-
-.pi-date-trigger:disabled {
-  border-color: var(--divider);
-  color: var(--disabled-text);
-  cursor: not-allowed;
-}
-
-:is(.settings-overlay, .settings-dialog, .detail-overlay) .pi-date-trigger {
-  height: var(--settings-control-height);
-  font: var(--font-label);
-}
-
 .pi-date-leading,
 .pi-date-chevron {
   width: var(--icon-sm);
@@ -78,7 +40,7 @@
 .pi-date-popover {
   position: fixed;
   z-index: 210;
-  padding: 12px;
+  padding: var(--space-3);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -88,7 +50,7 @@
   grid-template-columns: 30px minmax(0, 1fr) 30px;
   align-items: center;
   gap: var(--space-2);
-  margin-bottom: 10px;
+  margin-bottom: var(--space-2-5);
 }
 
 .pi-date-nav {
@@ -134,11 +96,11 @@
 .pi-date-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 2px;
+  gap: var(--space-half);
 }
 
 .pi-date-weekdays {
-  margin-bottom: 5px;
+  margin-bottom: var(--space-1);
   color: var(--faint);
   font-size: var(--text-caption);
   line-height: 24px;
@@ -189,14 +151,14 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  margin-top: 10px;
-  padding-top: 9px;
+  margin-top: var(--space-2-5);
+  padding-top: var(--space-2);
   border-top: 1px solid var(--divider);
 }
 
 .pi-date-footer-action {
   min-height: 28px;
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   border-radius: var(--radius-control);
   color: var(--faint);
   font-size: var(--text-label);
@@ -234,15 +196,9 @@
   height: var(--control-sm);
   margin-inline-start: auto;
   padding-inline: var(--space-2);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
-
-.pi-date-time > input:focus { border-color: var(--focus-color); }
 
 .pi-date-time-confirm {
   min-height: var(--control-sm);
@@ -259,6 +215,6 @@
 
 @media (max-width: 520px) {
   .pi-date-popover {
-    padding: 10px;
+    padding: var(--space-2-5);
   }
 }

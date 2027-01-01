@@ -27,7 +27,13 @@ export function createToolStateReceiver(commit: (state: ToolWindowState) => void
       && current.detachedTitleBar === next.detachedTitleBar
       && before && after && before.mountId === after.mountId;
     current = next;
-    if (!sameSurface) {
+    // A terminal needs live text and input focus immediately. Cancel even a
+    // pending browser capture before it can commit over the selected shell.
+    const switchingTerminal = sameSurface && before.active !== after.active && (
+      before.tabs.some(tab => tab.id === before.active && tab.kind === 'terminal')
+      || after.tabs.some(tab => tab.id === after.active && tab.kind === 'terminal')
+    );
+    if (!sameSurface || switchingTerminal) {
       cancel();
       commit(next);
       return;

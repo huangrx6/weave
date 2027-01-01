@@ -1,3 +1,5 @@
+import { isComposingKey } from '../../shared/lib/keyboard-navigation';
+import { SegmentedControl } from '../../shared/settings/SegmentedControl';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, PencilLine, RefreshCw, RotateCcw, Search, X } from 'lucide-react';
 import { LoadingIndicator, LoadingState } from '../../shared/ui/LoadingState';
@@ -235,24 +237,11 @@ export function ModelPricingPanel({
           >
             {priceView === 'standard' ? '目录标准价' : '对比标准价'}
           </button>
-          <div className="settings-segments" role="group" aria-label="展示币种">
-            <button
-              type="button"
-              disabled={savingCurrency}
-              aria-pressed={displayCurrency === 'USD'}
-              onClick={() => void handleCurrencySave('USD')}
-            >
-              USD
-            </button>
-            <button
-              type="button"
-              disabled={savingCurrency}
-              aria-pressed={displayCurrency === 'CNY'}
-              onClick={() => void handleCurrencySave('CNY')}
-            >
-              CNY
-            </button>
-          </div>
+          <SegmentedControl label="展示币种" value={displayCurrency} disabled={savingCurrency}
+            onChange={handleCurrencySave} options={[
+              { value: 'USD', label: 'USD' },
+              { value: 'CNY', label: 'CNY' },
+            ]} />
           <button
             type="button"
             className="icon-button model-pricing-refresh-btn"
@@ -269,7 +258,7 @@ export function ModelPricingPanel({
       {showToolbar && (
         <div className="model-pricing-toolbar">
           {showSearch && (
-            <label className="model-list-search model-pricing-search">
+            <label className="search-field model-pricing-search">
               <Search aria-hidden="true" />
               <input
                 type="search"
@@ -291,19 +280,12 @@ export function ModelPricingPanel({
             </div>
           )}
           {showScopeFilter && (
-            <div className="settings-segments" role="group" aria-label="价格列表范围">
-              <button type="button" aria-pressed={scope === 'enabled'} onClick={() => setScope('enabled')}>
-                已启用 {counts.enabled}
-              </button>
-              <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>
-                全部 {counts.total}
-              </button>
-              {counts.unpriced > 0 && (
-                <button type="button" aria-pressed={scope === 'unpriced'} onClick={() => setScope('unpriced')}>
-                  未定价 {counts.unpriced}
-                </button>
-              )}
-            </div>
+            <SegmentedControl<PricingScope> label="价格列表范围" value={scope}
+              onChange={setScope} options={[
+                { value: 'enabled', label: `已启用 ${counts.enabled}` },
+                { value: 'all', label: `全部 ${counts.total}` },
+                ...(counts.unpriced > 0 ? [{ value: 'unpriced' as const, label: `未定价 ${counts.unpriced}` }] : []),
+              ]} />
           )}
         </div>
       )}
@@ -534,7 +516,7 @@ export function ModelPricingPanel({
                     if (fxDirty) void handleCurrencySave(displayCurrency, fxRateInput);
                   }}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter' && fxDirty) {
+                    if (event.key === 'Enter' && fxDirty && !isComposingKey(event.nativeEvent)) {
                       event.preventDefault();
                       void handleCurrencySave(displayCurrency, fxRateInput);
                     }

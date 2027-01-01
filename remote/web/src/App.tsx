@@ -1,3 +1,5 @@
+import { ModelPickerSheet } from './components/ModelPickerSheet.tsx';
+import { applyModelChoice, unknownChoice, type ModelChoice, type PickerMode } from '../../client-ui/model-picker.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ConversationSubmissions } from '../../client-ui/submissions.ts';
 import { ApprovalSheet } from './components/ApprovalSheet.tsx';
@@ -88,8 +90,9 @@ export function App() {
   const submission = useSyncExternalStore(submissions.subscribe, () => submissions.get(selectedConv?.id ?? ''));
   const [sendError, setSendError] = useState('');
   const [models, setModels] = useState<RemoteModelOption[]>([]);
-  const [selectedModelRef, setSelectedModelRef] = useState('');
-  const [selectedThinking, setSelectedThinking] = useState('auto');
+  const [picker, setPicker] = useState<PickerMode>();
+  const [choices, setChoices] = useState(new Map<string, ModelChoice>());
+  const currentChoice = choices.get(selectedConv?.id || '') ?? unknownChoice;
   const [approvals, setApprovals] = useState<RemoteApprovalItem[]>([]);
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   const [todos, setTodos] = useState<RemoteTodoItem[]>([]);
@@ -145,11 +148,14 @@ export function App() {
   useEffect(() => {
     setApprovals([]);
     setApprovalsOpen(false);
+    setChoices(new Map());
+    setModels([]);
   }, [activeHostId]);
 
   const activeScopes = status?.scopes || activeHost?.scopes || ['read'];
   const canWrite = activeScopes.includes('write');
   const canControl = activeScopes.includes('control');
+  useEffect(() => { setPicker(undefined); }, [selectedConv?.id, phase, canWrite, showPairing]);
 
   const refreshConversations = useCallback(async () => {
     const client = clientRef.current;
@@ -235,7 +241,7 @@ export function App() {
         client.rpc<{ models?: RemoteModelOption[] }>('models.list', {}).catch(() => ({ models: [] })),
       ]);
       if (client === clientRef.current && Array.isArray(permRes.items)) setApprovals(permRes.items);
-      if (Array.isArray(modelRes.models)) setModels(modelRes.models);
+      if (client === clientRef.current && Array.isArray(modelRes.models)) setModels(modelRes.models);
     } catch {
       // ignore
     }
@@ -455,29 +461,13 @@ export function App() {
     }
   }, []);
 
-  const handleSelectModel = useCallback(async (modelRef: string) => {
-    const conv = selectedConvRef.current;
+  async function applyChoice(draft: ModelChoice) {
     const client = clientRef.current;
-    if (!conv || !client) return;
-    setSelectedModelRef(modelRef);
-    try {
-      await client.rpc('conversation.setModel', { convId: conv.id, modelRef, cwd: conv.cwd });
-    } catch (err) {
-      setSendError(err instanceof Error ? err.message : '切换模型失败');
-    }
-  }, []);
-
-  const handleSelectThinking = useCallback(async (thinkingLevel: string) => {
-    const conv = selectedConvRef.current;
-    const client = clientRef.current;
-    if (!conv || !client) return;
-    setSelectedThinking(thinkingLevel);
-    try {
-      await client.rpc('conversation.setThinking', { convId: conv.id, thinkingLevel });
-    } catch (err) {
-      setSendError(err instanceof Error ? err.message : '切换思考强度失败');
-    }
-  }, []);
+    if (!selectedConv || !canWrite) throw new Error('当前会话无法切换模型。');
+    await applyModelChoice(client, selectedConv, currentChoice, draft,
+      () => client === clientRef.current && selectedConv === selectedConvRef.current,
+      next => setChoices(previous => new Map(previous).set(selectedConv.id, next)));
+  }
 
   const handleToggleKeepAwake = useCallback(async (enabled: boolean) => {
     const client = clientRef.current;
@@ -569,8 +559,8 @@ export function App() {
           onDismissSubmission={() => submissions.dismiss(selectedConv.id)}
           sendError={sendError}
           models={models}
-          selectedModelRef={selectedModelRef}
-          selectedThinking={selectedThinking}
+          selectedModelRef={currentChoice.modelRef}
+          selectedThinking={currentChoice.thinkingLevel}
           pendingApprovalCount={approvals.length}
           todoCount={todos.length}
           diffFileCount={diffFileCount}
@@ -579,8 +569,7 @@ export function App() {
           onSend={handleSend}
           onInterrupt={handleInterrupt}
           onContinue={handleContinue}
-          onSelectModel={handleSelectModel}
-          onSelectThinking={handleSelectThinking}
+          onOpenPicker={setPicker}
           onOpenApprovals={() => setApprovalsOpen(true)}
           onOpenWorkDrawer={() => {
             setWorkDrawerOpen(true);
@@ -644,6 +633,11 @@ export function App() {
           onRefresh={() => void refreshWorkDetails(selectedConv.id)}
           onClose={() => setWorkDrawerOpen(false)}
         />
+      )}
+
+      {picker && selectedConv && !showPairing && canWrite && phase === 'online' && (
+        <ModelPickerSheet mode={picker} models={models} current={currentChoice}
+          onApply={applyChoice} onClose={() => setPicker(undefined)} />
       )}
 
       <ApprovalSheet

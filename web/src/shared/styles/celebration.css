@@ -1,0 +1,128 @@
+.celebration {
+  --piece: 0;
+  --angle: 0deg;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.celebration-sample { scale: .41; }
+.celebration > i {
+  --reach: 39px;
+  --spin: 0deg;
+  --out: rotate(var(--angle)) translateY(calc(-1 * var(--reach))) rotate(var(--spin));
+  position: absolute;
+  transform: var(--out);
+  background: var(--celebration-sky);
+}
+.celebration[data-effect="confetti"] > i {
+  --burst: pi-paper-burst 680ms ease-out 80ms;
+  --spin: 205deg;
+  width: 5px;
+  height: 8px;
+  &:nth-child(even) { --reach: 48px; background: var(--celebration-apricot); }
+  &:nth-child(3n) { background: var(--celebration-lilac); }
+  &:nth-child(4n) { background: var(--celebration-gold); border-radius: var(--radius-round); }
+}
+.celebration[data-effect="sparkles"] > i {
+  --burst: pi-twinkle 560ms ease-in-out calc(50ms + var(--piece) * 55ms);
+  --spin: calc(-1 * var(--angle));
+  width: 19px;
+  height: 19px;
+  clip-path: var(--star-shape);
+  background: var(--celebration-gold);
+  &:nth-child(even) { --reach: 44px; width: 11px; height: 11px; background: var(--celebration-apricot); }
+}
+/* Rotate the tapered tail inside a tilted plane, keeping the check in view. */
+.celebration[data-effect="comets"] > i {
+  --burst: pi-comet 940ms cubic-bezier(.22,.55,.36,1) calc(40ms + var(--piece) * 95ms);
+  --tilt: -32deg;
+  --phase: 45deg;
+  --plane: rotate(var(--tilt)) scaleY(.54);
+  width: 82px;
+  height: 82px;
+  transform: var(--plane) rotate(var(--phase));
+  background: transparent;
+  color: var(--celebration-sky);
+  &:last-child {
+    --tilt: 32deg;
+    --phase: 209deg;
+    color: var(--celebration-lilac);
+  }
+  &::before, &::after { content: ''; position: absolute; }
+  &::before {
+    inset: 0;
+    background: var(--comet-trail);
+    mask-image: var(--comet-taper);
+    border-radius: 50%;
+  }
+  &::after {
+    top: -9px;
+    left: calc(50% - 7px);
+    width: 14px;
+    height: 22px;
+    background: var(--comet-star);
+    clip-path: var(--star-shape);
+  }
+}
+.celebration[data-effect="petals"] > i {
+  --burst: pi-petal-burst 940ms ease-out calc(60ms + var(--piece) * 12ms);
+  --spin: 20deg;
+  width: 12px;
+  height: 16px;
+  background: var(--petal-fill);
+  clip-path: var(--petal-shape);
+  &:nth-child(even) { --reach: 48px; --spin: -30deg; opacity: .78; }
+}
+.celebration[data-effect="pixels"] > i {
+  --burst: pi-pixel-burst 720ms steps(7) 65ms;
+  --spin: calc(-1 * var(--angle));
+  --reach: 33px;
+  width: 7px;
+  height: 7px;
+  background: var(--celebration-mint);
+  &:nth-child(even) { --reach: 47px; width: 5px; height: 5px; background: var(--celebration-sky); }
+  &:nth-child(4n + 3) { background: var(--celebration-lilac); }
+}
+
+/* A notification plays only once. Inline tool windows have no room for a burst. */
+.pi-toast-burst {
+  display: none;
+  inset: -64px;
+  mask-image: var(--celebration-mask);
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root:not([data-reduced-motion="true"]) .pi-toast-layer .pi-toast-burst {
+    display: grid;
+    & > i { animation: var(--burst) both; }
+  }
+}
+@keyframes pi-paper-burst {
+  0% { opacity: 0; transform: translateY(0) rotate(var(--angle)) translateY(-8px) rotate(0deg); }
+  12%, 60% { opacity: 1; }
+  60% { transform: translateY(0) var(--out); }
+  100% { opacity: 0; transform: translateY(18px) rotate(var(--angle)) translateY(calc(-1.1 * var(--reach))) rotate(315deg); }
+}
+@keyframes pi-twinkle {
+  0%, 100% { opacity: 0; transform: var(--out) scale(.1) rotate(-35deg); }
+  45% { opacity: 1; transform: var(--out) scale(1) rotate(0deg); }
+}
+@keyframes pi-comet {
+  0% { opacity: 0; transform: var(--plane) rotate(calc(var(--phase) - 255deg)) scale(.52); }
+  16% { opacity: 1; }
+  54% { opacity: 1; transform: var(--plane) rotate(var(--phase)) scale(1); }
+  100% { opacity: 0; transform: var(--plane) rotate(calc(var(--phase) + 94deg)) scale(1.12); }
+}
+@keyframes pi-petal-burst {
+  0% { opacity: 0; transform: translateY(0) rotate(var(--angle)) translateY(-9px) rotate(0deg); }
+  14%, 58% { opacity: 1; }
+  48% { transform: translateY(-9px) var(--out); }
+  100% { opacity: 0; transform: translateY(26px) var(--out) rotate(100deg) scaleX(.35); }
+}
+@keyframes pi-pixel-burst {
+  0% { opacity: 0; transform: rotate(var(--angle)) translateY(-10px) rotate(var(--spin)); }
+  12%, 56% { opacity: 1; }
+  68% { transform: var(--out); }
+  100% { opacity: 0; transform: var(--out) scale(.3); }
+}

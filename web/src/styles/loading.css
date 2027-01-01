@@ -2,7 +2,7 @@
 .spin { animation: loading-spin var(--loading-spin-duration) linear infinite; }
 @keyframes loading-spin { to { transform: rotate(1turn); } }
 
-.loading-indicator { flex: none; }
+.loading-indicator { flex: none; vertical-align: middle; }
 .loading-indicator > path { stroke-width: 2.6; }
 .loading-state > .loading-indicator {
   width: var(--loading-icon-size);
@@ -19,6 +19,7 @@
 
 .loading-state {
   display: inline-flex;
+  vertical-align: middle;
   min-width: 0;
   max-width: 100%;
   align-items: center;
@@ -29,21 +30,29 @@
   line-height: var(--leading-normal);
 }
 
+.loading-state-label { min-width: 0; overflow-wrap: anywhere; }
 .loading-state--inline .loading-state-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.loading-state--row,
 .loading-state--section,
 .loading-state--panel {
   display: flex;
   width: 100%;
   justify-content: center;
-  align-items: center;
+  text-align: center;
+}
+.loading-state--row {
+  min-height: var(--control-sm);
+  gap: var(--button-icon-gap);
+}
+.loading-state--section,
+.loading-state--panel {
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3);
-  text-align: center;
 }
 .loading-state--section { min-height: var(--loading-section-height); }
 .loading-state--panel { height: 100%; min-height: var(--loading-section-height); flex: 1 1 auto; align-self: stretch; }

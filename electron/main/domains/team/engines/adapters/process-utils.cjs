@@ -2,7 +2,7 @@
 
 /**
  * Shared subprocess lifecycle and bounded-memory buffer utilities for external
- * CLI adapters (`stream-cli`, `acp`, `pty`).
+ * CLI adapters (`stream-cli`, `pty`).
  */
 
 const MAX_TRACE_PATCH_CHARS = 16_000;
@@ -133,7 +133,7 @@ function appendThought(timeline, push, id, text, { live = false, replace = false
   }
 }
 
-// ACP plan entries and OpenCode todowrite are complete snapshots, including
+// OpenCode todowrite updates are complete snapshots, including
 // an empty list when the agent clears the plan. Do not parse narration as tasks.
 function taskSnapshot(entries, toolCallId) {
   if (!Array.isArray(entries)) return undefined;

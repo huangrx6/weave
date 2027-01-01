@@ -1,12 +1,13 @@
 'use strict';
 
+require('./helpers/isolated-studio-data.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { createStudioDatabase, SCHEMA_VERSION } = require('../../electron/main/core/studio-db.cjs');
+const { closeStudioDatabase, createStudioDatabase, getStudioDatabase, SCHEMA_VERSION } = require('../../electron/main/core/studio-db.cjs');
 const {
   getLocalModelSpec,
   isLocalRuntimeAvailable,
@@ -42,7 +43,7 @@ const {
   removeFillerWords,
 } = require('../../electron/main/domains/speech/post-process.cjs');
 const { cleanupTranscriptText, isSuspiciousExpansion } = require('../../electron/main/domains/speech/ai-cleanup.cjs');
-const { resolveTranscriptionEndpoint } = require('../../electron/main/domains/speech/cloud-transcriber.cjs');
+const { resolveTranscriptionEndpoint, testCloudSpeechConnection, transcribeWithCloud } = require('../../electron/main/domains/speech/cloud-transcriber.cjs');
 
 test('SQLite v49 migration creates speech tables and supports settings & scoped vocabulary CRUD', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-speech-db-'));
@@ -64,6 +65,9 @@ test('SQLite v49 migration creates speech tables and supports settings & scoped 
   assert.equal(initial.removeFillers, true);
   assert.equal(initial.aiCleanupEnabled, false);
 
+  assert.equal(initial.cloudModelId, '');
+  studio.upsertProvider({ id: 'openai', name: 'OpenAI', enabled: true });
+  studio.upsertModel({ providerId: 'openai', modelId: 'gpt-4o-transcribe' });
   const saved = saveSpeechSettings({
     enabled: true,
     triggerMode: 'hold',
@@ -271,6 +275,47 @@ test('AI cleanup applies text-only refinement and falls back safely on guard rej
   assert.equal(skipped.applied, false);
   assert.equal(skipped.fallbackReason, 'skipped');
   assert.equal(skipped.text, '立即保留原文');
+});
+
+test('cloud dictation sends the configured provider model ID and rejects stale selections before upload', async (t) => {
+  const { getSpeechState, startSpeechSession } = require('../../electron/main/domains/speech/index.cjs');
+  const db = getStudioDatabase();
+  t.after(closeStudioDatabase);
+  const providerId = 'voice-test';
+  const modelId = 'deployment-42';
+  const baseUrl = 'http://127.0.0.1:12345/v1';
+  db.upsertProvider({ id: providerId, baseUrl });
+  db.upsertProvider({ id: 'other-test', baseUrl });
+  db.upsertModel({ providerId, modelId, name: 'Alias', capabilities: { transcription: 'file' } });
+  db.upsertModel({ providerId, modelId: 'whisper-1', enabled: false });
+  db.upsertModel({ providerId: 'other-test', modelId: 'other-only' });
+  saveSpeechSettings({ enabled: true, engine: 'cloud', cloudProviderId: providerId });
+  const initial = await getSpeechState();
+  assert.equal(initial.ready, false);
+  assert.throws(() => saveSpeechSettings({ cloudModelId: 'whisper-1' }), /已启用/);
+  assert.throws(() => saveSpeechSettings({ cloudModelId: 'other-only' }), /已启用/);
+  saveSpeechSettings({ cloudModelId: modelId });
+  assert.equal((await getSpeechState()).ready, true);
+
+  const requests = [];
+  const input = {
+    providerId, modelId, pcmBuffer: Buffer.alloc(3200),
+    fetchImpl: async (url, init) => {
+      requests.push([url, init.body.get('model')]);
+      return Response.json({ text: 'ok' });
+    },
+  };
+  assert.equal((await testCloudSpeechConnection(input)).ok, true);
+  assert.equal((await transcribeWithCloud(input)).text, 'ok');
+  assert.deepEqual(requests, Array(2).fill([baseUrl + '/audio/transcriptions', modelId]));
+
+  db.upsertModel({ providerId, modelId, enabled: false });
+  assert.equal((await getSpeechState()).ready, false);
+  assert.throws(() => startSpeechSession(), /已启用/);
+  assert.equal((await testCloudSpeechConnection(input)).ok, false);
+  await assert.rejects(transcribeWithCloud(input), /已启用/);
+  assert.equal(requests.length, 2);
+  assert.equal(saveSpeechSettings({ cloudProviderId: 'other-test' }).cloudModelId, '');
 });
 
 test('cloud transcription endpoint resolver normalizes provider URLs', () => {

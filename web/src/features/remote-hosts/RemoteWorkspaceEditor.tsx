@@ -88,8 +88,8 @@ export function RemoteWorkspaceEditor({
       onClose={onClose}
       onSubmit={() => { void handleSubmit(); }}
     >
-      <div className="remote-form-sections">
-        <section className="remote-form-section">
+      <div className="remote-editor-stack">
+        <div className="remote-editor-grid">
           <label className="remote-field">
             <span>名称</span>
             <input
@@ -112,29 +112,29 @@ export function RemoteWorkspaceEditor({
               />
             </label>
           )}
+        </div>
 
-          <label className="remote-field">
-            <span>服务器文件夹路径</span>
-            <input
-              type="text"
-              required
-              placeholder="/data/projects/my-app"
-              value={remotePath}
-              onChange={(event) => setRemotePath(event.target.value)}
-            />
-            <small>请填写以 / 开头的完整路径；为防止误改系统文件，浏览和编辑仅限该文件夹内部。</small>
-          </label>
+        <label className="remote-field">
+          <span>服务器文件夹路径</span>
+          <input
+            type="text"
+            required
+            placeholder="/data/projects/my-app"
+            value={remotePath}
+            onChange={(event) => setRemotePath(event.target.value)}
+          />
+          <small>请填写以 / 开头的完整路径；为防止误改系统文件，浏览和编辑仅限该文件夹内部。</small>
+        </label>
 
-          <label className="remote-field">
-            <span>备注（可选）</span>
-            <input
-              type="text"
-              placeholder="简单记录这个目录的用途"
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </label>
-        </section>
+        <label className="remote-field">
+          <span>备注（可选）</span>
+          <input
+            type="text"
+            placeholder="简单记录这个目录的用途"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </label>
       </div>
     </SettingsDialog>
   );

@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, Maximize, Minimize, X, type LucideIcon } from 'lucide-react';
 import { isComposingKey, restoreDismissedFocus } from '../lib/keyboard-navigation';
@@ -7,7 +7,7 @@ import { usePanelWidth } from './usePanelWidth';
 import { RightPanelGrip } from './RightPanelGrip';
 import { revealContent } from '../lib/motion';
 import { changeStudioPage } from '../lib/studio-transition';
-import { usePanelEntry } from './PanelDock';
+import { PanelScopeContext, usePanelDock, usePanelEntry } from './PanelDock';
 import '../styles/side-drawer.css';
 
 export type SideDrawerClose = (afterClose?: () => void) => void;
@@ -40,9 +40,13 @@ export function SideDrawer({
   id, label, title = label, icon: Icon, heading, closeLabel = '关闭详情', closeDisabled,
   itemKey, layout = 'reading', className = '', onClose, beforeClose, beforeEscape, children,
 }: SideDrawerProps) {
-  // Resolve after the previous page's dialogs have unmounted. A nested inspector
-  // must remain inside its existing modal owner to stay keyboard accessible.
-  const [parentDialog, setParentDialog] = useState<HTMLDialogElement | null>();
+  // Rebind an existing workbench tab in the same commit so that switching
+  // members never leaves an empty dock. Resolve modal ownership after unmount.
+  const dock = usePanelDock();
+  const scope = useContext(PanelScopeContext);
+  const [parentDialog, setParentDialog] = useState<HTMLDialogElement | null | undefined>(() =>
+    scope || dock?.bodyHost && dock.entries.some(entry => entry.label === label) && !document.activeElement?.closest('dialog:modal')
+      ? null : undefined);
   const [fullscreen, setFullscreen] = useState(false);
   const [showSource, setShowSource] = useState(false);
   const [visible, setVisible] = useState(true);
@@ -88,7 +92,7 @@ export function SideDrawer({
       if (marker.current) setParentDialog(dialog);
     });
   }, [host, parentDialog]);
-  const width = usePanelWidth(workspace, railOpen);
+  const width = usePanelWidth(workspace, railOpen, dockedInWorkbench);
   const shown = parentDialog !== undefined && visible && (!!parentDialog || active);
   const effectiveFullscreen = dockedInWorkbench ? dockFullscreen : fullscreen;
   const expanded = effectiveFullscreen || width.compact || !workspace;
@@ -137,8 +141,12 @@ export function SideDrawer({
     const trigger = origin.current;
     const row = trigger?.closest<HTMLElement>('.resource-item, .plugin-package-card, [data-panel-row]');
     row?.setAttribute('data-panel-trigger', '');
-    const frame = frameRef.current || panel.current;
-    panel.current?.focus({ preventScroll: true });
+    const frame = frameRef.current || panel.current?.closest('.rw-frame') || panel.current;
+    // The shared tab bar lives outside the panel. Keep keyboard navigation
+    // there across tab changes and include its close button on dismissal.
+    if (!previous?.matches('[role="tab"]') || !frame?.contains(previous)) {
+      panel.current?.focus({ preventScroll: true });
+    }
     return () => {
       row?.removeAttribute('data-panel-trigger');
       if (trigger?.isConnected && (frame?.contains(document.activeElement) || document.activeElement === document.body)) {
@@ -182,7 +190,7 @@ export function SideDrawer({
     return () => document.removeEventListener('keydown', escape, !!parentDialog);
   }, [shown, fullscreen, width.compact, requestClose, toggleSize, parentDialog, dockedInWorkbench]);
 
-  const panelStyle = { '--panel-width': width.panelWidth + 'px' } as CSSProperties;
+  const panelStyle = { '--panel-width': parentDialog || !host ? width.panelWidth + 'px' : width.splitWidth } as CSSProperties;
   const toggle = expanded ? '退出全屏视图' : '放大面板';
   const controls = { requestClose, expanded };
 
@@ -221,17 +229,17 @@ export function SideDrawer({
       <div ref={frameRef} className="studio-panel-frame" data-standalone={!host && !parentDialog || undefined}
         data-mode={mode} data-expanded={expanded || undefined}
         style={panelStyle}>
-        {resizable && <RightPanelGrip label="调整详情宽度" {...width} />}
+        {resizable && <RightPanelGrip label="调整详情宽度" {...width.grip} />}
         <aside id={id} role="region" tabIndex={-1} className={('pi-side-drawer ' + className).trim()}
           data-page={expanded || undefined} data-expanded={expanded || undefined} data-layout={layout}
           aria-label={label} ref={panel}>
           <header className="studio-panel-heading">
             {expanded && workspace && <>
-              <button type="button" className="studio-panel-tab is-source" title={sourceTitle}
+              <button type="button" className="studio-panel-tab workbench-tab is-source" title={sourceTitle}
                 aria-pressed={mode === 'source'} onClick={() => { if (!showSource) switchPage(true); }}>{sourceTitle}</button>
               <ChevronRight className="studio-panel-separator" aria-hidden="true" />
             </>}
-            {mode === 'source' && <button type="button" className="studio-panel-tab" title={title}
+            {mode === 'source' && <button type="button" className="studio-panel-tab workbench-tab" title={title}
               aria-pressed={false} onClick={() => switchPage(false)}>{title}</button>}
             <div className="studio-panel-identity" hidden={mode === 'source'}>
               {heading ? typeof heading === 'function' ? heading(controls) : heading : <>

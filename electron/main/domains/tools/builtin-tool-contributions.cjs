@@ -4,4 +4,8 @@ function builtinToolContributions(names) {
   return names.map(name => ({ name, description: descriptions[name] }));
 }
 
-module.exports = { builtinToolContributions };
+function isRoomPlanTool({ extension, tool }) {
+  return extension.id === 'builtin:studio-team' && extension.name === 'studio-team' && tool.name === 'team_propose_plan';
+}
+
+module.exports = { builtinToolContributions, isRoomPlanTool };

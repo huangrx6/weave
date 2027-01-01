@@ -5,7 +5,7 @@ const finalOnly = '本次电脑操控已停止。请向用户简要说明已完�
 const terminalCodes = new Set([
   'desktop_type_failed', 'desktop_hotkey_failed', 'desktop_action_outcome_unknown',
   'desktop_keyboard_permission', 'desktop_accessibility_permission',
-  'desktop_approval_denied', 'desktop_blocked', 'desktop_secure_target', 'desktop_disabled',
+  'desktop_approval_denied', 'desktop_blocked', 'desktop_secure_target', 'desktop_disabled', 'desktop_stopped',
   'desktop_hotkey_blocked', 'desktop_unsupported_platform',
   'desktop_agent_focus_blocked', 'desktop_chat_target_mismatch', 'desktop_chat_draft_preserved',
 ]);

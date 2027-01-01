@@ -362,14 +362,16 @@ test('queued steering retains every user event on its single answer and never st
   const team = require('../../electron/main/domains/team/index.cjs');
   const release = Promise.withResolvers();
   const prompts = [];
+  const displayed = [];
   t.after(async () => {
     release.resolve();
     team.setThreadExecutorForTest(null);
     await team.shutdownTeamOrchestrator();
     await cleanup();
   });
-  team.setThreadExecutorForTest(async ({ prompt }) => {
+  team.setThreadExecutorForTest(async ({ prompt, task }) => {
     prompts.push(prompt);
+    displayed.push(task.displayText);
     await release.promise;
     return { status: 'completed', summary: 'response' };
   });
@@ -384,6 +386,8 @@ test('queued steering retains every user event on its single answer and never st
   assert.equal(prompts.length, 2);
   assert.doesNotMatch(prompts[0], /steer A|steer B/);
   assert.match(prompts[1], /steer A[\s\S]*steer B/);
+  assert.deepEqual(displayed, ['first', 'steer A\n\nsteer B']);
+  assert.deepEqual(prompts[1].match(/steer [AB]/g), ['steer A', 'steer B']);
   const [a, b] = team.listThreadEvents(id).filter(event => event.kind === 'agent_turn');
   assert.equal(a.id, running.id);
   assert.equal(a.payload.userEventId, initial.id);
@@ -545,7 +549,7 @@ test('parallel plan and human prompts stay with the issuing answer on completion
   assert.equal(team.getThread(id).displayState, 'ready');
 });
 
-test('threads auto-name from first substantive message, trim huge prompts, and upgrade greeting titles', async t => {
+test('only conversations outside workspaces auto-name, even after greetings or default titles', async t => {
   const { cwd, db, cleanup } = fixture();
   const providerId = 'opencode-go';
   const modelId = 'deepseek-v4.1-flash';
@@ -583,22 +587,118 @@ test('threads auto-name from first substantive message, trim huge prompts, and u
     assert.ok(cond());
   };
 
-  // Case 1: Huge first prompt immediately gets concise <= 24 char temporary title, then AI intent title.
+  // A single-person room can start from a prompt. Its local fallback stays unchanged.
   const longPrompt = '帮我系统性地梳理并优化画板长文本展示体验，以及待处理侧边栏在很多选项和超长标题时的弹窗交互设计细节，要求不截断关键信息';
   const t1 = await team.createAndStartThread(cwd, { engineId: 'codex', isolation: 'workspace', prompt: longPrompt });
   assert.ok([...t1.title].length <= 24, `expected temporary title <= 24 chars, got: ${t1.title}`);
-  await waitFor(() => team.getThread(t1.id)?.title === '优化画板长文本与权限审批');
+  assert.equal(t1.roomId, t1.id);
+  await team.waitForTeamExecutionsForTest();
+  assert.equal(team.getThread(t1.id).title, t1.title);
 
-  // Case 2: Greeting first ("你好啊") -> stays as greeting without wasteful naming, then upgrades on first real question.
-  const countBeforeGreeting = titlePrompts.length;
   const t2 = await team.createAndStartThread(cwd, { engineId: 'codex', isolation: 'workspace', prompt: '你好啊' });
   await team.waitForTeamExecutionsForTest();
-  assert.equal(titlePrompts.length, countBeforeGreeting);
+  team.sendThreadMessage(t2.id, { content: '本项目的整体架构帮我看一下' });
+  await team.waitForTeamExecutionsForTest();
   assert.equal(team.getThread(t2.id).title, '你好啊');
 
-  team.sendThreadMessage(t2.id, { content: '本项目的整体架构帮我看一下' });
-  await waitFor(() => team.getThread(t2.id)?.title === '梳理项目整体架构');
+  // Both current and historical default room titles are manual.
+  for (const title of [undefined, '新工作间']) {
+    const draft = await team.createAndStartThread(cwd, { engineId: 'codex', isolation: 'workspace', title });
+    assert.equal(draft.title, title ?? '新工作空间');
+    team.sendThreadMessage(draft.id, { content: '帮我梳理整体架构' });
+    await team.waitForTeamExecutionsForTest();
+    assert.equal(team.getThread(draft.id).title, draft.title);
+  }
+
+  // A role name can happen to match the default title of an untitled room.
+  const role = team.saveTeamBot({ name: '新工作空间', engineId: 'codex' });
+  const lead = team.saveTeamBot({ name: '经理', engineId: 'codex' });
+  const room = await team.createAndStartThread(cwd, { botPresetId: lead.id, memberBotIds: [role.id], isolation: 'workspace' });
+  const [member] = team.listChildThreads(room.id);
+  team.sendThreadMessage(member.id, { content: '帮我梳理整体架构' });
   await team.waitForTeamExecutionsForTest();
+  assert.equal(team.getThread(room.id).title, '新工作空间');
+  assert.equal(team.getThread(member.id).title, role.name);
+  team.sendThreadMessage(room.id, { content: '继续梳理整体架构' });
+  await team.waitForTeamExecutionsForTest();
+  assert.equal(team.getThread(room.id).title, '新工作空间');
+  assert.deepEqual(titlePrompts, []);
+
+  const solo = team.createThread(cwd, { title: '你好啊', engineId: 'codex', isolation: 'workspace' });
+  team.sendThreadMessage(solo.id, { content: '本项目的整体架构帮我看一下' });
+  await waitFor(() => team.getThread(solo.id)?.title === '梳理项目整体架构');
+  await team.waitForTeamExecutionsForTest();
+  assert.equal(titlePrompts.length, 1);
+});
+
+test('room members keep role names, workspaces only allow manual titles and other conversations respect edit locks', async t => {
+  const { cwd, team, models, providerId, modelId } = await nativeThread(t);
+  const { handleTeamThreadUpdate } = require('../../electron/main/domains/team/ipc.cjs');
+  const { runGroupJob } = require('../../electron/main/domains/team/team-group-state.cjs');
+  const { roomBoard } = require('../../electron/main/domains/team/team-room-board.cjs');
+  require('../../electron/main/core/app-settings.cjs').saveConversationTitleSettings({
+    enabled: false, modelRef: `${providerId}/${modelId}`,
+  });
+  const prompts = [];
+  let onRequest;
+  t.mock.method(models, 'completeSimple', async (_model, input) => {
+    prompts.push(JSON.parse(input.messages[0].content).question);
+    onRequest?.();
+    return { content: [{ type: 'text', text: '梳理菜单交互' }] };
+  });
+  team.setThreadExecutorForTest(async () => ({ status: 'completed', summary: '完成' }));
+  t.after(() => team.setThreadExecutorForTest(null));
+  const role = team.saveTeamBot({ name: '设计', engineId: 'codex' });
+  const room = await team.createAndStartThread(cwd, { title: '优化', engineId: 'codex', isolation: 'workspace' });
+  const [member, sibling] = team.addRoomMembers(room.id, [{ botPresetId: role.id }, { engineId: 'opencode' }]);
+  assert.throws(() => handleTeamThreadUpdate(member.id, { title: '体验' }), /使用 Bot 名称/);
+  await assert.rejects(team.regenerateThreadTitle(member.id), /使用 Bot 名称/);
+  assert.equal(team.getThread(member.id).title, member.title);
+  assert.deepEqual(prompts, []);
+  const plan = team.editRoomPlan(room.id);
+  team.approveThreadPlan(room.id, plan.id, { autoAdvance: false, nodesOverride: [
+    { title: '核对菜单', botPresetId: role.id, writePaths: [] },
+  ] });
+  await team.waitForTeamExecutionsForTest();
+  const before = roomBoard(room.id);
+  assert.equal(before.tasks[0].memberId, member.id);
+  assert.equal(before.tasks[0].title, '核对菜单');
+  const assignment = team.listThreadEvents(member.id);
+  await assert.rejects(team.regenerateThreadTitle(member.id), /使用 Bot 名称/);
+  assert.deepEqual(prompts, []);
+  assert.equal(team.getThread(member.id).title, member.title);
+  assert.deepEqual(team.listThreadEvents(member.id), assignment);
+  assert.deepEqual(roomBoard(room.id).tasks, before.tasks);
+  assert.equal(team.getThread(room.id).title, '优化');
+  assert.equal(team.getThread(sibling.id).title, sibling.title);
+  assert.equal(team.getTeamBot(role.id).name, '设计');
+  await assert.rejects(team.regenerateThreadTitle(room.id), /仅支持手动重命名/);
+  assert.deepEqual(prompts, []);
+  handleTeamThreadUpdate(room.id, { title: '手动改名' });
+  assert.equal(team.getThread(room.id).title, '手动改名');
+
+  const solo = team.createThread(cwd, { title: '菜单设计' });
+  assert.deepEqual(await team.regenerateThreadTitle(solo.id), { ok: true, title: '梳理菜单交互' });
+  onRequest = () => handleTeamThreadUpdate(solo.id, { title: '手动改名' });
+  assert.equal((await team.regenerateThreadTitle(solo.id)).ok, false);
+  assert.equal(team.getThread(solo.id).title, '手动改名');
+
+  const root = team.createThread(cwd, { kind: 'orchestrator', title: '旧计划' });
+  team.appendThreadEvent(root.id, { kind: 'user_message', content: '计划', payload: { launchMode: 'plan' }, resolved: true });
+  const old = team.createThread(cwd, { kind: 'worker', parentThreadId: root.id, title: '原名', description: '旧分工原文' });
+  assert.ok(old.groupReview);
+  assert.equal(handleTeamThreadUpdate(old.id, { title: '旧成员' }).title, '旧成员');
+  onRequest = undefined;
+  assert.equal((await team.regenerateThreadTitle(old.id)).ok, true);
+  assert.equal(prompts.at(-1), '旧分工原文');
+  assert.equal(team.getThread(old.id).description, '旧分工原文');
+  await runGroupJob(root.id, 'merge', async () => {
+    await assert.rejects(team.regenerateThreadTitle(old.id), /正在合入/);
+    assert.throws(() => handleTeamThreadUpdate(old.id, { title: '禁止改动' }), /正在合入/);
+  });
+  onRequest = () => team.updateThread(root.id, { displayState: 'settled', internalSubstate: 'merged' });
+  await assert.rejects(team.regenerateThreadTitle(old.id), /已合入/);
+  assert.equal(team.getThread(old.id).title, '梳理菜单交互');
 });
 
 test('stopped and failed nodes remain citable in context and replay their execution scene snapshot', async t => {

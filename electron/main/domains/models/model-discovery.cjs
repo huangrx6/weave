@@ -5,6 +5,7 @@
  * 不记录 URL 查询参数、Authorization 或响应正文，避免凭据进入界面与日志。
  */
 
+const { definitions } = require('../../core/settings/model-capabilities.cjs');
 const MAX_MODELS = 2000;
 const { systemFetch } = require('../../core/http-fetch.cjs');
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
@@ -14,6 +15,7 @@ const {
 } = require('./thinking-levels.cjs');
 const {
   markDiscoveryDeclarations,
+  discoveryDeclarations,
   mergeDiscoveredModelMetadata,
 } = require('./model-metadata.cjs');
 
@@ -130,6 +132,26 @@ function explicitThinkingLevels(item, capabilities) {
   return [];
 }
 
+// Accept only known declarations, never forward a gateway's raw capabilities.
+// Image input alone does not imply generation. Audio output need not be TTS.
+function declaredCapabilities(item, capabilities) {
+  const result = {};
+  const output = item.output_modalities ?? item.modalities?.output ?? item.architecture?.output_modalities;
+  if (Array.isArray(output) && output.includes('image')) {
+    result.image = true;
+    if (output.includes('text')) result.chat = true;
+  }
+  if (item.type === 'image' || capabilities.image_generation === true) result.image = true;
+  if (item.type === 'tts' || capabilities.text_to_speech === true) result.speech = true;
+  if (item.type === 'transcription' || capabilities.speech_to_text === true) result.transcription = 'file';
+  for (const [key, { modes }] of Object.entries(definitions)) {
+    const value = capabilities[key];
+    if (modes ? modes.some(mode => mode.value === value) : value === true) result[key] = value;
+    if (value === false) delete result[key];
+  }
+  return Object.keys(result).length || capabilities.chat === false ? result : undefined;
+}
+
 /**
  * 归一化 OpenAI、Anthropic 代理、OpenRouter 和常见自定义网关的列表响应。
  * 第三方通常只返回 ID；上下文、最大输出与能力字段存在时才写入，之后可在
@@ -207,6 +229,8 @@ function normalizeDiscoveredModels(payload) {
       reasoning,
       thinkingLevels: effectiveThinkingLevels(declaredThinkingLevels, reasoning),
     };
+    const declared = declaredCapabilities(item, capabilities);
+    if (declared) model.capabilities = declared;
     const contextWindow = firstPositive(
       item.contextWindow,
       item.context_window,
@@ -287,6 +311,49 @@ async function readLimitedText(response) {
   return new TextDecoder().decode(merged);
 }
 
+// CLI discovery never follows server-provided URLs or reports response text.
+// Only an explicit list is accepted. A JSON error envelope is not a model map.
+async function fetchGatewayModels(endpoint, { headers, signal, secret } = {}) {
+  const url = new URL(endpoint);
+  const items = [];
+  for (let page = 0; page < 4 && items.length < MAX_MODELS; page++) {
+    const response = await systemFetch(url.href, {
+      method: 'GET', headers, redirect: 'error', credentials: 'omit', signal,
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return { status: response.status, models: [] };
+    }
+    const payload = JSON.parse(await readLimitedText(response));
+    if (!payload || payload.error || payload.success === false || payload.ok === false ||
+        (secret && JSON.stringify(payload).includes(secret))) return { models: [] };
+    const list = [payload, payload.data, payload.models, payload.result, payload.data?.data, payload.data?.models]
+      .find(Array.isArray);
+    if (!list) return { models: [] };
+    for (const row of list) {
+      if (items.length >= MAX_MODELS) break;
+      if (typeof row === 'string') items.push(row);
+      else if (row && typeof row === 'object' && !row.hidden && !['hidden', 'hide'].includes(row.visibility)
+        && !/^(embeddings?|rerank|image|audio|video|transcription|speech|realtime|decision|moderation|ocr)$/i.test(row.type)
+        && (!Array.isArray(row.supportedGenerationMethods) || row.supportedGenerationMethods.includes('generateContent'))
+        && typeof (row.id || row.model || row.slug || row.name) === 'string') items.push(row);
+    }
+    const cursor = payload.nextPageToken || (payload.has_more && payload.last_id);
+    if (!list.length || typeof cursor !== 'string' || !cursor || cursor.length > 1024) break;
+    const parameter = payload.nextPageToken ? 'pageToken' : 'after_id';
+    if (url.searchParams.get(parameter) === cursor) break;
+    url.searchParams.set(parameter, cursor);
+  }
+  const models = normalizeDiscoveredModels(items).map(model => {
+    const declared = discoveryDeclarations(model);
+    return { id: model.id, name: model.name, contextWindow: model.contextWindow, maxTokens: model.maxTokens,
+      ...(declared.supportsImagesDeclared && { supportsImages: model.supportsImages }),
+      ...(declared.reasoningDeclared && { reasoning: model.reasoning }),
+      ...(declared.thinkingLevelsDeclared && { thinkingLevels: model.thinkingLevels }) };
+  });
+  return { models };
+}
+
 async function fetchProviderModelDiscovery({
   providerId,
   baseUrl,
@@ -356,5 +423,6 @@ module.exports = {
   normalizeDiscoveredModels,
   payloadErrorMessage,
   fetchProviderModelDiscovery,
+  fetchGatewayModels,
   explicitThinkingLevels,
 };

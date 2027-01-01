@@ -14,12 +14,6 @@ const STEP_DISPLAY_OPTIONS = [
   { value: 'detailed', label: '详细' },
 ] as const;
 
-const INSPECTOR_DEFAULT_OPTIONS = [
-  { value: 'hidden', label: '隐藏' },
-  { value: 'compact', label: '收起' },
-  { value: 'expanded', label: '展开' },
-] as const;
-
 /** Preference persistence and native tray operations remain owned by App. */
 export function GeneralSettings({
   preferences,
@@ -36,7 +30,6 @@ export function GeneralSettings({
   const windows = desktopPlatform() === 'win32';
   const trayLabel = windows ? '系统托盘图标' : '菜单栏图标';
   const stepDisplay = STEP_DISPLAY_OPTIONS.find(option => option.value === preferences.stepDisplay)?.label ?? '标准';
-  const inspectorDefaultLabel = INSPECTOR_DEFAULT_OPTIONS.find(option => option.value === preferences.inspectorDefaultMode)?.label ?? '收起';
   const toastPositionLabel = TOAST_POSITIONS.find(option => option.id === preferences.toastPosition)?.label ?? '右下角';
 
   function handleToastPositionChange(next: ToastPosition) {
@@ -45,13 +38,13 @@ export function GeneralSettings({
     toast.info(`提示位置已设为${label}`);
   }
 
-  return <div className="settings-preference-page general-settings-page">
+  return <div className="settings-preference-page general-settings-page preference-controls-aligned">
     <SettingsPageHeader
       className="general-page-header"
       title="通用"
     />
     <div className="settings-preference-groups general-settings">
-      <PreferenceGroup title="对话展示" summary={`${stepDisplay}步骤 · 进展默认${inspectorDefaultLabel} · ${preferences.showCodeView ? '显示代码视图' : '隐藏代码视图'}`} defaultOpen>
+      <PreferenceGroup title="对话展示" summary={`${stepDisplay}步骤 · ${preferences.showCodeView ? '显示代码视图' : '隐藏代码视图'}`} defaultOpen>
         <SettingRow label="工作步骤">
           <SegmentedOptions
             label="工作步骤展示"
@@ -60,7 +53,7 @@ export function GeneralSettings({
             options={STEP_DISPLAY_OPTIONS}
           />
         </SettingRow>
-        <SettingRow label="步骤收起">
+        <SettingRow label="步骤收起" field>
           <Select
             label="工作步骤收起时机"
             value={preferences.stepCollapse}
@@ -70,14 +63,6 @@ export function GeneralSettings({
               { value: 'keep-open', label: '保持展开' },
               { value: 'manual', label: '手动控制' },
             ]}
-          />
-        </SettingRow>
-        <SettingRow label="会话进展浮卡">
-          <SegmentedOptions
-            label="会话进展浮卡默认状态"
-            value={preferences.inspectorDefaultMode}
-            onChange={(value) => onChange('inspectorDefaultMode', value)}
-            options={INSPECTOR_DEFAULT_OPTIONS}
           />
         </SettingRow>
         <SettingRow label="代码工作视图" description="展示本轮文件变更差异">

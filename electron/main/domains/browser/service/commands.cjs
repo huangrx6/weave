@@ -7,12 +7,14 @@ const {
   currentBrowserOwner,
   setActiveBrowserTab,
 } = require('./tabs.cjs');
+const { assertNotPaused } = require('./queue.cjs');
 
 function dispatch(command) {
   return require('../../../services/tool-window/index.cjs').dispatchBrowserCommand(command);
 }
 
 async function requestOpenBrowserTab(url, options = {}) {
+  assertNotPaused();
   const id = await dispatch({
     type: 'open', url, newTab: options.newTab === true, owner: currentBrowserOwner(),
   });
@@ -31,14 +33,17 @@ async function requestOpenBrowserTab(url, options = {}) {
       timer.unref?.();
     });
   }
+  assertNotPaused(id);
   return setActiveBrowserTab(id);
 }
 
 function requestFocusBrowserTab(tabId) {
+  assertNotPaused(tabId);
   return setActiveBrowserTab(tabId);
 }
 
 function requestCloseBrowserTab(tabId) {
+  assertNotPaused(tabId);
   const tab = getBrowserTab(tabId);
   if (!tab) throw new Error(`找不到浏览器标签：${tabId}`);
   void dispatch({ type: 'close-tab', tabId: tab.id }).catch(() => {});

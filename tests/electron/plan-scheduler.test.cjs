@@ -168,6 +168,70 @@ test('one alarm serves all plans, no timer survives idle or shutdown, cancellati
   assert.equal(store.history(undefined, second).items[0].status, 'cancelled');
 });
 
+test('a queued scheduled run cannot retain withdrawn permissions or use confirmation for a different request', async t => {
+  const { store, input } = fixture(t);
+  const elevated = { ...input, permissionPolicy: { mode: 'workspace' }, acknowledgeRisk: true };
+  const revoked = store.save(elevated, start);
+  const edited = store.save(elevated, start);
+  const readOnly = store.save(input, start);
+  const unchanged = store.save(elevated, start);
+  const due = start + 9 * 60 * minute;
+  store.collectDue(due);
+  store.save({ ...input, id: revoked, permissionPolicy: { mode: 'safe' } }, due + 1);
+  store.save({ ...elevated, id: edited, prompt: 'Different request' }, due + 1);
+  store.save({ ...input, id: readOnly, permissionPolicy: { mode: 'custom', allow: { local_write: false } } }, due + 1);
+  store.save({ ...elevated, id: unchanged, name: 'Renamed' }, due + 1);
+
+  const executed = [];
+  let now = due + 2;
+  const scheduler = new PlanScheduler({
+    store, now: () => now,
+    async execute(run) {
+      const { shell, local_write: write } = JSON.parse(run.config_snapshot).permissionPolicy.allow;
+      executed.push([run.plan_id, shell, write]);
+      return { status: 'succeeded', detail: 'ok' };
+    },
+  });
+  scheduler.start();
+  while (scheduler.active) await scheduler.active.done;
+  assert.deepEqual(executed, [[unchanged, true, true]]);
+  for (const id of [revoked, edited, readOnly]) {
+    assert.equal(store.history(undefined, id).items[0].status, 'cancelled');
+    assert.equal(store.plan(id).status, 'active');
+  }
+  now = store.nextAlarm();
+  scheduler.tick();
+  while (scheduler.active) await scheduler.active.done;
+  assert.deepEqual(executed.slice(1).sort(), [
+    [revoked, false, true], [edited, true, true], [readOnly, false, false], [unchanged, true, true],
+  ].sort());
+  await scheduler.stop();
+});
+
+test('a missing workdir does not leave extra alarms behind when the next run starts', async t => {
+  const { store, input, cwd } = fixture(t);
+  const workdir = path.join(cwd, 'gone');
+  fs.mkdirSync(workdir);
+  const missing = store.save({ ...input, workdir }, start);
+  const next = store.save(input, start);
+  store.runNow(missing, start);
+  const nextRun = store.runNow(next, start);
+  fs.rmdirSync(workdir);
+  const alarms = new Set();
+  const scheduler = new PlanScheduler({
+    store, now: () => start,
+    setTimer(fn) { alarms.add(fn); return fn; },
+    clearTimer(fn) { alarms.delete(fn); },
+    async execute() { return { status: 'succeeded', detail: 'ok' }; },
+  });
+  scheduler.start();
+  assert.equal(store.plan(missing).status, 'paused');
+  assert.equal(scheduler.active.id, nextRun);
+  assert.equal(alarms.size, 1);
+  await scheduler.stop();
+  assert.equal(alarms.size, 0);
+});
+
 test('queued instructions are immutable, history is bounded per page, and removing a workspace detaches and pauses its schedules while keeping history', async t => {
   const { studio, store, cwd, input } = fixture(t);
   const id = store.save(input, start);

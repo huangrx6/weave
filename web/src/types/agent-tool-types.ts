@@ -65,6 +65,7 @@ export interface ToolProfilesSnapshot {
   workspaceProfileId: string;
   activeMainProfileId: string;
   temporaryProfileId: string;
+  roomProfileId: string;
   profiles: AgentToolProfile[];
   storage: string;
 }

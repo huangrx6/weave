@@ -1,42 +1,49 @@
 import { compactWorkspaceParent } from '../../shared/lib/workspace-path.ts';
 import type { TeamThread, TeamThreadDisplayState } from '../../types/team.ts';
 import type { PiWorkspace } from '../../types/workspace.ts';
-import { boardLabels, compareBoards, shortPath } from './boards.ts';
+import { boardStatusLabel, compareBoards, indexBoards, isRoom, projectContentsLabel, projectRecordLabel, shortPath } from './boards.ts';
 import type { CapabilitiesTab, SpatialLocation } from './spatial-types.ts';
 
-export type PaletteScope = 'all' | 'boards' | 'projects' | 'actions' | 'spaces' | 'settings';
-export type ConcretePaletteScope = Exclude<PaletteScope, 'all'>;
+export type ConcretePaletteScope = 'boards' | 'projects' | 'actions' | 'spaces' | 'settings';
+export type PaletteScope = 'all' | ConcretePaletteScope | 'features';
 
 export const PALETTE_SCOPES: ReadonlyArray<{ id: PaletteScope; label: string }> = [
   { id: 'all', label: '全部' },
-  { id: 'boards', label: '对话' },
+  { id: 'boards', label: '工作空间' },
   { id: 'projects', label: '项目' },
   { id: 'actions', label: '操作' },
   { id: 'spaces', label: '空间与能力' },
   { id: 'settings', label: '设置' },
+  { id: 'features', label: '功能目录' },
 ];
 
 export type PaletteBadgeTone = TeamThreadDisplayState | 'accent';
 
-export type PaletteItem = {
+export type PaletteActionEntry = {
   id: string;
-  scope: ConcretePaletteScope;
   group: string;
   title: string;
   subtitle?: string;
   badge?: string;
   badgeTone?: PaletteBadgeTone;
-  seqNo?: number;
-  shortcut?: string;
+  shortcut?: readonly string[];
+  themeLabel?: string;
+  ask?: (prompt: string) => void;
   keywords?: readonly string[];
+  iconKey: string;
   current?: boolean;
   featured?: boolean;
+  select: () => void;
+};
+
+export type PaletteItem = PaletteActionEntry & {
+  scope: ConcretePaletteScope;
+  seqNo?: number;
   searchOnly?: boolean;
+  spaceKind?: 'capability' | 'draft';
   recent?: boolean;
   inProject?: boolean;
   boardState?: TeamThreadDisplayState;
-  iconKey: string;
-  select: () => void;
 };
 
 export type PaletteCapabilityEntry = {
@@ -44,6 +51,7 @@ export type PaletteCapabilityEntry = {
   pageId: string;
   groupLabel: string;
   label: string;
+  description: string;
   iconKey: string;
   active?: boolean;
   keywords: readonly string[];
@@ -54,6 +62,7 @@ export type PaletteSettingsEntry = {
   id: string;
   group: string;
   label: string;
+  description: string;
   keywords: readonly string[];
   active?: boolean;
   select: () => void;
@@ -63,21 +72,6 @@ export type PaletteScratchDraft = {
   id: string;
   title?: string | null;
   active?: boolean;
-  select: () => void;
-};
-
-export type PaletteActionEntry = {
-  id: string;
-  group: string;
-  title: string;
-  subtitle?: string;
-  badge?: string;
-  badgeTone?: PaletteBadgeTone;
-  shortcut?: string;
-  keywords?: readonly string[];
-  iconKey: string;
-  current?: boolean;
-  featured?: boolean;
   select: () => void;
 };
 
@@ -124,16 +118,7 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
 
   const items: PaletteItem[] = [];
   const wsNameMap = new Map(workspaces.map(ws => [ws.cwd, ws.name]));
-  const boardStats = new Map<string, { total: number; needsYou: number; running: number }>();
-
-  for (const t of threads) {
-    if (t.parentThreadId) continue;
-    const stat = boardStats.get(t.workspace) ?? { total: 0, needsYou: 0, running: 0 };
-    stat.total += 1;
-    if (t.displayState === 'needs_you') stat.needsYou += 1;
-    if (t.displayState === 'running') stat.running += 1;
-    boardStats.set(t.workspace, stat);
-  }
+  const { projects, children, deliveries } = indexBoards(threads);
 
   for (const entry of contextActions) {
     items.push({
@@ -150,19 +135,20 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
     });
   }
 
-  const sortedThreads = threads.slice().sort(compareBoards);
+  const sortedThreads = [...projects.values(), ...children.values(), ...deliveries.values()].flat().sort(compareBoards);
   for (const t of sortedThreads) {
     const isCurrent = route.level === 'board' && route.threadId === t.id;
     const state: TeamThreadDisplayState = t.internalSubstate === 'answered' ? 'settled' : t.displayState;
-    const statusLabel = substateLabels[t.internalSubstate] || boardLabels[state];
+    const statusLabel = boardStatusLabel(t, substateLabels);
     const wsName = wsNameMap.get(t.workspace) || shortPath(t.workspace);
     const isChild = Boolean(t.parentThreadId);
+    const kind = projectRecordLabel(t);
     const recent = recentBoardId === t.id;
-    const isActive = !isChild && state !== 'settled';
+    const isActive = !isChild && !t.deliveryOrigin && state !== 'settled';
     items.push({
       id: `board:${t.id}`,
       scope: 'boards',
-      group: isChild ? '子对话' : isActive ? '活跃对话' : '已完成对话',
+      group: t.deliveryOrigin ? '交付记录' : isChild ? '成员对话' : kind !== '对话' ? kind : isActive ? '活跃对话' : '已完成对话',
       title: t.title,
       subtitle: wsName,
       badge: statusLabel,
@@ -172,7 +158,7 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
       featured: isActive || recent,
       recent,
       inProject: 'cwd' in route && route.cwd === t.workspace,
-      searchOnly: isChild,
+      searchOnly: isChild || !!t.deliveryOrigin,
       boardState: state,
       iconKey: 'board',
       keywords: [
@@ -183,8 +169,10 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
         t.branchName || '',
         t.description || '',
         statusLabel,
+        kind,
         '对话',
         'board',
+        ...(isRoom(t) ? ['工作空间', '房间', 'room'] : []),
         ...(recent ? ['继续', '最近', 'resume', 'recent'] : []),
       ].filter(Boolean),
       select: () => onOpenBoard(t.workspace, t.id),
@@ -194,18 +182,20 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
   for (const ws of workspaces) {
     const isCurrent = 'cwd' in route && route.cwd === ws.cwd;
     const parentHint = compactWorkspaceParent(ws.cwd, ws.name, workspaces as PiWorkspace[]);
-    const stat = boardStats.get(ws.cwd);
+    const boards = projects.get(ws.cwd) || [];
+    const needsYou = boards.filter(board => board.displayState === 'needs_you').length;
+    const running = boards.filter(board => board.displayState === 'running').length;
     const subtitle = parentHint || shortPath(ws.cwd);
     let badge: string | undefined;
     let badgeTone: PaletteBadgeTone | undefined;
-    if (stat?.needsYou) {
-      badge = `待处理 ${stat.needsYou}`;
+    if (needsYou) {
+      badge = `待处理 ${needsYou}`;
       badgeTone = 'needs_you';
-    } else if (stat?.running) {
-      badge = `运行中 ${stat.running}`;
+    } else if (running) {
+      badge = `运行中 ${running}`;
       badgeTone = 'running';
-    } else if (stat?.total) {
-      badge = `${stat.total} 个对话`;
+    } else if (boards.length) {
+      badge = projectContentsLabel(boards);
     }
     items.push({
       id: `project:${ws.cwd}`,
@@ -234,9 +224,10 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
     items.push({
       id: `cap:${cap.tab}:${cap.pageId}`,
       scope: 'spaces',
+      spaceKind: 'capability',
       group: `能力中心 · ${cap.groupLabel}`,
       title: cap.label,
-      subtitle: `能力中心 · ${cap.groupLabel}`,
+      subtitle: cap.description,
       current: cap.active,
       iconKey: cap.iconKey,
       keywords: [...cap.keywords, cap.groupLabel, '能力中心', 'capabilities'],
@@ -249,12 +240,13 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
     items.push({
       id: `scratch:${draft.id}`,
       scope: 'spaces',
-      group: '临时对话历史',
+      group: '聊天历史',
+      spaceKind: 'draft',
       title,
-      subtitle: '临时对话草稿',
+      subtitle: '聊天记录',
       current: draft.active,
       iconKey: 'scratch-history',
-      keywords: [title, '临时对话', '草稿', 'scratchpad', 'temporary'],
+      keywords: [title, '聊天空间', '临时对话', '草稿', 'scratchpad', 'temporary'],
       select: draft.select,
     });
   }
@@ -265,7 +257,7 @@ export function buildCommandPaletteItems(input: BuildPaletteInput): PaletteItem[
       scope: 'settings',
       group: `系统设置 · ${page.group}`,
       title: page.label,
-      subtitle: `设置 · ${page.group}`,
+      subtitle: page.description,
       current: page.active,
       iconKey: `settings:${page.id}`,
       keywords: [...page.keywords, page.group, '设置', '系统设置', 'settings', page.id],
@@ -328,6 +320,24 @@ function scoreItem(item: PaletteItem, tokens: readonly string[]): number {
   return score;
 }
 
+function inScope(item: PaletteItem, scope: PaletteScope) {
+  if (scope === 'features') {
+    return item.scope === 'actions' || item.scope === 'settings' || (item.scope === 'spaces' && item.spaceKind !== 'draft');
+  }
+  return scope === 'all' || item.scope === scope;
+}
+
+// Keep a group's commands together even when different providers append them separately.
+function groupCommands(items: PaletteItem[]) {
+  const groups = new Map<string, PaletteItem[]>();
+  for (const item of items) {
+    const group = groups.get(item.group);
+    if (group) group.push(item);
+    else groups.set(item.group, [item]);
+  }
+  return [...groups.values()].flat();
+}
+
 export function filterCommandPaletteItems(
   items: readonly PaletteItem[],
   query: string,
@@ -337,7 +347,12 @@ export function filterCommandPaletteItems(
 
   if (tokens.length === 0) {
     if (scope !== 'all') {
-      return items.filter(item => item.scope === scope && !item.searchOnly);
+      const rows = items.filter(item => inScope(item, scope) && !item.searchOnly);
+      // Lead with capabilities that do not appear among the overview shortcuts.
+      if (scope === 'features') {
+        rows.sort((a, b) => Number(b.spaceKind === 'capability') - Number(a.spaceKind === 'capability'));
+      }
+      return scope === 'actions' || scope === 'features' ? groupCommands(rows) : rows;
     }
     // Keep a single page of suggestions. Every other target stays available by scope or search.
     const available = items.filter(item => item.featured && !item.current && !item.searchOnly);
@@ -352,7 +367,7 @@ export function filterCommandPaletteItems(
 
   const scored: { item: PaletteItem; score: number; index: number }[] = [];
   items.forEach((item, index) => {
-    if (scope !== 'all' && item.scope !== scope) return;
+    if (!inScope(item, scope)) return;
     const score = scoreItem(item, tokens);
     if (score >= 0) scored.push({ item, score, index });
   });
@@ -365,6 +380,44 @@ export function filterCommandPaletteItems(
   });
 
   return scored.map(entry => entry.item);
+}
+
+export type PaletteRow = Omit<PaletteItem, 'select'> & (
+  { select: () => void } | { openThemes: true }
+);
+
+/** Keep direct search hits executable. Only the overview folds theme choices into a single row. */
+export function commandPaletteRows(
+  items: readonly PaletteItem[], query: string, scope: PaletteScope, page?: 'themes',
+): PaletteRow[] {
+  const text = query.trim();
+  if (page === 'themes') {
+    const choices = items.filter(item => item.themeLabel).map(item => ({ ...item, title: item.themeLabel! }));
+    return filterCommandPaletteItems(choices, text, 'actions');
+  }
+
+  const matches = filterCommandPaletteItems(items, text, scope);
+  if (scope !== 'all' || (text && matches.length)) return matches;
+  const assistant = items.find(item => item.ask);
+  if (text) {
+    const ask = assistant?.ask;
+    if (!assistant || !ask) return [];
+    return [{ ...assistant, id: 'ask', title: '问问 Weave', subtitle: text, shortcut: undefined, select: () => ask(text) }];
+  }
+
+  const work = matches.filter(item => item.scope === 'boards' || item.scope === 'projects');
+  const actions = matches.filter(item => item.scope === 'actions' || item.scope === 'spaces');
+  const themes = items.filter(item => item.themeLabel);
+  const recommended: PaletteRow[] = [];
+  if (assistant) recommended.push({ ...assistant, title: '问问 Weave', subtitle: '聊天空间' });
+  const slots = (work.length ? 3 : 6) - recommended.length - (themes.length ? 1 : 0);
+  recommended.push(...actions.filter(item => item !== assistant).slice(0, slots));
+  const rows: PaletteRow[] = [...recommended, ...work];
+  if (themes.length) rows.push({
+    id: 'themes', title: '切换主题', scope: 'actions', group: '外观', iconKey: 'theme',
+    badge: themes.find(item => item.current)?.themeLabel, openThemes: true,
+  });
+  return rows;
 }
 
 export type HighlightSegment = { text: string; match: boolean };

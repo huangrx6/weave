@@ -1,43 +1,34 @@
 import { Accordion } from '../../shared/ui/Accordion';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, FileCode2, Folder, Globe2, Layers3, Search, X } from 'lucide-react';
+import { Folder, Globe2, Layers3, Search, X } from 'lucide-react';
 import type { SkillCatalogItem } from '../../types/global.d';
-import { DetailDialog } from '../../shared/ui/DetailDialog';
-import { SettingsResourceCard, SettingsResourceCardIcon, SettingsResourceCardMain } from '../../shared/settings/SettingsResourceCard';
+import { DetailDialog, DetailHeader } from '../../shared/ui/DetailDialog';
 import { invocationLabel, sourceStatusLabel, sourceTypeLabel, type SkillSourceCatalog } from './skill-catalog';
 
 const SKILL_PAGE_SIZE = 24;
 
-function CatalogSkillCard({ item, showSource, onSelect }: {
+function CatalogSkillRow({ item, showSource, onSelect }: {
   item: SkillCatalogItem;
   showSource: boolean;
   onSelect: (item: SkillCatalogItem) => void;
 }) {
-  return <SettingsResourceCard className="skill-hub-item">
-    <SettingsResourceCardMain className="skill-hub-item-main" ariaLabel={`查看技能 ${item.name}`} onClick={() => onSelect(item)}>
-      <span className="skill-hub-item-heading">
-        <SettingsResourceCardIcon><FileCode2 /></SettingsResourceCardIcon>
-        <span className="skill-hub-item-name">
-          <strong title={item.name}>{item.name}</strong>
-          {showSource && <small title={item.sourceName}>{item.sourceName}</small>}
-        </span>
-        {item.version && <small className="skill-hub-version" title={item.version}>v{item.version}</small>}
-      </span>
-      {item.description && <span className="skill-hub-item-description">{item.description}</span>}
-      <span className="skill-hub-item-meta">
-        <span>{invocationLabel(item.invocation)}</span>
-        {item.resourceCount != null && <span>{item.resourceCount} 个资源</span>}
-        <span>~{item.promptTokens} tokens/请求</span>
-      </span>
-      <span className="skill-hub-item-footer">
-        <span className={`skill-hub-state ${item.updateAvailable ? 'is-update' : item.installed ? 'is-installed' : ''}`}>
-          {item.updateAvailable ? '可更新' : item.installed ? '已安装' : '可安装'}
-          {item.installed && item.installedVersion && ` · v${item.installedVersion}`}
-        </span>
-        <span className="skill-hub-preview-action">{item.updateAvailable ? '查看更新' : item.installed ? '查看详情' : '预览安装'}<ChevronRight aria-hidden="true" /></span>
-      </span>
-    </SettingsResourceCardMain>
-  </SettingsResourceCard>;
+  const version = item.version && `v${item.version}`;
+  const status = item.updateAvailable ? '可更新' : item.installed ? '已安装' : '可安装';
+  const details = [item.name, item.sourceName, version, item.description, invocationLabel(item.invocation),
+    item.resourceCount != null && `${item.resourceCount} 个资源`, `~${item.promptTokens} tokens/请求`,
+    item.installedVersion && `已安装 v${item.installedVersion}`].filter(Boolean).join(' · ');
+  return <div className="skill-hub-item dialog-list-row">
+    <div className="skill-hub-item-main">
+      <span className="skill-hub-item-name dialog-row-title">{item.name}</span>
+      <span className="skill-hub-item-description dialog-row-meta">{item.description}</span>
+      <span className="skill-hub-item-meta dialog-row-meta">{[showSource && item.sourceName, version].filter(Boolean).join(' · ')}</span>
+      <span className={`skill-hub-state dialog-row-meta ${item.updateAvailable ? 'is-update' : item.installed ? 'is-installed' : ''}`}>{status}</span>
+    </div>
+    <button type="button" className="skill-hub-preview-action dialog-text-action is-emphasized"
+      title={details} aria-label={`查看技能 ${item.name}`} onClick={() => onSelect(item)}>
+      {item.updateAvailable ? '查看更新' : item.installed ? '查看详情' : '预览安装'}
+    </button>
+  </div>;
 }
 
 export function SkillCatalogDialog({ catalog, catalogs, error, refreshing, onRefresh, onManage, onSelect, onClose }: {
@@ -66,7 +57,8 @@ export function SkillCatalogDialog({ catalog, catalogs, error, refreshing, onRef
   const readError = source?.enabled === false ? '' : error || source?.lastError;
   const canSearch = items.length > 0;
 
-  useEffect(() => { search.current?.focus({ preventScroll: true }); }, []);
+  // 只有“搜索技能”入口没有指定技能源，浏览单个源时保留弹框焦点。
+  useEffect(() => { if (!catalog) search.current?.focus({ preventScroll: true }); }, []);
 
   function changeQuery(value: string) {
     setQuery(value);
@@ -79,22 +71,15 @@ export function SkillCatalogDialog({ catalog, catalogs, error, refreshing, onRef
     search.current?.focus();
   }
 
-  return <DetailDialog className="skill-catalog-dialog" onClose={onClose}>
+  return <DetailDialog className="skill-catalog-dialog" size={items.length > 8 ? 'lg' : 'md'} onClose={onClose}>
     {close => <>
-    <header className="detail-header">
-      <div className="detail-heading">
-        <span className="detail-icon is-skill"><Icon aria-hidden="true" /></span>
-        <div className="skill-catalog-heading">
-          <h2>{source?.name ?? '全部技能'}</h2>
-          <p>{catalog
-            ? `${sourceTypeLabel(catalog.source)} · ${sourceStatusLabel(catalog.source, catalog.count, refreshing)}`
-            : `${catalogs.length} 个技能源 · ${items.length} 个技能`}{installed > 0 && ` · ${installed} 个已安装`}</p>
-        </div>
-      </div>
-      <button type="button" className="icon-button" aria-label="关闭技能目录" onClick={close}><X /></button>
-    </header>
+    <DetailHeader title={source?.name ?? '全部技能'} icon={<span className="detail-icon is-skill"><Icon aria-hidden /></span>}
+      context={(catalog
+        ? `${sourceTypeLabel(catalog.source)} · ${sourceStatusLabel(catalog.source, catalog.count, refreshing)}`
+        : `${catalogs.length} 个技能源 · ${items.length} 个技能`) + (installed > 0 ? ` · ${installed} 个已安装` : '')}
+      closeLabel="关闭技能目录" onClose={close} />
     <div className="skill-catalog-toolbar">
-      <div className="skill-hub-search">
+      <div className="search-field skill-hub-search">
         <Search aria-hidden="true" />
         <input ref={search} aria-label="搜索技能" disabled={!canSearch} placeholder={source ? '搜索此源中的技能…' : '搜索全部技能源…'} value={query} onChange={event => changeQuery(event.target.value)} />
         {query && <button type="button" aria-label="清除技能搜索" onClick={clearSearch}><X /></button>}
@@ -105,19 +90,19 @@ export function SkillCatalogDialog({ catalog, catalogs, error, refreshing, onRef
     <div className="skill-catalog-results" ref={list}>
       {readError && <div className="skill-catalog-feedback" role="alert">
         <span>{readError}</span>
-        <button type="button" className="settings-outline" onClick={onRefresh} disabled={refreshing}>{refreshing ? '正在读取…' : '重新读取'}</button>
+        <button type="button" className="dialog-text-action" onClick={onRefresh} disabled={refreshing}>{refreshing ? '正在读取…' : '重新读取'}</button>
       </div>}
       {diagnostics.length > 0 && <Accordion className="skill-hub-diagnostics" summary="目录提示" badge={diagnostics.length}>
 
         {diagnostics.map((entry, index) => <div key={`${entry.path}:${index}`}><code>{entry.path}</code><span>{entry.message}</span></div>)}
       </Accordion>}
       {source?.enabled === false ? <div className="skill-catalog-empty">
-        <p>此技能源已停用。</p><button type="button" className="settings-outline" onClick={onManage}>管理源</button>
+        <p>此技能源已停用。</p><button type="button" className="dialog-text-action" onClick={onManage}>管理源</button>
       </div> : matches.length > 0 ? <>
         <div className="skill-hub-grid">
-          {matches.slice(0, visibleCount).map(item => <CatalogSkillCard key={item.id} item={item} showSource={!source} onSelect={onSelect} />)}
+          {matches.slice(0, visibleCount).map(item => <CatalogSkillRow key={item.id} item={item} showSource={!source} onSelect={onSelect} />)}
         </div>
-        {matches.length > visibleCount && <button type="button" className="settings-outline skill-hub-more" onClick={() => setVisibleCount(count => count + SKILL_PAGE_SIZE)}>
+        {matches.length > visibleCount && <button type="button" className="dialog-text-action skill-hub-more" onClick={() => setVisibleCount(count => count + SKILL_PAGE_SIZE)}>
           显示更多（还有 {matches.length - visibleCount} 个）
         </button>}
       </> : canSearch && needle ? <div className="skill-catalog-empty">

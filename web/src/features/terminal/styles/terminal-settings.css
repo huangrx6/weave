@@ -13,7 +13,7 @@
 .terminal-theme-import-actions {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--action-gap);
 }
 .terminal-import-btn {
   display: inline-flex;
@@ -36,37 +36,7 @@
   gap: var(--space-2);
   width: 100%;
 }
-.terminal-dual-mode-bar {
-  display: inline-grid;
-  grid-template-columns: repeat(2, minmax(56px, auto));
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-control);
-  background: var(--segment-track-bg);
-  flex: none;
-}
-.terminal-dual-mode-bar > button {
-  height: calc(var(--settings-control-height) - 6px);
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius-inner);
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
-}
-.terminal-dual-mode-bar > button:hover {
-  color: var(--text);
-}
-.terminal-dual-mode-bar > button[aria-selected='true'] {
-  background: var(--segment-active-bg);
-  color: var(--text);
-  box-shadow: var(--segment-active-shadow);
-}
+.terminal-dual-mode-bar { flex: none; }
 .terminal-theme-select-wrap {
   flex: 1 1 9rem;
   min-width: 0;
@@ -165,7 +135,7 @@
 .terminal-settings-ansi-dots {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--space-half);
   margin-inline-start: auto;
 }
 .terminal-settings-ansi-dots i {
@@ -240,7 +210,7 @@
 .terminal-settings-color-picker {
   width: 30px;
   height: 30px;
-  padding: 2px;
+  padding: var(--space-half);
   border: var(--field-border-width) solid var(--border);
   border-radius: var(--radius-control);
   background: var(--surface);
@@ -254,12 +224,7 @@
 .terminal-settings-color-hex {
   width: 96px;
   padding: var(--space-1) var(--space-2);
-  border: var(--field-border-width) solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--text);
   font-family: var(--mono);
-  font-size: var(--text-label);
 }
 .terminal-settings-cursor {
   display: inline-block;
@@ -306,20 +271,12 @@
   width: 100%;
   min-width: 0;
 }
-.terminal-settings-text-input {
+input.terminal-settings-text-input {
   height: var(--settings-control-height);
-  padding: 0 var(--space-3);
-  border: var(--field-border-width) solid var(--border);
-  border-radius: var(--radius-control);
   color: var(--text);
-  font: var(--font-label);
-}
-.terminal-settings-text-input:focus {
-  border-color: var(--focus-color);
-  outline: none;
 }
 
-/* 滚动速度 3 列滑块卡 */
+/* 与壁纸调整共用滑杆，读数列保留最长单位的空间。 */
 .terminal-scroll-card {
   display: grid;
   gap: var(--space-3);
@@ -328,7 +285,7 @@
 }
 .terminal-scroll-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
 }
@@ -338,93 +295,10 @@
   font: var(--font-label);
   font-weight: var(--weight-medium);
 }
-.terminal-scroll-head p {
-  margin: var(--space-1) 0 0;
-  color: var(--muted);
-  font: var(--font-description);
-}
-.terminal-scroll-reset {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  flex: none;
-}
-.terminal-scroll-reset > svg {
-  width: var(--icon-xs);
-  height: var(--icon-xs);
-}
 .terminal-scroll-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 7ch;
   gap: var(--space-3);
-}
-.terminal-slider-tile {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-control);
-  background: var(--surface-subtle);
-}
-.terminal-slider-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-.terminal-slider-meta strong {
-  color: var(--text);
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-}
-.terminal-slider-meta span {
-  padding: 0 var(--space-1);
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-tag);
-  background: var(--surface-canvas);
-  color: var(--text);
-  font-family: var(--mono);
-  font-size: var(--text-caption);
-  font-variant-numeric: tabular-nums;
-}
-.terminal-slider-tile p {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--text-caption);
-  line-height: var(--leading-normal);
-}
-.terminal-slider-tile input[type='range'] {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 4px;
-  margin: var(--space-1) 0;
-  border-radius: var(--radius-round);
-  background: var(--border-strong);
-  outline: none;
-  cursor: pointer;
-}
-.terminal-slider-tile input[type='range']::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--surface-canvas);
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: var(--shadow-float);
-  cursor: pointer;
-  transition: transform var(--transition-fast);
-}
-.terminal-slider-tile input[type='range']::-webkit-slider-thumb:hover {
-  transform: scale(1.12);
-}
-.terminal-slider-scale {
-  display: flex;
-  justify-content: space-between;
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: var(--text-caption);
 }
 
 /* 管理会话面板 */
@@ -490,7 +364,7 @@
 }
 .terminal-session-meta {
   display: grid;
-  gap: 2px;
+  gap: var(--space-half);
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -548,22 +422,6 @@
   justify-items: end;
   gap: var(--space-2);
   width: 100%;
-}
-.terminal-inline-unit-row {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.terminal-number-input {
-  width: 6.5rem;
-  font-family: var(--mono);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.terminal-unit-suffix {
-  color: var(--muted);
-  font-size: var(--text-label);
-  white-space: nowrap;
 }
 .terminal-word-sep-row {
   display: flex;
@@ -645,17 +503,6 @@
 .terminal-env-value-input {
   font-family: var(--mono);
 }
-.terminal-env-add-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: var(--settings-control-height);
-  white-space: nowrap;
-}
-.terminal-env-add-btn svg {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-}
 .terminal-env-error {
   margin: 0;
   color: var(--error);
@@ -669,9 +516,6 @@
 }
 
 @container settings-preferences (max-width: 600px) {
-  .terminal-scroll-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .terminal-settings .terminal-settings-grid,
   .terminal-settings .terminal-settings-grid.terminal-typography-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -686,4 +530,9 @@
   .terminal-env-add {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+@container settings-preferences (max-width: 400px) {
+  .terminal-scroll-grid { grid-template-columns: minmax(0, 1fr) 7ch; gap: var(--space-2); }
+  .terminal-scroll-grid .settings-range-heading { grid-column: 1 / -1; }
 }

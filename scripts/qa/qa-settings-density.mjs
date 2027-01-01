@@ -22,6 +22,11 @@ try {
   const nav = page.locator('[data-settings-page]');
   const content = page.locator('.settings-content');
   await nav.first().waitFor();
+  // Arrow keys move the focus before Enter commits the page selection.
+  await nav.first().focus();
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await nav.nth(1).evaluate(el => el.matches(':focus-visible') && el.tabIndex === -1 &&
+    (getComputedStyle(el).outlineStyle !== 'none' || getComputedStyle(el).boxShadow !== 'none')));
   const available = await nav.evaluateAll(nodes => nodes.map(n => n.dataset.settingsPage));
   const requested = process.argv.slice(2);
   const ids = requested.length ? requested : available;
@@ -30,7 +35,6 @@ try {
   const sections = {
     agents: ['多任务协作'],
     'agent-profiles': ['权限策略', '提示词与运行'],
-    'agent-roles': ['角色模板'],
   };
   for (const id of ids) {
     await page.locator('[data-settings-page="' + id + '"]').click();
@@ -39,7 +43,8 @@ try {
     await heading.waitFor();
     assert.equal(await heading.innerText(), await page.locator('[data-settings-page][aria-current="page"]').innerText(), id);
     if (id === 'models' && process.env.WEAVE_QA_MODEL) await content.locator('.settings-page-header .model-add-source').waitFor();
-    for (const [index, tab] of ['', ...(sections[id] || [])].entries()) {
+    const tabs = id === 'agent-roles' ? ['Bot', 'Bot 模板'] : ['', ...(sections[id] || [])];
+    for (const [index, tab] of tabs.entries()) {
       if (tab) await content.getByRole('tab', { name: tab, exact: true }).click({ timeout: 5000 });
       await page.mouse.move(4, 4);
       await page.waitForTimeout(300);
@@ -60,12 +65,29 @@ try {
     assert.ok(layout.cardOffsets.every(offset => Math.abs(offset) < 1), id);
     assert.ok(layout.overflow <= 1 && layout.narrowOverflow <= 1, id);
     assert.deepEqual(layout.stacked, [], id);
+    assert.deepEqual(layout.misaligned, [], id);
   }
 
   async function check(id) {
     report[id] = await content.evaluate(el => {
       // Compare the icon centre to the label baseline area, including elements below the fold.
       const stacked = [];
+      const misaligned = [];
+      // Short and wrapped descriptions in one row must not stagger the
+      // comparison fields below them.
+      for (const [card, fields] of [
+        ['.tools-spec-card', '.tools-channel-grid, .tools-spec-foot'],
+        ['.perm-col', '.perm-spec-list'],
+      ]) {
+        const rows = new Map();
+        for (const node of el.querySelectorAll(card)) {
+          const row = node.getBoundingClientRect().top;
+          const positions = [...node.querySelectorAll(fields)].map(field => field.getBoundingClientRect().top);
+          const first = rows.get(row);
+          if (!first) rows.set(row, positions);
+          else if (positions.some((y, i) => Math.abs(y - first[i]) > 1)) misaligned.push([card, first, positions]);
+        }
+      }
       for (const [row, mark, label] of [
         ['.agents-deck-row', '.agents-row-badge', 'h3'],
         ['.perm-col-emblem', '.perm-glyph-tile', 'strong'],
@@ -96,7 +118,7 @@ try {
         headerHeight: head.height,
         actionInset: actions ? head.right - actions.right : 0,
         groupOffset: groups && groups.parentElement === header.parentElement ? groups.getBoundingClientRect().top - head.bottom : null,
-        header: title.innerText, stacked, overflow: el.scrollWidth - el.clientWidth,
+        header: title.innerText, stacked, misaligned, overflow: el.scrollWidth - el.clientWidth,
         left: heading.left - rect.left, top: heading.top - bounds.top,
         width: rect.width, type: [style.fontSize, style.fontWeight],
         decoration: !!document.querySelector('.settings-page-header-icon, .spatial-header .spatial-location'),
@@ -120,13 +142,20 @@ try {
       await frame.locator('.settings-page-header').screenshot({ path: path.join(output, 'notifications-narrow.png'), scale: 'css', animations: 'disabled' });
       await frame.evaluate(el => { el.style.removeProperty('width'); });
     }
-    if (id === 'agent-roles' || id === 'agent-roles-1') {
+    if (id === 'agent-roles' || id.startsWith('agent-roles-')) {
+      const toolbar = content.locator('.agents-roles-toolbar');
+      const tabHeight = (await toolbar.locator('.settings-tabs').boundingBox()).height;
+      const heights = await toolbar.locator('.agents-roles-toolbar-actions > :is(.search-field, .primary-button, .secondary-button)')
+        .evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect().height));
+      assert.ok(heights.length && heights.every(height => height === tabHeight), id + ' toolbar heights ' + heights);
+    }
+    if (id === 'agent-roles-1' || id === 'agent-roles-2') {
       const title = content.locator('.settings-page-header h1');
       const original = await title.boundingBox();
-      await content.locator('.tm-char-card').first().click();
+      await content.locator('.role-directory-main, .tm-char-card').first().click();
       const barTitle = page.locator('.spatial-header .studio-panel-source-title');
       await barTitle.waitFor();
-      assert.equal(await barTitle.innerText(), '角色管理');
+      assert.equal(await barTitle.innerText(), 'Bot');
       assert.ok(await title.isHidden());
       assert.ok(await content.locator('.agents-roles-toolbar-actions').isVisible());
       await page.keyboard.press('Escape');
@@ -135,6 +164,30 @@ try {
       assert.deepEqual(await title.boundingBox(), original);
     }
     if (id === 'general') {
+      const group = content.getByRole('group', { name: '工作步骤展示' });
+      const original = await group.locator('[aria-pressed=true]').innerText();
+      const other = group.locator('[aria-pressed=false]').first();
+      const thumb = group.locator('.settings-segments-thumb');
+      const transitions = () => thumb.evaluate(el => el.getAnimations().map(animation => animation.transitionProperty));
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await other.click();
+      assert.ok((await transitions()).includes('transform'));
+      const frame = content.locator('.settings-page-frame');
+      const fits = await thumb.evaluate(async el => {
+        el.closest('.settings-page-frame').style.width = '480px';
+        // Let ResizeObserver run without waiting for a slide to finish.
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+        const rect = el.getBoundingClientRect();
+        const selected = el.parentElement.querySelector('[aria-pressed=true]').getBoundingClientRect();
+        return ['x', 'y', 'width', 'height'].every(key => Math.abs(rect[key] - selected[key]) < 1);
+      });
+      assert.ok(fits, 'a resized control should immediately fit the selected label');
+      assert.deepEqual(await transitions(), [], 'a resized control should immediately fit the selected label');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await group.getByRole('button', { name: original, exact: true }).click();
+      assert.deepEqual(await transitions(), []);
+      await frame.evaluate(el => { el.style.removeProperty('width'); });
+      await page.emulateMedia({ reducedMotion: null });
       const toggle = page.locator('.studio-sidebar-toggle');
       const header = page.locator('.spatial-stage > .spatial-header');
       const inbox = header.locator('.spatial-inbox-btn');

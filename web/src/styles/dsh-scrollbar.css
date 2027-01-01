@@ -3,7 +3,7 @@
 
 ::-webkit-scrollbar { width: 0; height: 8px; background: transparent; }
 ::-webkit-scrollbar:vertical { display: none; width: 0; }
-::-webkit-scrollbar-track:horizontal { margin-inline: 2px; background: transparent; }
+::-webkit-scrollbar-track:horizontal { margin-inline: var(--space-half); background: transparent; }
 ::-webkit-scrollbar-thumb:horizontal {
   min-width: 40px;
   border: 2px solid transparent;
@@ -14,6 +14,20 @@
 ::-webkit-scrollbar-thumb:horizontal:active { background-color: var(--muted); }
 ::-webkit-scrollbar-button { display: none; }
 ::-webkit-scrollbar-corner { background: transparent; }
+
+/* A zero-width WebKit scrollbar also collapses Chromium's native resize
+   target. Hide the scrollbar with the standard property to keep that target. */
+@supports selector(::-webkit-resizer) {
+  :where(textarea) { scrollbar-width: none; }
+  textarea[wrap="off"] { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
+  textarea::-webkit-resizer {
+    cursor: ns-resize;
+    color: var(--text-3);
+    background: var(--textarea-grip) right 3px bottom 3px / 8px 8px no-repeat;
+  }
+  textarea:focus::-webkit-resizer { color: var(--muted); }
+  textarea[data-resizing] { cursor: ns-resize; }
+}
 
 /* Setting a standard scrollbar width in Chromium disables the axis-specific styles above. */
 @supports not selector(::-webkit-scrollbar) {

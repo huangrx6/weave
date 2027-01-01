@@ -1,16 +1,3 @@
-import type { ModelSelection } from './model-types';
-import type { SettingsSnapshot } from './global.d';
-
-export function modelQuotaSource(selection: ModelSelection | undefined, providers?: SettingsSnapshot['providers']) {
-  if (!selection?.modelRef) return undefined;
-  const providerId = selection.modelRef.split('/')[0];
-  if (providers) {
-    const provider = providers.find(item => item.id === providerId);
-    return provider?.enabled && provider.quotaEnabled ? { id: provider.id, name: provider.name } : undefined;
-  }
-  return selection.quotaProvider?.id === providerId ? selection.quotaProvider : undefined;
-}
-
 export type QuotaField = {
   path: string;
   label: string;
@@ -29,7 +16,14 @@ export type ProviderQuotaConfig = {
   fields: QuotaField[];
 };
 
-export type QuotaMetric = { label: string; value: string | null; summary: boolean; percent?: number; issue?: string };
+export type QuotaMetric = {
+  label: string;
+  value: string | null;
+  summary: boolean;
+  format?: QuotaField['format'];
+  percent?: number;
+  issue?: string;
+};
 export type QuotaPreviewInput = { fields: QuotaField[]; sample: string };
 export type ProviderQuotaSnapshot = {
   status: 'disabled' | 'ready' | 'unmapped' | 'error' | 'stale';

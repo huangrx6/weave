@@ -1,13 +1,15 @@
+import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
+import { ResourceNoResults } from '../../shared/ui/ResourceFilter';
 import { TabIndicator } from '../../shared/ui/TabIndicator';
 import { ArrowUpCircle, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { createPortal } from 'react-dom';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import '../../shared/styles/resource-list.css';
 import { Accordion } from '../../shared/ui/Accordion';
 import { PageLoading } from '../../shared/ui/PageLoading';
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
 import { SettingsEmptyState } from '../../shared/settings/SettingsEmptyState';
-import { CatalogArt, catalogCover, extractPluginCapabilityLabels } from './PluginPreview';
+import { CatalogArt, PluginPreview, catalogCover, extractPluginCapabilityLabels } from './PluginPreview';
 import { Select } from '../../shared/ui/Select';
 import type { PluginMarketItem, PluginMarketSnapshot, StudioPluginSummary } from '../../types/global';
 import { getPluginVersionRelation, matchesPluginQuery, pluginCatalogEntries, pluginCategoryLabel, type PluginCatalogEntry } from './plugin-catalog';
@@ -37,7 +39,7 @@ function CatalogSpotlight({ entries, actions }: { entries: PluginCatalogEntry[];
 
   return (
     <section className="catalog-spotlight" aria-label="插件展示">
-      <div className="catalog-feature-art" aria-hidden="true"><CatalogArt item={item} installed={installed} /></div>
+      <div className="catalog-feature-art" aria-hidden="true"><PluginPreview key={item.id} item={item} /></div>
       <div className="catalog-feature-copy" aria-live="polite" aria-atomic="true">
         <span>{pluginCategoryLabel(item.category) || item.publisher || '插件'}</span>
         <h2 title={item.name}><span>{item.name}</span></h2>
@@ -78,7 +80,7 @@ function PluginPackageCard({
   const panel = installed?.enabled && openablePanels?.get(item.id);
   const versionRelation = getPluginVersionRelation(installed?.version, listing?.latestVersion);
   const update = Boolean(listing && installed && versionRelation === 'update');
-  const status = update ? '有新版本' : installed ? (installed.enabled ? '已启用' : '已停用') : '';
+  const status = update ? '可更新' : installed ? (installed.enabled ? '已启用' : '已停用') : '未安装';
   const statusState = update ? 'update' : installed ? (installed.enabled ? 'enabled' : 'disabled') : 'available';
   const categoryLabel = pluginCategoryLabel(item.category);
   const footerMeta = [categoryLabel || item.publisher || listing?.sourceName, status].filter(Boolean).join(' · ');
@@ -127,7 +129,7 @@ function PluginPackageCard({
         </div>
         <div className="plugin-card-footer">
           <div className="plugin-card-meta">
-            {status && <span className={`plugin-card-dot is-${statusState}`} aria-hidden="true" />}
+            {installed && <span className={`plugin-card-dot is-${statusState}`} aria-hidden="true" />}
             <span>{footerMeta || '插件'}</span>
           </div>
           <div className="plugin-card-actions">
@@ -154,14 +156,16 @@ function PluginPackageCard({
   );
 }
 
-export function PluginCatalog({ plugins, catalog, loading, error, showStatusFilter = false, searchHost, ...actions }: CardActions & {
+export function PluginCatalog({ plugins, catalog, loading, error, onRetry, showStatusFilter = false, searchHost, ...actions }: CardActions & {
   plugins: readonly StudioPluginSummary[];
   catalog?: PluginMarketSnapshot;
   loading: boolean;
   error: string;
+  onRetry: () => void;
   showStatusFilter?: boolean;
   searchHost?: HTMLDivElement | null;
 }) {
+  const searchInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [source, setSource] = useState('');
   const [category, setCategory] = useState('');
@@ -191,17 +195,19 @@ export function PluginCatalog({ plugins, catalog, loading, error, showStatusFilt
   });
   const filtered = Boolean(normalizedQuery || selectedCategory || selectedSource || (showStatusFilter && installFilter !== 'all'));
   const featured = useMemo(() => {
-    const illustrated = entries.filter(({ item }) => {
-      const media = catalogCover(item);
-      return ('artworkDataUrl' in item && item.artworkDataUrl) || media?.art || media?.image;
-    });
-    return [...illustrated.filter(entry => !entry.installed), ...illustrated.filter(entry => entry.installed)].slice(0, 5);
+    const previews = entries.filter(({ item }) => catalogCover(item)?.image);
+    const taskBoard = previews.find(({ item }) => item.id === 'studio.task-board' &&
+      'sourceId' in item && item.sourceId === 'official');
+    return (taskBoard ? [taskBoard, ...previews.filter(entry => entry !== taskBoard)] : previews).slice(0, 5);
   }, [entries]);
   const search = (
-    <label className="plugin-catalog-search resource-search">
+    <label className="search-field plugin-catalog-search resource-search">
       <Search aria-hidden="true" />
       <input
+        ref={searchInput}
         type="search"
+        autoComplete="off"
+        spellCheck={false}
         aria-label="搜索插件"
         placeholder="搜索插件或能力…"
         value={query}
@@ -211,7 +217,7 @@ export function PluginCatalog({ plugins, catalog, loading, error, showStatusFilt
   );
   const sourceErrors = catalog?.errors ?? [];
   const showingLastCatalog = catalog?.catalogs.some(item => item.error && item.plugins.length > 0);
-  const unreadable = Boolean(directory?.error || (!selectedSource && sourceErrors.length && !listings?.length));
+  const unreadable = Boolean(error || (!listings?.length && (directory?.error || (!selectedSource && sourceErrors.length))));
   const installedIsEmpty = showStatusFilter && installFilter === 'installed' && !installedCount && !normalizedQuery && !selectedCategory && !selectedSource;
 
   return (
@@ -220,7 +226,7 @@ export function PluginCatalog({ plugins, catalog, loading, error, showStatusFilt
       {loading && !entries.length ? <div className="plugin-catalog-filters-placeholder" aria-hidden="true" /> : (entries.length > 0 || filtered || sources.length > 1) && (
         <div className="plugin-catalog-filters" role="group" aria-label="目录筛选">
           {showStatusFilter && (
-            <div className="plugin-status-tabs" role="tablist" aria-label="安装状态筛选">
+            <ChoiceGroup className="plugin-status-tabs" role="radiogroup" aria-label="安装状态筛选">
               {([
                 ['all', `全部 ${entries.length}`],
                 ['installed', `已安装 ${installedCount}`],
@@ -234,8 +240,8 @@ export function PluginCatalog({ plugins, catalog, loading, error, showStatusFilt
                 <button
                   key={key}
                   type="button"
-                  role="tab"
-                  aria-selected={installFilter === key}
+                  role="radio"
+                  aria-checked={installFilter === key}
                   className={`plugin-status-tab${installFilter === key ? ' is-active' : ''}${key === 'updatable' ? ' is-updatable' : ''}`}
                   onClick={() => setInstallFilter(key)}
                 >
@@ -243,7 +249,7 @@ export function PluginCatalog({ plugins, catalog, loading, error, showStatusFilt
                 </button>
               ))}
               <TabIndicator />
-            </div>
+            </ChoiceGroup>
           )}
           {searchHost ? createPortal(search, searchHost) : search}
           {sources.length > 1 && <Select label="按来源筛选" value={selectedSource} options={[
@@ -260,27 +266,29 @@ export function PluginCatalog({ plugins, catalog, loading, error, showStatusFilt
         </div>
       )}
 
-      {error && <p className="settings-error" role="alert">插件目录读取失败：{error}</p>}
-      {loading && !visible.length && <PageLoading>正在读取插件目录…</PageLoading>}
+      {error && visible.length > 0 && <p className="settings-error" role="alert">插件目录读取失败：{error}</p>}
+      {loading && !visible.length && <PageLoading onRetry={actions.busy ? undefined : onRetry}>正在读取插件目录…</PageLoading>}
 
       {visible.length > 0 ? (
         <ul className="plugin-card-grid" aria-label="插件卡片">
           {visible.map(entry => <PluginPackageCard key={entry.item.id} entry={entry} {...actions} />)}
         </ul>
-      ) : !loading && !error && (
-        filtered ? (
-          <SettingsEmptyState
-            hideIcon
-            role="status"
-            scene="plugins"
-            title={installedIsEmpty ? '从目录或本地安装插件' : '暂无匹配插件'}
-            description={installedIsEmpty ? '可在「全部」中浏览插件，也可以从本地安装。' : '可调整上方筛选或搜索条件。'}
-          />
+      ) : !loading && (
+        unreadable ? (
+          <SettingsEmptyState role="status" heading="h2" title="无法读取插件目录"
+            description={error || '请刷新目录或检查插件源地址。'}
+            actions={<button className="secondary-button" disabled={actions.busy} onClick={onRetry}>重试</button>} />
+        ) : installedIsEmpty ? (
+          <SettingsEmptyState role="status" heading="h2" title="从目录或本地安装插件"
+            description="可在「全部」中浏览插件，也可以从本地安装。"
+            actions={<button type="button" className="secondary-button" onClick={() => setInstallFilter('all')}>查看全部插件</button>} />
+        ) : filtered ? (
+          <ResourceNoResults label="插件" onClear={() => {
+            setQuery(''); setSource(''); setCategory(''); setInstallFilter('all');
+            searchInput.current?.focus();
+          }} />
         ) : (
-          <SettingsEmptyState scene="plugins" role="status" heading="h2"
-            title={unreadable ? '无法读取插件目录' : '目录为空，可从本地安装插件包'}
-            description={unreadable ? '请刷新目录或检查插件源地址。' : undefined}
-          />
+          <SettingsEmptyState role="status" heading="h2" title="目录为空，可从本地安装插件包" />
         )
       )}
 

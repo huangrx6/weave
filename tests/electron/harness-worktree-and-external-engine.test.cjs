@@ -18,6 +18,7 @@ const {
 } = require('../../electron/main/core/app-settings.cjs');
 const {
   saveToolProfile,
+  getToolProfilesSnapshot,
   selectToolProfile,
   resolveMainToolProfile,
 } = require('../../electron/main/domains/tools/tool-profiles.cjs');
@@ -90,12 +91,42 @@ test('managed worktree paths inherit owning workspace Harness, Tool, and Permiss
     assert.ok(customTool);
     selectToolProfile({ cwd: workspaceDir, id: customTool.id, scope: 'workspace' });
     assert.equal(resolveMainToolProfile(worktreeDir).id, customTool.id);
+    const inheritedTool = getToolProfilesSnapshot(worktreeDir);
+    assert.equal(inheritedTool.workspaceProfileId, '');
+    assert.equal(inheritedTool.activeMainProfileId, customTool.id);
 
     // 3. Permission profile workspace binding
     const fullPerm = getPermissionProfilesSnapshot(workspaceDir).profiles.find((p) => p.policy?.preset === 'full');
     assert.ok(fullPerm);
     selectPermissionProfile({ cwd: workspaceDir, id: fullPerm.id, scope: 'workspace' });
     assert.equal(policyState({ cwd: worktreeDir }).mode, 'full');
+    const inheritedPermission = getPermissionProfilesSnapshot(worktreeDir);
+    assert.equal(inheritedPermission.workspaceProfileId, '');
+    assert.equal(inheritedPermission.activeMainProfileId, fullPerm.id);
+  });
+});
+
+test('changing either space default returns the selected project binding, including an explicit match', () => {
+  withIsolatedStudio(({ workspaceDir: cwd }) => {
+    for (const [select, project, other] of [
+      [selectToolProfile, 'main-default', 'temporary-default'],
+      [selectPermissionProfile, 'strict-ask', 'smart-default'],
+      [selectHarnessProfile, 'studio-coding', 'studio-temporary'],
+    ]) {
+      select({ cwd, scope: 'workspace', id: project });
+      const chat = select({ cwd, scope: 'temporary', id: project });
+      assert.equal(chat.workspaceProfileId, project);
+      assert.equal(select({ cwd, scope: 'global', id: project }).workspaceProfileId, project);
+      const next = select({ cwd, scope: 'global', id: other });
+      assert.equal(next.mainProfileId ?? next.globalProfileId, other);
+      assert.equal(next.temporaryProfileId, project);
+      assert.equal(next.workspaceProfileId, project);
+      assert.equal(next.activeMainProfileId ?? next.activeProfileId, project);
+      const inherited = select({ cwd, scope: 'inherit', id: other });
+      assert.equal(inherited.workspaceProfileId, '');
+      assert.equal(inherited.activeMainProfileId ?? inherited.activeProfileId, other);
+      assert.equal(inherited.temporaryProfileId, project);
+    }
   });
 });
 

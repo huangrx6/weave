@@ -5,6 +5,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   automaticThinking,
+  createOfficialCatalog,
   createModelsDevCatalog,
   fetchModelsDevCatalog,
   loadOfficialCatalog,
@@ -15,6 +16,15 @@ const {
 const {
   normalizeDiscoveredModels,
 } = require('../../electron/main/domains/models/model-discovery.cjs');
+
+test('official catalog reads a provider once and derives its endpoint from the same models', () => {
+  const models = [{ id: 'alpha', baseUrl: 'https://example.test/v1' }];
+  let reads = 0;
+  const catalog = createOfficialCatalog([{ id: 'demo', getModels() { reads++; return models; } }]);
+  assert.equal(reads, 1);
+  assert.equal(catalog[0].baseUrl, models[0].baseUrl);
+  assert.equal(resolveOfficialModel(catalog, { providerId: 'demo', modelId: 'alpha' }).model, models[0]);
+});
 
 test('official metadata resolves a custom provider by its base URL', async () => {
   const catalog = await loadOfficialCatalog();

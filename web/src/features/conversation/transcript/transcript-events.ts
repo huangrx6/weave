@@ -1,4 +1,4 @@
-import type { ChatMessage, RequestTrace } from '../../../types/chat-types';
+import type { ChatMessage } from '../../../types/chat-types';
 
 export type StreamMessageType = 'message_start' | 'message_update' | 'message_end';
 
@@ -27,11 +27,4 @@ export function mergeStreamMessage(current: ChatMessage[], incoming: ChatMessage
   if (index >= 0) copy[index] = next;
   else copy.push(next);
   return copy;
-}
-
-export function mergeRequestTrace(current: RequestTrace[], incoming: RequestTrace): RequestTrace[] {
-  const next = current.filter((trace) => trace.requestId !== incoming.requestId);
-  next.push(incoming);
-  next.sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
-  return next.slice(-48);
 }

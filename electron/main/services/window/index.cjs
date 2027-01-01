@@ -7,9 +7,10 @@
 
 const { app, BrowserWindow, Menu, dialog, nativeTheme, screen, shell } = require('electron');
 const fs = require('node:fs');
+const { createWindowWithMaterial, paceWindowZoom, syncMainMaterial } = require('./material.cjs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { DEV, getWindow, setWindow } = require('../../core/state.cjs');
+const { DEV, DEV_URL, getWindow, setWindow } = require('../../core/state.cjs');
 const { projectDataDirectoryName } = require('../../core/studio-paths.cjs');
 const { normalizeExternalHttpUrl } = require('../../core/external-url.cjs');
 const { allowExtensionSubframeNavigation } = require('../../domains/extensions/index.cjs');
@@ -19,11 +20,10 @@ const {
   rendererContentSecurityPolicy,
 } = require('../../core/web-security.cjs');
 const {
-  PALETTES,
+  DEFAULT_PALETTE,
   RADIUS_STYLES,
   THEMES,
   VISUAL_STYLES,
-  getPalette,
   getRadiusStyle,
   getTheme,
   getVisualStyle,
@@ -99,7 +99,7 @@ function installRendererSecurity(contents, rendererUrl) {
     trustedUrls = new Set();
     configuredCspSessions.set(session, trustedUrls);
     const filter = DEV
-      ? { urls: ['http://127.0.0.1:5180/*'] }
+      ? { urls: [DEV_URL + '*'] }
       : { urls: ['file://*/*'] };
     session.webRequest.onHeadersReceived(filter, (details, callback) => {
       callback({
@@ -117,7 +117,7 @@ function installRendererSecurity(contents, rendererUrl) {
         isMainFrame: details?.isMainFrame,
       }, {
         dev: DEV,
-        devUrl: 'http://127.0.0.1:5180/',
+        devUrl: DEV_URL,
         productionUrls: [...trustedUrls],
       })
     );
@@ -159,7 +159,7 @@ function installRendererSecurity(contents, rendererUrl) {
   contents.on('will-navigate', (event, target) => {
     if (!isTrustedRendererUrl(target, {
       dev: DEV,
-      devUrl: 'http://127.0.0.1:5180/',
+      devUrl: DEV_URL,
       productionUrl: rendererUrl,
     })) {
       event.preventDefault();
@@ -169,7 +169,7 @@ function installRendererSecurity(contents, rendererUrl) {
     if (details.isMainFrame) {
       if (!isTrustedRendererUrl(details.url, {
         dev: DEV,
-        devUrl: 'http://127.0.0.1:5180/',
+        devUrl: DEV_URL,
         productionUrl: rendererUrl,
       })) {
         details.preventDefault();
@@ -296,7 +296,7 @@ function createWindow() {
   const restored = resolveWindowBounds(getWindowBounds(), windowWorkAreas());
 
   if (hiddenQA) app.dock?.hide();
-  const win = new BrowserWindow({
+  const win = createWindowWithMaterial(BrowserWindow, {
     ...restored.bounds,
     show: false,
     minWidth: MIN_WINDOW_SIZE.width,
@@ -316,7 +316,7 @@ function createWindow() {
       webSecurity: true,
       webviewTag: false,
     },
-  });
+  }, nativeTheme);
 
   setWindow(win);
   awaitingFirstPaint = win;
@@ -327,6 +327,7 @@ function createWindow() {
     win.show();
   });
   watchWindowFullscreen(win, fullscreen => win.webContents.send('pi:window-state', { fullscreen }));
+  paceWindowZoom(win);
   // 拖动和缩放会连续触发事件：去抖后再写 SQLite，窗口隐藏或退出时立即落盘。
   let boundsTimer = null;
   const scheduleBoundsSave = () => {
@@ -343,7 +344,7 @@ function createWindow() {
   win.on('unmaximize', flushBounds);
   win.on('close', flushBounds);
   const rendererUrl = DEV
-    ? 'http://127.0.0.1:5180/'
+    ? DEV_URL
     : pathToFileURL(path.join(__dirname, '../../../../dist/renderer/index.html')).href;
   installRendererSecurity(win.webContents, rendererUrl);
   // Keep active turns reachable from the tray. On Windows without a tray,
@@ -413,7 +414,7 @@ function installMenu({ onCheckForUpdates } = {}) {
  */
 function applyAppearance(theme, palette, radiusStyle, visualStyle) {
   if (!THEMES.has(theme)) throw new Error('无效的主题');
-  if (palette !== undefined && !PALETTES.has(palette)) throw new Error('无效的配色方案');
+  if (palette !== undefined && palette !== DEFAULT_PALETTE) throw new Error('无效的配色方案');
   if (radiusStyle !== undefined && !RADIUS_STYLES.has(radiusStyle)) {
     throw new Error('无效的圆角风格');
   }
@@ -421,11 +422,10 @@ function applyAppearance(theme, palette, radiusStyle, visualStyle) {
     throw new Error('无效的视觉风格');
   }
   const db = getStudioDatabase();
-  const nextPalette = palette === undefined ? getPalette() : palette;
   const nextRadiusStyle = radiusStyle === undefined ? getRadiusStyle() : radiusStyle;
   const nextVisualStyle = visualStyle === undefined ? getVisualStyle() : visualStyle;
   db.setSetting('studio.app.theme', theme);
-  db.setSetting('studio.app.palette', nextPalette);
+  db.setSetting('studio.app.palette', DEFAULT_PALETTE);
   db.setSetting('studio.app.radiusStyle', nextRadiusStyle);
   db.setSetting('studio.app.visualStyle', nextVisualStyle);
   if (nativeTheme.themeSource !== theme) {
@@ -435,7 +435,7 @@ function applyAppearance(theme, palette, radiusStyle, visualStyle) {
   publishMenuBarEvent({
     type: 'appearance',
     theme,
-    palette: nextPalette,
+    palette: DEFAULT_PALETTE,
     radiusStyle: nextRadiusStyle,
     visualStyle: nextVisualStyle,
   });
@@ -462,7 +462,9 @@ function syncWindowAppearance() {
     if (process.platform === 'darwin' && !win.isFullScreen()) {
       win.setWindowButtonPosition(position);
     }
-    win.setBackgroundColor(themeBackground(nativeTheme.themeSource, nativeTheme.shouldUseDarkColors));
+    const fallback = themeBackground(nativeTheme.themeSource, nativeTheme.shouldUseDarkColors);
+    if (win === getWindow()) syncMainMaterial(win, nativeTheme, fallback);
+    else win.setBackgroundColor(fallback);
   }
   syncAppIcon();
 }

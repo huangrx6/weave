@@ -5,13 +5,16 @@ const path = require('node:path');
 const test = require('node:test');
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-studio-temp-chat-mgmt-'));
+process.env.PI_STUDIO_USER_DATA = tmpDir;
 process.env.PI_STUDIO_DB = path.join(tmpDir, 'studio.sqlite');
 
 const { DatabaseSync } = require('node:sqlite');
-const { StudioDatabase, closeStudioDatabase, getStudioDatabase } = require('../../electron/main/core/studio-db.cjs');
+const { StudioDatabase, closeStudioDatabase, getStudioDatabase, SCHEMA_VERSION } = require('../../electron/main/core/studio-db.cjs');
+const { setWindow } = require('../../electron/main/core/state.cjs');
 const {
   renameTemporaryChat,
   setTemporaryChatArchived,
+  setTemporaryChatPinned,
   deleteTemporaryChat,
   temporaryHistory,
 } = require('../../electron/main/domains/temporary-chat/temporary-chat.cjs');
@@ -117,4 +120,114 @@ test('migrating an existing v44 database adds temporary_chats columns before ind
   } finally {
     migrated.close();
   }
+});
+
+test('pinning broadcasts a summary change without affecting recency and survives archive until explicitly removed', async t => {
+  const db = getStudioDatabase();
+  const events = [];
+  setWindow({ isDestroyed: () => false, webContents: { send: (...args) => events.push(args) } });
+  t.after(() => setWindow(undefined));
+  const base = { title: '周报', modelRef: 'test/model', thinkingLevel: 'off', hasImages: false };
+  const id = 'pin-older';
+  db.createTemporaryChat({ ...base, id, durableId: 104 });
+  db.createTemporaryChat({ ...base, id: 'pin-newer', durableId: 105 });
+  db.updateTemporaryChat(id, { updatedAt: 100 });
+  db.updateTemporaryChat('pin-newer', { updatedAt: 200 });
+  const recency = () => temporaryHistory().map(row => [row.id, row.updatedAt]);
+  const original = recency();
+  assert.throws(() => setTemporaryChatPinned('', true), /聊天 ID/);
+  assert.throws(() => setTemporaryChatPinned(id, 'false'), /置顶状态/);
+  assert.throws(() => setTemporaryChatPinned('missing', true), /未找到/);
+  assert.deepEqual(events, []);
+
+  const pinned = setTemporaryChatPinned(id, true);
+  assert.ok(pinned.pinnedAt > 0);
+  assert.equal('durableId' in pinned, false);
+  assert.deepEqual(events.at(-1), ['pi:temporary-event', { id, type: 'pin', pinnedAt: pinned.pinnedAt }]);
+  const newer = setTemporaryChatPinned('pin-newer', true);
+  assert.ok(newer.pinnedAt > pinned.pinnedAt);
+  assert.equal(setTemporaryChatPinned(id, true).pinnedAt, pinned.pinnedAt);
+  assert.deepEqual(recency(), original);
+  assert.equal(renameTemporaryChat(id, '每周总结').pinnedAt, pinned.pinnedAt);
+  setTemporaryChatArchived(id, true);
+  assert.equal(temporaryHistory().some(row => row.id === id), false);
+  assert.equal(setTemporaryChatArchived(id, false).pinnedAt, pinned.pinnedAt);
+  setTemporaryChatArchived(id, true);
+  assert.equal('pinnedAt' in setTemporaryChatPinned(id, false), false);
+  assert.deepEqual(events.at(-1), ['pi:temporary-event', { id, type: 'pin' }]);
+  const count = events.length;
+  assert.throws(() => setTemporaryChatPinned(id, true), /先恢复/);
+  assert.equal(events.length, count);
+  assert.equal('pinnedAt' in setTemporaryChatArchived(id, false), false);
+  assert.deepEqual(recency(), original);
+  await deleteTemporaryChat(1, 'pin-newer');
+  db.createTemporaryChat({ ...base, id: 'pin-newer', durableId: 106 });
+  assert.equal('pinnedAt' in db.getTemporaryChat('pin-newer'), false);
+});
+
+test('upgrading v70 preserves chat models, pinning, Bot chats and group snapshots through v72', () => {
+  const filename = path.join(tmpDir, 'upgrade-70.sqlite');
+  const prior = new StudioDatabase(filename);
+  const base = { title: '每周讨论', modelRef: 'test/model', thinkingLevel: 'off', hasImages: true };
+  prior.createTemporaryChat({ ...base, id: 'plain', durableId: 1, mountedPlugins: ['notes'] });
+  prior.createTemporaryChat({ ...base, id: 'private', durableId: 2, botId: 'author', botName: '作者' });
+  prior.createTemporaryChat({ ...base, id: 'group', durableId: 3,
+    group: { revision: 7, members: [{ id: 'author', name: '作者' }, { id: 'reader', name: '读者' }] } });
+  prior.updateTemporaryChat('group', { archived: true });
+  const rows = studio => studio.listTemporaryChats({ includeArchived: true }).map(row => studio.getTemporaryChat(row.id));
+  const expected = rows(prior);
+  prior.db.exec(`
+    ALTER TABLE weave_temporary_chats DROP COLUMN pinned_at;
+    ALTER TABLE weave_temporary_chats DROP COLUMN chat_settings_json;
+    ALTER TABLE weave_request_events DROP COLUMN chat_receipt_json;
+    PRAGMA user_version = 70;
+  `);
+  prior.close();
+  const upgraded = new StudioDatabase(filename);
+  try {
+    assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
+    assert.deepEqual(rows(upgraded), expected);
+    assert.ok(rows(upgraded).every(row => row.settings.modelMode === 'fixed'));
+    assert.ok(upgraded.db.prepare("SELECT 1 FROM pragma_table_info('weave_request_events') WHERE name='chat_receipt_json'").get());
+    const pinned = upgraded.setTemporaryChatPinned('private', true);
+    assert.ok(pinned.pinnedAt > 0);
+    assert.equal(pinned.botId, 'author');
+    upgraded.touchTemporaryChat('private', 'test/next', 'medium', false);
+    assert.equal(upgraded.getTemporaryChat('private').pinnedAt, pinned.pinnedAt);
+  } finally { upgraded.close(); }
+});
+
+test('v68 migration keeps ordinary chat IDs, model, files, plugin selection, layout and archive without retroactive learning', () => {
+  const filename = path.join(tmpDir, 'upgrade-68.sqlite');
+  const prior = new StudioDatabase(filename);
+  prior.db.exec(`
+    DROP TABLE weave_chat_memory_receipts;
+    DROP TABLE weave_chat_memories;
+    DROP TABLE weave_chat_memory_settings;
+    DROP INDEX personal_chat_bot_idx;
+    ALTER TABLE weave_temporary_chats DROP COLUMN bot_id;
+    ALTER TABLE weave_temporary_chats DROP COLUMN bot_name;
+    ALTER TABLE weave_temporary_chats DROP COLUMN bot_missing;
+    INSERT INTO weave_temporary_chats(id,durable_id,title,title_source,archived,created_at,updated_at,
+      model_ref,thinking_level,has_images,mounted_plugins_json)
+      VALUES ('ordinary-68',333,'以后请用中文回复','manual',1,100,200,'provider/saved','medium',1,'["notes"]');
+    INSERT INTO weave_session_layouts VALUES ('temporary:ordinary-68','inspector','{"mode":"expanded"}');
+    PRAGMA user_version = 68;
+  `);
+  prior.close();
+  const after = new StudioDatabase(filename);
+  try {
+    assert.deepEqual(after.getTemporaryChat('ordinary-68'), {
+      id: 'ordinary-68', durableId: 333, title: '以后请用中文回复', titleSource: 'manual',
+      archived: true, createdAt: 100, updatedAt: 200, modelRef: 'provider/saved', thinkingLevel: 'medium',
+      hasImages: 1, mountedPlugins: ['notes'], settings: { modelMode: 'fixed' },
+    });
+    assert.equal(after.listTemporaryChats().length, 0);
+    assert.equal(after.listTemporaryChats({ includeArchived: true })[0].botId, undefined);
+    assert.equal(after.db.prepare("SELECT layout FROM weave_session_layouts WHERE owner='temporary:ordinary-68'").get().layout,
+      '{"mode":"expanded"}');
+    for (const table of ['weave_chat_memory_settings', 'weave_chat_memories', 'weave_chat_memory_receipts']) {
+      assert.equal(after.db.prepare('SELECT count(*) AS n FROM ' + table).get().n, 0);
+    }
+  } finally { after.close(); }
 });

@@ -1,8 +1,8 @@
 import { WorktreeSettings } from './WorktreeSettings';
-import './styles/git-settings.css';
 import { DetailDialog } from '../../shared/ui/DetailDialog';
 import { LoadingState } from '../../shared/ui/LoadingState';
 import { useGitWorkspaceStatus } from '../../shell/hooks/useGitWorkspaceStatus';
+import './styles/worktrees.css';
 
 export default function WorktreesDialog({ cwd, repository = '.', activeCwd, title, onOpen, onClose }: {
   cwd: string; repository?: string; activeCwd: string; title: string; onOpen: (cwd: string) => void | Promise<void>; onClose: () => void;
@@ -11,13 +11,13 @@ export default function WorktreesDialog({ cwd, repository = '.', activeCwd, titl
   return <DetailDialog side title={title} layout="list" closeLabel="关闭" label="管理工作树" onClose={onClose} className="git-worktrees-dialog">
       <div className="panel-meta">在独立目录中检出其他分支，随时切换而不影响当前工作区。</div>
       {!status ? (
-        <div className="detail-body git-settings git-worktrees-body">
+        <div className="detail-body git-worktrees-body">
           <LoadingState variant="section">正在读取工作树…</LoadingState>
         </div>
       ) : status.available ? (
-        <WorktreeSettings embedded cwd={cwd} repository={repository} activeCwd={activeCwd} status={status} onOpen={async path => onOpen(path)} />
+        <WorktreeSettings cwd={cwd} repository={repository} activeCwd={activeCwd} status={status} onOpen={async path => onOpen(path)} />
       ) : (
-        <div className="detail-body git-settings git-worktrees-body">
+        <div className="detail-body git-worktrees-body">
           <div className="git-worktrees-error" role="alert">
             <span>无法读取工作树。</span>
             <button type="button" className="settings-outline" onClick={() => void refresh()}>重试</button>

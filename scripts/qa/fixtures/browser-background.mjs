@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { hideToolPanel, openToolPanel } from './tool-panel.mjs';
+import { runPaletteCommand } from './isolated-desktop.mjs';
 
 export function serveBrowserBackgroundFixture(url, response) {
   if (!url?.startsWith('/background-stage/')) return false;
@@ -340,7 +341,7 @@ export async function runBrowserBackgroundQa({ app, main, owner, workspace, orig
     assert.equal(await isVisible(), false);
     assert.deepEqual((await stagePlacement(moving.webContentsId)).containers, []);
     await assert.rejects(tool(other, 'browser_snapshot', { tabId: moving.id }), /找不到浏览器标签/);
-    await main.getByRole('button', {name:'展开右侧面板', exact:true}).click();
+    await runPaletteCommand(main, '展开右侧面板');
     await waitForPlacement(moving.webContentsId, panelHome);
     assert.equal((await guestState(moving.webContentsId)).value, 'unsaved draft');
     result.checks.push('Returning to manual tabs, reselecting the Agent tab, collapsing and reopening retain the original manual and Agent guests and owner checks');

@@ -4,8 +4,12 @@ Weave 远程控制 V1 零信任盲转发中继服务（Go 单二进制，仅监�
 
 ## 构建与测试
 
+构建时使用 `go.mod` 指定的 Go 补丁版本或更新版本。更新工具链后需重新构建并部署中继二进制，已运行的服务才会使用新的标准库。
+
 ```sh
 cd remote/relay
+go mod verify
+go vet ./...
 go test -race ./...
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o pi-relay .
 ```

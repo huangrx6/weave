@@ -1,12 +1,11 @@
+import { SegmentedControl } from '../../shared/settings/SegmentedControl';
 import { Accordion } from '../../shared/ui/Accordion';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight,
   FolderOpen,
-  GitMerge,
   RotateCw,
   SlidersHorizontal,
-  Trash2,
   Undo2,
 } from 'lucide-react';
 import { SettingsDialog } from '../../shared/settings/SettingsDialog';
@@ -21,6 +20,7 @@ import type {
 } from '../../types/subagent-types';
 import { InfoHint } from '../../shared/ui/InfoHint';
 import { Select } from '../../shared/ui/Select';
+import { ModelField } from '../models/ModelField';
 import { compactWorkspaceParent, shortenHomePath } from '../../shared/lib/workspace-path';
 import { SettingsPageHeader } from '../../shared/settings/SettingsPageHeader';
 import { runtimeRefreshFailure } from '../../shared/lib/runtime-refresh';
@@ -162,7 +162,7 @@ export function SubagentSettings(props: SubagentSettingsProps) {
         </span>
         <div className="agents-row-copy">
           <div className="agents-row-head">
-            <h3 title="并发、预算、默认模型和隔离工作树回收">子任务默认设置</h3>
+            <h3 title="并发、预算、默认模型和隔离工作树回收">子智能体设置</h3>
           </div>
         </div>
         <div className="agents-row-controls">
@@ -173,7 +173,7 @@ export function SubagentSettings(props: SubagentSettingsProps) {
             aria-haspopup="dialog"
             onClick={() => { setFocusWorktrees(false); setDefaultsOpen(true); }}
           >
-            编辑默认值
+            配置子智能体
           </button>
         </div>
       </div>
@@ -187,15 +187,15 @@ export function SubagentSettings(props: SubagentSettingsProps) {
     <SettingsPageHeader title="子智能体" />
     <section className="subagent-defaults-section role-settings-links">
       <div className="subagent-default-row">
-        <div><h3>调度与运行策略</h3><p>设置全局默认值，也可为指定工作区单独调整。</p></div>
+        <div><h3>调度与运行策略</h3><p>Bot 按需创建子智能体时使用这些设置，可为指定工作区单独调整。</p></div>
         <button ref={defaultsButton} type="button" className="settings-outline" aria-haspopup="dialog" onClick={() => { setFocusWorktrees(false); setDefaultsOpen(true); }}>
-          <SlidersHorizontal aria-hidden="true" />共用运行默认值
+          <SlidersHorizontal aria-hidden="true" />子智能体设置
         </button>
       </div>
       <div className="subagent-default-row">
-        <div><h3>智能体</h3><p>在能力中心编辑角色、技能和执行方式。输入 # 可引用同一套角色。</p></div>
+        <div><h3>Bot</h3><p>在项目对话中输入 # 引用 Bot。</p></div>
         <button type="button" className="settings-text-button" onClick={() => window.dispatchEvent(new Event('pi:manage-agents'))}>
-          前往管理智能体<ChevronRight aria-hidden="true" />
+          管理 Bot<ChevronRight aria-hidden="true" />
         </button>
       </div>
     </section>
@@ -299,16 +299,6 @@ function SubagentDefaultsDialog({
   useSettingsDraftGuard({ label: '子智能体配置', dirty });
 
   const scopeLabel = scope === 'user' ? '所有工作区' : workspaceName || '指定工作区';
-  const defaultModelOptions = useMemo(() => [
-    { value: '', label: '跟随父智能体' },
-    ...(draft.defaultModel && !snapshot?.models.some((model) => model.modelRef === draft.defaultModel)
-      ? [{ value: draft.defaultModel, label: `${draft.defaultModel}（当前不可用）`, disabled: true }] : []),
-    ...(snapshot?.models || []).map((model) => ({
-      value: model.modelRef,
-      label: model.label,
-      description: `${model.provider} · ${model.modelRef}`,
-    })),
-  ], [snapshot?.models, draft.defaultModel]);
   const selectedModel = snapshot?.models.find((model) => model.modelRef === draft.defaultModel);
   const thinkingLevels = selectedModel
     ? selectedModel.thinkingLevels
@@ -358,19 +348,10 @@ function SubagentDefaultsDialog({
         ? '运行就绪'
         : '等待启用工具';
 
-  function updateModel(defaultModel: string) {
-    setDraft((current) => ({
-      ...current,
-      defaultModel,
-      defaultProvider: defaultModel.split('/')[0] || '',
-      defaultThinking: '',
-    }));
-  }
-
   function toggleTool(name: string) {
     const next = toggleSubagentAllowedTool(draft.allowedTools, parentTools.map((tool) => tool.name), name);
     if (!next) {
-      showToast('至少保留一个工具。空白名单表示继承父智能体；如需恢复继承，请使用“恢复继承”。', 'error');
+      showToast('至少选择一个工具，或点「取消工具限制」使用发起对话可用的工具。', 'error');
       return;
     }
     setDraft((current) => ({ ...current, allowedTools: next }));
@@ -389,7 +370,7 @@ function SubagentDefaultsDialog({
       ? allNames.filter((name) => base.includes(name) || names.includes(name))
       : base.filter((name) => !names.includes(name));
     if (!next.length) {
-      showToast('至少保留一个工具。空白名单表示继承父智能体；如需恢复继承，请使用“恢复继承”。', 'error');
+      showToast('至少选择一个工具，或点「取消工具限制」使用发起对话可用的工具。', 'error');
       return;
     }
     setDraft((current) => ({ ...current, allowedTools: next }));
@@ -447,8 +428,10 @@ function SubagentDefaultsDialog({
 
   async function settleWorktree(id: string, action: 'apply' | 'discard' | 'cleanup') {
     if (busy) return;
-    const ticket = owner.begin();
     const item = worktrees.find((worktree) => worktree.id === id);
+    if (action !== 'cleanup' && !item) return;
+    if (item?.groupReview && (action !== 'discard' || !item.groupRetained)) return;
+    const ticket = owner.begin();
     const accepted = await confirmation.confirm(action === 'apply'
       ? {
           title: '应用工作树改动？',
@@ -482,7 +465,8 @@ function SubagentDefaultsDialog({
       const next = await window.piApi.managedWorktrees({ cwd: effectiveWorkspace });
       if (!owner.current(ticket)) return;
       setSnapshot((current) => current ? { ...current, worktrees: next } : current);
-      showToast('工作树操作已完成。');
+      if (action === 'apply') showToast.celebrate('工作树改动已应用。');
+      else showToast('工作树操作已完成。');
     } catch (cause) {
       if (owner.current(ticket)) {
         const message = cause instanceof Error ? cause.message : String(cause);
@@ -518,18 +502,18 @@ function SubagentDefaultsDialog({
     catch (cause) { if (owner.current(ticket)) showToast(cause instanceof Error ? cause.message : String(cause), 'error'); }
   }
 
-  return <><SettingsDialog layout="page" wide className="subagent-form-dialog subagent-defaults-dialog" title="共用运行默认值"
-    description="工作区可覆盖全局默认值，每个角色也可以单独调整。"
+  return <><SettingsDialog layout="page" className="subagent-form-dialog subagent-defaults-dialog" title="子智能体设置"
+    description="Bot 按需创建子智能体时使用这些设置。可为指定工作区单独调整。"
     action="保存配置" closeLabel="关闭" busy={saving || Boolean(worktreeBusy)} busyAction={saving ? '正在保存…' : '处理中…'}
     loading={loading && !snapshot} unavailable={!snapshot || !dirty} error={null} autoFocusFirstField={false}
     onSubmit={dismiss => void save(dismiss)} onClose={onClose}
     onRequestClose={async dismiss => { if (await allowDiscard()) await dismiss(onClose); }}
-    footerHint={snapshot && (() => <div className="subagent-defaults-footer-tools">
-      <button type="button" className="icon-button" disabled={busy} aria-label="刷新子智能体配置" title="刷新配置" onClick={() => void refresh()}><RotateCw /></button>
-      {dirty && <><button type="button" className="settings-outline" disabled={busy} onClick={() => setDraft(cloneConfig(savedDraft))}>撤销更改</button>
-        <span role="status">{scopeLabel}有未保存的更改</span></>}
-    </div>)}>
-    <div className="subagent-form subagent-settings">
+    footerHint={snapshot && (() => <>
+      <button type="button" className="dialog-text-action" disabled={busy} aria-label="刷新子智能体配置" onClick={() => void refresh()}>刷新</button>
+      {dirty && <><button type="button" className="dialog-text-action" disabled={busy} onClick={() => setDraft(cloneConfig(savedDraft))}>撤销更改</button>
+        <span role="status" title={scopeLabel + '有未保存的更改'}>{scopeLabel}有未保存的更改</span></>}
+    </>)}>
+    <div className="settings-form-sections subagent-form subagent-settings">
       {loadError && <div className="settings-error" role="alert">
         <span>无法读取子智能体配置：{loadError}</span>
         <button type="button" className="settings-outline" onClick={() => void load()}>重新加载</button>
@@ -539,26 +523,13 @@ function SubagentDefaultsDialog({
         <div className="subagent-scope-block subagent-default-row">
           <div className="subagent-section-heading">
             <h3 id="subagent-scope">配置范围</h3>
-            <InfoHint label="这里配置角色共用的默认值。工作区可以覆盖全局值，每个角色也可以在编辑框里逐项指定。" />
+            <InfoHint label="指定工作区的设置优先于所有工作区的设置。" />
           </div>
-          <div className="settings-segments subagent-scope-grid" role="group" aria-label="子智能体配置范围">
-            <button
-              type="button"
-              aria-pressed={scope === 'user'}
-              disabled={busy}
-              onClick={() => changeScope('user')}
-            >
-              所有工作区
-            </button>
-            <button
-              type="button"
-              aria-pressed={scope === 'project'}
-              disabled={busy || (workspaces.length === 0 && !effectiveWorkspace)}
-              onClick={() => changeScope('project')}
-            >
-              指定工作区
-            </button>
-          </div>
+          <SegmentedControl className="subagent-scope-grid" label="子智能体配置范围" value={scope} disabled={busy}
+            onChange={changeScope} options={[
+              { value: 'user', label: '所有工作区' },
+              { value: 'project', label: '指定工作区', disabled: !workspaces.length && !effectiveWorkspace },
+            ]} />
           {scope === 'project' && (
             <div className="subagent-workspace-target subagent-default-row">
               <div>
@@ -582,7 +553,7 @@ function SubagentDefaultsDialog({
           )}
         </div>
         {!runtimeReady && <div className={`subagent-runtime-status is-${runtimeState}`}>
-          <strong>{runtimeLabel} <InfoHint label="在智能体工具中开放 subagent 后即可使用；已保存的模型、思考强度和工具限制会保留。" /></strong>
+          <strong>{runtimeLabel} <InfoHint label="在「工具与权限」的工具方案中启用 subagent 即可使用。" /></strong>
           {snapshot?.installed && toolsReady === false && onOpenAgentTools && (
             <button type="button" className="settings-outline" onClick={onOpenAgentTools}>去启用</button>
           )}
@@ -743,7 +714,7 @@ function SubagentDefaultsDialog({
               <div className="role-runtime-fields">
                 <div className="subagent-field">
                   <div className="subagent-label"><label htmlFor={`${inputPrefix}-budgetTokens`}>Token 预算</label>
-                    <InfoHint label="按本次父会话累计，发送请求前计入在途估算。填 0 关闭 Token 限制。" /></div>
+                    <InfoHint label="按发起对话累计，包含尚未结束的请求估算。填 0 关闭 Token 限制。" /></div>
                   <div className="role-number">
                     <input id={`${inputPrefix}-budgetTokens`} type="number" inputMode="numeric" min={0} max={100_000_000} step={1_000}
                       aria-describedby={`${inputPrefix}-budgetTokens-unit`} value={draft.budgetTokens} placeholder="0 · 不限制"
@@ -776,18 +747,23 @@ function SubagentDefaultsDialog({
       <section className="subagent-defaults-section" aria-labelledby="subagent-model">
         <div className="subagent-section-heading">
           <h3 id="subagent-model">模型与思考</h3>
-          <InfoHint label="角色可以固定模型。其余角色会使用调用时指定的模型，或依次从当前工作区、所有工作区和父智能体取得默认模型。" />
+          <InfoHint label="未指定模型时，子智能体优先使用工作区设置，其次使用所有工作区的设置。都未设置时使用发起对话的模型。" />
         </div>
         <div className="subagent-model-grid">
           <div className="subagent-field">
-            <span className="subagent-label">默认模型 <InfoHint label="留空时跟随父智能体。" /></span>
-            <Select
-              disabled={busy || !snapshot}
-              label="子智能体默认模型"
-              value={draft.defaultModel}
-              options={defaultModelOptions}
-              onChange={updateModel}
-            />
+            <span className="subagent-label">默认模型 <InfoHint label="可让子智能体使用与发起对话相同的模型。" /></span>
+            <ModelField label="子智能体默认模型" disabled={busy || !snapshot}
+              cwd={scope === 'project' ? effectiveWorkspace : undefined} value={draft.defaultModel}
+              caption={selectedModel?.label} thinking={draft.defaultThinking || 'default'}
+              roleDefaults={{ maxThinking: draft.maxThinking }}
+              alternatives={[{ value: '', label: '使用发起对话的模型', description: '子智能体与当前对话使用同一模型。' }]}
+              onChange={(defaultModel, level) => setDraft(current => ({
+                ...current, defaultModel, defaultProvider: defaultModel.split('/')[0] || '',
+                defaultThinking: level === 'default' ? '' : level ?? (
+                  current.defaultThinking && snapshot?.models.find(item => item.modelRef === defaultModel)?.thinkingLevels.includes(current.defaultThinking)
+                    ? current.defaultThinking : ''
+                ),
+              }))} />
           </div>
           <div className="subagent-field">
             <span className="subagent-label">默认思考强度</span>
@@ -795,26 +771,26 @@ function SubagentDefaultsDialog({
               disabled={busy || !snapshot}
               label="子智能体默认思考强度"
               value={draft.defaultThinking}
-              options={thinkingOptions(thinkingLevels, '跟随父智能体')}
+              options={thinkingOptions(thinkingLevels, '使用发起对话的强度')}
               onChange={(value) => setDraft((current) => ({
                 ...current,
                 defaultThinking: value as SubagentThinking,
               }))}
             />
           </div>
-        </div>
-        <div className="subagent-default-row subagent-thinking-limit">
-          <span className="subagent-label">思考强度上限 <InfoHint label="阻止子智能体使用更高成本的推理强度。" /></span>
-          <Select
-            disabled={busy || !snapshot}
-            label="子智能体思考强度上限"
-            value={draft.maxThinking}
-            options={thinkingOptions(snapshot?.thinkingLevels || [], '不限制')}
-            onChange={(value) => setDraft((current) => ({
-              ...current,
-              maxThinking: value as SubagentThinking,
-            }))}
-          />
+          <div className="subagent-field">
+            <span className="subagent-label">思考强度上限 <InfoHint label="阻止子智能体使用更高成本的推理强度。" /></span>
+            <Select
+              disabled={busy || !snapshot}
+              label="子智能体思考强度上限"
+              value={draft.maxThinking}
+              options={thinkingOptions(snapshot?.thinkingLevels || [], '不限制')}
+              onChange={(value) => setDraft((current) => ({
+                ...current,
+                maxThinking: value as SubagentThinking,
+              }))}
+            />
+          </div>
         </div>
       </section>
       <section className="subagent-defaults-section subagent-worktrees" aria-labelledby="subagent-worktrees">
@@ -823,7 +799,7 @@ function SubagentDefaultsDialog({
           <InfoHint label="在应用、丢弃或清理前，子智能体产生的文件改动会保留在 Studio 私有目录中。" />
           <button
             type="button"
-            className="settings-outline"
+            className="dialog-text-action"
             disabled={Boolean(worktreeBusy)}
             onClick={() => void settleWorktree('', 'cleanup')}
           >
@@ -837,60 +813,36 @@ function SubagentDefaultsDialog({
         <div className="subagent-worktree-list">
           {worktrees.map((worktree) => (
             <article className={`subagent-worktree-row is-${worktree.status}`} key={worktree.id} data-worktree-id={worktree.id}>
-              <div className="subagent-worktree-copy">
-                <div>
-                  <strong>{worktree.name}</strong>
-                  <span className={`settings-badge is-${worktree.status}`}>{WORKTREE_STATUS_LABEL[worktree.status]}</span>
+              <div className="dialog-list-row">
+                <strong className="dialog-row-title" title={worktree.name}>{worktree.name}</strong>
+                <span>{WORKTREE_STATUS_LABEL[worktree.status]}</span>
+                <div className="dialog-row-actions">
+                  <button type="button" disabled={!worktree.directoryExists} title={revealFileLabel()}
+                    aria-label={`显示工作树 ${worktree.name}`} onClick={() => void revealWorktree(worktree.id)}>显示</button>
+                  {!worktree.groupReview && <button type="button" className="is-emphasized"
+                    disabled={worktree.status === 'active' || !worktree.directoryExists || Boolean(worktreeBusy)}
+                    onClick={() => void settleWorktree(worktree.id, 'apply')}>应用</button>}
+                  {(!worktree.groupReview || worktree.groupRetained) && <button type="button" className="is-danger-hover"
+                    disabled={worktree.status === 'active' || Boolean(worktreeBusy)} aria-label={`丢弃工作树 ${worktree.name}`}
+                    onClick={() => void settleWorktree(worktree.id, 'discard')}>丢弃</button>}
                 </div>
-                <code title={worktree.path}>{worktree.path}</code>
-                <small>
-                  {worktree.changedFiles || 0} 个文件 · {formatBytes(worktree.sizeBytes)}
-                  {worktree.totalAdded !== undefined ? ` · +${worktree.totalAdded} / −${worktree.totalRemoved || 0}` : ''}
-                  {worktree.error ? ` · ${worktree.error}` : ''}
-                </small>
-                {Boolean(worktree.files?.length) && (
-                  <Accordion summary="查看改动文件">
-                    <ul>
-                      {worktree.files!.map((file) => (
-                        <li key={`${file.status}:${file.path}`}>
-                          <span>{file.status === 'added' ? 'A' : file.status === 'deleted' ? 'D' : 'M'}</span>
-                          <code>{file.path}</code>
-                        </li>
-                      ))}
-                    </ul>
-                  </Accordion>
-                )}
               </div>
-              <div className="subagent-worktree-actions">
-                <button
-                  type="button"
-                  className="icon-button"
-                  disabled={!worktree.directoryExists}
-                  title={revealFileLabel()}
-                  aria-label={`显示工作树 ${worktree.name}`}
-                  onClick={() => void revealWorktree(worktree.id)}
-                >
-                  <FolderOpen />
-                </button>
-                <button
-                  type="button"
-                  className="settings-outline"
-                  disabled={worktree.status === 'active' || !worktree.directoryExists || Boolean(worktreeBusy)}
-                  onClick={() => void settleWorktree(worktree.id, 'apply')}
-                >
-                  <GitMerge />应用
-                </button>
-                <button
-                  type="button"
-                  className="icon-button is-danger"
-                  disabled={worktree.status === 'active' || Boolean(worktreeBusy)}
-                  title="丢弃工作树"
-                  aria-label={`丢弃工作树 ${worktree.name}`}
-                  onClick={() => void settleWorktree(worktree.id, 'discard')}
-                >
-                  <Trash2 />
-                </button>
-              </div>
+              {worktree.error && <p role="alert">{worktree.error}</p>}
+              {worktree.groupReview && <p>{worktree.groupRetained
+                ? '此工作树已退出整组验收。请先检查并备份需要保留的文件，再决定是否丢弃。'
+                : '属于计划分工，请回到项目经理的对话，在「整组验收」中处理。'}</p>}
+              <Accordion summary="查看改动文件" badge={`${worktree.changedFiles || 0} 个文件 · ${formatBytes(worktree.sizeBytes)}`}>
+                <code>{worktree.path}</code>
+                {worktree.totalAdded !== undefined && <span>{` · +${worktree.totalAdded} / −${worktree.totalRemoved || 0}`}</span>}
+                {Boolean(worktree.files?.length) && <ul>
+                  {worktree.files!.map((file) => (
+                    <li key={`${file.status}:${file.path}`}>
+                      <span>{file.status === 'added' ? 'A' : file.status === 'deleted' ? 'D' : 'M'}</span>
+                      <code>{file.path}</code>
+                    </li>
+                  ))}
+                </ul>}
+              </Accordion>
             </article>
           ))}
           {!worktrees.length && (
@@ -901,20 +853,20 @@ function SubagentDefaultsDialog({
       <section className="subagent-defaults-section" aria-labelledby="subagent-tools">
         <div className="subagent-section-heading">
           <h3 id="subagent-tools">工具权限</h3>
-          <InfoHint label="默认继承父智能体当前工具；也可以保存一份更窄的白名单。" />
+          <InfoHint label="子智能体只能使用发起对话可用的工具。勾选工具可进一步缩小范围。" />
           <button
             type="button"
-            className="settings-text-button"
+            className="dialog-text-action"
             disabled={!explicitTools}
             onClick={() => setDraft((current) => ({ ...current, allowedTools: [] }))}
           >
             <Undo2 />
-            恢复继承
+            取消工具限制
           </button>
         </div>
         <div className="subagent-tool-summary">
           <div>
-            <strong>{explicitTools ? `仅允许 ${draft.allowedTools.length} 个工具` : '沿用父智能体当前工具'}</strong>
+            <strong>{explicitTools ? `仅允许 ${draft.allowedTools.length} 个工具` : '使用发起对话可用的工具'}</strong>
           </div>
         </div>
         {missingTools.length > 0 && (
@@ -941,7 +893,7 @@ function SubagentDefaultsDialog({
             </span>
             <button
               type="button"
-              className="settings-text-button"
+              className="dialog-text-action"
               disabled={!toolGroups.length}
               onClick={() => setCollapsedGroups(
                 toolGroups.every((group) => collapsedGroups.includes(group.label))
@@ -973,7 +925,7 @@ function SubagentDefaultsDialog({
                   </button>
                   <button
                     type="button"
-                    className="settings-text-button"
+                    className="dialog-text-action"
                     onClick={() => setToolsEnabled(names, selectedInGroup < group.tools.length)}
                   >
                     {selectedInGroup < group.tools.length ? '全选' : '清除'}
@@ -985,8 +937,8 @@ function SubagentDefaultsDialog({
                     return (
                       <label
                         key={`${tool.source.key}:${tool.name}`}
-                        className={`subagent-tool-row ${checked ? 'is-enabled' : ''}`}
-                        title={tool.description || tool.name}
+                        className={`subagent-tool-row dialog-list-row ${checked ? 'is-enabled' : ''}`}
+                        data-overflow-hint="fields"
                       >
                         <input
                           type="checkbox"
@@ -994,10 +946,8 @@ function SubagentDefaultsDialog({
                           aria-label={`允许工具 ${tool.name}`}
                           onChange={() => toggleTool(tool.name)}
                         />
-                        <span className="subagent-tool-copy">
-                          <strong>{tool.name}</strong>
-                          {tool.description && <small>{tool.description}</small>}
-                        </span>
+                        <strong className="dialog-row-title" data-hint-text="">{tool.name}</strong>
+                        {tool.description && <span className="dialog-row-meta" data-hint-text="">{tool.description}</span>}
                       </label>
                     );
                   })}
@@ -1006,7 +956,7 @@ function SubagentDefaultsDialog({
             );
           })}
           {!parentTools.length && (
-            <p className="subagent-empty">当前父智能体没有可用工具</p>
+            <p className="subagent-empty">当前对话没有可用工具</p>
           )}
           {parentTools.length > 0 && !toolGroups.length && (
             <p className="subagent-empty">没有匹配「{toolFilter.trim()}」的工具</p>

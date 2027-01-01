@@ -10,10 +10,32 @@ process.env.PI_STUDIO_DB = path.join(temporary, 'studio.sqlite');
 
 const {
   resolveSubagentStatus,
+  subagentTraceReports,
 } = require('../../electron/main/domains/subagents/index.cjs');
 
 test.after(() => {
   fs.rmSync(temporary, { recursive: true, force: true });
+});
+
+test('subagent traces retain only the host outcome for this invocation, even with a long report', () => {
+  const report = { version: 1, kind: 'studio.subagent-report', childId: '7', name: 'review_Docs',
+    runId: '580', status: 'completed', content: 'untrusted'.repeat(400) };
+  const result = { toolName: 'subagent', details: { messages: [
+    report,
+    { ...report, name: 'checkLinks', childId: '8', runId: '581', status: 'failed' },
+    { ...report, childId: '9', name: 'lint', status: 'not-set', runId: '' },
+    { ...report, name: 'bad name' }, { ...report, childId: null }, { ...report, version: 2 },
+  ] } };
+  assert.deepEqual(subagentTraceReports(result), [
+    { key: 'conversation:7', name: 'review_Docs', status: 'completed', runId: '580' },
+    { key: 'conversation:8', name: 'checkLinks', status: 'failed', runId: '581' },
+    { key: 'conversation:9', name: 'lint' },
+  ]);
+  result.details.messages.push({ version: 1, kind: 'studio.subagent-question', childId: '7', name: 'review_Docs' });
+  assert.equal(subagentTraceReports(result)[0].status, 'waiting');
+  assert.equal(subagentTraceReports({ ...result, isError: true }), undefined);
+  assert.equal(subagentTraceReports({ ...result, toolName: 'read' }), undefined);
+  assert.equal(subagentTraceReports({ toolName: 'subagent', content: JSON.stringify(result.details) }), undefined);
 });
 
 test('an owned terminal task overrides a stale live run', () => {

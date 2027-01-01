@@ -2,7 +2,7 @@ const { getSubagentConfig } = require('../../core/app-settings.cjs');
 const { getToolProfilesSnapshot, matches } = require('../tools/index.cjs');
 const { evaluateSubagentBudget } = require('./subagent-budget.cjs');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
-const { roleHarness } = require('./profiles.cjs');
+const { roleHarness, roleInstructions } = require('./profiles.cjs');
 const { THINKING_LEVELS, isFileToolPreset, resolveRoleDefaults, SUBAGENT_TOOL_NAMES } = require('./subagent-config.cjs');
 const { subagentUsage } = require('./usage.cjs');
 
@@ -113,7 +113,8 @@ function roleModelSettings(args, profile, defaults, models, piAi, agent) {
   }
   if (profile?.model && requestedModel) {
     const db = getStudioDatabase();
-    if (!db.getProvider(requestedModel.provider)?.enabled || !db.getModel(requestedModel.provider, requestedModel.modelId)?.enabled) {
+    const row = db.getModel(requestedModel.provider, requestedModel.modelId);
+    if (!db.getProvider(requestedModel.provider)?.enabled || !row?.enabled || !row.capabilities.chat) {
       throw new Error(`「${profile.name}」的模型已停用或移除，请重新选择。`);
     }
   }
@@ -149,7 +150,7 @@ function roleModelSettings(args, profile, defaults, models, piAi, agent) {
         throw new Error(`模型 ${effectiveModel.provider}/${effectiveModel.id} 不支持 thinking=${requestedThinking}`);
       }
       requestedThinking = levels.filter(level => thinkingRank(level) <= thinkingRank(requestedThinking)).at(-1);
-      if (!requestedThinking) throw new Error('角色模型没有符合当前思考强度上限的选项');
+      if (!requestedThinking) throw new Error('此 Bot 的模型没有符合当前思考强度上限的选项');
     }
   }
   return { requestedModel, requestedThinking };
@@ -260,7 +261,7 @@ function childToolsFor(agent, defaults, childSupervisorTool, profile, { backgrou
 // A named background child can receive new input long after it was created.
 // Reconcile the role before delivering that input, retaining its existing worktree and history.
 async function refreshBackgroundRole(durable, runtime, child, parent, defaults, profile, ChildContext, context) {
-  if (!defaults.backgroundEnabled) throw new Error('此角色已关闭后台运行');
+  if (!defaults.backgroundEnabled) throw new Error('此 Bot 已关闭后台运行');
   const channel = runtime.registry.extension('studio-subagent-channel');
   if (!channel) throw new Error('无法确认子智能体运行上下文');
   const childState = await runtime.snapshot(ChildContext, child.id, context);
@@ -275,7 +276,7 @@ async function refreshBackgroundRole(durable, runtime, child, parent, defaults, 
       ...(profile || childState.modelArguments ? { model: requestedModel || parent.model, thinkingLevel: requestedThinking || parent.thinkingLevel } : {}),
       // Older children only store the compiled instructions. Preserve their caller's text.
       ...(typeof childState.taskInstruction === 'string' ? { instructions: childInstructions(childState.name,
-        childState.parentConversationId, defaults.supervisorEnabled, profile?.instructions, childState.taskInstruction) } : {}),
+        childState.parentConversationId, defaults.supervisorEnabled, roleInstructions(profile), childState.taskInstruction) } : {}),
     });
     const stored = await tx.doc(ChildContext, child.id);
     stored.supervisorEnabled = defaults.supervisorEnabled;

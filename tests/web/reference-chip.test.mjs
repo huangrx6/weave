@@ -45,6 +45,8 @@ test('composer and message references produce identical chips with complete tran
   for (const token of [
     '@.qa/', '@src/App.tsx', '@"docs/设计方案 v2.pdf"', '/skill:skill-creator',
     '#[agent:81a1c938-91b8-4a09-9622-ae1b2ec32ef5|weave-01|代码审阅]',
+    '#[agent:81a1c938-91b8-4a09-9622-ae1b2ec32ef5|porcelain-cloud-smile-rose|界面设计]',
+    '#[agent:81a1c938-91b8-4a09-9622-ae1b2ec32ef5|porcelain-bunny-sparkle-mist-pearl|产品经理]',
     '$[skill:cosmic-split|cosmic-split]', '$[mcp:query-docs|context7%2Fquery-docs]',
     '$[mcp-server:%5B%22%22%2C%22context7%22%5D|context7]',
   ]) {

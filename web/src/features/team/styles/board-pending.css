@@ -1,0 +1,57 @@
+/* Follow the stage when a wrapped toolbar or a selection adds another row. */
+.t2-thread-body[data-view="board"] .ws-main { anchor-name: --board-stage; }
+.t2-thread-body:has(.ws-drawer) > .board-pending { display: none; }
+.board-pending {
+  position: absolute;
+  position-anchor: --board-stage;
+  top: max(68px, calc(anchor(top, 52px) + var(--space-3)));
+  right: var(--space-4);
+  bottom: var(--space-4);
+  width: min(420px, 100% - 2 * var(--space-4));
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+.board-pending > button,
+.board-pending-list {
+  pointer-events: auto;
+}
+.board-pending > button {
+  background: var(--dialog-surface);
+  box-shadow: var(--shadow-popover);
+  font-variant-numeric: tabular-nums;
+}
+.board-pending > button svg:first-child { color: var(--warning); }
+.board-pending > button[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.board-pending-list {
+  width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.board-pending-list > section + section {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--divider);
+}
+.board-pending-list > section > header,
+.board-pending-decision {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.board-pending-list > section > header {
+  --team-bot-avatar-size: var(--icon-lg);
+  font: var(--font-label);
+  margin-bottom: var(--space-2);
+}
+.board-pending-decision {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  color: var(--muted);
+}
+.board-pending-decision > button { display: inline-flex; align-items: center; }

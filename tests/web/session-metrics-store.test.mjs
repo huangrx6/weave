@@ -71,6 +71,24 @@ test('shares a single fetch and live event subscription across multiple consumer
   assert.equal(activeEventSubs, 0);
 });
 
+test('a failed read stays distinct from empty history, retries are scoped and preserve the last snapshot', async () => {
+  let offline = true;
+  const store = createSessionMetricsStore({ fetchMetrics: async conversationId => {
+    if (offline) throw Error('offline');
+    return { conversationId, steps: 3 };
+  } });
+  await store.refresh('temp:one');
+  assert.equal(store.getSnapshot('temp:one').failed, true);
+  offline = false;
+  await store.refresh('temp:one', { force: true });
+  assert.ok(!store.getSnapshot('temp:one').failed);
+  offline = true;
+  await store.refresh('temp:one');
+  assert.equal(store.getSnapshot('temp:one').summary.steps, 3);
+  assert.equal(store.getSnapshot('temp:one').failed, true);
+  assert.equal(store.getSnapshot('thread:one').summary, null);
+});
+
 test('force refresh ignores stale out-of-order responses', async () => {
   const first = deferred();
   const second = deferred();
@@ -93,4 +111,25 @@ test('force refresh ignores stale out-of-order responses', async () => {
   assert.equal(store.getSnapshot('conv-2').summary?.compactionCount, 4);
 
   unsub();
+});
+
+test('request completion notices during an in-flight read coalesce into one follow-up without polling', async () => {
+  const first = deferred();
+  let notify;
+  let reads = 0;
+  const store = createSessionMetricsStore({
+    fetchMetrics: async () => ++reads === 1 ? first.promise : { latestContextTokens: 75 },
+    subscribeRequestEvents: listener => { notify = listener; return () => {}; },
+  });
+  const unsubscribe = store.subscribe('member', () => {});
+  const initial = store.refresh('member');
+  notify({ conversationPublicId: 'member' });
+  notify({ conversationPublicId: 'member' });
+  assert.equal(reads, 1);
+  first.resolve({ latestContextTokens: 50 });
+  await initial;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 2);
+  assert.equal(store.getSnapshot('member').summary.latestContextTokens, 75);
+  unsubscribe();
 });

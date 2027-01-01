@@ -23,7 +23,7 @@ try {
   const resize = (w,h) => resizeToolHost(app,page,w,h);
   const panel = page.locator('.pi-side-drawer');
   const close = async () => {
-    await page.locator('.studio-panel-actions > button:last-child').click();
+    await page.locator('.rw-actions > button[aria-label="关闭详情"]').click();
     await panel.waitFor({state:'detached'});
     await idle();
   };
@@ -135,7 +135,7 @@ try {
     await panel.getByRole('textbox').fill('旅行平板');
     await click('保存名称');
     await rows.nth(1).getByText('旅行平板').waitFor();
-    await click('放大面板');
+    await click('铺满主区');
     await shot('details-full-'+theme);
     await checkPanelEdges(panel,true);
     await click('退出全屏视图');
@@ -151,7 +151,7 @@ try {
     await shot('order-'+theme);
     await click('下移 PPT 工坊');
     await panel.locator('li').first().getByText('防止电脑休眠').waitFor();
-    await click('放大面板');
+    await click('铺满主区');
     await shot('order-full-'+theme);
     await checkPanelEdges(panel,true);
     await click('退出全屏视图');

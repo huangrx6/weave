@@ -29,6 +29,21 @@ test.after(() => {
   fs.rmSync(tempRoot, { recursive: true, force: true });
 });
 
+test('project memory opt-out stays with the submitted question and participates in idempotency checks', () => {
+  const thread = createThread(tempRoot, { title: '仅本次', engineId: 'pi-studio', isolation: 'workspace' });
+  const input = { content: '怎么启动？', requestId: 'private-turn', skipProjectMemory: true };
+  const { event } = prepareThreadMessage(thread, input);
+  assert.equal(event.payload.skipProjectMemory, true);
+  assert.equal(executionTurn(thread, { userEventId: event.id }).question.payload.skipProjectMemory, true);
+  assert.equal(prepareThreadMessage(thread, input).duplicate, true);
+  assert.throws(() => prepareThreadMessage(thread, { ...input, skipProjectMemory: false }), /请求 ID/);
+  assert.throws(() => prepareThreadMessage(thread, { ...input, skipProjectMemory: 'true' }), /项目记忆/);
+  const next = { content: input.content, requestId: 'following-turn' };
+  assert.equal('skipProjectMemory' in prepareThreadMessage(thread, next).event.payload, false);
+  assert.equal(prepareThreadMessage(thread, { ...next, skipProjectMemory: false }).duplicate, true);
+  assert.throws(() => prepareThreadMessage(thread, { ...next, skipProjectMemory: true }), /请求 ID/);
+});
+
 test('user message references are restricted to valid workspace paths in turn notes', () => {
   const thread = createThread(tempRoot, { title: '项目文件引用', engineId: 'pi-studio', isolation: 'workspace' });
   const { event: userEv } = prepareThreadMessage(thread, {

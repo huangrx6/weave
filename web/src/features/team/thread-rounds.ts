@@ -1,4 +1,5 @@
 import type { TeamThreadDetail, TeamThreadDisplayState, TeamThreadEvent } from '../../types/team';
+import { roomIdleLabel } from './team-display.ts';
 
 type Round = {
   id: string;
@@ -10,6 +11,27 @@ type Round = {
   canContinue: boolean;
   events: TeamThreadEvent[];
 };
+
+// A streaming body can already contain the entire answer. Wait for the
+// individual turn's receipt, even if a sibling or the thread has settled.
+export function answerStatus(event: TeamThreadEvent, text = event.content): Round['status'] {
+  const data = event.payload || {};
+  if (data.interrupted) return 'interrupted';
+  if (data.stopped) return 'stopped';
+  if (data.error) return 'failed';
+  if (data.streaming || event.resolved === false) return 'running';
+  return data.hasAnswer === false || data.cancelled || !text.trim() ? 'empty' : 'answered';
+}
+
+// Older cancellations only updated the task. Keep the original stop/error
+// visible in the journal without presenting it as work to resume.
+export function cancelledRoomTurn(turn?: TeamThreadEvent, board?: TeamThreadDetail['roomBoard']) {
+  if (!turn) return false;
+  if (turn.payload.cancelled === true) return true;
+  const taskId = turn.payload.roomTaskId;
+  return typeof taskId === 'string' && !!taskId && !!board?.tasks.some(task =>
+    task.id === taskId && task.memberId === turn.threadId && task.status === 'cancelled');
+}
 
 // Keep the original events. Concurrent answers, retries and permission requests
 // follow their explicit owner, even when another question has arrived since.
@@ -48,19 +70,21 @@ export function projectRounds(events: TeamThreadEvent[]) {
       owner = typeof supplement === 'string' ? byId.get(supplement) : undefined;
       owner ??= byId.get(key || event.id) ?? create(key || event.id, data.parentAnswerEventId);
       owner.prompt = owner.prompt ? owner.prompt + '\n' + event.content : event.content;
+    } else if (event.kind === 'system_notice' && data.kind === 'peer_question' && typeof data.fromThreadId === 'string') {
+      // A peer request owns its own turn, even if it arrived while the recipient was answering someone else.
+      owner = create(event.id, null);
+      owner.prompt = event.content.replace(/^\[来自线程 #\d+「.+?」的窄问答\]\s*/u, '');
     } else if (event.kind === 'agent_turn') {
       const last = rounds.at(-1);
       owner = typeof data.userEventId === 'string' ? byId.get(data.userEventId)
-        : last && !last.turnId ? last : undefined;
+        : last && !last.turnId && last.events[0]?.kind !== 'system_notice' ? last : undefined;
       owner ??= create(event.id, data.parentAnswerEventId);
       if (typeof data.parentAnswerEventId === 'string') {
         const parent = byId.get(data.parentAnswerEventId);
         if (parent !== owner) owner.parentId = parent?.id;
       }
       owner.turnId = event.id;
-      owner.status = data.interrupted ? 'interrupted' : data.stopped ? 'stopped' : data.error ? 'failed'
-        : data.streaming || event.resolved === false ? 'running'
-        : data.hasAnswer === false || data.cancelled || !event.content.trim() ? 'empty' : 'answered';
+      owner.status = answerStatus(event);
       owner.canContinue = owner.status === 'answered' && data.continuation !== 'blocked';
       previous = owner;
     } else {
@@ -84,6 +108,21 @@ export function projectRounds(events: TeamThreadEvent[]) {
 }
 
 type Transcript = ReturnType<typeof projectRounds>;
+
+// A board follow-up has a visual origin independent of its selected history.
+// Only a non-adjacent question in this same conversation needs a jump link.
+export function boardContinuation(transcript: Transcript, event: TeamThreadEvent) {
+  const answerId = event.payload.boardParentAnswerId;
+  if (event.kind !== 'user_message' || typeof answerId !== 'string') return;
+  const parent = transcript.byId.get(answerId);
+  const current = transcript.byId.get(event.id);
+  if (!parent || !current || !parent.events.some(e =>
+    e.id === answerId && e.kind === 'agent_turn' && e.threadId === event.threadId)) return;
+  const number = transcript.rounds.indexOf(parent) + 1;
+  if (number < 1 || number >= transcript.rounds.indexOf(current)) return;
+  const prompt = parent.events.find(e => e.kind === 'user_message' || e.payload.kind === 'peer_question');
+  if (prompt) return { id: prompt.id, number };
+}
 
 // Both views submit to the same answer. An unselected parallel run must never
 // receive a message or a stop intended for one of its siblings.
@@ -165,13 +204,28 @@ export type ThreadHeaderSummary = {
   hint?: string;
 };
 
+// The lead's last answer is independent of work still taking place on members.
+export function collaborationMemberState(member: TeamThreadDetail['children'][number]) {
+  if (member.displayState === 'needs_you' || member.reviewVerdict === 'changes_requested'
+      || member.verifyStatus === 'failed') return 'blocked';
+  if (member.verifyStatus === 'running') return 'waiting';
+  if (member.displayState === 'settled') {
+    return ['accepted', 'merged'].includes(member.internalSubstate) ? 'done' : 'blocked';
+  }
+  if (roomIdleLabel(member)) return 'idle';
+  return member.displayState === 'ready' ? 'done' : 'waiting';
+}
+
 // Decisions take priority over concurrent work. Otherwise summarise active
 // or interrupted branches before falling back to the thread delivery state.
 export function summarizeThreadHeaderState(
-  detail: Pick<TeamThreadDetail, 'thread' | 'events' | 'children'>,
+  detail: Pick<TeamThreadDetail, 'thread' | 'events' | 'children' | 'roomBoard'>,
   options: { hasDiffChanges?: boolean; fallbackLabel?: string; transcript?: Transcript } = {},
 ): ThreadHeaderSummary {
   const { thread } = detail;
+  if (thread.groupMerged) {
+    return { label: '已整组合入', tone: 'settled', dotState: 'settled', clickable: false };
+  }
   const { rounds, byId } = options.transcript ?? projectRounds(detail.events);
   const multiNode = rounds.length > 1;
   const decisions = detail.events.filter(pendingDecisionLabel);
@@ -208,11 +262,12 @@ export function summarizeThreadHeaderState(
       focusRoundId: target?.id,
       focusEventId: target?.turnId || target?.id,
       clickable: Boolean(multiNode && target),
-      hint: multiNode && target ? '点击定位到运行中的回答' : undefined,
+      hint: multiNode && target ? '定位到运行中的回答' : undefined,
     };
   }
 
-  const abnormalRounds = rounds.filter((r) => ['failed', 'stopped', 'interrupted'].includes(r.status));
+  const abnormalRounds = rounds.filter(r => ['failed', 'stopped', 'interrupted'].includes(r.status)
+    && !cancelledRoomTurn(r.events.find(event => event.id === r.turnId), detail.roomBoard));
   if (thread.internalSubstate === 'relay_cap') {
     return {
       label: '接力暂停',
@@ -243,11 +298,14 @@ export function summarizeThreadHeaderState(
       focusRoundId: target.id,
       focusEventId: target.turnId || target.id,
       clickable: Boolean(multiNode),
-      hint: multiNode ? '点击定位到异常回答' : undefined,
+      hint: multiNode ? '定位到异常回答' : undefined,
     };
   }
 
   if (thread.displayState === 'needs_you') {
+    if (thread.roomId && thread.internalSubstate === 'orchestrating') {
+      return { label: '待合回', tone: 'warning', dotState: 'needs_you', clickable: false };
+    }
     const label = thread.internalSubstate === 'stopped'
       ? '已停止'
       : thread.internalSubstate === 'interrupted'
@@ -263,10 +321,21 @@ export function summarizeThreadHeaderState(
     };
   }
 
-  if (thread.displayState === 'ready' && thread.kind !== 'race_group') {
+  if (thread.displayState === 'ready' && thread.kind === 'orchestrator' && thread.groupReview && detail.children?.length) {
+    const states = detail.children.map(collaborationMemberState);
+    const blocked = states.filter(s => s === 'blocked').length;
+    if (blocked) return { label: blocked + ' 项待处理', tone: 'warning', dotState: 'needs_you', clickable: false };
+    if (states.includes('waiting')) return { label: '协作中', tone: 'running', dotState: 'running', clickable: false };
+    if (detail.children.every(c => c.internalSubstate === 'accepted')) {
+      return { label: '已收下结果', tone: 'ready', dotState: 'ready', clickable: false };
+    }
+    return { label: '待整组验收', tone: 'warning', dotState: 'ready', clickable: false };
+  }
+
+  if (thread.displayState === 'ready') {
     return {
-      label: options.hasDiffChanges ? '待审阅' : '已回复',
-      tone: 'ready',
+      label: options.hasDiffChanges ? '待审阅' : roomIdleLabel(thread) || '已回复',
+      tone: options.hasDiffChanges ? 'warning' : 'ready',
       dotState: 'ready',
       clickable: false,
     };

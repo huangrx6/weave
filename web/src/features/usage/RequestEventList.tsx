@@ -5,12 +5,16 @@ import { formatEventTime, formatLatency, formatModelHeading, formatModelSubline,
 type Props = {
   items: RequestEventItem[];
   lockedConversation: boolean;
+  threadNames?: ReadonlyMap<string, string>;
   selected?: string | null;
   onSelect: (id: string) => void;
 };
 
-export function RequestEventList({ items, lockedConversation, selected, onSelect }: Props) {
-  const rows = items.map(event => ({ event, context: formatModelSubline(event, lockedConversation) }));
+export function RequestEventList({ items, lockedConversation, threadNames, selected, onSelect }: Props) {
+  const rows = items.map(event => {
+    const name = event.threadId && threadNames?.get(event.threadId);
+    return { event, context: [name, formatModelSubline(event, lockedConversation)].filter(Boolean).join(' · ') };
+  });
   const showContext = rows.some(row => row.context);
   return (
     <div className="request-events-list" data-context={showContext || undefined} role="group" aria-label="调用记录列表">

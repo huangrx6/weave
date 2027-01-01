@@ -36,9 +36,12 @@ async function open(config, respond, { indexExisting = true, extraExtensions = [
   return { harness, storage, agent, state, parent: await harness.root(ctx, { agent }) };
 }
 
+function toolCall(name, args, id) {
+  return piAi.fauxAssistantMessage(piAi.fauxToolCall(name, args, { id }), { stopReason: 'toolUse' });
+}
+
 function delegate(names) {
-  return piAi.fauxAssistantMessage(piAi.fauxToolCall('subagent',
-    { action: 'spawn', tasks: names.map(name => ({ name, task: name })) }, { id: 'delegate' }), { stopReason: 'toolUse' });
+  return toolCall('subagent', { action: 'spawn', tasks: names.map(name => ({ name, task: name })) }, 'delegate');
 }
 
 async function until(check) {
@@ -49,6 +52,49 @@ async function until(check) {
   }
   assert.fail('condition did not become true');
 }
+
+test('a busy Durable child holds team admission until its provider slot is released', { timeout: 12000 }, async () => {
+  const { default: team } = await import('../../electron/main/domains/team/index.cjs');
+  const gate = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  const { harness, parent } = await open({}, async (input, options, _, model) => {
+    if (model.id === 'parent') return input.messages.at(-1).role === 'user'
+      ? delegate(['review']) : piAi.fauxAssistantMessage('joined');
+    entered.resolve();
+    await gate.promise;
+    return piAi.fauxAssistantMessage('reviewed');
+  });
+  const workspace = fs.mkdtempSync(path.join(process.env.PI_STUDIO_USER_DATA, 'team-admission-'));
+  const previous = team.getTeamSettings().globalConcurrencyCap;
+  const calls = [];
+  let room;
+  try {
+    studioDb.getStudioDatabase().upsertWorkspace({ cwd: workspace });
+    team.saveTeamSettings({ globalConcurrencyCap: 1 });
+    team.setThreadExecutorForTest(async ({ thread }) => {
+      calls.push(thread.id);
+      return { status: 'completed', summary: 'done' };
+    });
+    const receipt = await parent.submit({ type: 'input', content: 'review' }, ctx);
+    await entered.promise;
+    room = await team.createAndStartThread(workspace, { title: '核对并发', engineId: 'codex', prompt: '检查并发' });
+    assert.equal(team.getThread(room.id).internalSubstate, 'queued');
+    assert.deepEqual(calls, []);
+    gate.resolve();
+    await receipt.wait(ctx);
+    await until(() => calls.length);
+    await team.waitForTeamExecutionsForTest();
+    assert.deepEqual(calls, [room.id]);
+    assert.equal(team.getThread(room.id).displayState, 'ready');
+  } finally {
+    gate.resolve();
+    await harness.close(ctx);
+    await team.waitForTeamExecutionsForTest();
+    if (room) await team.deleteThreadCascade(room.id);
+    team.setThreadExecutorForTest(null);
+    team.saveTeamSettings({ globalConcurrencyCap: previous });
+  }
+});
 
 test('one transport pool spans parents and stopping one parent cancels its workers and queued requests', { timeout: 12000 }, async () => {
   let active = 0, peak = 0;
@@ -397,6 +443,71 @@ test('subagent_supervisor reply avoids duplicating delivered reports and preserv
   }
 });
 
+test('a later question from a sibling does not interrupt a reply to an earlier batch', { timeout: 10000 }, async () => {
+  const gate = Promise.withResolvers();
+  let firstQuestion, secondQuestion, joined;
+  const { harness, parent } = await open({ supervisorEnabled: true, maxConcurrent: 2, globalMaxConcurrent: 2 },
+    async (input, _, __, model) => {
+      const last = input.messages.at(-1);
+      if (model.id === 'worker') {
+        if (last.content === 'b') await gate.promise;
+        if (last.content === 'a' || last.content === 'second') return toolCall('contact_supervisor', { question: last.content }, 'ask');
+        return piAi.fauxAssistantMessage(last.role === 'user' ? 'Answered.' : 'Asked.');
+      }
+      if (last.role === 'user') return last.content === 'first'
+        ? delegate(['a', 'b'])
+        : toolCall('subagent', { action: 'send', name: 'b', message: 'second' }, 'send-b');
+      const { messages } = JSON.parse(last.content[0].text);
+      const question = messages.find(m => m.kind === 'studio.subagent-question');
+      if (last.toolCallId === 'delegate') firstQuestion = question;
+      else if (last.toolCallId === 'send-b') {
+        secondQuestion = question;
+        return toolCall('subagent_supervisor', { action: 'reply', replyTo: firstQuestion.requestId, message: 'Yes.' }, 'answer-a');
+      } else joined = messages;
+      return piAi.fauxAssistantMessage('Received.');
+    });
+  try {
+    const submit = async content => (await parent.submit({ type: 'input', content }, ctx)).wait(ctx);
+    assert.equal((await submit('first')).status, 'done');
+    gate.resolve();
+    assert.equal((await submit('second')).status, 'done');
+    assert.equal(firstQuestion.name, 'a');
+    assert.equal(secondQuestion.name, 'b');
+    assert.ok(!joined.some(m => m.requestId === secondQuestion.requestId));
+    assert.ok(joined.some(m => m.name === 'a' && m.content.endsWith('Answered.')));
+  } finally { gate.resolve(); await harness.close(ctx); }
+});
+
+test('a later send in the same parent turn returns only the new child answer after supervision', { timeout: 10000 }, async () => {
+  let previous, next;
+  const { harness, parent } = await open({ supervisorEnabled: true }, (input, _, __, model) => {
+    const last = input.messages.at(-1);
+    if (model.id === 'worker') {
+      if (last.content === 'audit') return toolCall('contact_supervisor', { question: 'Include fees?' }, 'ask');
+      if (last.role === 'toolResult') return piAi.fauxAssistantMessage('Asked.');
+      return piAi.fauxAssistantMessage(last.content === 'Check refunds.' ? 'Refunds checked.' : 'Fees checked.');
+    }
+    if (last.role === 'user') return delegate(['audit']);
+    const { messages } = JSON.parse(last.content[0].text);
+    if (last.toolCallId === 'delegate') {
+      const request = messages.find(m => m.kind === 'studio.subagent-question');
+      return toolCall('subagent_supervisor', { action: 'reply', replyTo: request.requestId, message: 'Yes.' }, 'approve');
+    }
+    if (last.toolCallId === 'approve') {
+      previous = messages;
+      return toolCall('subagent', { action: 'send', name: 'audit', message: 'Check refunds.' }, 'follow-up');
+    }
+    next = messages;
+    return piAi.fauxAssistantMessage('Done.');
+  });
+  try {
+    const submission = await parent.submit({ type: 'input', content: 'Check fees and refunds.' }, ctx);
+    assert.equal((await submission.wait(ctx)).status, 'done');
+    assert.ok(previous.some(m => m.content.endsWith('Fees checked.')));
+    assert.deepEqual(next.map(m => m.content), ['[subagent audit answered]\nRefunds checked.']);
+  } finally { await harness.close(ctx); }
+});
+
 test('batch spawn replay does not revive a child deleted by the user', { timeout: 10000 }, async () => {
   const { harness, parent, state } = await open({ maxConcurrent: 1 }, () => piAi.fauxAssistantMessage('ok'));
   const { Subagents } = subagents.createProtocol(durable);
@@ -424,6 +535,48 @@ test('batch spawn replay does not revive a child deleted by the user', { timeout
     const after = await state(parent);
     assert.equal(Object.hasOwn(after.agents, 'drop'), false);
     assert.equal(Object.hasOwn(after.agents, 'keep'), true);
+  } finally { await harness.close(ctx); }
+});
+
+test('a stale send or stop cannot target a replacement child with the same name', { timeout: 10000 }, async t => {
+  let replaced = false;
+  const { harness, parent, state, agent } = await open({ supervisorEnabled: true }, (input, _, __, model) => {
+    const last = input.messages.at(-1);
+    if (model.id === 'parent') return last.role === 'user' ? delegate(['audit']) : piAi.fauxAssistantMessage('Received.');
+    if (replaced && last.role === 'user') return toolCall('contact_supervisor', { question: 'Which file?' }, 'ask-new');
+    return piAi.fauxAssistantMessage('Ready.');
+  });
+  const { Subagents } = subagents.createProtocol(durable);
+  try {
+    const start = async () => {
+      const submission = await parent.submit({ type: 'input', content: 'Audit.' }, ctx);
+      assert.equal((await submission.wait(ctx)).status, 'done');
+      return state(parent);
+    };
+    const prior = await start();
+    await parent.commit(async tx => {
+      const registry = await tx.doc(Subagents, parent.id);
+      delete registry.agents.audit;
+      registry.reporters = {};
+    }, ctx);
+    replaced = true;
+    const current = await start();
+    assert.notEqual(prior.agents.audit.conversationId, current.agents.audit.conversationId);
+    const [request] = Object.values(current.supervisorRequests);
+    assert.equal(request.status, 'pending');
+    // Reproduce a replacement between the tool's initial read and its transaction.
+    const api = { conversationId: parent.id, taskId: 999, now: Date.now, details: async () => {},
+      snapshot: async () => prior, commit: parent.commit.bind(parent), agent: parent.agent.bind(parent),
+      conversation: harness.conversation.bind(harness) };
+    for (const [name, args] of [['subagent_stop', {}], ['subagent', { action: 'send', message: 'Check fees.' }]]) {
+      await t.test(name, async () => {
+        const tool = agent.tools.find(item => item.name === name);
+        await assert.rejects(tool.execute({ ...args, name: 'audit' }, api, ctx), /子智能体已失效/);
+      });
+    }
+    const after = await state(parent);
+    assert.equal(after.supervisorRequests[request.requestId].status, 'pending');
+    assert.equal(after.reporters['tool:999'], undefined);
   } finally { await harness.close(ctx); }
 });
 

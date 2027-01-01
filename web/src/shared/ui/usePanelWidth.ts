@@ -1,48 +1,68 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
-import { MIN_PANEL_WIDTH, normalizePanelWidth, panelDimensions } from './panel-width.ts';
+import { MIN_SPLIT_WIDTH, normalizePanelWidth, panelDimensions, splitPanelWidth } from './panel-width.ts';
 
-const STORAGE_KEY = 'studio.detail.md';
-let preference: number | null | undefined;
-let pendingSave: number | undefined;
-
-export function getStoredPanelWidth() {
-  if (preference !== undefined) return preference;
-  try {
-    return normalizePanelWidth(JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'));
-  } catch { return null; }
+// Keep the last drag available across remounts while its storage write is pending.
+export function createPanelWidthPreference(key: string, minimum?: number) {
+  let preference: number | null | undefined;
+  let pendingSave: number | undefined;
+  return {
+    read() {
+      if (preference !== undefined) return preference;
+      try {
+        return normalizePanelWidth(JSON.parse(localStorage.getItem(key) || 'null'), minimum);
+      } catch { return null; }
+    },
+    write(width: number | null) {
+      preference = width;
+      window.clearTimeout(pendingSave);
+      pendingSave = window.setTimeout(() => {
+        try {
+          if (width === null) localStorage.removeItem(key);
+          else localStorage.setItem(key, String(width));
+        } catch { /* Keep the in-memory preference. */ }
+      }, 150);
+    },
+  };
 }
 
-function readWidth() {
-  return getStoredPanelWidth();
+const detailWidth = createPanelWidthPreference('studio.detail.md');
+const summaryWidth = createPanelWidthPreference('studio.summary.width', 280);
+export const getStoredPanelWidth = detailWidth.read;
+
+export function usePreferredWidth(storage: ReturnType<typeof createPanelWidthPreference>) {
+  const [preferred, setPreferred] = useState(storage.read);
+  const save = useCallback((width: number | null) => {
+    storage.write(width);
+    setPreferred(width);
+  }, [storage]);
+  return { preferred, save };
 }
 
-export function usePanelWidth(workspace: HTMLElement | null | undefined, railOpen?: boolean) {
-  const [preferred, setPreferred] = useState(readWidth);
+export function usePanelAvailable(workspace: HTMLElement | null | undefined, railOpen?: boolean, compactOnly = false) {
   const [available, setAvailable] = useState(window.innerWidth);
   // Remeasure synchronously on rail changes. ResizeObserver handles manual resizing.
   useLayoutEffect(() => {
     if (!workspace) return;
-    const measure = () => setAvailable(workspace.clientWidth);
+    // CSS sizes the split. Only the grip, native tools and dialogs need
+    // pixel updates; don't re-render the entire workbench and all its tabs.
+    const measure = () => {
+      const width = workspace.clientWidth;
+      setAvailable(previous => compactOnly && (previous < MIN_SPLIT_WIDTH) === (width < MIN_SPLIT_WIDTH)
+        ? previous : width);
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(workspace);
     measure();
     return () => observer.disconnect();
-  }, [workspace, railOpen]);
+  }, [workspace, railOpen, compactOnly]);
+  return available;
+}
+
+export function usePanelWidth(workspace: HTMLElement | null | undefined, railOpen?: boolean, compactOnly = false, summary = false) {
+  const normal = usePreferredWidth(detailWidth);
+  const narrow = usePreferredWidth(summaryWidth);
+  const { preferred, save } = summary ? { ...narrow, preferred: narrow.preferred ?? 300 } : normal;
+  const available = usePanelAvailable(workspace, railOpen, compactOnly);
   const dimensions = panelDimensions(available, preferred);
-  const save = useCallback((width: number | null) => {
-    preference = width;
-    setPreferred(width);
-    window.clearTimeout(pendingSave);
-    pendingSave = window.setTimeout(() => {
-      try {
-        if (width === null) localStorage.removeItem(STORAGE_KEY);
-        else localStorage.setItem(STORAGE_KEY, String(width));
-      } catch { /* Keep the in-memory preference. */ }
-    }, 150);
-  }, []);
-  const resizePanel = useCallback((width: number) => {
-    if (Number.isFinite(width)) save(Math.max(MIN_PANEL_WIDTH, Math.min(dimensions.panelMaxWidth, Math.round(width))));
-  }, [dimensions.panelMaxWidth, save]);
-  const resetPanel = useCallback(() => save(null), [save]);
-  return { ...dimensions, hasCustomWidth: preferred !== null, resizePanel, resetPanel };
+  return { ...dimensions, splitWidth: splitPanelWidth(preferred), grip: { workspace, preferred, save, minimum: summary ? 280 : undefined } };
 }

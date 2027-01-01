@@ -61,8 +61,14 @@ try {
     }
     mock('list', () => plans);
     mock('week', bounds => ({ plans, days: bounds.slice(0,7).map((day, d) => plans.flatMap((plan,i) => {
-      if (plan.status !== 'active' || (i + d) % 3 === 0) return [];
-      const at = new Date(day).setHours(examples[i][3]);
+      // One busy hour today, including different start times and a long title.
+      const crowded = new Date(day).toDateString() === new Date(now).toDateString();
+      if (plan.status !== 'active' || (!crowded && (i + d) % 3 === 0)) return [];
+      const at = new Date(day).setHours(crowded ? 10 : examples[i][3], crowded ? i * 7 : 0, 0, 0);
+      if (crowded && i === 0) return [{
+        name: '产品晨报 · 跨平台桌面应用用户反馈与技术支持总结', planId: plan.id, workspace, at,
+        runs: 1, status: at > now ? 'scheduled' : 'succeeded',
+      }];
       return [{ name: plan.name, planId: plan.id, workspace, at, runs: 1, status: at > now ? 'scheduled' : i === 5 ? 'failed' : 'succeeded' }];
     }).sort((a, b) => a.at - b.at)) }));
     mock('history', (cursor, id) => {
@@ -103,14 +109,11 @@ try {
   const shot = async name => {
     await page.mouse.move(0, 0);
     await idle();
-    const print = page.locator('.ps-stage .studio-artwork');
     if (name.endsWith('-empty')) {
-      assert.ok(await print.evaluate(async node => {
-        const image = new Image();
-        image.src = getComputedStyle(node).backgroundImage.slice(5, -2);
-        await image.decode();
-        return image.naturalWidth > 0;
-      }));
+      const empty = page.locator('.ps-stage .feature-empty');
+      assert.equal(await empty.locator('.studio-artwork, img').count(), 0);
+      assert.ok(await empty.getByRole('heading').isVisible());
+      assert.ok(await empty.getByRole('button', { name: '新建计划' }).isEnabled());
     }
     const columns = await page.locator('.ps-workspace-shell, .ps-stage, .plan-run-drawer-body, .pdd-body').evaluateAll(nodes =>
       nodes.map(el => [el.clientWidth, parseFloat(getComputedStyle(el).paddingLeft), parseFloat(getComputedStyle(el).paddingRight)]));
@@ -157,6 +160,16 @@ try {
         await editor.waitFor();
         const full = editor.getByRole('button', { name: '完整编辑' });
         if (await full.isVisible()) await full.click();
+        const readRootRow = editor.locator('.plan-dir-row').filter({ has: page.getByRole('button', { name: '浏览并添加可读目录' }) });
+        // Compare layout coordinates, independent of the dialog's opening transform.
+        const controls = await readRootRow.locator('input, button').evaluateAll(nodes =>
+          nodes.map(node => ({ x: node.offsetLeft, width: node.offsetWidth, height: node.offsetHeight })));
+        assert.equal(controls.length, 3);
+        for (const [index, control] of controls.entries()) {
+          const previous = controls[index - 1];
+          if (previous) assert.ok(control.x - previous.x - previous.width >= 8, JSON.stringify(controls));
+          assert.equal(control.height, controls[0].height);
+        }
         await editor.getByRole('tab', { name: '内置主题' }).click();
         const picker = editor.locator('.ibp-root');
         const presets = await picker.locator('.ibp-preset-thumb img').evaluateAll(async images => {
@@ -170,6 +183,25 @@ try {
         await idle();
       }
       await shot(key);
+      if (view === 'schedule') {
+        const more = page.locator('.pcal-cluster-pill');
+        assert.equal(await more.innerText(), '+4');
+        assert.ok(await more.evaluate(el => {
+          const time = el.parentElement.querySelector('time').getBoundingClientRect();
+          const hit = el.getBoundingClientRect();
+          return time.right <= hit.left && hit.bottom <= el.parentElement.getBoundingClientRect().bottom;
+        }), 'Same-hour shortcut must not obscure the time or overflow the cell');
+        assert.equal(await page.locator('.pcal-hour-cell.is-today .pcal-now-line').count(), 1);
+        await more.focus();
+        await more.press('Enter');
+        const slot = page.locator('.pcal-day-hour-row[data-hour="10"]');
+        await slot.locator('.pcal-day-event-hit:focus').waitFor();
+        assert.equal(await slot.locator('.pcal-day-event-hit').count(), 5);
+        assert.equal(await page.locator('.pcal-day-hour-row .pcal-now-line').count(), 1);
+        await shot(key + '-hour');
+        await page.locator('.pcal-mode-seg button').first().click();
+        await more.waitFor();
+      }
       if (view !== 'schedule') {
         const filter = page.locator('.plan-filter-tabs button');
         await filter.filter({ hasText: view === 'plans' ? '已暂停' : '待核对' }).click();
@@ -199,7 +231,7 @@ try {
         await page.locator(row).first().click();
       }
       await resizeToolHost(app, page, 1396, 872);
-      await page.getByRole('button', {name:'放大面板'}).last().click();
+      await page.getByRole('button', { name: '铺满主区' }).click();
       await shot(key + '-full');
       await page.getByRole('button', { name: '退出全屏视图' }).last().click();
       await idle();
@@ -209,7 +241,7 @@ try {
         await shot(key + '-stopped');
       }
       await checkMotion(async () => {
-        await page.locator('.studio-panel-actions > button:last-child').click();
+        await page.locator('.rw-actions > button[aria-label="关闭详情"]').click();
         await page.locator(drawer).waitFor({ state: 'detached' });
       });
       if (view === 'runs') {

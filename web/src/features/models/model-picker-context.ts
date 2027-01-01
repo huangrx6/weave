@@ -7,4 +7,5 @@ export const ModelPickerContext = createContext<{
   defaultSelection?: ModelCatalog['defaultSelection'];
   quotaProviders: NonNullable<ModelCatalog['quotaProviders']>;
   onManage?: () => void;
+  reloadCatalog?: () => Promise<ModelCatalog>;
 }>({ models: [], quotaProviders: [] });

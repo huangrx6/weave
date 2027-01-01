@@ -92,6 +92,26 @@ function createNetworkService({
     return { ...active.settings };
   }
 
+  // Resolve the actual destination, including PAC and bypass rules. Never
+  // forward an unvalidated route string or proxy credentials to a child.
+  async function proxyFor(url, { allowSocks5 = false } = {}) {
+    if (!active) await initialize();
+    const { session, settings } = active;
+    if (settings.mode === 'direct') return '';
+    const route = await session.resolveProxy(url);
+    if (/^DIRECT(?:;|$)/i.test(route.trim())) return '';
+    const proxy = detectedProxyUrl(route);
+    // Chromium can choose SOCKS5 for WSS even when HTTPS uses an HTTP proxy.
+    // Child HTTP clients still require an explicit HTTP(S) route.
+    if (allowSocks5 && proxy.startsWith('socks5:')) return proxy;
+    if (!proxy || !/^https?:/.test(proxy)) {
+      const error = new Error(allowSocks5 ? '此服务仅支持 HTTP、HTTPS 或 SOCKS5 代理' : '此服务仅支持 HTTP 或 HTTPS 代理');
+      error.code = 'UNSUPPORTED_PROXY_ROUTE';
+      throw error;
+    }
+    return proxy;
+  }
+
   function save(value) {
     const settings = normalizeNetworkSettings(value);
     const pending = writeTail.then(async () => {
@@ -156,7 +176,7 @@ function createNetworkService({
     }
   }
 
-  return { initialize, fetch, snapshot, save, inspect, applyProxyToSession };
+  return { initialize, fetch, snapshot, save, inspect, applyProxyToSession, proxyFor };
 }
 
 let service;

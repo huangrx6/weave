@@ -470,9 +470,9 @@ function registerConversationIpc() {
   });
 
   ipcMain.handle('pi:conversation-configure', async (_event, input) => configureConversation(input || {}));
-  ipcMain.handle('pi:conversation-compact', async (_event, { id, instructions } = {}) => {
+  ipcMain.handle('pi:conversation-compact', async (_event, { id, instructions, waitForResult } = {}) => {
     if (typeof id !== 'string' || !id) throw new Error('会话参数无效');
-    const result = await compactConversation(id, instructions);
+    const result = await compactConversation(id, instructions, waitForResult === true);
     notifyConversationList();
     return result;
   });

@@ -25,7 +25,7 @@ const DEFAULT_SPEECH_SETTINGS = Object.freeze({
   engine: 'cloud',
   localModelId: '',
   cloudProviderId: '',
-  cloudModelId: 'gpt-4o-mini-transcribe',
+  cloudModelId: '',
   language: 'auto',
   microphoneDeviceId: 'default',
   silenceTimeoutSec: 60,
@@ -77,7 +77,7 @@ function projectSettingsRow(row) {
     engine: VALID_ENGINES.has(row.engine) ? row.engine : DEFAULT_SPEECH_SETTINGS.engine,
     localModelId: String(row.local_model_id || ''),
     cloudProviderId: String(row.cloud_provider_id || ''),
-    cloudModelId: String(row.cloud_model_id || '') || DEFAULT_SPEECH_SETTINGS.cloudModelId,
+    cloudModelId: String(row.cloud_model_id || '').trim(),
     language: normalizeLanguage(row.language),
     microphoneDeviceId: String(row.microphone_device_id || 'default') || 'default',
     silenceTimeoutSec: VALID_SILENCE_TIMEOUTS.has(Number(row.silence_timeout_sec))
@@ -107,18 +107,37 @@ function getSpeechSettings(database) {
   return projectSettingsRow(row);
 }
 
+function cloudSpeechProtocol(providerId, modelId, db = getStudioDatabase()) {
+  const model = providerId && modelId && db.getModel(providerId, modelId);
+  return model?.enabled ? model.capabilities.transcription ?? 'none' : 'none';
+}
+
+function requireCloudSpeechModel(providerId, modelId, db = getStudioDatabase()) {
+  const provider = db.getProvider(providerId);
+  if (!provider?.enabled) throw new Error('语音服务来源不可用，请在「设置 → 语音」重新选择来源。');
+  const protocol = cloudSpeechProtocol(providerId, modelId, db);
+  if (protocol === 'none') {
+    throw new Error('请在「设置 → 语音」选择此来源下已启用的转写模型。');
+  }
+  return { provider, protocol };
+}
+
 function saveSpeechSettings(patch = {}, database) {
   const db = dbHandle(database);
   const current = getSpeechSettings(database);
+  const cloudProviderId = typeof patch.cloudProviderId === 'string' ? patch.cloudProviderId.trim() : current.cloudProviderId;
+  const cloudModelId = typeof patch.cloudModelId === 'string' ? patch.cloudModelId.trim()
+    : cloudProviderId === current.cloudProviderId ? current.cloudModelId : '';
+  if (cloudModelId && typeof patch.cloudModelId === 'string') {
+    requireCloudSpeechModel(cloudProviderId, cloudModelId, database);
+  }
   const next = {
     enabled: typeof patch.enabled === 'boolean' ? patch.enabled : current.enabled,
     triggerMode: VALID_TRIGGER_MODES.has(patch.triggerMode) ? patch.triggerMode : current.triggerMode,
     engine: VALID_ENGINES.has(patch.engine) ? patch.engine : current.engine,
     localModelId: typeof patch.localModelId === 'string' ? patch.localModelId.trim() : current.localModelId,
-    cloudProviderId: typeof patch.cloudProviderId === 'string' ? patch.cloudProviderId.trim() : current.cloudProviderId,
-    cloudModelId: typeof patch.cloudModelId === 'string'
-      ? (patch.cloudModelId.trim() || DEFAULT_SPEECH_SETTINGS.cloudModelId)
-      : current.cloudModelId,
+    cloudProviderId,
+    cloudModelId,
     language: patch.language !== undefined ? normalizeLanguage(patch.language) : current.language,
     microphoneDeviceId: typeof patch.microphoneDeviceId === 'string'
       ? (patch.microphoneDeviceId.trim() || 'default')
@@ -464,6 +483,8 @@ function suggestWorkspaceTerms(workspacePath, database) {
 }
 
 module.exports = {
+  cloudSpeechProtocol,
+  requireCloudSpeechModel,
   DEFAULT_SPEECH_SETTINGS,
   addVocabularyEntry,
   deleteLocalModelRow,

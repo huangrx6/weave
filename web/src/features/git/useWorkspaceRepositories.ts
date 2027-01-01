@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { errorText } from '../../shared/lib/error-text';
 import type { GitRepository } from '../../types/git-types';
 
+export const gitChangedEvent = 'pi-studio:git-changed';
 const EMPTY_REPOSITORIES: GitRepository[] = [];
 
 export function useWorkspaceRepositories(cwd = '') {
@@ -31,7 +32,7 @@ export function useWorkspaceRepositories(cwd = '') {
     window.piApi.onWorkbenchRefresh?.(event => {
       if (event.scope !== 'all' && event.scope !== 'git') return;
       refresh();
-      window.dispatchEvent(new Event('pi-studio:git-changed'));
+      window.dispatchEvent(new Event(gitChangedEvent));
     })
   ), [refresh]);
   const storageKey = 'pi-studio:git-repository:' + cwd;

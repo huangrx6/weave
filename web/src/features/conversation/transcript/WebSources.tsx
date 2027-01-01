@@ -30,7 +30,7 @@ export function WebSources({ sources }: { sources: WebSource[] }) {
           const host = site.host.replace(/^www\./, '');
           const title = site.title?.trim();
           const address = site.href.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
-          return <li key={site.host}><a href={site.href} title={site.href} onClick={event => {
+          return <li key={site.host}><a className="panel-block" href={site.href} title={site.href} onClick={event => {
             event.preventDefault();
             close();
             if (openLink) openLink(site.href);

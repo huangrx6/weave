@@ -1,19 +1,34 @@
 import { useEffect } from 'react';
+import { stopLaunchScreen } from '../launch/launch-screen';
+
+// A window may remount the workspace after the error boundary offers a retry.
+let workspaceRevealed = false;
+
+export function dismissLaunchScreen() {
+  stopLaunchScreen();
+  document.getElementById('launch-screen')?.remove();
+  document.getElementById('root')!.inert = false;
+}
 
 export function useLaunchScreen(viewReady: boolean) {
   useEffect(() => {
     const screen = document.getElementById('launch-screen');
-    if (!screen || !viewReady || screen.dataset.leaving) return;
-    screen.dataset.leaving = 'true';
+    if (!viewReady || workspaceRevealed || screen?.dataset.leaving) return;
 
-    // Wallpaper decoding and the brand intro never delay workspace access.
+    // A fallback may have removed the screen while the fade was running.
+    // Only a ready workspace can consume preload's queued navigation.
     const reveal = () => {
-      screen.remove();
-      document.getElementById('root')!.inert = false;
+      if (workspaceRevealed || (screen && !screen.isConnected)) return;
+      workspaceRevealed = true;
+      dismissLaunchScreen();
       window.piApi.workspaceReady?.();
     };
+    if (!screen) return reveal();
+    screen.dataset.leaving = 'true';
+    stopLaunchScreen();
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (reducedMotion.matches || document.documentElement.dataset.reducedMotion === 'true') {
+    if (!screen.dataset.visible || document.hidden || reducedMotion.matches
+      || window.matchMedia('(forced-colors: active)').matches || document.documentElement.dataset.reducedMotion === 'true') {
       reveal();
       return;
     }

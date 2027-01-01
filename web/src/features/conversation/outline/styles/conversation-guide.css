@@ -1,0 +1,33 @@
+.guide-feedback {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+  position: absolute;
+  z-index: 9;
+  inset-inline: 0;
+  width: fit-content;
+  margin-inline: auto;
+  bottom: var(--space-3);
+  max-width: calc(100% - var(--space-10));
+  padding: var(--space-half);
+  background: var(--dialog-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-popover);
+  box-shadow: var(--shadow-card);
+  padding-inline-start: var(--space-2);
+  font: var(--font-label);
+  color: var(--error);
+}
+.guide-highlight {
+  border-radius: var(--radius-inner);
+  background: var(--accent-tint);
+  box-shadow: 0 0 0 2px var(--accent-soft-border);
+}
+::highlight(guide-match) {
+  background-color: var(--selection);
+  color: var(--selection-text);
+}
+@container (width < 400px) {
+  .guide-feedback { bottom: calc(var(--space-5) + var(--icon-button-lg)); }
+}

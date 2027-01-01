@@ -1,7 +1,8 @@
-import { useEffect, useMemo } from 'react';
+import { DictationSignal } from './DictationWave';
+import { useEffect } from 'react';
 import { Check, Mic, Sparkles, X } from 'lucide-react';
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
-import { useDictation } from './DictationProvider';
+import { type DictationContextValue, useDictation } from './DictationProvider';
 import './styles/inline-dictation.css';
 
 function formatElapsed(ms: number) {
@@ -11,25 +12,6 @@ function formatElapsed(ms: number) {
   return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
 }
 
-// Interpolate the 12-band audio levels into a balanced 28-bar symmetrical waveform
-// so the inline voice stage feels responsive and organic across the composer width.
-function expandWaveBars(levels: number[]): number[] {
-  const src = levels.length > 0 ? levels : [0.08];
-  const half = 14;
-  const side: number[] = [];
-  for (let i = 0; i < half; i++) {
-    const pos = (i / (half - 1)) * (src.length - 1);
-    const lo = Math.floor(pos);
-    const hi = Math.min(src.length - 1, lo + 1);
-    const t = pos - lo;
-    const raw = src[lo] * (1 - t) + src[hi] * t;
-    // Gentle center-weighted envelope so outer edges taper naturally.
-    const centerWeight = 0.52 + 0.48 * Math.sin(((i + 0.5) / half) * (Math.PI / 2));
-    side.push(Math.max(0.14, Math.min(1, raw * centerWeight)));
-  }
-  return [...side, ...side.slice().reverse()];
-}
-
 export function InlineDictationBar({
   hasExistingText = false,
 }: {
@@ -37,17 +19,21 @@ export function InlineDictationBar({
 }) {
   const dictation = useDictation();
 
-  useEffect(() => {
-    if (!dictation) return;
-    return dictation.claimInlineHost();
-  }, [dictation]);
+  const claim = dictation?.claimInlineHost;
+  useEffect(() => claim?.(), [claim]);
 
-  const bars = useMemo(() => expandWaveBars(dictation?.levels ?? []), [dictation?.levels]);
+  return dictation ? <InlineDictationContent dictation={dictation} hasExistingText={hasExistingText} /> : null;
+}
 
-  if (!dictation) return null;
-
+export function InlineDictationContent({ dictation, hasExistingText }: {
+  dictation: Pick<DictationContextValue, 'phase' | 'realtime' | 'preview' | 'levels' | 'shortcutLabel'
+    | 'elapsedMs' | 'stopAndCommit' | 'skipAiCleanup' | 'cancelDictation'>;
+  hasExistingText: boolean;
+}) {
   const {
     phase,
+    realtime,
+    preview,
     shortcutLabel,
     elapsedMs,
     stopAndCommit,
@@ -60,13 +46,13 @@ export function InlineDictationBar({
 
   const statusTitle = phase === 'arming'
     ? '正在连接麦克风'
-    : phase === 'listening_hold'
-      ? '按住说话'
+    : isListening && realtime
+      ? '实时听写'
       : isListening
-        ? '正在聆听'
+        ? (phase === 'listening_hold' ? '按住说话' : '正在聆听')
         : isCleaning
           ? 'AI 正在整理表达'
-          : '正在转写语音';
+          : preview ? '正在确认文字' : '正在转写语音';
 
   const subHint = isListening
     ? (hasExistingText ? '将追加到当前内容' : (phase === 'listening_hold' ? '松开结束' : 'Enter 完成 · Esc 取消'))
@@ -99,23 +85,7 @@ export function InlineDictationBar({
         </div>
       </div>
 
-      <div className="inline-dictation-stage" aria-hidden="true">
-        {isListening ? (
-          <div className="inline-dictation-waveform">
-            {bars.map((level, index) => (
-              <span
-                key={index}
-                className="inline-dictation-bar-tick"
-                style={{ transform: `scaleY(${level.toFixed(2)})` }}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="inline-dictation-progress">
-            <span className="inline-dictation-progress-sweep" />
-          </div>
-        )}
-      </div>
+      <DictationSignal levels={dictation.levels} processing={!isListening} preview={preview} />
 
       <div className="inline-dictation-actions">
         {isListening ? (
@@ -141,7 +111,7 @@ export function InlineDictationBar({
                 title={`完成录音并转写（${shortcutLabel} 或 Enter）`}
               >
                 <Check size={14} aria-hidden="true" />
-                <span>完成</span>
+                <span className="sr-only">完成</span>
               </button>
             </>
           )

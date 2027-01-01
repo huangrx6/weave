@@ -1,19 +1,24 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  Check,
   ChevronDown,
   ChevronRight,
-  Copy,
   RefreshCw,
 } from 'lucide-react';
+import { EngineInstallDialog, EngineLocations } from './EngineInstallation';
+import { EngineKeyDialog, EngineLogin } from './EngineAccess';
+import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { errorText } from '../../shared/lib/error-text';
 import { SettingsPageHeader } from '../../shared/settings/SettingsPageHeader';
 import { LoadingState } from '../../shared/ui/LoadingState';
 import { Select } from '../../shared/ui/Select';
 import { useToast } from '../../shared/ui/Toast';
+import { Disclosure } from '../../shared/ui/useDisclosure';
 import type { HarnessProfile } from '../../types/harness-types';
 import type {
+  EngineSetupAction,
+  EngineInstallation,
+  EngineConnection,
   TeamEngineHealthResult,
   TeamEngineInfo,
   TeamEnginePermissionMode,
@@ -21,6 +26,7 @@ import type {
   TeamSettings,
 } from '../../types/team';
 import { ENGINE_META, TeamEngineIcon } from './TeamEngineBadge';
+import { managedCliEngines, preferredEngineId, readyTeamEngines } from './engine-selection';
 import { copyTeamText, resolveEngineInstallAction } from './team-display';
 import '../agents/styles/agents-settings.css';
 import './styles/team-settings.css';
@@ -28,18 +34,10 @@ import './styles/team-settings.css';
 import { ThreadModelPicker } from './ThreadModelPicker';
 
 const PERMISSION_OPTIONS: Array<{ value: TeamEnginePermissionMode; label: string }> = [
-  { value: 'cli_default', label: '沿用工具默认权限' },
+  { value: 'cli_default', label: '由 CLI 决定' },
   { value: 'workspace_auto', label: '工作区自动编辑' },
   { value: 'full_auto', label: '独立副本全自动' },
 ];
-
-const PROTOCOL_LABEL: Record<string, string> = {
-  durable: 'Weave 内置',
-  builtin: 'Weave 内置',
-  acp: '常驻连接',
-  'stream-json': '标准协议',
-  pty: '终端模式',
-};
 
 function defaultEnginePref(): TeamEnginePreference {
   return {
@@ -82,9 +80,17 @@ export function TeamEnginesSettings({
   const [savingId, setSavingId] = useState<string>('');
   const [probingId, setProbingId] = useState<string>('');
   const [healthMap, setHealthMap] = useState<Record<string, TeamEngineHealthResult>>({});
-  const [copiedCmd, setCopiedCmd] = useState<string>('');
+  const [installing, setInstalling] = useState<TeamEngineInfo>();
+  const confirmation = useActionConfirmation();
+  const [active, setActive] = useState<{ id: string; message: string; removing: boolean }>();
+  const [access, setAccess] = useState<{ engine: TeamEngineInfo; kind: 'login' | 'key' }>();
+  const [failure, setFailure] = useState<{ id: string; message: string }>();
+  const request = useRef(0);
+  const focusRow = useRef('');
+  const rows = useRef(new Map<string, HTMLButtonElement>());
 
   const loadAll = useCallback(async (forceRefresh = false) => {
+    const generation = ++request.current;
     if (forceRefresh) setScanning(true);
     else setLoading(true);
     try {
@@ -93,14 +99,18 @@ export function TeamEnginesSettings({
         window.piApi.teamSettings(),
         window.piApi.harnessSettings?.('').catch(() => null),
       ]);
+      if (generation !== request.current) return;
+      setHealthMap({});
       setEngines(engineList);
       setSettings(nextSettings);
       if (harnessSnapshot?.profiles) setHarnessProfiles(harnessSnapshot.profiles);
     } catch (cause) {
       toast.error(errorText(cause));
     } finally {
-      setLoading(false);
-      setScanning(false);
+      if (generation === request.current) {
+        setLoading(false);
+        setScanning(false);
+      }
     }
   }, [toast]);
 
@@ -109,10 +119,68 @@ export function TeamEnginesSettings({
   }, [loadAll]);
 
   useEffect(() => {
-    if (!copiedCmd) return;
-    const timer = setTimeout(() => setCopiedCmd(''), 1600);
-    return () => clearTimeout(timer);
-  }, [copiedCmd]);
+    const id = focusRow.current;
+    if (!id) return;
+    focusRow.current = '';
+    const button = rows.current.get(id);
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: 'nearest' });
+  }, [engines]);
+
+  useEffect(() => window.piApi.onTeamEngineProgress?.(({ id, message }) => {
+    if (message) setActive(current => current?.id === id ? { ...current, message } : current);
+  }), []);
+
+  useEffect(() => {
+    if (!active?.id) return;
+    const id = active.id;
+    return () => { void window.piApi.teamEngineControl(id, null); };
+  }, [active?.id]);
+
+  async function manage(engine: TeamEngineInfo, action: Exclude<EngineSetupAction, 'login'>, choice?: EngineInstallation) {
+    const id = engine.id;
+    const removing = action === 'remove';
+    const updating = action === 'update';
+    const removal = engine.setup?.removal;
+    if (action === 'install') {
+      if (!choice) return;
+      setInstalling(undefined);
+    } else {
+      if (!removal) return;
+      const verb = removing ? '卸载' : '更新';
+      const impact = engine.managed ? '仅更改 Weave 托管的程序。'
+        : `将通过 ${removal.source} ${verb}本机程序，终端和其他应用也会受影响。`;
+      if (!await confirmation.confirm({
+        title: verb + ' ' + engine.name + '？',
+        kind: removing ? 'delete' : 'default',
+        description: `${impact}请先结束相关任务。配置文件和密钥将保留。\n${engine.setup?.directory || engine.binaryPath}`,
+        confirmLabel: verb,
+        tone: removing ? 'danger' : undefined,
+      })) return;
+    }
+    setActive({ id, removing, message: removing ? '正在卸载' : updating ? '正在更新' : '正在安装' });
+    setFailure(undefined);
+    try {
+      await window.piApi.teamEngineSetup(id, action, choice ? { mode: choice.mode, token: choice.token } : { token: removal?.token });
+      setExpandedId(removing ? null : id);
+      if (removing) setUninstalledOpen(true);
+      focusRow.current = id;
+      toast.success(engine.name + (removing ? ' 已卸载' : updating ? ' 已更新' : ' 已安装'));
+    } catch (cause) {
+      setFailure({ id, message: errorText(cause) });
+      setExpandedId(id);
+    } finally {
+      await loadAll(true);
+      setActive(undefined);
+    }
+  }
+
+  async function bindKey(id: string, connection: EngineConnection | null) {
+    await window.piApi.teamSaveSettings({ engines: { [id]: { ...getSavedPref(id), connection } } });
+    setDrafts(current => current[id] ? { ...current, [id]: { ...current[id], connection } } : current);
+    await loadAll(true);
+    toast.success(connection ? '已绑定密钥' : '已恢复使用 CLI 自身配置');
+  }
 
   const officialEngines = useMemo(
     () => engines.filter((e) => e.group !== 'custom'),
@@ -204,10 +272,12 @@ export function TeamEnginesSettings({
       const customBinary = getDraft(engineId).binaryOverride;
       const result = await window.piApi.teamProbeEngine(engineId, { customBinary });
       setHealthMap((current) => ({ ...current, [engineId]: result }));
-      if (result.ok) {
+      setEngines(items => items.map(item => item.id === engineId ? { ...item, authStatus: result.authStatus } : item));
+      if (result.ok && result.authStatus === 'ready') {
         toast.success(`${ENGINE_META[engineId]?.shortName || engineId} 检测通过（${result.durationMs}ms）`);
       } else {
-        toast.error(result.authDetail || '引擎自检未通过');
+        setExpandedId(engineId);
+        if (!result.ok) toast.error(result.authDetail || '引擎自检未通过');
       }
     } catch (cause) {
       toast.error(errorText(cause));
@@ -227,18 +297,25 @@ export function TeamEnginesSettings({
     const isSaving = savingId === engine.id;
     const installAction = resolveEngineInstallAction(engine);
     const hasDraftChanges = !isSameEnginePref(draft, saved);
-    const mcpSupported = Boolean(
-      (engine.mcpInjection && engine.mcpInjection !== 'prompt_only') || engine.acpAvailable,
-    );
-    const effectiveProtocolLabel = engine.id === 'pi-studio'
-      ? 'Weave 内置'
-      : installed && engine.acpAvailable
-        ? (engine.acpMode === 'bridge' ? 'ACP 桥接' : 'ACP 常驻')
-        : (PROTOCOL_LABEL[engine.protocol] || engine.protocol);
+    const auth = health?.authStatus ?? engine.authStatus;
+    const busy = active?.id === engine.id;
+    const authLabel = auth === 'ready' ? '已登录' : auth === 'configured' ? '已配置密钥'
+      : auth === 'unconfigured' ? (saved.connection ? '需重新绑定' : '未登录') : '已安装';
+    const direct = !saved.binaryOverride && !draft.binaryOverride;
+    const canLogin = installed && direct && engine.setup?.login && !saved.connection;
+    const canRemove = direct && (installed || engine.managed) && !!engine.setup?.removal;
+    const removeButton = canRemove && <button type="button" className="dialog-text-action is-danger-hover"
+      aria-label={'卸载 ' + engine.name} disabled={!!active || scanning || isSaving || isProbing}
+      onClick={() => void manage(engine, 'remove')}>卸载</button>;
+    const canInstall = !!engine.setup?.install && !!engine.setup.choices && direct && !engine.managed;
+    const source = saved.binaryOverride ? '自定义路径' : engine.managed ? 'Weave 托管'
+      : engine.setup?.removal ? '系统 · ' + engine.setup.removal.source : '本机程序';
+    const login = () => setAccess({ engine, kind: 'login' });
+    const mcpSupported = engine.mcpInjection && engine.mcpInjection !== 'prompt_only';
 
     const subtitle = (() => {
       if (!installed) {
-        return engine.description || '安装后即可在角色管理与新建任务中使用';
+        return engine.description || '安装后可用于Bot 和新建任务';
       }
       if (engine.id === 'pi-studio') {
         return '内置引擎 · 使用「模型配置」中的默认模型';
@@ -250,8 +327,8 @@ export function TeamEnginesSettings({
       } else if (vendor && vendor !== '外部' && vendor !== '内置') {
         parts.push(vendor);
       }
-      if (engine.acpAvailable) parts.push('支持实时常驻');
-      if (mcpSupported) parts.push('支持团队协作');
+      if (engine.supportsResume) parts.push('可续接对话');
+      if (mcpSupported) parts.push('支持团队 MCP');
       if (!parts.length) parts.push('已就绪');
       return parts.join(' · ');
     })();
@@ -272,6 +349,7 @@ export function TeamEnginesSettings({
                 {builtin ? <span title={hint}>{engine.name}</span> : (
                   <button
                     type="button"
+                    ref={node => { if (node) rows.current.set(engine.id, node); else rows.current.delete(engine.id); }}
                     className="agents-row-open engines-disclosure"
                     aria-expanded={isExpanded}
                     aria-label={`${isExpanded ? '收起' : '展开'} ${engine.name} 配置`}
@@ -280,47 +358,32 @@ export function TeamEnginesSettings({
                   >
                     {engine.name}
                     {installed && engine.version && (
-                      <span className="engines-version">v{engine.version.replace(/^v/i, '')}</span>
+                      <span className="engines-version">{engine.version.replace(/^(?:[\w-]+\s+)?v?(?=\d+\.)/i, 'v')}</span>
                     )}
                     <ChevronRight aria-hidden="true" />
                   </button>
                 )}
               </h3>
-              {health && (
-                <span
-                  className={`team-engine-tag ${
-                    health.ok
-                      ? health.authStatus === 'ready'
-                        ? 'is-ok'
-                        : 'is-warn'
-                      : 'is-error'
-                  }`}
-                  title={health.authDetail}
-                >
-                  {health.ok
-                    ? health.authStatus === 'ready'
-                      ? `就绪 · ${health.durationMs}ms`
-                      : `可执行 · ${health.durationMs}ms`
-                    : '检测异常'}
-                </span>
-              )}
+              {!builtin && installed && <span className="engine-status" title={health?.authDetail || engine.authDetail}>
+                {source}{(health && !health.ok) ? ' · 检测异常' : authLabel === '已安装' ? '' : ' · ' + authLabel}
+              </span>}
             </div>
           </div>
 
           <div className="agents-row-controls engines-row-controls">
-            {installed ? (
+            {busy ? <>
+              <span role="status" className="engine-status">{active.message}…</span>
+              {!active.removing && <button type="button" className="settings-outline engines-probe-link"
+                onClick={() => void window.piApi.teamEngineControl(engine.id, null)}>取消</button>}
+            </> : installed ? (
               <>
-                <button
-                  type="button"
-                  className="settings-outline engines-probe-link"
-                  aria-label={`检测 ${engine.name}`}
-                  aria-busy={isProbing}
-                  disabled={isProbing}
-                  onClick={() => void handleProbe(engine.id)}
-                >
-                  {isProbing ? <RefreshCw className="spin" aria-hidden="true" /> : <Activity aria-hidden="true" />}
-                  检测
-                </button>
+                {removeButton}
+                {builtin ? <button type="button" className="settings-outline engines-probe-link" disabled={isProbing}
+                  onClick={() => void handleProbe(engine.id)}>检测</button>
+                  : canLogin && auth === 'unconfigured'
+                    ? <button type="button" className="settings-outline engines-probe-link" onClick={login}>登录</button>
+                    : <button type="button" className="settings-outline engines-probe-link" aria-expanded={isExpanded}
+                      onClick={() => setExpandedId(isExpanded ? null : engine.id)}>{isExpanded ? '收起' : '配置'}</button>}
                 {builtin ? (
                   <span className="engines-builtin-state" title="内置引擎始终启用">常开</span>
                 ) : (
@@ -336,54 +399,58 @@ export function TeamEnginesSettings({
                   </button>
                 )}
               </>
-            ) : installAction.kind === 'command' ? (
-              <button
-                type="button"
-                className="team-engine-install-cmd"
-                title={`复制安装命令：${installAction.command}`}
-                onClick={() => {
-                  void copyTeamText(installAction.command).then((ok) => {
-                    if (!ok) return;
-                    setCopiedCmd(engine.id);
-                    toast.success('已复制安装命令');
-                  });
-                }}
-              >
-                {copiedCmd === engine.id ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-                <span>{installAction.command}</span>
-              </button>
-            ) : installAction.kind === 'note' ? (
-              <span className="team-engine-install-note" title={installAction.hint}>
-                {installAction.hint}
-              </span>
-            ) : null}
+            ) : engine.managed && canRemove ? removeButton : canInstall ? (
+              <button type="button" className="settings-outline engines-probe-link"
+                aria-label={'安装 ' + engine.name} disabled={!!active || scanning}
+                title="查看安装方式和目录"
+                onClick={() => setInstalling(engine)}>{failure?.id === engine.id ? '重试安装' : '安装'}</button>
+            ) : <button type="button" className="settings-outline engines-probe-link"
+              onClick={() => setExpandedId(isExpanded ? null : engine.id)}>{direct ? '安装说明' : '检查路径'}</button>}
           </div>
         </div>
 
-        {isExpanded && !builtin && (
-          <div className="team-engine-drawer engines-drawer">
-            {engine.binaryPath && (
-              <div className="team-engine-path-row">
-                <span>可执行路径（{effectiveProtocolLabel}）</span>
-                <code title={engine.binaryPath}>{engine.binaryPath}</code>
-              </div>
-            )}
-            {installed && !engine.acpAvailable && engine.acpInstallHint && (
-              <div className="team-engine-path-row">
-                <span>可选 ACP 桥接</span>
-                <code title="安装后可升级为 ACP 常驻会话与线程内权限审批">{engine.acpInstallHint}</code>
-              </div>
-            )}
+        {!builtin && <Disclosure open={isExpanded}>
+          {() => <div className="team-engine-drawer engines-drawer">
+            {failure?.id === engine.id && <div className="team-engine-health-note is-error" role="alert">{failure.message}</div>}
+            {!installed && <div className="engine-actions">
+              <span>{!direct ? '请先检查自定义程序路径，或清空后保存。' : installAction.kind === 'note' ? installAction.hint : '也可手动安装，完成后重新扫描。'}</span>
+              {installAction.kind === 'command' && <button className="secondary-button is-compact" type="button"
+                title={installAction.command} onClick={() => void copyTeamText(installAction.command).then(ok => {
+                  if (ok) toast.success('已复制安装命令');
+                })}>复制安装命令</button>}
+            </div>}
+            {(installed || saved.connection) && <div className="engine-actions">
+              <span>{saved.connection?.secretName || (direct ? '使用 CLI 自身配置' : '使用自定义程序')}</span>
+              {canLogin && <button type="button" className="secondary-button is-compact" disabled={!!active}
+                onClick={login}>{auth === 'ready' ? '重新登录' : '官方登录'}</button>}
+              {installed && !!engine.setup?.keys.length && direct && <button type="button"
+                disabled={!!active || !!saved.extraArgs || !!draft.extraArgs}
+                title={draft.extraArgs || saved.extraArgs ? '请先清空启动参数并保存' : undefined} className="secondary-button is-compact"
+                onClick={() => setAccess({ engine, kind: 'key' })}>{saved.connection ? (auth === 'unconfigured' ? '重新绑定' : '更换密钥') : '配置 API Key'}</button>}
+              {saved.connection && <button type="button" className="secondary-button is-compact"
+                onClick={() => void bindKey(engine.id, null).catch(cause => toast.error(errorText(cause)))}>解除绑定</button>}
+              {installed && <button type="button" className="secondary-button is-compact" disabled={!!probingId || !!active || hasDraftChanges}
+                onClick={() => void handleProbe(engine.id)}>{isProbing ? '检测中…' : '检测'}</button>}
+            </div>}
+            <EngineLocations engine={engine} />
+            {installed && !canRemove && engine.setup && <div className="engine-actions">
+              <span>{direct ? '无法确认安装来源，请用原安装工具更新或卸载。' : '自定义程序请用原安装工具更新或卸载。'}</span>
+              <button type="button" className="dialog-text-action" onClick={() => void copyTeamText(engine.binaryPath)
+                .then(ok => { if (ok) toast.success('已复制程序路径'); })}>复制路径</button>
+            </div>}
             {health && (
               <div className={`team-engine-health-note ${health.ok ? 'is-ok' : 'is-error'}`}>
                 <Activity size={14} aria-hidden="true" />
                 <span>{health.authDetail}</span>
               </div>
             )}
+            {managedCliEngines.includes(engine.id) && <p className="engine-status">
+              本机对话由 Weave 管理技能、MCP、插件工具和审批。CLI 接收文本与工具结果。原生审批、附加提示词和启动参数不应用于托管对话。
+            </p>}
             <div className="team-engine-form-grid">
               <div className="team-engine-field">
                 <span>默认模型与思考强度</span>
-                <ThreadModelPicker locked cwd="" label={engine.name + ' 默认模型'}
+                <ThreadModelPicker field locked cwd="" label={engine.name + ' 默认模型'}
                   executors={[{ value: engine.id, engineId: engine.id, label: engine.name }]}
                   value={{ actor: engine.id, model: draft.defaultModel, reasoning: draft.defaultReasoning }}
                   onChange={next => patchDraft(engine.id, {
@@ -391,9 +458,9 @@ export function TeamEnginesSettings({
                   })} />
               </div>
               <div className="team-engine-field">
-                <span>默认权限</span>
+                <span>操作审批</span>
                 <Select
-                  label={`${engine.name} 默认权限`}
+                  label={`${engine.name} 操作审批`}
                   value={draft.defaultPermissionMode}
                   onChange={(val) => patchDraft(engine.id, { defaultPermissionMode: val as TeamEnginePermissionMode })}
                   options={PERMISSION_OPTIONS}
@@ -441,6 +508,7 @@ export function TeamEnginesSettings({
               <label className="team-engine-field">
                 <span>程序路径</span>
                 <input
+                  disabled={!!saved.connection}
                   value={draft.binaryOverride}
                   placeholder="留空自动查找"
                   onChange={(e) => patchDraft(engine.id, { binaryOverride: e.target.value })}
@@ -449,6 +517,7 @@ export function TeamEnginesSettings({
               <label className="team-engine-field is-wide">
                 <span>启动参数</span>
                 <input
+                  disabled={!!saved.connection}
                   value={draft.extraArgs}
                   placeholder="例如：--profile dev"
                   onChange={(e) => patchDraft(engine.id, { extraArgs: e.target.value })}
@@ -456,6 +525,10 @@ export function TeamEnginesSettings({
               </label>
             </div>
             <div className="team-engine-drawer-foot">
+              {canRemove && <div className="engine-actions">
+                <button type="button" className="dialog-text-action" disabled={!!active}
+                  onClick={() => void manage(engine, 'update')}>更新至最新版</button>
+              </div>}
               {hasDraftChanges && (
                 <button
                   type="button"
@@ -478,26 +551,20 @@ export function TeamEnginesSettings({
                 {isSaving ? '保存中…' : '保存配置'}
               </button>
             </div>
-          </div>
-        )}
+          </div>}
+        </Disclosure>}
       </div>
     );
   }
 
-  const defaultEngineOptions = useMemo(() => {
-    const list: Array<{ value: string; label: string }> = [
-      { value: '', label: '自动选择' },
-    ];
-    for (const engine of installedEngines) {
-      const pref = settings?.engines?.[engine.id];
-      if (engine.id !== 'pi-studio' && pref?.enabled === false) continue;
-      list.push({
-        value: engine.id,
-        label: engine.id === 'pi-studio' ? 'Weave 内置' : engine.name,
-      });
-    }
-    return list;
-  }, [installedEngines, settings?.engines]);
+  const ready = readyTeamEngines(installedEngines, settings);
+  const effectiveDefault = preferredEngineId(ready, settings?.defaultEngineId);
+  const defaultEngineOptions = [
+    { value: '', label: '自动选择' },
+    ...ready.map(engine => ({ value: engine.id, label: engine.id === 'pi-studio' ? 'Weave 内置' : engine.name })),
+    ...(settings?.defaultEngineId && !effectiveDefault
+      ? [{ value: settings.defaultEngineId, label: '已不可用，请重选', disabled: true }] : []),
+  ];
 
   async function changeDefaultEngine(nextEngineId: string) {
     try {
@@ -537,6 +604,18 @@ export function TeamEnginesSettings({
         />
       )}
 
+      {confirmation.dialog}
+      {installing && <EngineInstallDialog engine={installing} onClose={() => setInstalling(undefined)}
+        onConfirm={choice => void manage(installing, 'install', choice)} />}
+      {typeof window.piApi.teamEngineOpenDirectory !== 'function' && <p role="status" className="engine-status">请重启 Weave 以使用新版引擎管理功能。</p>}
+      {access?.kind === 'key' && <EngineKeyDialog engine={access.engine} current={getSavedPref(access.engine.id).connection}
+        onSave={connection => bindKey(access.engine.id, connection)} onClose={() => setAccess(undefined)} />}
+      {access?.kind === 'login' && <EngineLogin engine={access.engine} onFinish={message => {
+        setAccess(undefined);
+        setExpandedId(access.engine.id);
+        setFailure(message ? { id: access.engine.id, message } : undefined);
+        void loadAll(true);
+      }} />}
       {loading ? (
         <div className="settings-loading-card">
           <LoadingState variant="section">正在检测本机已安装引擎…</LoadingState>
@@ -546,16 +625,16 @@ export function TeamEnginesSettings({
           <section className="settings-preference-card agents-deck" aria-label="默认执行引擎">
             <div className="agents-deck-row">
               <span className="agents-row-badge" aria-hidden="true">
-                <TeamEngineIcon engineId={settings?.defaultEngineId || 'pi-studio'} size={18} />
+                <TeamEngineIcon engineId={effectiveDefault || settings?.defaultEngineId} size={18} />
               </span>
               <div className="agents-row-copy">
                 <div className="agents-row-head">
-                  <h3 title="未指定角色时使用。自动选择会优先使用已启用的引擎。">新任务默认引擎</h3>
+                  <h3 title="自动选择会优先使用已启用的本机 CLI。">新工作空间默认引擎</h3>
                 </div>
               </div>
               <div className="agents-row-controls">
                 <Select
-                  label="新任务默认引擎"
+                  label="新工作空间默认引擎"
                   value={settings?.defaultEngineId || ''}
                   options={defaultEngineOptions}
                   onChange={(val) => void changeDefaultEngine(val)}
@@ -569,7 +648,7 @@ export function TeamEnginesSettings({
             <button
               type="button"
               className="agents-slot-link"
-              disabled={scanning}
+              disabled={scanning || !!active}
               onClick={() => void loadAll(true)}
             >
               <RefreshCw className={scanning ? 'spin' : undefined} aria-hidden="true" />
@@ -582,7 +661,7 @@ export function TeamEnginesSettings({
           </section>
 
           {uninstalledEngines.length > 0 && (
-            <>
+            <div className="engines-uninstalled">
               <button
                 type="button"
                 className={`engines-section-bar engines-more agents-summary-toggle${uninstalledOpen ? ' is-open' : ''}`}
@@ -592,12 +671,12 @@ export function TeamEnginesSettings({
                 <span>未安装 · {uninstalledEngines.length}</span>
                 <ChevronDown aria-hidden="true" />
               </button>
-              {uninstalledOpen && (
-                <section className="settings-preference-card agents-deck" aria-label="未安装引擎">
+              <Disclosure open={uninstalledOpen}>
+                {() => <section className="settings-preference-card agents-deck" aria-label="未安装引擎">
                   {uninstalledEngines.map((engine) => renderEngineRow(engine, false))}
-                </section>
-              )}
-            </>
+                </section>}
+              </Disclosure>
+            </div>
           )}
         </div>
       )}

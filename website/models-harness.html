@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>模型、Harness、子智能体与观测 — Weave 文档</title>
-  <meta name="description" content="选择模型来源、设置角色和工具权限，再从一次调用的记录检查实际生效的配置。">
+  <meta name="description" content="选择模型来源、设置 Bot和工具权限，再从一次调用的记录检查实际生效的配置。">
   <link rel="icon" type="image/svg+xml" href="assets/weave-mark.svg">
   <link rel="stylesheet" href="styles/docs.css">
 </head>
@@ -52,12 +52,12 @@
         <header class="article-hero">
           <div class="page-breadcrumb"><a href="guide.html">Weave Docs</a><span>/</span><span>03 · 模型与治理</span></div>
           <h1>模型、Harness、子智能体与观测</h1>
-          <p class="article-lead">选择模型来源、设置角色和工具权限，再从一次调用的记录检查实际生效的配置。</p>
+          <p class="article-lead">选择模型来源、设置 Bot和工具权限，再从一次调用的记录检查实际生效的配置。</p>
           <div class="page-toc" aria-label="本页目录">
             <a href="#models">模型来源、思考强度与额度</a>
             <a href="#harness">Harness 与 AGENTS.md</a>
             <a href="#permissions-secrets">权限策略与凭据保险箱</a>
-            <a href="#subagents">角色预设、执行者与 # 引用</a>
+            <a href="#subagents">Bot、执行者与 # 引用</a>
             <a href="#usage-logs">用量、调用记录与日志诊断</a>
           </div>
         </header>
@@ -66,11 +66,17 @@
           <header class="section-heading">
             <span class="section-kicker">01 / Models &amp; Quota</span>
             <h2 id="models-title">模型来源、思考强度与额度监控</h2>
-            <p>支持四大主流上游协议、自定义单价换算与任意服务商额度 JSON 字段映射。</p>
+            <p>先启用一个能聊天的模型，再按需要设置价格和额度显示。</p>
           </header>
           <div class="doc-copy">
-
-
+            <h3>第一次连接模型</h3>
+            <ol>
+              <li>在输入框旁点「连接模型」，选你已有账号的服务，或选择已经启动的本地服务。</li>
+              <li>核对服务地址。需要 API Key 时，填入服务商提供的密钥。不要把密钥发到聊天里。</li>
+              <li>点「检查连接」获取模型列表，选一个聊天模型，点「保存并返回聊天」。原来的草稿还在，准备好再发送。也可以直接<a href="guide.html#quickstart">创建周报助手</a>。</li>
+            </ol>
+            <p>如果服务商没有提供列表，打开「高级设置」或「系统设置 → 模型配置」。添加模型来源，选「手动添加模型」，填写服务商给出的模型 ID，确认来源和模型都已启用。</p>
+            <p>之前的模型停用时，可点输入框旁的「切换模型」，选另一个已启用的模型。聊天中有图片时，需要选择支持图片的模型。连不上服务时，先核对地址和密钥，再<a href="#usage-logs">查看调用记录</a>。</p>
             <h3>支持的 4 种标准上游协议</h3>
             <div class="table-wrap">
               <table class="doc-table">
@@ -101,9 +107,9 @@
           <div class="doc-copy">
 
             <ul>
-              <li><strong>三套方案按需装配</strong>：在 <strong>设置 → 智能体配置</strong> 中，你可以为「主对话」「临时对话」与「子智能体」分别绑定独立的 <strong>工具方案</strong>、<strong>权限方案</strong> 与 <strong>Harness 方案</strong>，并支持按工作区覆盖。</li>
+              <li><strong>工具与权限</strong>　在「系统设置 → 工具与权限」为项目和聊天空间分别选择工具、权限与运行方案。项目可以按工作区调整。房间默认关闭工具，可在房间设置中开启受限的只读工具。</li>
               <li><strong>自动加载 <code>AGENTS.md</code></strong>：当你的项目根目录存在 <code>AGENTS.md</code> 时，Weave 会自动将其注入编码上下文，让团队的目录规范、测试命令与禁忌事项成为硬约束。</li>
-              <li><strong>智能体工具白名单</strong>：在 <strong>设置 → 智能体工具</strong> 支持按工具来源或通配符精确启用/禁用工具，防止高风险或冗余工具撑大上下文窗口。</li>
+              <li><strong>工具方案</strong>　选择需要的工具来源，再按名称或通配符限制可用工具。</li>
             </ul>
           </div>
         </section>
@@ -134,16 +140,16 @@
         <section class="doc-section" id="subagents">
           <header class="section-heading">
             <span class="section-kicker">04 / Subagents</span>
-            <h2 id="subagents-title">角色预设、执行者与 # 引用</h2>
+            <h2 id="subagents-title">Bot、执行者与 # 引用</h2>
           </header>
           <div class="doc-copy">
-            <p>在「系统设置 → 角色管理」中创建角色或从模板起步。写清职责、输入和交付标准，再选择模型、工具、技能与 MCP。执行方式决定使用本机内置引擎、外部 CLI 或可用的远程环境。</p>
+            <p>在「系统设置 → Bot」中创建 Bot或从模板起步。写清职责、输入和交付标准，再选择模型、工具、技能与 MCP。执行方式决定使用本机内置引擎、外部 CLI 或可用的远程环境。</p>
             <p><strong>选择执行者</strong>会决定本轮由谁运行。选择外部 CLI 时还要检查该 CLI 自己的登录状态、模型和权限设置。</p>
-            <p><strong>输入 # 引用角色</strong>给当前执行者补充协作要求。内置引擎可通过子智能体工具委派，外部引擎可接收角色指令。是否真的启动了独立任务，以执行记录为准。</p>
-            <p>建议为调研角色设置只读工具，为实现角色分配独立工作树。修改预设后，用一条小任务核对执行引擎和有效权限。</p>
+            <p><strong>输入 # 引用 Bot</strong>给当前执行者补充协作要求。内置引擎可通过子智能体工具委派，外部引擎可接收Bot 指令。是否真的启动了独立任务，以执行记录为准。</p>
+            <p>建议为调研 Bot设置只读工具，为实现 Bot分配独立工作树。修改预设后，用一条小任务核对执行引擎和有效权限。</p>
             <figure class="doc-shot">
-              <img src="assets/screens/roles-light.png" width="1440" height="870" loading="lazy" alt="系统设置中的角色管理">
-              <figcaption>系统设置中的角色管理</figcaption>
+              <img src="assets/screens/roles-light.png" width="1440" height="870" loading="lazy" alt="系统设置中的Bot">
+              <figcaption>系统设置中的Bot</figcaption>
             </figure>
           </div>
         </section>

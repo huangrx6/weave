@@ -178,12 +178,22 @@ const FORBIDDEN_METHOD_PREFIXES = [
   'terminal.',
 ];
 
+async function listAvailableModels(cwd) {
+  try {
+    const { models } = await require('../models/index.cjs').availableModels(cwd);
+    return models;
+  } catch {
+    // Catalog failures may contain local storage paths or provider configuration.
+    throw new Error('模型目录暂不可用，请稍后重试');
+  }
+}
+
 function createRpcRouter({
   store,
   eventBridge,
   conversations,
   approvalBridge = null,
-  listModels = async () => [],
+  listModels = listAvailableModels,
   keepAwake = null,
   getHostStatus,
   onDeviceRevokeSelf,
@@ -420,7 +430,9 @@ function createRpcRouter({
             name: String(m.name || m.label || m.ref || m.id || ''),
             provider: String(m.provider || ''),
             reasoning: Boolean(m.reasoning),
-            thinkingLevels: Array.isArray(m.thinkingLevels) ? m.thinkingLevels.map(String) : ['off', 'low', 'medium', 'high'],
+            thinkingLevels: Array.isArray(m.thinkingLevels)
+              ? m.thinkingLevels.filter(level => ALLOWED_THINKING_LEVELS.has(level))
+              : ['off', 'low', 'medium', 'high'],
           })).filter((m) => m.ref);
           return okRes(id, { models });
         }
@@ -433,14 +445,21 @@ function createRpcRouter({
           }
           // Section 8.3: validate against models.list
           const rawModels = await listModels(typeof params.cwd === 'string' ? params.cwd : '');
-          const allowedRefs = new Set((Array.isArray(rawModels) ? rawModels : []).map((m) => String(m.ref || m.id || '')));
-          if (allowedRefs.size > 0 && !allowedRefs.has(modelRef)) {
+          const target = Array.isArray(rawModels) && rawModels.find(m => (m.ref || m.id) === modelRef);
+          if (!target) {
             return errorRes(id, REMOTE_ERROR_CODES.INVALID_PARAMS, 'Requested model is not in allowed models.list');
           }
           if (typeof conversations.configureConversation !== 'function') {
             return errorRes(id, REMOTE_ERROR_CODES.UNSUPPORTED_METHOD, 'configureConversation unavailable');
           }
-          const updated = await conversations.configureConversation({ id: convId, modelRef });
+          // Durable inherits the previous effort on model-only changes. Check the
+          // full host capabilities so compatible levels (even host-only ones) survive.
+          const level = await conversations.currentThinkingLevel?.(convId);
+          const reset = level && level !== 'default' && Array.isArray(target.thinkingLevels)
+            && !(target.reasoning === false && level === 'off') && !target.thinkingLevels.includes(level);
+          const updated = await conversations.configureConversation({
+            id: convId, modelRef, ...(reset && { thinkingLevel: 'default' }),
+          });
           store.appendAudit('conversation.model_changed', device.id, { convId: convId.slice(0, 16) });
           return okRes(id, { ok: true, convId, modelRef, result: updated || null });
         }
@@ -454,7 +473,9 @@ function createRpcRouter({
           if (typeof conversations.configureConversation !== 'function') {
             return errorRes(id, REMOTE_ERROR_CODES.UNSUPPORTED_METHOD, 'configureConversation unavailable');
           }
-          const updated = await conversations.configureConversation({ id: convId, thinkingLevel });
+          const updated = await conversations.configureConversation({
+            id: convId, thinkingLevel: thinkingLevel === 'auto' ? 'default' : thinkingLevel,
+          });
           store.appendAudit('conversation.thinking_changed', device.id, { convId: convId.slice(0, 16), thinkingLevel });
           return okRes(id, { ok: true, convId, thinkingLevel, result: updated || null });
         }

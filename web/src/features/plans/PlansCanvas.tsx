@@ -1,21 +1,17 @@
 import { changePanelSelection } from '../../shared/lib/studio-transition';
 import { PageLoading } from '../../shared/ui/PageLoading';
-import { FeatureEmptyState } from '../../shared/ui/StudioArtwork';
+import { FeatureEmptyState } from '../../shared/ui/FeatureEmptyState';
 import {
-  Calendar,
   ChevronLeft,
   ChevronRight,
   CalendarClock,
   Ellipsis,
   Clock3,
   LayoutTemplate,
-  Pause,
-  Pencil,
   Play,
   Plus,
   ShieldCheck,
   Square,
-  Trash2,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { IconBadge } from '../../shared/ui/IconBadge';
@@ -310,7 +306,7 @@ export function PlansCanvas({ view, onViewChange, workspaces, currentWorkspace, 
           <PageLoading onRetry={() => setRevision(n => n + 1)}>正在读取计划…</PageLoading>
         ) : isEmptySchedule || isEmptyPlans ? (
           <PlanStageFrame title={pageTitle}>
-            <FeatureEmptyState heading="h2" scene={isEmptySchedule ? 'schedule' : 'plans'}
+            <FeatureEmptyState heading="h2"
               title={isEmptySchedule ? '日程尚空，等待第一笔安排' : '把规律的事，交给时间'}>
               <button type="button" className="primary-button" onClick={createPlan}>
                 <Plus aria-hidden="true" />新建计划
@@ -393,7 +389,6 @@ export function PlansCanvas({ view, onViewChange, workspaces, currentWorkspace, 
                   <SettingsEmptyState
                     variant="inline"
                     role="status"
-                    scene="search"
                     title="暂无匹配计划"
                     description="可调整上方状态或搜索条件。"
                   />

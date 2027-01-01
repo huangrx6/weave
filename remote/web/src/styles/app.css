@@ -908,6 +908,10 @@ body,
 
 .rc-pill-select {
   appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
   max-width: 190px;
   padding: 4px 10px;
   border-radius: 999px;
@@ -1710,6 +1714,7 @@ body,
 }
 
 .rc-pill-select:focus-visible,
+.rc-model-picker button:focus-visible,
 .rc-composer-row textarea:focus-visible,
 .rc-switch:focus-visible {
   outline: 2px solid var(--rc-accent);
@@ -1723,3 +1728,57 @@ body,
     scroll-behavior: auto !important;
   }
 }
+
+/* The picker and its confirmation bar share the conversation sheet. */
+.rc-pill-select:disabled { opacity: 0.5; cursor: default; }
+.rc-pill-select svg, .rc-model-option svg { flex: none; }
+.rc-pill-select span, .rc-model-option span, .rc-model-id, .rc-model-list .rc-section-label span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rc-model-picker { overflow: auto; }
+.rc-model-picker:has(.rc-model-list) { height: min(84dvh, 710px); }
+.rc-model-picker .rc-search-box { flex: none; }
+.rc-model-picker .rc-search-box input { min-width: 0; font-size: 16px; }
+.rc-model-list { flex: 1; min-height: 86px; overscroll-behavior: contain; }
+.rc-model-list .rc-section-label, .rc-model-option, .rc-model-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rc-model-list .rc-section-label { justify-content: space-between; }
+.rc-model-option {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 10px;
+  color: var(--rc-text-1);
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.rc-model-option span { margin-right: auto; }
+.rc-model-option small { color: var(--rc-text-3); flex: none; }
+@media (hover: hover) {
+  .rc-model-option:hover { background: var(--rc-hover); }
+}
+.rc-model-option[aria-pressed=true] { color: var(--rc-accent); background: var(--rc-accent-soft); }
+.rc-model-id { flex: none; color: var(--rc-text-2); margin-top: 10px; font-size: 13px; }
+.rc-model-levels {
+  display: flex;
+  flex: none;
+  margin-top: 6px;
+  padding: 3px;
+  background: var(--rc-subtle);
+  border-radius: 11px;
+  overflow-x: auto;
+}
+.rc-model-levels button { min-width: 38px; flex: 1; padding: 0; }
+.rc-model-levels button[aria-pressed=true] { background: var(--rc-canvas); color: var(--rc-accent); box-shadow: var(--rc-shadow-sm); }
+.rc-model-picker .rc-alert { overflow-wrap: anywhere; margin-top: 8px; }
+.rc-model-actions { justify-content: flex-end; margin-top: 14px; }
+.rc-model-actions button { min-width: 82px; }

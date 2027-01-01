@@ -7,7 +7,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 0 2px;
+  padding: 0 var(--space-half);
 }
 .mcp-server-group-header h3 {
   margin: 0;
@@ -31,11 +31,28 @@
 
 .mcp-server-list {
   overflow: hidden;
-  background: var(--surface-raised);
+  background: var(--settings-card-bg);
   border-radius: var(--radius-card);
   border: 1px solid var(--border);
 }
 .mcp-server-row + .mcp-server-row { border-top: 1px solid var(--divider); }
+/* Match the wallpaper catalog. Only hover, keyboard focus and the open
+   detail row paint a highlight. Keep the action targets independent. */
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  .app.has-custom-background .plg-workspace .mcp-settings {
+    .mcp-server-list {
+      --resource-highlight-inset: var(--space-1) 0;
+      background: transparent;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    .resource-row { padding-inline: var(--space-3); }
+    .mcp-server-group-header span, .mcp-server-error > .pi-accordion-trigger:not(:hover, :focus-visible) {
+      background: var(--wallpaper-input);
+    }
+  }
+}
 .mcp-server-row .resource-row {
   grid-template-columns: minmax(0, 1fr) 128px auto auto;
   gap: var(--space-1) var(--space-4);
@@ -44,7 +61,21 @@
 .mcp-server-row .resource-mark { color: var(--text-2); }
 .mcp-server-row .resource-mark[data-transport='http'] { color: var(--accent); }
 .mcp-server-row .resource-heading small { flex: none; max-width: 40%; }
-.mcp-server-row :is(.resource-description, .mcp-server-target) { grid-column: 1 / -1; }
+.mcp-server-row :is(.resource-description, .mcp-server-target) {
+  grid-column: 1 / -1;
+  padding-inline-start: calc(var(--icon-md) + var(--space-2));
+}
+@container (min-width: 820px) {
+  .mcp-server-list:has(> :nth-child(9)) .resource-row {
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.3fr) 128px auto auto;
+    min-height: 64px;
+    padding-block: var(--space-3);
+  }
+  .mcp-server-list:has(> :nth-child(9)) :is(.resource-description, .mcp-server-target) {
+    grid-area: 1 / 2;
+    padding-inline-start: 0;
+  }
+}
 .mcp-server-target.resource-info { font-family: var(--mono); }
 .mcp-server-actions.resource-actions {
   flex-wrap: nowrap;
@@ -77,13 +108,14 @@
   color: var(--error);
 }
 .mcp-server-error > .pi-accordion-trigger {
-  border: 1px solid var(--error-border);
+  border: 1px solid var(--divider);
   border-radius: var(--radius-control);
-  background: var(--error-soft);
-  color: var(--error);
+  background: var(--surface-canvas);
+  color: var(--text);
 }
-.mcp-server-error > .pi-accordion-trigger:hover {
-  background: var(--mix-error-soft-86-error);
+.mcp-server-error > .pi-accordion-trigger:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
 }
 .mcp-server-error > .pi-accordion-trigger > .pi-accordion-chevron {
   color: inherit;

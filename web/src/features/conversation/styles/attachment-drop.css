@@ -1,0 +1,17 @@
+.attachment-magnet,
+.attachment-arriving {
+  position: fixed;
+  z-index: 95;
+  pointer-events: none;
+}
+
+.attachment-arriving {
+  width: 60px;
+  height: 74px;
+  filter: drop-shadow(0 4px 6px var(--shadow-deep));
+}
+
+@media (forced-colors: active) {
+  .attachment-magnet,
+  .attachment-arriving { display: none; }
+}

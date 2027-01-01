@@ -17,7 +17,6 @@ import {
 import { SideDrawer } from '../../shared/ui/SideDrawer';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { LoadingState } from '../../shared/ui/LoadingState';
-import folderArt from '../../shared/assets/files.webp';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import { isComposingKey } from '../../shared/lib/keyboard-navigation';
 import { errorText } from '../../shared/lib/error-text';
@@ -139,18 +138,22 @@ function WorkspaceBrowser({ workspace, guard, onHostUpdated }: {
     return () => { directoryRead.current++; fileRead.current++; };
   }, [loadDirectory]);
 
+  const isDirty = !!openFile && (openFile.isNew || openFile.content !== openFile.originalContent);
+  const confirmDiscard = useCallback(async () => {
+    if (!isDirty) return true;
+    return confirmation.confirm({
+      title: '放弃修改？',
+      description: `未保存的更改将会丢失。当前文件为「${openFile.path}」。`,
+      cancelLabel: '继续编辑',
+      confirmLabel: '放弃修改',
+      tone: 'danger',
+      kind: 'discard',
+    });
+  }, [confirmation, isDirty, openFile]);
+  useImperativeHandle(guard, () => confirmDiscard);
+
   const loadFile = useCallback(async (filePath: string) => {
-    if (openFile && (openFile.isNew || openFile.content !== openFile.originalContent) && openFile.path !== filePath) {
-      const ok = await confirmation.confirm({
-        title: `放弃对「${openFile.path}」的修改？`,
-        description: '切换文件前尚未保存的更改将会丢失。',
-        cancelLabel: '继续编辑',
-        confirmLabel: '放弃修改',
-        tone: 'danger',
-        kind: 'discard',
-      });
-      if (!ok) return;
-    }
+    if (isDirty && openFile.path !== filePath && !(await confirmDiscard())) return;
     const revision = ++fileRead.current;
     setLoadingFile(true);
     try {
@@ -184,14 +187,14 @@ function WorkspaceBrowser({ workspace, guard, onHostUpdated }: {
     } finally {
       if (revision === fileRead.current) setLoadingFile(false);
     }
-  }, [confirmation, openFile, toast, workspace.id]);
+  }, [confirmDiscard, isDirty, openFile, toast, workspace.id]);
 
   const saveCurrentFile = useCallback(async (skipConfirm = false) => {
     if (loadingFile || !openFile || openFile.isBinary || savingFile) return;
     if (!skipConfirm) {
       const ok = await confirmation.confirm({
-        title: `确认保存远程文件「${openFile.path}」？`,
-        description: '确认后将通过安全原子写入更新远程服务器上的文件内容。',
+        title: '确认保存远程文件？',
+        description: `确认后将通过原子写入更新服务器上的文件「${openFile.path}」。`,
         cancelLabel: '返回编辑',
         confirmLabel: '确认保存',
         kind: 'save',
@@ -263,7 +266,6 @@ function WorkspaceBrowser({ workspace, guard, onHostUpdated }: {
   const parentDir = currentDir.includes('/')
     ? currentDir.slice(0, currentDir.lastIndexOf('/'))
     : '';
-  const isDirty = Boolean(openFile && (openFile.isNew || openFile.content !== openFile.originalContent));
 
   const breadcrumbs = useMemo(() => {
     if (!currentDir) return [];
@@ -280,19 +282,6 @@ function WorkspaceBrowser({ workspace, guard, onHostUpdated }: {
     if (!q) return entries;
     return entries.filter((entry) => entry.name.toLowerCase().includes(q));
   }, [entries, filterText]);
-
-  const confirmDiscard = async () => {
-    if (!isDirty) return true;
-    return confirmation.confirm({
-      title: `放弃对「${openFile?.path || '当前文件'}」的修改？`,
-      description: '离开当前文件后，尚未保存的编辑内容将会丢失。',
-      cancelLabel: '继续编辑',
-      confirmLabel: '放弃修改',
-      tone: 'danger',
-      kind: 'discard',
-    });
-  };
-  useImperativeHandle(guard, () => confirmDiscard);
 
   return (
     <>
@@ -356,7 +345,7 @@ function WorkspaceBrowser({ workspace, guard, onHostUpdated }: {
         <div data-panel-workspace data-browsing={browsing || !openFile} className="remote-ide-split">
           {/* Left File Explorer */}
           <aside className="remote-ide-explorer" aria-label="服务器目录树">
-            <div className="remote-ide-filter">
+            <div className="search-field remote-ide-filter">
               <Search aria-hidden="true" />
               <input
                 type="search"
@@ -526,7 +515,6 @@ function WorkspaceBrowser({ workspace, guard, onHostUpdated }: {
               </>
             ) : (
               <div className="remote-ide-empty-stage">
-                <img src={folderArt} width="120" height="80" alt="" />
                 <strong>选择左侧文件查看或编辑</strong>
                 <p>按 {formatShortcut('Mod+S')} 保存，支持 1 MB 以内文本文件。</p>
               </div>

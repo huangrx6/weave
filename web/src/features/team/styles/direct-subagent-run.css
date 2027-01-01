@@ -1,0 +1,40 @@
+.direct-agent-run .direct-agent-icons {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-1);
+  --subagent-avatar-size: var(--icon-sm);
+}
+
+.direct-agent-icons > svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.direct-agent-icons > img {
+  border-radius: var(--radius-round);
+}
+
+.direct-agent-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.direct-agent-status {
+  flex: none;
+  white-space: nowrap;
+}
+
+.direct-agent-run span.narrative-step-trigger {
+  cursor: default;
+}
+
+.direct-agent-run .narrative-group-trigger:is(:hover, :focus-visible) :is(.direct-agent-name, .direct-agent-status) {
+  color: var(--text-1);
+}
+
+.direct-agent-run .narrative-step-trigger .direct-agent-icons {
+  color: var(--text-2);
+}

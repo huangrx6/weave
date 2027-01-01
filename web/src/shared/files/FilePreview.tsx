@@ -1,3 +1,4 @@
+import { isComposingKey } from '../lib/keyboard-navigation';
 import { createPortal } from 'react-dom';
 import { Accordion } from '../ui/Accordion';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -21,7 +22,7 @@ import {
   splitPreviewPath,
 } from './file-preview.ts';
 import type { FilePreviewResult } from '../../types/file-preview-types';
-import { Markdown } from '../markdown/Markdown';
+import { MarkdownDocument } from '../markdown/Markdown';
 import { ArchivePreview } from './ArchivePreview';
 import { ImageViewer } from './viewers/ImageViewer';
 import { formatFileSize } from './filesize';
@@ -43,6 +44,8 @@ type PreviewMode = 'preview' | 'source';
 export type FilePreviewProps = {
   toolbarHost?: HTMLElement | null;
   toolbarStart?: ReactNode;
+  toolbarEnd?: ReactNode;
+  toolbarDirectory?: string;
   file: FilePreviewResult | null;
   loading?: boolean;
   emptyTitle?: string;
@@ -201,7 +204,7 @@ function PreviewBody({
 
   if (format === 'markdown') {
     return <div className="file-preview-document">
-      <article className="file-preview-markdown"><Markdown>{text}</Markdown></article>
+      <article className="file-preview-markdown"><MarkdownDocument>{text}</MarkdownDocument></article>
     </div>;
   }
 
@@ -248,7 +251,7 @@ export function FilePreview(props: FilePreviewProps) {
 }
 
 function FilePreviewContent({
-  toolbarHost, toolbarStart,
+  toolbarHost, toolbarStart, toolbarEnd, toolbarDirectory,
   file: latestFile,
   markdownPreview,
   loading = false,
@@ -308,7 +311,7 @@ function FilePreviewContent({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (event.isComposing || event.altKey || event.shiftKey) return;
+      if (isComposingKey(event) || event.altKey || event.shiftKey) return;
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'f') return;
       if (!paneRef.current?.contains(target) || target?.closest('.studio-source-editor')) return;
       event.preventDefault();
@@ -377,8 +380,13 @@ function FilePreviewContent({
       {onBack && <button type="button" className="icon-button file-preview-back" aria-label="返回上一位置" title="返回上一位置" onClick={onBack}><ArrowLeft aria-hidden="true" /></button>}
       <div className="file-preview-identity">
         {file ? <FileKindIcon path={file.path} mime={file.mimeType} /> : <FileFormatIcon format={format} />}
-        <strong title={pathParts.name}>{file?.name || emptyTitle}</strong>
-        {file && <div className="file-preview-meta">
+        {file && toolbarDirectory && <span className="file-preview-breadcrumb" title={file.path}>
+          <bdi>{toolbarDirectory}</bdi>
+        </span>}
+        <strong title={file && toolbarDirectory !== undefined
+          ? `${file.path} · ${previewTypeLabel(file.path)} · ${formatFileSize(file.size)}`
+          : pathParts.name}>{file?.name || emptyTitle}</strong>
+        {file && toolbarDirectory === undefined && <div className="file-preview-meta">
           <span className="file-preview-directory" title={file.path}>{pathParts.directory || '根目录'}</span>
           <span className="file-preview-format">{previewTypeLabel(file.path)}</span>
           <span className="file-preview-size">{formatFileSize(file.size)}</span>
@@ -402,6 +410,7 @@ function FilePreviewContent({
         {onSplit && <button type="button" className="file-preview-command" aria-label="在右侧打开" title="在右侧打开" onClick={onSplit}>分栏</button>}
         {file && file.kind !== 'text' && file.kind !== 'binary' && format !== 'unsupported' && !openWith && onOpenExternal &&
           <button type="button" className="file-preview-command" aria-label="用系统应用打开文件" onClick={() => onOpenExternal(file)}>用系统应用打开</button>}
+        {toolbarEnd}
         <FilePreviewMenu items={menuItems} openWith={openWith} />
       </div>
   </>;
@@ -416,7 +425,7 @@ function FilePreviewContent({
       <AlertTriangle aria-hidden="true" />文件已更新，当前草稿已保留。取消编辑后可查看最新内容。
     </div>}
     <section className="file-preview-body" aria-label={file ? `${file.name} 文件预览` : '文件预览'}>
-      {findOpen && <div className="conversation-search file-preview-find" role="search">
+      {findOpen && <div className="search-field file-preview-find" role="search">
         <Search aria-hidden="true" />
         <input value={findQuery} onChange={(event) => { setFindQuery(event.target.value); setFindIndex(0); }} placeholder="搜索文件内容" aria-label="搜索文件内容" />
         <span>{findQuery ? `${matchCount ? findIndex + 1 : 0}/${matchCount}` : '搜索'}</span>

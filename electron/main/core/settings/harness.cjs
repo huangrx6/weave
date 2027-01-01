@@ -7,6 +7,7 @@ const {
 } = require('../studio-paths.cjs');
 const {
   KEYS,
+  assertBotProfileUnused,
   RESERVED_OBJECT_KEYS,
   clone,
   readSettingWithRecovery,
@@ -20,7 +21,7 @@ const { DEFAULT_SECTION_CONTENT } = require('./harness-prompts.cjs');
 const HARNESS_PROFILE_ID = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 // Don't revive a retired built-in from stored settings as a custom profile.
 const RESERVED_HARNESS_PROFILE_IDS = new Set(['constructor', 'prototype', 'studio-openui']);
-const MAX_HARNESS_PROFILES = 16;
+const MAX_HARNESS_PROFILES = 17;
 const MAX_HARNESS_INSTRUCTIONS = 64 * 1024;
 const MAX_HARNESS_SECTION_OVERRIDE = 32 * 1024;
 const MAX_TOOL_GUIDANCE_ENTRIES = 64;
@@ -49,12 +50,12 @@ const HARNESS_SECTIONS = Object.freeze([
   {
     id: 'projectContext',
     label: '项目指令',
-    description: '先加载应用级 AGENTS.md，再从最近的 Git 或 Studio 项目边界加载到当前目录。',
+    description: '先读取全局 AGENTS.md，再从最近的 Git 或 Weave 项目根目录逐级读取到当前目录。',
   },
   {
     id: 'skills',
     label: '技能',
-    description: '注入 Studio 用户级和项目级 SKILL.md。',
+    description: '列出当前可用的用户级和项目级技能及其 SKILL.md 路径。',
   },
   {
     id: 'cwd',
@@ -64,7 +65,7 @@ const HARNESS_SECTIONS = Object.freeze([
   {
     id: 'addendum',
     label: '自定义补充',
-    description: '注入当前 profile 的自定义 harness 指令。',
+    description: '将当前方案的自定义指令加入提示词。',
   },
 ]);
 const HARNESS_SECTION_IDS = Object.freeze(HARNESS_SECTIONS.map((section) => section.id));
@@ -73,7 +74,7 @@ const DEFAULT_HARNESS_SECTIONS = Object.freeze(Object.fromEntries(
 ));
 const DEFAULT_HARNESS_PROFILE = Object.freeze({
   id: 'studio-coding',
-  name: 'Studio 编码基线',
+  name: '项目空间基线',
   builtin: true,
   icon: null,
   sections: DEFAULT_HARNESS_SECTIONS,
@@ -93,7 +94,7 @@ const TEMPORARY_HARNESS_SECTIONS = Object.freeze({
 });
 const DEFAULT_TEMPORARY_HARNESS_PROFILE = Object.freeze({
   id: 'studio-temporary',
-  name: '临时对话基线',
+  name: '聊天空间基线',
   builtin: true,
   icon: null,
   sections: TEMPORARY_HARNESS_SECTIONS,
@@ -101,9 +102,16 @@ const DEFAULT_TEMPORARY_HARNESS_PROFILE = Object.freeze({
   customInstructions: '',
   toolGuidance: {},
 });
+const DEFAULT_ROOM_HARNESS_PROFILE = Object.freeze({
+  ...DEFAULT_TEMPORARY_HARNESS_PROFILE,
+  id: 'studio-room',
+  name: '房间对话基线',
+  customInstructions: '结合房间里的对话回应，优先补充其他成员尚未提到的信息。不要替其他成员发言。',
+});
 const BUILTIN_HARNESS_PROFILES = Object.freeze({
   [DEFAULT_HARNESS_PROFILE.id]: DEFAULT_HARNESS_PROFILE,
   [DEFAULT_TEMPORARY_HARNESS_PROFILE.id]: DEFAULT_TEMPORARY_HARNESS_PROFILE,
+  [DEFAULT_ROOM_HARNESS_PROFILE.id]: DEFAULT_ROOM_HARNESS_PROFILE,
 });
 
 function normalizeHarnessSections(value, fallback = DEFAULT_HARNESS_SECTIONS) {
@@ -138,22 +146,26 @@ function normalizeSectionOverrides(value) {
   }));
 }
 
-function normalizeHarnessProfile(value, fallback) {
+function harnessProfileName(id, name) {
+  if (id === DEFAULT_HARNESS_PROFILE.id && name === 'Studio 编码基线') return DEFAULT_HARNESS_PROFILE.name;
+  if (id === DEFAULT_TEMPORARY_HARNESS_PROFILE.id && name === '临时对话基线') return DEFAULT_TEMPORARY_HARNESS_PROFILE.name;
+  return name;
+}
+
+function normalizeHarnessProfile(value, fallback, { keepStoredName = false } = {}) {
   const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   const fallbackProfile = fallback || DEFAULT_HARNESS_PROFILE;
   const id = typeof source.id === 'string' && HARNESS_PROFILE_ID.test(source.id)
     ? source.id
     : fallbackProfile.id;
-  const name = typeof source.name === 'string' && source.name.trim()
-    ? source.name.trim().slice(0, 80)
-    : fallbackProfile.name;
+  const name = (typeof source.name === 'string' && source.name.trim().slice(0, 80)) || fallbackProfile.name;
   const customInstructions = typeof source.customInstructions === 'string'
     ? source.customInstructions.slice(0, MAX_HARNESS_INSTRUCTIONS)
     : fallbackProfile.customInstructions;
   const icon = source.icon === undefined ? fallbackProfile.icon : source.icon;
   return {
     id,
-    name,
+    name: keepStoredName ? name : harnessProfileName(id, name),
     builtin: Object.hasOwn(BUILTIN_HARNESS_PROFILES, id),
     icon: normalizeProfileIcon(icon),
     sections: normalizeHarnessSections(source.sections, fallbackProfile.sections),
@@ -174,29 +186,26 @@ function defaultHarnessStore() {
     version: 1,
     activeProfileId: DEFAULT_HARNESS_PROFILE.id,
     temporaryProfileId: DEFAULT_TEMPORARY_HARNESS_PROFILE.id,
+    roomProfileId: DEFAULT_ROOM_HARNESS_PROFILE.id,
     workspaceProfiles: {},
     profiles: {
       [DEFAULT_HARNESS_PROFILE.id]: clone(DEFAULT_HARNESS_PROFILE),
       [DEFAULT_TEMPORARY_HARNESS_PROFILE.id]: clone(DEFAULT_TEMPORARY_HARNESS_PROFILE),
+      [DEFAULT_ROOM_HARNESS_PROFILE.id]: clone(DEFAULT_ROOM_HARNESS_PROFILE),
     },
   };
 }
 
-function normalizeHarnessStore(value) {
+function normalizeHarnessStore(value, options) {
   const fallback = defaultHarnessStore();
   const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   const profiles = {};
   const rawProfiles = source.profiles && typeof source.profiles === 'object' && !Array.isArray(source.profiles)
     ? source.profiles
     : {};
-  profiles[DEFAULT_HARNESS_PROFILE.id] = normalizeHarnessProfile(
-    rawProfiles[DEFAULT_HARNESS_PROFILE.id],
-    DEFAULT_HARNESS_PROFILE,
-  );
-  profiles[DEFAULT_TEMPORARY_HARNESS_PROFILE.id] = normalizeHarnessProfile(
-    rawProfiles[DEFAULT_TEMPORARY_HARNESS_PROFILE.id],
-    DEFAULT_TEMPORARY_HARNESS_PROFILE,
-  );
+  for (const builtin of Object.values(BUILTIN_HARNESS_PROFILES)) {
+    profiles[builtin.id] = normalizeHarnessProfile(rawProfiles[builtin.id], builtin, options);
+  }
   for (const [id, profile] of Object.entries(rawProfiles)) {
     if (Object.keys(profiles).length >= MAX_HARNESS_PROFILES) break;
     if (
@@ -240,13 +249,16 @@ function normalizeHarnessStore(value) {
     version: 1,
     activeProfileId,
     temporaryProfileId,
+    roomProfileId: typeof source.roomProfileId === 'string' && Object.hasOwn(profiles, source.roomProfileId)
+      ? source.roomProfileId : DEFAULT_ROOM_HARNESS_PROFILE.id,
     workspaceProfiles,
     profiles,
   };
 }
 
 function getHarnessStore() {
-  return readSettingWithRecovery(
+  // 展示文案更新不属于损坏修复，避免只因改名就写回 SQLite。
+  const store = readSettingWithRecovery(
     KEYS.harness,
     defaultHarnessStore(),
     (value) => {
@@ -256,9 +268,13 @@ function getHarnessStore() {
       return normalizeHarnessStore({
         ...source,
         workspaceProfiles: absoluteScopedEntries(source.workspaceProfiles),
-      });
+      }, { keepStoredName: true });
     },
   );
+  for (const profile of Object.values(store.profiles)) {
+    profile.name = harnessProfileName(profile.id, profile.name);
+  }
+  return store;
 }
 
 function harnessProfileIdForWorkspace(store, cwd) {
@@ -294,9 +310,9 @@ function getHarnessProfileById(id) {
   return Object.hasOwn(store.profiles, key) ? clone(store.profiles[key]) : undefined;
 }
 
-function getTemporaryHarnessProfile() {
+function getTemporaryHarnessProfile(room = false) {
   const store = getHarnessStore();
-  return clone(store.profiles[store.temporaryProfileId] || store.profiles[DEFAULT_TEMPORARY_HARNESS_PROFILE.id]);
+  return clone(store.profiles[room ? store.roomProfileId : store.temporaryProfileId]);
 }
 
 function getHarnessSettings(cwd = '') {
@@ -308,6 +324,7 @@ function getHarnessSettings(cwd = '') {
     activeProfileId,
     globalProfileId: store.activeProfileId,
     temporaryProfileId: store.temporaryProfileId,
+    roomProfileId: store.roomProfileId,
     workspaceProfileId: workspace ? store.workspaceProfiles[workspace] || '' : '',
     sections: HARNESS_SECTIONS.map((section) => ({
       ...section,
@@ -369,7 +386,7 @@ function selectHarnessProfile(payload = {}) {
   const store = getHarnessStore();
   if (
     input.scope !== undefined
-    && !['global', 'workspace', 'inherit', 'temporary'].includes(input.scope)
+    && !['global', 'workspace', 'inherit', 'temporary', 'room'].includes(input.scope)
   ) {
     throw new Error('Harness 应用范围无效');
   }
@@ -389,8 +406,9 @@ function selectHarnessProfile(payload = {}) {
   if (!HARNESS_PROFILE_ID.test(id) || !Object.hasOwn(store.profiles, id)) {
     throw new Error('Harness profile 不存在');
   }
-  if (input.scope === 'temporary') {
-    store.temporaryProfileId = id;
+  if (input.scope === 'temporary' || input.scope === 'room') {
+    if (input.scope === 'room') store.roomProfileId = id;
+    else store.temporaryProfileId = id;
     getStudioDatabase().setSetting(KEYS.harness, store);
     return getHarnessSettings(workspace);
   }
@@ -398,7 +416,7 @@ function selectHarnessProfile(payload = {}) {
   if (cwd) store.workspaceProfiles[cwd] = id;
   else store.activeProfileId = id;
   getStudioDatabase().setSetting(KEYS.harness, store);
-  return getHarnessSettings(cwd);
+  return getHarnessSettings(workspace);
 }
 
 function resetHarnessProfile(payload = {}) {
@@ -427,11 +445,13 @@ function deleteHarnessProfile(payload = {}) {
   if (!HARNESS_PROFILE_ID.test(id) || !Object.hasOwn(store.profiles, id)) {
     throw new Error('Harness profile 不存在');
   }
+  assertBotProfileUnused(getStudioDatabase(), id, 'harnessId', '提示词方案');
   delete store.profiles[id];
   for (const [cwd, profileId] of Object.entries(store.workspaceProfiles)) {
     if (profileId === id) delete store.workspaceProfiles[cwd];
   }
   if (store.activeProfileId === id) store.activeProfileId = DEFAULT_HARNESS_PROFILE.id;
+  if (store.roomProfileId === id) store.roomProfileId = DEFAULT_ROOM_HARNESS_PROFILE.id;
   if (store.temporaryProfileId === id) store.temporaryProfileId = DEFAULT_TEMPORARY_HARNESS_PROFILE.id;
   getStudioDatabase().setSetting(KEYS.harness, store);
   return getHarnessSettings(input.cwd);

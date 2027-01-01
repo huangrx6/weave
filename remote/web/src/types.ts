@@ -1,3 +1,5 @@
+import type { ConversationMessage } from '../../client-ui/conversations.ts';
+
 export type RemoteScope = 'read' | 'write' | 'control' | 'approve';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
@@ -38,33 +40,7 @@ export interface WorkspaceSummary {
   sessionCount: number;
 }
 
-export interface ConversationSummary {
-  id: string;
-  cwd: string;
-  workspaceName: string;
-  title: string;
-  running: boolean;
-  updatedAt: number;
-  pinned: boolean;
-}
-
-export interface MessageContentBlock {
-  type: string;
-  text?: string;
-  name?: string;
-  thinking?: string;
-  arguments?: unknown;
-  input?: unknown;
-  [key: string]: unknown;
-}
-
-export interface ConversationMessage {
-  id?: string;
-  role: string;
-  content: string | MessageContentBlock[];
-  timestamp?: number;
-  [key: string]: unknown;
-}
+export type { ConversationSummary, ConversationMessage, MessageContentBlock } from '../../client-ui/conversations.ts';
 
 export interface ConversationSnapshotState {
   id: string;
@@ -126,13 +102,7 @@ export interface RemoteConversationEvent {
   data: Record<string, unknown>;
 }
 
-export interface RemoteModelOption {
-  ref: string;
-  name: string;
-  provider: string;
-  reasoning: boolean;
-  thinkingLevels: string[];
-}
+export type { RemoteModelOption } from '../../client-ui/model-picker.ts';
 
 export interface RemoteApprovalItem {
   requestId: string;

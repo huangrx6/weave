@@ -1,3 +1,4 @@
+import { pluginPanelIcon } from '../../shared/ui/PluginMark';
 import { ApplicationAnchor, type Applications } from './ApplicationViews';
 import {
   AppWindow,
@@ -8,7 +9,7 @@ import {
   Maximize,
   Minimize,
   Plus,
-  PanelRightClose,
+  PanelRight,
   SquareTerminal,
   X,
   type LucideIcon,
@@ -21,6 +22,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { ActionMenu, type MenuAction } from '../../shared/ui/ActionMenu';
@@ -36,7 +38,9 @@ import { partitionSidebarItems, type SidebarAiStatus } from '../../features/tool
 import { useToolWindowHostState, useToolWindowVisibility } from '../hooks/useToolHost';
 import type { RemoteHost } from '../../types/remote-hosts';
 import type { ToolTab, ToolWindowCommand, ToolWindowNativeMenuItem, ToolWindowRequest } from '../../types/tool-window';
+import { ScrollableTabList } from '../../shared/ui/ScrollableTabList';
 import { WorkbenchStart } from './WorkbenchStart';
+import { resolveWorkbenchTab, WORKBENCH_START } from './workbench-tabs';
 import { workbenchCatalog } from './control-catalog';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
@@ -109,13 +113,15 @@ function runToolCommand(command: ToolWindowCommand) {
 }
 
 export function RightWorkbench({
-  apps, toolsAllowed, inChat, ownerKey, cwd,
+  apps, toolsAllowed, inChat, ownerKey, cwd, onOpenFiles, inbox,
 }: {
   apps: Applications;
   toolsAllowed: boolean;
   inChat: boolean;
+  inbox: ReactNode;
   ownerKey: string;
   cwd: string;
+  onOpenFiles?: () => void;
 }) {
   const dock = usePanelDock();
   const confirmation = useActionConfirmation();
@@ -131,7 +137,6 @@ export function RightWorkbench({
   const renameInputRef = useRef<HTMLInputElement>(null);
   const renameCommittedRef = useRef(false);
   const toolAnchorRef = useRef<HTMLSpanElement>(null);
-  const tabsScrollRef = useRef<HTMLDivElement>(null);
   const previousActiveToolRef = useRef<string>('');
   const previousToolVisRef = useRef(toolVisibility);
   const suppressNextToolRevealRef = useRef(false);
@@ -146,7 +151,7 @@ export function RightWorkbench({
   const activeToolId = activeGroup?.active ?? '';
   const recent = useRef(new Map<string, string[]>());
   const previousTab = useRef<string | null>(null);
-  const startSelected = dock?.activeTabId === 'workbench:start';
+  const startSelected = dock?.activeTabId === WORKBENCH_START;
   const { snapshot: surface } = useExtensionUiSnapshot(cwd, toolsAllowed && Boolean(dock?.open));
 
   useEffect(() => {
@@ -179,7 +184,7 @@ export function RightWorkbench({
   );
 
   const unifiedTabs: WorkbenchTab[] = useMemo(() => {
-    const panelItems: WorkbenchTab[] = (dock?.entries ?? []).map(entry => ({
+    const panelItems: WorkbenchTab[] = (dock?.entries ?? []).map<Extract<WorkbenchTab, { kind: 'panel' }>>(entry => ({
       kind: 'panel',
       id: entry.id,
       label: entry.title || entry.label,
@@ -189,7 +194,7 @@ export function RightWorkbench({
     if (!toolsAllowed) return panelItems;
     for (const id of apps.tabs) {
       const app = apps.items.find(item => item.id === id);
-      if (app) panelItems.push({ kind: 'panel', id: 'app:' + id, label: app.title, icon: AppWindow, iconUrl: app.iconDataUrl });
+      if (app) panelItems.push({ kind: 'panel', id: 'app:' + id, label: app.title, ...pluginPanelIcon(app.id, app.iconDataUrl, AppWindow) });
     }
     const terminals = toolTabs.filter(tab => tab.kind === 'terminal');
     const toolItems: WorkbenchTab[] = toolPartition.entries.map(entry => {
@@ -205,14 +210,14 @@ export function RightWorkbench({
         };
       }
       const tab = entry.tab;
-      const iconUrl = tab.kind === 'extension' && tab.panelId ? panelIconUrls.get(tab.panelId) : undefined;
+      const panelId = tab.kind === 'extension' ? tab.panelId : undefined;
       return {
         kind: 'tool',
         id: `tool:${tab.id}`,
         label: tab.customTitle || (tab.kind === 'terminal' && terminals.filter(t => t.title === tab.title).length > 1
           ? tab.title + ' · ' + (terminals.indexOf(tab) + 1) : tab.title),
-        icon: tab.kind === 'terminal' ? SquareTerminal : Blocks,
-        iconUrl,
+        ...(panelId ? pluginPanelIcon(panelId, panelIconUrls.get(panelId), Blocks)
+          : { icon: tab.kind === 'terminal' ? SquareTerminal : Blocks }),
         tab,
       };
     });
@@ -264,30 +269,6 @@ export function RightWorkbench({
   const activeTabId = dock?.activeTabId ?? null;
   const open = Boolean(dock?.open);
   const fullscreen = Boolean(dock?.fullscreen);
-  useLayoutEffect(() => {
-    if (open) tabsScrollRef.current?.querySelector('.rw-tab.is-active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [activeTabId, open, unifiedTabs.length]);
-
-  // Keep activeTabId valid when tabs are added/removed.
-  useEffect(() => {
-    if (!dock || !open || (toolsAllowed && startSelected)) return;
-    const stillExists = activeTabId ? unifiedTabs.some(tab => tab.id === activeTabId) : false;
-    if (stillExists) return;
-    if (unifiedTabs.length > 0) {
-      const fallback = unifiedTabs[unifiedTabs.length - 1];
-      dock.activateTab(fallback.id, { open: true });
-      if (fallback.kind === 'tool') {
-        void runToolCommand({ kind: 'activate', id: fallback.tab.id })?.catch(() => {});
-      } else if (fallback.kind === 'browser-group') {
-        void runToolCommand({ kind: 'activate', id: fallback.targetTab.id })?.catch(() => {});
-      }
-    } else if (!toolsAllowed) {
-      dock.setOpen(false);
-    } else {
-      dock.activateTab('workbench:start');
-    }
-  }, [activeTabId, dock, open, unifiedTabs, toolsAllowed, startSelected]);
-
   const activeTab = useMemo(
     () => (activeTabId ? unifiedTabs.find(t => t.id === activeTabId) : undefined),
     [activeTabId, unifiedTabs],
@@ -295,7 +276,8 @@ export function RightWorkbench({
   // Sync Electron native toolView visibility & exact content bounds below the shared tabbar.
   const host = dock?.host ?? null;
   const workspaceEl = host?.parentElement ?? null;
-  const width = usePanelWidth(workspaceEl, dock?.layout.railOpen);
+  const summary = dock?.entries.find(entry => entry.id === activeTabId)?.scope?.page === 'summary';
+  const width = usePanelWidth(open || toolsAllowed ? workspaceEl : null, dock?.layout.railOpen, !toolsAllowed, summary);
   const expanded = fullscreen || width.compact || !workspaceEl;
   const showSource = expanded && Boolean(dock?.showSource);
   useLayoutEffect(() => {
@@ -313,7 +295,7 @@ export function RightWorkbench({
         void window.piApi.hideToolWindow?.({ overlayOnly: true }).catch(() => {});
       }
       // Pre-report predicted content rect below the tabbar so the first frame of reveal() never flashes over the tabbar.
-      if (workspaceEl && window.piApi?.setToolWindowAnchor) {
+      if (toolsAllowed && workspaceEl && window.piApi?.setToolWindowAnchor) {
         const rect = workspaceEl.getBoundingClientRect();
         const headerH = workspaceEl.querySelector<HTMLElement>('.spatial-header')?.getBoundingClientRect().height || 40;
         if (rect.width > 0 && rect.height > headerH) {
@@ -358,7 +340,7 @@ export function RightWorkbench({
       observer.disconnect();
       window.removeEventListener('resize', syncBoundsAndShow);
     };
-  }, [showingToolContent, toolVisibility, width.panelWidth, expanded, dock?.layout.railOpen]);
+  }, [showingToolContent, toolsAllowed, toolVisibility, workspaceEl, width.panelWidth, expanded, dock?.layout.railOpen]);
 
   // Inline rename for tool tabs
   const toolTabsRef = useRef(toolTabs);
@@ -401,6 +383,19 @@ export function RightWorkbench({
       void runToolCommand({ kind: 'activate', id: tab.targetTab.id })?.catch(() => {});
     }
   }, [dock]);
+
+  // Resolve after panels, apps and native tools have actually closed, before paint.
+  const previousTabsOwner = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const hadTabs = previousTabsOwner.current === ownerKey;
+    previousTabsOwner.current = open && unifiedTabs.length ? ownerKey : null;
+    if (!dock || !open) return;
+    const next = resolveWorkbenchTab(unifiedTabs, activeTabId, { toolsAllowed, hadTabs });
+    if (!next) dock.setOpen(false);
+    else if (next === WORKBENCH_START) {
+      if (!startSelected) dock.activateTab(next);
+    } else if (next.id !== activeTabId) selectWorkbenchTab(next);
+  }, [activeTabId, dock, open, ownerKey, selectWorkbenchTab, startSelected, toolsAllowed, unifiedTabs]);
 
   const closing = useRef(false);
   const closeWorkbenchTabs = useCallback(async (targets: WorkbenchTab[]) => {
@@ -455,7 +450,7 @@ export function RightWorkbench({
     }
     const closeActions = tabCloseActions(unifiedTabs, target.id, (ids) => {
       const set = new Set(ids);
-      closeWorkbenchTabs(unifiedTabs.filter(t => set.has(t.id)));
+      void closeWorkbenchTabs(unifiedTabs.filter(t => set.has(t.id)));
     });
     return [...actions, ...closeActions];
   }, [closeWorkbenchTabs, unifiedTabs]);
@@ -520,7 +515,7 @@ export function RightWorkbench({
     recent.current.set(ownerKey, [currentApp, ...ids.filter(id => id !== currentApp)].slice(0, 4));
   }, [open, toolsAllowed, currentApp, ownerKey]);
 
-  const starting = toolsAllowed && (startSelected || !unifiedTabs.length);
+  const starting = toolsAllowed && startSelected;
   const dismissStart = useCallback(() => {
     const tab = unifiedTabs.find(item => item.id === previousTab.current) || unifiedTabs.at(-1);
     if (tab) selectWorkbenchTab(tab);
@@ -556,7 +551,7 @@ export function RightWorkbench({
   if (!dock || !host) return null;
 
   // Keep the portal host mounted even while collapsed so React SideDrawer tabs preserve live DOM state (hidden).
-  const panelStyle = { '--panel-width': width.panelWidth + 'px' } as CSSProperties;
+  const panelStyle = { '--panel-width': width.splitWidth } as CSSProperties;
 
   const shown = open;
   return createPortal(<>
@@ -569,14 +564,14 @@ export function RightWorkbench({
       data-expanded={shown && expanded ? 'true' : undefined}
       style={panelStyle}
     >
-      {open && resizable && <RightPanelGrip label="调整右侧面板宽度" {...width} />}
+      {open && resizable && <RightPanelGrip label="调整右侧面板宽度" {...width.grip} />}
       <div className="rw-shell">
         <header className="rw-tabbar" role="toolbar" aria-label="右侧工作台标签栏">
           {expanded && workspaceEl && (
             <>
               <button
                 type="button"
-                className="studio-panel-tab is-source"
+                className="studio-panel-tab workbench-tab is-source"
                 title={sourceTitle}
                 aria-pressed={mode === 'source'}
                 onClick={() => { if (!showSource) switchSourcePage(true); }}
@@ -587,14 +582,26 @@ export function RightWorkbench({
             </>
           )}
           {!inChat ? <strong className="rw-detail-title" title={activeTab?.label}>{activeTab?.label}</strong> :
-          <div className="rw-tabs"  role="tablist" aria-label="已打开标签页" ref={tabsScrollRef}>
+          <ScrollableTabList className="rw-tabs" label="已打开标签页" activeId={activeTabId ?? undefined} visible={open}
+            onKeyDown={event => {
+              if (!(event.target instanceof HTMLButtonElement) || event.target.role !== 'tab') return;
+              const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+              const index = tabs.indexOf(event.target);
+              const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+                : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length
+                : event.key === 'ArrowRight' ? (index + 1) % tabs.length : -1;
+              if (next < 0) return;
+              event.preventDefault();
+              tabs[next].focus({ preventScroll: true });
+              tabs[next].click();
+            }}>
             {unifiedTabs.map(tab => {
               const isSelected = !showSource && activeTabId === tab.id;
               const isEditing = tab.kind === 'tool' && editingToolId === tab.tab.id;
               const Icon = tab.icon;
               if (isEditing && tab.kind === 'tool') {
                 return (
-                  <div key={tab.id} className="rw-tab is-editing is-active">
+                  <div key={tab.id} className="rw-tab workbench-tab is-editing is-active">
                     {tab.iconUrl ? (
                       <img className="rw-tab-img" src={tab.iconUrl} alt="" aria-hidden="true" />
                     ) : Icon ? (
@@ -603,7 +610,7 @@ export function RightWorkbench({
                     <input
                       ref={renameInputRef}
                       type="text"
-                      className="rw-tab-rename-input"
+                      className="field-inner rw-tab-rename-input"
                       aria-label="重命名标签页"
                       maxLength={80}
                       value={renameDraft}
@@ -612,7 +619,7 @@ export function RightWorkbench({
                       onBlur={() => commitRename(tab.tab.id, renameDraft)}
                       onKeyDown={e => {
                         e.stopPropagation();
-                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                        if (isComposingKey(e.nativeEvent)) return;
                         if (e.key === 'Enter') {
                           e.preventDefault();
                           commitRename(tab.tab.id, renameDraft);
@@ -628,7 +635,8 @@ export function RightWorkbench({
               return (
                 <div
                   key={tab.id}
-                  className={`rw-tab${isSelected ? ' is-active' : ''}`}
+                  data-active={isSelected} data-current-tab={isSelected || undefined}
+                  className={`rw-tab workbench-tab${isSelected ? ' is-active' : ''}`}
                   onMouseDown={e => { if (e.button === 1) e.preventDefault(); }}
                   onAuxClick={e => {
                     if (e.button === 1) {
@@ -644,9 +652,9 @@ export function RightWorkbench({
                   <button
                     type="button"
                     role="tab"
-                    className="rw-tab-hit"
+                    className="rw-tab-hit workbench-tab-hit"
                     aria-selected={isSelected}
-                    title={tab.label}
+                    data-overflow-hint=""
                     onClick={() => selectWorkbenchTab(tab)}
                     onDoubleClick={e => {
                       if (tab.kind !== 'tool') return;
@@ -659,7 +667,7 @@ export function RightWorkbench({
                     ) : Icon ? (
                       <Icon size={14} aria-hidden="true" />
                     ) : null}
-                    <span className="rw-tab-label">{tab.label}</span>
+                    <span className="rw-tab-label workbench-tab-label" data-hint-text="">{tab.label}</span>
                     {tab.kind === 'browser-group' && tab.tabs.length > 1 && (
                       <span className="rw-tab-count" aria-hidden="true">{tab.tabs.length}</span>
                     )}
@@ -667,7 +675,7 @@ export function RightWorkbench({
                   {!(tab.kind === 'panel' && tab.closeDisabled) && (
                     <button
                       type="button"
-                      className="rw-tab-close"
+                      className="rw-tab-close tab-close"
                       aria-label={`关闭 ${tab.label}`}
                       title={`关闭 ${tab.label}`}
                       onClick={e => {
@@ -681,17 +689,19 @@ export function RightWorkbench({
                 </div>
               );
             })}
-            {starting && <div className="rw-tab is-active">
-              <button type="button" className="rw-tab-hit" role="tab" aria-selected={!showSource} onClick={() => switchSourcePage(false)}>
+            {starting && <div data-current-tab={!showSource || undefined} className={`rw-tab workbench-tab${showSource ? '' : ' is-active'}`}>
+              <button type="button" className="rw-tab-hit workbench-tab-hit" role="tab" aria-selected={!showSource} onClick={() => switchSourcePage(false)}>
                 <Plus size={14} aria-hidden="true" />新标签页
               </button>
-              <button type="button" className="rw-tab-close" aria-label="关闭新标签页" onClick={dismissStart}>
+              <button type="button" className="rw-tab-close tab-close" aria-label="关闭新标签页" onClick={dismissStart}>
                 <X size={12} aria-hidden="true" />
               </button>
             </div>}
-          </div>}
+          </ScrollableTabList>}
+          {!toolsAllowed && onOpenFiles && <button type="button" className="rw-tab-add" title="项目文件" aria-label="项目文件"
+            onClick={onOpenFiles}><Plus size={14} aria-hidden="true" /></button>}
           {toolsAllowed && !starting && <button type="button" className="rw-tab-add" title="添加工具" aria-label="添加工具"
-            onClick={() => { previousTab.current = activeTabId; dock.activateTab('workbench:start'); }}>
+            onClick={() => { previousTab.current = activeTabId; dock.activateTab(WORKBENCH_START); }}>
             <Plus size={14} aria-hidden="true" />
           </button>}
           <div className="rw-actions">
@@ -707,23 +717,25 @@ export function RightWorkbench({
                 {expanded ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
               </button>
             )}
+            {inbox}
             <button
               type="button"
-              className="window-nav-btn"
+              className={inChat ? 'window-nav-btn spatial-workbench-btn' : 'window-nav-btn'}
+              aria-expanded={inChat ? open : undefined}
               title={inChat ? '收起右侧面板' : '关闭详情'}
               aria-label={inChat ? '收起右侧面板' : '关闭详情'}
               onClick={inChat ? collapseWorkbench : () => activeTabId && dock.closeEntry(activeTabId)}
             >
-              {inChat ? <PanelRightClose aria-hidden="true" /> : <X aria-hidden="true" />}
+              {inChat ? <PanelRight aria-hidden="true" /> : <X aria-hidden="true" />}
             </button>
           </div>
         </header>
 
-        <div className="rw-body" hidden={mode === 'source'} ref={dock.setBodyHost}>
+        <div className="rw-body" data-tabbed={inChat || undefined} hidden={mode === 'source'} ref={dock.setBodyHost}>
           {open && starting && !showSource && <WorkbenchStart key={ownerKey}
             apps={extensionApps} recent={recent.current.get(ownerKey) || []} hosts={remoteHosts}
             pages={toolHostState?.agentPages?.filter(page => page.agentOwnerKey === ownerKey) || []}
-            onOpen={openToolRequest} />}
+            onOpen={openToolRequest} onOpenFiles={onOpenFiles} />}
           {showingApp && activeTab && !contextMenu && (
             <ApplicationAnchor id={activeTab.id.slice(4)} />
           )}

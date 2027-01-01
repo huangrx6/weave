@@ -1,0 +1,34 @@
+.thread-memory-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-self: flex-start;
+  max-width: 100%;
+  user-select: none;
+}
+.thread-memory-notes > button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--icon-button);
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--chat-text-caption);
+  border-radius: var(--radius-inner);
+  transition: color var(--transition-fast);
+}
+.thread-memory-notes svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  flex: none;
+}
+.thread-memory-notes > .thread-memory-review { color: var(--accent); }
+.thread-memory-notes > button:enabled:is(:hover, :focus-visible) { color: var(--text); }
+@media (prefers-reduced-motion: no-preference) {
+  .thread-memory-notes > .thread-memory-review {
+    transition: color var(--transition-fast), opacity var(--motion-enter), translate var(--motion-enter);
+    @starting-style { opacity: 0; translate: 0 3px; }
+  }
+  .thread-memory-notes > button > svg:last-child { transition: transform var(--motion-switch); }
+  .thread-memory-notes > button:enabled:is(:hover, :focus-visible) > svg:last-child { transform: translateX(2px); }
+}

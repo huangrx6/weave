@@ -61,20 +61,16 @@
   color: var(--accent);
 }
 
-.speech-hud-waveform {
-  display: flex;
-  align-items: center;
-  gap: 2.5px;
-  height: 16px;
+.speech-hud-pill .dictation-preview {
+  width: min(13em, 24vw);
+  padding-left: 1.5em;
 }
 
-.speech-hud-bar {
-  width: 2.5px;
-  height: 100%;
-  border-radius: var(--radius-round);
-  background: var(--error);
-  transform-origin: center;
-  transition: transform 60ms linear;
+.speech-hud-pill .dictation-wave {
+  width: 88px;
+  height: 32px;
+  color: var(--text);
+  min-width: 0;
 }
 
 .speech-hud-timer {
@@ -209,7 +205,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-2);
+  gap: var(--action-gap);
 }
 
 @media (prefers-reduced-motion: reduce) {

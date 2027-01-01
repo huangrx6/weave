@@ -1,4 +1,4 @@
-/* Answers keep a small, discoverable toolbar. Prompt actions sit beside the bubble. */
+/* Keep space for the toolbar so showing actions never shifts a message. */
 .message-actions {
   display: flex;
   align-items: center;
@@ -7,8 +7,7 @@
   user-select: none;
 }
 .message-actions.is-end { justify-content: flex-end; flex: none; white-space: nowrap; }
-.message-actions.is-start { margin-inline-start: -6px; align-self: flex-start; }
-.assistant-turn-main > .message-actions { margin-top: var(--space-3); }
+.message-actions.is-start { margin-inline-start: calc(-1 * var(--space-1-5)); align-self: flex-start; }
 .message-action {
   display: grid;
   place-items: center;
@@ -28,14 +27,49 @@
   font-size: var(--chat-text-caption);
   font-variant-numeric: tabular-nums;
 }
-.message-action:focus-visible {
+.message-action:focus-visible, .reply-metrics:focus-visible {
   outline: 2px solid var(--focus-color);
   outline-offset: 1px;
 }
+.message-actions.is-start:has(> .reply-metrics) {
+  align-self: stretch;
+  min-width: 0;
+  container-type: inline-size;
+}
+.reply-metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: var(--icon-button);
+  margin-inline-start: auto;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--chat-text-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.reply-metrics > svg { flex: none; width: var(--icon-sm); height: var(--icon-sm); }
+.reply-metrics > span { overflow: hidden; text-overflow: ellipsis; }
+.reply-metrics > span + span::before { content: '·'; margin-inline-end: var(--space-1); }
+button.reply-metrics:is(:hover, :focus-visible) { color: var(--text-1); }
+@container (width < 380px) {
+  .reply-metrics > span + span + span { display: none; }
+}
+@container (width < 320px) {
+  .reply-metrics > span + span { display: none; }
+}
 
 @media (hover: hover) and (pointer: fine) {
-  .message-actions.is-end { transition: opacity var(--transition-fast); }
-  :is(.message.user, .t2-msg-user):not(:hover, :focus-within) .message-actions.is-end:not(:has(.is-copied, .is-copy-error)) {
+  .message-actions, .t2-msg-time { transition: opacity var(--transition-fast); }
+  .t2-msg-agent:not(:hover, :has(:focus-visible)) .t2-msg-time,
+  .t2-msg-agent:not(:hover, :has(:focus-visible)) .message-actions.is-start:not(:has([aria-expanded="true"], .is-copied, .is-copy-error)),
+  .assistant-turn:not(:hover, :has(:focus-visible)) .message-actions.is-start:not(:has(> .reply-metrics, .is-copied, .is-copy-error, [aria-expanded="true"])),
+  .assistant-turn:not(:hover) .message-actions.is-start:has(> .reply-metrics):not(:has(:focus-visible)) > :not(.reply-metrics) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  :is(.message.user, .t2-msg-user):not(:hover, :has(:focus-visible)) .message-actions.is-end:not(:has(.is-copied, .is-copy-error, [aria-expanded="true"])) {
     opacity: 0;
   }
 }

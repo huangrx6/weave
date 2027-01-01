@@ -6,13 +6,10 @@ import {
   Copy,
   Download,
   ExternalLink,
-  Globe,
   MessageSquareText,
   Power,
-  PowerOff,
   RefreshCw,
   RotateCcw,
-  Trash2,
 } from 'lucide-react';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { ActionMenu, type MenuAction } from '../../shared/ui/ActionMenu';
@@ -23,7 +20,7 @@ import { LoadingIndicator } from '../../shared/ui/LoadingState';
 import { SettingsDialog } from '../../shared/settings/SettingsDialog';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import { errorText } from '../../shared/lib/error-text';
-import { PackageIcon } from '../../shared/ui/PackageIcon';
+import { PluginMark } from '../../shared/ui/PluginMark';
 import type { ModalDismiss } from '../../shared/ui/useModalDialog';
 import type { PluginInstallPreview, PluginMarketItem, StudioPluginSummary } from '../../types/global';
 import {
@@ -68,8 +65,10 @@ function PackageResources({
   provides,
   fallbackProvides,
   onOpen,
+  review,
 }: {
   provides: PluginProvides;
+  review?: boolean;
   fallbackProvides?: PluginMarketItem['provides'];
   onOpen?: OpenPluginResource;
 }) {
@@ -108,40 +107,41 @@ function PackageResources({
   const panelItems = extensionInfo?.panels ?? [];
   const commandItems = extensionInfo?.commands ?? [];
 
+  function resourceRow(key: string, label: ReactNode, description?: string, commands?: Array<{ summary?: string; example?: string }>) {
+    if (!review) return <li key={key}>
+      {label}
+      {description && <small>{description}</small>}
+      {commands?.map((command, index) => <code key={index}>{command.example || command.summary}</code>)}
+    </li>;
+    const details = [description, ...(commands ?? []).map(command => command.example || command.summary)].filter(Boolean);
+    return <li key={key} className="dialog-list-row" data-overflow-hint>
+      <div className="dialog-row-title" data-hint-text>{label}</div>
+      {details.length > 0 && <small className="dialog-row-meta" data-hint-text>{details.join(' · ')}</small>}
+    </li>;
+  }
+
   const uiEntries: ReactNode[] = [];
   for (const panel of panelItems) {
-    uiEntries.push(
-      <li key={`panel:${panel.id}`}>
-        <div className="plugin-resource-row-head">
-          <strong>{panel.title}</strong>
-          <span className="plugin-resource-tag">{panel.scope === 'global' ? '主画布应用' : '工作台面板'}</span>
-        </div>
-        {panel.description && <small>{panel.description}</small>}
-      </li>,
-    );
+    uiEntries.push(resourceRow(`panel:${panel.id}`,
+      <div className="plugin-resource-row-head">
+        <strong>{panel.title}</strong>
+        <span className="plugin-resource-tag">{panel.scope === 'global' ? '主画布应用' : '工作台面板'}</span>
+      </div>, panel.description));
   }
   for (const command of commandItems) {
-    uiEntries.push(
-      <li key={`cmd:${command.id}`}>
-        <div className="plugin-resource-row-head">
-          <code>/{command.id}</code>
-          <span>{command.title}</span>
-          <span className="plugin-resource-tag">快捷命令</span>
-        </div>
-        {command.description && <small>{command.description}</small>}
-      </li>,
-    );
+    uiEntries.push(resourceRow(`cmd:${command.id}`,
+      <div className="plugin-resource-row-head">
+        <code>/{command.id}</code>
+        <span>{command.title}</span>
+        <span className="plugin-resource-tag">快捷命令</span>
+      </div>, command.description));
   }
   if (!uiEntries.length && provides.extension) {
-    uiEntries.push(
-      <li key="ext:root">
-        <div className="plugin-resource-row-head">
-          <strong>{extensionInfo?.name || '界面扩展'}</strong>
-          {extensionInfo?.path && <PathLabel path={extensionInfo.path} />}
-        </div>
-        {extensionInfo?.description && <small>{extensionInfo.description}</small>}
-      </li>,
-    );
+    uiEntries.push(resourceRow('ext:root',
+      <div className="plugin-resource-row-head">
+        <strong>{extensionInfo?.name || '界面扩展'}</strong>
+        {extensionInfo?.path && <PathLabel path={extensionInfo.path} />}
+      </div>, extensionInfo?.description));
   }
 
   const blocks: {
@@ -159,48 +159,35 @@ function PackageResources({
     {
       title: '智能体工具',
       total: toolItems.length,
-      entries: toolItems.map(tool => (
-        <li key={tool.name}>
-          <code>{tool.name}</code>
-          {tool.description && <small>{tool.description}</small>}
-        </li>
-      )),
+      entries: toolItems.map(tool => resourceRow(tool.name, <code>{tool.name}</code>, tool.description)),
     },
     {
       title: '技能',
       total: count(provides.skills),
       section: 'skills',
       entries: skillItems?.length
-        ? skillItems.map(item => (
-          <li key={item.path}>
-            {item.name ? <code>{item.name}</code> : <PathLabel path={item.path} />}
-            {item.description && <small>{item.description}</small>}
-          </li>
-        ))
-        : 'skillNames' in provides && provides.skillNames?.map(name => <li key={name}><code>{name}</code></li>),
+        ? skillItems.map(item => resourceRow(item.path,
+          item.name ? <code>{item.name}</code> : <PathLabel path={item.path} />, item.description))
+        : 'skillNames' in provides && provides.skillNames?.map(name => resourceRow(name, <code>{name}</code>)),
     },
     {
       title: 'MCP 服务器',
       total: count(provides.mcp),
       section: 'mcp',
       entries: mcpItems?.length
-        ? mcpItems.map(item => <li key={item.name}><code>{item.name}</code>{item.description && <small>{item.description}</small>}</li>)
-        : 'mcpNames' in provides && provides.mcpNames?.map(name => <li key={name}><code>{name}</code></li>),
+        ? mcpItems.map(item => resourceRow(item.name, <code>{item.name}</code>, item.description))
+        : 'mcpNames' in provides && provides.mcpNames?.map(name => resourceRow(name, <code>{name}</code>)),
     },
     {
       title: '命令行工具',
       total: count(provides.cli),
       entries: cliItems?.length
-        ? cliItems.map(item => <li key={item.id}>
-          <span>{item.name}</span>
-          {item.description && <small>{item.description}</small>}
-          {item.commands?.map((command, index) => <code key={index}>{command.example || command.summary}</code>)}
-        </li>)
-        : 'cliNames' in provides && provides.cliNames?.map(name => <li key={name}><code>{name}</code></li>),
+        ? cliItems.map(item => resourceRow(item.id, <span>{item.name}</span>, item.description, item.commands))
+        : 'cliNames' in provides && provides.cliNames?.map(name => resourceRow(name, <code>{name}</code>)),
     },
   ];
   return <div className="plugin-resource-list">
-    {blocks.filter(block => block.total).map(({ title, total, entries, section }) => <section className="plugin-resource-block" key={title}>
+    {blocks.filter(block => block.total).map(({ title, total, entries, section }) => <section className={review ? 'plugin-resource-block' : 'plugin-resource-block panel-block'} key={title}>
       <div>
         <h4>{title}</h4>
         <small>{total} 项</small>
@@ -275,7 +262,7 @@ function VersionManagementCard({
         : `切换到 v${activeSelected}`;
 
   return (
-    <section className={`plugin-version-card${versionRelation === 'update' ? ' is-update' : ''}`} aria-label="版本与安装信息">
+    <section className={`panel-block plugin-version-card${versionRelation === 'update' ? ' is-update' : ''}`} aria-label="版本与安装信息">
       <div className="plugin-version-card-head">
         <h3>版本与安装</h3>
         {versionRelation === 'update' && listing ? (
@@ -434,7 +421,7 @@ export function PluginDetail({
       <header className="plugin-detail-drawer-head">
         <div className="plugin-drawer-toolbar">
           <div className="plugin-drawer-identity">
-            <CatalogArt item={item} installed={installed} className="plugin-detail-print" />
+            <CatalogArt item={item} installed={installed} />
             <span className="plugin-detail-status">
               <strong title={item.name}>{item.name}</strong>
               <span>{installed ? installed.enabled ? '已启用' : '已停用' : '未安装'}</span>
@@ -457,12 +444,12 @@ export function PluginDetail({
         className="plugin-detail-drawer-body plugin-detail-content">
         {section === 'overview' ? <>
           {(cover?.image || cover?.art) && <PluginPreview item={item} screenshot />}
-          {description && <section className="plugin-detail-prose">
+          {description && <section className="plugin-detail-prose panel-block">
             <h3>插件介绍</h3>
             <p>{description}</p>
           </section>}
           {cover?.example && (
-            <section className="plugin-example">
+            <section className="plugin-example panel-block">
               <h3><MessageSquareText aria-hidden="true" />在会话中试试</h3>
               <button type="button" className="icon-button" aria-label="复制示例提示词" title="复制提示词"
                 onClick={() => void navigator.clipboard.writeText(cover.example).then(() => showToast('已复制示例提示词'), () => showToast('复制失败', 'error'))}>
@@ -495,19 +482,20 @@ export function PluginInstallReview({ preview, execution, busy, error, onClose, 
       ? (preview.existingVersion === preview.version ? '重新安装' : `切换到 v${preview.version}`)
       : '确认安装';
   const busyAction = preview.upgrade ? '正在更新…' : '正在安装…';
-  return <SettingsDialog wide className="plugin-form-dialog" title={preview.upgrade ? '更新预览' : '安装预览'}
+  return <SettingsDialog className="plugin-form-dialog" title={preview.upgrade ? '更新预览' : '安装预览'}
     action={action} busyAction={busyAction} busy={busy} loading={false} unavailable={!preview.canInstall}
     error={error || null} autoFocusFirstField={false} confirmDiscard={false} confirmSave={false}
     onClose={onClose} onRequestClose={onRequestClose} onSubmit={onSubmit}>
-    <div className="plugin-flat-form plugin-install-review">
-      <section className="plugin-flat-section">
-        <div className="plugin-review-hero">
-          <span className="plugin-package-icon"><PackageIcon source={preview.iconDataUrl} name={preview.name} /></span>
-          <div className="plugin-review-hero-copy">
-            <h3>{preview.name}</h3>
-            {preview.description && <p>{preview.description}</p>}
-          </div>
+    <div className="studio-form-sections plugin-install-review">
+      <section className="studio-form-section">
+        <div className="plugin-review-hero dialog-list-row">
+          <span className="plugin-package-icon">
+            <PluginMark id={preview.registryVerified && preview.publisher === 'Weave' ? preview.id : undefined}
+              icon={preview.iconDataUrl} name={preview.name} />
+          </span>
+          <h3 className="plugin-review-hero-copy dialog-row-title" title={preview.name}>{preview.name}</h3>
         </div>
+        {preview.description && <p className="plugin-review-description">{preview.description}</p>}
         <dl className="detail-list plugin-review-facts">
           <div><dt>插件 ID</dt><dd><code>{preview.id}</code></dd></div>
           {preview.publisher && <div><dt>发布者</dt><dd>{preview.publisher}</dd></div>}
@@ -516,7 +504,7 @@ export function PluginInstallReview({ preview, execution, busy, error, onClose, 
           <div><dt>来源验证</dt><dd>{preview.registryVerified ? '官方目录签名和安装包已验证' : '未验证发布者签名'}</dd></div>
         </dl>
       </section>
-      {execution && <section className="plugin-flat-section plugin-review-trust" aria-label="扩展信任">
+      {execution && <section className="studio-form-section plugin-review-trust" aria-label="扩展信任">
         <h3>此插件会在电脑上运行代码</h3>
         <p>它可以访问你有权限访问的文件和其他本机资源。</p>
         <details>
@@ -529,7 +517,7 @@ export function PluginInstallReview({ preview, execution, busy, error, onClose, 
           </dl>
         </details>
       </section>}
-      {preview.access && <section className="plugin-flat-section plugin-review-trust" aria-label="访问声明">
+      {preview.access && <section className="studio-form-section plugin-review-trust" aria-label="访问声明">
         <h3>访问声明{preview.access.administrator && ' · 部分操作需要管理员授权'}</h3>
         <p>{preview.access.files ? '以下由发布者说明，实际访问范围取决于运行环境和系统授权。' : '发布者未提供文件、网络和系统访问说明。'}</p>
         <dl className="detail-list plugin-review-facts">
@@ -539,11 +527,11 @@ export function PluginInstallReview({ preview, execution, busy, error, onClose, 
           {!!preview.access.host.length && <div><dt>扩展权限</dt><dd>{preview.access.host.join(' · ')}</dd></div>}
         </dl>
       </section>}
-      {pluginResourceLabels(preview.provides).length > 0 && <section className="plugin-flat-section">
+      {pluginResourceLabels(preview.provides).length > 0 && <section className="studio-form-section">
         <h3>附带资源</h3>
-        <PackageResources provides={preview.provides} />
+        <PackageResources provides={preview.provides} review />
       </section>}
-      {preview.collisions.length > 0 && <section className="plugin-flat-section plugin-install-conflicts" role="alert">
+      {preview.collisions.length > 0 && <section className="studio-form-section plugin-install-conflicts" role="alert">
         <h3>名称冲突</h3>
         <p>请先处理下列同名资源，再重新准备安装。</p>
         <ul>{preview.collisions.map(item => <li key={`${item.kind}:${item.name}`}>

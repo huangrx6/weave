@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const { dialog, ipcMain } = require('electron');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { getWindow } = require('../../core/state.cjs');
+const { usageDashboard } = require('./usage-dashboard.cjs');
 const { usageAnalyticsSnapshot, usageModelMix } = require('./usage-analytics.cjs');
 const {
   listRequestEventFilterOptions,
@@ -22,7 +23,10 @@ const { rebuildStudioModels } = require('../models/index.cjs');
 
 function registerUsageIpc() {
   ipcMain.handle('pi:usage-summary', async (_event, payload = {}) => (
-    usageAnalyticsSnapshot({
+    (payload?.view === 'dashboard' ? usageDashboard : usageAnalyticsSnapshot)({
+      all: payload?.all === true,
+      sinceDay: payload?.sinceDay,
+      untilDay: payload?.untilDay,
       days: payload?.days,
       workspace: payload?.workspace,
       includeRemoved: payload?.includeRemoved !== false,

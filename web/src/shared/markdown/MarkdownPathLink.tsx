@@ -19,20 +19,23 @@ import { FileKindIcon, FolderKindIcon } from '../files/FileKindIcon';
 import { isAbsoluteFileToken, resolvePathToken } from '../files/file-path-links.ts';
 import { usePathExistence } from '../files/path-existence.ts';
 import { revealFileLabel } from '../lib/desktop-platform';
-import { MarkdownActions } from './markdown-actions';
+import { MarkdownActions, openMarkdownFile } from './markdown-actions';
 
 type FileApp = { name: string; path: string; icon?: string };
 
 export function MarkdownPathLink({ path, children }: { path: string; children: ReactNode }) {
-  const { cwd, resolvePath, openFile, openLocalFile } = useContext(MarkdownActions);
+  const actions = useContext(MarkdownActions);
+  const { cwd, resolvePath, openFile, openLocalFile } = actions;
   const [menu, setMenu] = useState<{ x: number; y: number; apps: FileApp[] } | null>(null);
   const resolvedTurnTarget = resolvePath?.(path);
-  const target = resolvedTurnTarget || resolvePathToken(path, cwd);
-  const source = !cwd || isAbsoluteFileToken(target) ? 'external' : 'workspace';
-  const existence = usePathExistence(cwd, target);
+  // Keep the original spelling (including a trailing slash) for the project lookup.
+  const matchSuffix = !!cwd && !resolvedTurnTarget && !isAbsoluteFileToken(path);
+  const existence = usePathExistence(cwd, openLocalFile || openFile ? resolvedTurnTarget || path : '', matchSuffix);
   // Not confirmed on disk: keep the text exactly as written, with no link affordance.
-  if (existence.state !== 'exists') return <>{children}</>;
+  if (existence.state !== 'exists' || (path.endsWith('/') && existence.kind !== 'directory')) return <>{children}</>;
   const isDirectory = existence.kind === 'directory';
+  const target = resolvedTurnTarget || resolvePathToken(existence.matchedPath ?? path, cwd);
+  const source = !cwd || isAbsoluteFileToken(target) ? 'external' : 'workspace';
   const reveal = () => { void window.piApi.revealFile({ cwd, path: target, source }); };
   const openTarget = () => {
     if (isDirectory) {
@@ -43,7 +46,7 @@ export function MarkdownPathLink({ path, children }: { path: string; children: R
       openFile(resolvedTurnTarget);
       return;
     }
-    (openLocalFile || openFile)?.(target);
+    void openMarkdownFile(actions, target);
   };
 
   async function openMenu(x: number, y: number) {

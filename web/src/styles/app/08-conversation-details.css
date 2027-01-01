@@ -1,234 +1,30 @@
 /* Split from the legacy app.css entry. Import order is part of the cascade. */
 
-
 /* Editorial assistant turns: a quiet identity rail, clustered work, and clean prose. */
-
-
-.messages { gap: var(--space-5); }
-.message.user { align-items: flex-end; }
 
 /* 助手回合：头像放在左上角，正文与输入框同宽（不再为轨道让出 44px 缩进），
    footer 与 composer 共用同一个内容宽度。 */
-.assistant-turn { position: relative; display: block; animation: assistant-turn-in .32s cubic-bezier(.22,.8,.2,1) both; }
-.assistant-turn-rail { position: absolute; top: 1px; left: 0; z-index: 1; display: flex; justify-content: center; }
-.assistant-turn-rail::after { display: none; }
-.assistant-turn-head { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-bottom: 10px; padding-left: 30px; }
-.assistant-turn-main { min-width: 0; -webkit-font-smoothing: antialiased; }
+.assistant-turn { position: relative; animation: assistant-turn-in .32s cubic-bezier(.22,.8,.2,1) both; }
+.assistant-turn-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--icon-button-compact); }
 .assistant-orb { display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: var(--radius-tag); background: transparent; color: var(--text-1); font: var(--weight-semibold) var(--text-body)/1 var(--font); box-shadow: none; }
 .assistant-orb .pi-mark { width: calc(var(--icon-md) + 2px); }
 .assistant-turn.is-live .assistant-orb { border: 0; background: transparent; color: var(--accent-foreground); box-shadow: none; }
 .assistant-turn-name { color: var(--text); font-family: var(--font); font-size: var(--chat-text-detail); font-weight: var(--weight-semibold); letter-spacing: .01em; line-height: 22px; }
-.assistant-turn-status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--text-caption); font-weight: var(--weight-medium); line-height: 20px; }
-.assistant-turn.is-live .assistant-turn-status { color: var(--accent-foreground); }
-.assistant-turn.is-live .assistant-turn-status::before { content: ''; width: 5px; height: 5px; flex: none; border-radius: 50%; background: currentColor; }
-.assistant-turn-meta { color: var(--faint); font-size: var(--text-caption); letter-spacing: .02em; }
-.assistant-turn-head time { color: var(--muted); font-size: var(--chat-text-caption); font-variant-numeric: tabular-nums; }
-.assistant-step + .assistant-step { margin-top: 16px; }
-.assistant-step > .markdown { font-size: var(--chat-font-size); line-height: var(--chat-line-height); line-height: round(up, calc(var(--chat-font-size) * var(--chat-line-height)), 1px); }
+.assistant-turn-head time { color: var(--chat-activity-text); font-size: var(--chat-text-caption); font-variant-numeric: tabular-nums; }
 @keyframes assistant-turn-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .assistant-turn { animation: none; } }
 
-.assistant-turn:not(.is-live) .assistant-turn-status::before { content: ''; width: 5px; height: 5px; flex: none; border-radius: 50%; background: var(--success); }
-.assistant-turn-meta { display: inline-flex; align-items: center; gap: 5px; margin-left: 1px; }
-.assistant-turn-meta > span { display: inline-flex; align-items: center; gap: 3px; height: 17px; padding: 0 5px; border-radius: var(--radius-tag); background: var(--surface-soft); color: var(--faint); font-size: var(--text-caption); letter-spacing: 0; }
-.assistant-turn-meta .turn-dot { width: 3px; height: 3px; border-radius: 50%; background: var(--surface-active); }
-.assistant-turn-meta svg { width: var(--icon-2xs); height: var(--icon-2xs); opacity: .7; }
-.assistant-turn-meta .turn-metric-tools { color: var(--faint); background: var(--surface-soft); }
-.assistant-turn-meta .turn-metric-thinking { color: var(--faint); background: var(--surface-soft); }
+.assistant-response { position: relative; }
 
-/* Run log + warm reply sheet: activity is a compact aside, the answer is the artifact. */
-.assistant-response { position: relative; margin: 10px 0 0; padding: 15px 18px 17px 20px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface-soft); box-shadow: var(--shadow-card); }
-.assistant-response::before { content: ''; position: absolute; left: -1px; top: 15px; bottom: 15px; width: 2px; border-radius: 0 var(--radius-tag) var(--radius-tag) 0; background: var(--border); }
-.response-kicker { display: flex; align-items: center; gap: 6px; margin-bottom: 9px; color: var(--faint); font: var(--text-caption) var(--mono); letter-spacing: .14em; text-transform: uppercase; }
-.response-kicker::before { content: ''; width: 13px; height: 1px; background: var(--border); }
-@media (max-width: 700px) { .assistant-response { padding: 13px 14px; } }
-
-/* Sidebar rows keep a steady pointer cursor on hover and click; grabbing appears only during real drag. */
-.workspace-row, .session-row, .workspace-row[draggable="true"], .session-row[draggable="true"] { cursor: pointer; }
-.workspace-row.is-dragging, .session-row.is-dragging { cursor: grabbing; }
-/* Thin, non-blocking progress line while a session is opening. */
-.chat-loading-line { position: absolute; z-index: 12; top: 0; left: 0; right: 0; height: 2px; overflow: hidden; opacity: 0; transition: opacity var(--transition); pointer-events: none; }
-.chat-loading-line.is-visible { opacity: 1; transition-delay: var(--loading-delay); }
-.chat-loading-line::after { content: ''; position: absolute; inset: 0; background: var(--loading-gradient); }
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduced-motion=true]) .chat-loading-line.is-visible::after { animation: chat-loading var(--loading-cycle) cubic-bezier(.4, 0, .2, 1) infinite; }
-}
-@keyframes chat-loading {
-  from { transform: translateX(-105%) scaleX(.38); }
-  50% { transform: translateX(0) scaleX(.72); }
-  to { transform: translateX(105%) scaleX(.38); }
-}
-
-/* Put the sidebar toggle, conversation header and header action on one optical line. */
-/* 把侧栏开关、对话头标题和右侧操作对齐到同一条光学基线，操作组用负外边距
-抵消图标内边距；下面还会再微调一次 top 值。 */
-
-.chat-actions { margin-right: -8px; }
-
-/* The reply is raw prose. No card, no tint, no decorative frame. */
-/* 最终回复形态：无卡片、无底色、无装饰边框，只保留与正文一致的字号和行高；
-代码块回到表面色背景。前面的回复卡片规则已被本条覆盖。 */
-
-.assistant-response { margin: 12px 0 0; padding: 0; border: 0; border-radius: 0; background: var(--transparent); box-shadow: none; }
-.assistant-response.has-preceding-activity { margin-top: 14px; }
-/* Interstitial progress narration stays calmer and connects along the work timeline thread. */
-.assistant-response.is-narration { margin: 4px 0 8px; }
-.assistant-response.is-narration.is-work-thread {
-  margin: 2px 0 10px 7px;
-  padding: 1px 0 3px 17px;
-  border-left: 1px solid var(--divider);
-}
-.assistant-response.is-narration .markdown { color: var(--narration-text); }
-.assistant-response.is-narration .markdown p:not(:last-child) { margin-bottom: var(--space-2); }
-.assistant-response.is-narration .markdown :not(pre) > code {
-  background: var(--narration-code-bg);
-  color: var(--narration-code-fg);
-  border: 0;
-}
-/* Clean breathing room below collapsed summary; subtle divider only when process above is expanded. */
-.assistant-response.is-final-answer {
-  margin-top: 10px;
-  padding-top: 0;
-  border-top: 0;
-}
-.narrative-stream:has(.narrative-group.is-open) + .assistant-response.is-final-answer {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--divider);
-}
-.assistant-response-divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-  color: var(--muted);
-  font-size: var(--text-description);
-  font-weight: var(--weight-medium);
-}
-.assistant-response-divider::before {
-  content: '';
-  width: 14px;
-  height: 1px;
-  background: var(--border-strong);
-}
-.assistant-response-divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--divider);
-}
-.assistant-response::before { display: none; }
-.assistant-response .markdown { font-size: var(--chat-font-size); line-height: var(--chat-line-height); line-height: round(up, calc(var(--chat-font-size) * var(--chat-line-height)), 1px); }
-.user-text { white-space: pre-wrap; }
-.attachment-card { display: flex; align-items: center; gap: 9px; min-width: 240px; max-width: min(100%, 460px); margin-top: 9px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); text-align: left; }
-.attachment-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; }
-.attachment-icon svg { width: var(--icon-md); height: var(--icon-md); }
-
-.ref-skill-body { margin: 6px 0 0; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-soft); }
-.ref-skill-body > pre { max-height: 240px; margin: 0; padding: 0 10px 10px; overflow: auto; color: var(--muted); font: var(--text-code)/var(--leading-body) var(--mono); white-space: pre-wrap; }
+.ref-skill-body { margin: var(--space-1-5) 0 0; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-soft); }
+.ref-skill-body > pre { max-height: 240px; margin: 0; padding: 0 var(--space-2-5) var(--space-2-5); overflow: auto; color: var(--muted); font: var(--text-code)/var(--leading-body) var(--mono); white-space: pre-wrap; }
 .composer-attach-button { display: grid; place-items: center; width: 30px; height: var(--control-sm); flex: none; border-radius: var(--radius-control); color: var(--muted); }
 .composer-attach-button svg { width: var(--icon-md); height: var(--icon-md); }
 
-/* Retry status must never look like a completed run. */
-/* 重试中与失败态必须和正常完成态区分：重试状态点和文字使用警告色，失败态
-使用错误色；颜色之外还保留文案差异，避免只靠颜色传达状态。 */
-
-.assistant-turn.is-retrying .assistant-turn-status { color: var(--warning); }
-.assistant-turn.is-retrying .assistant-turn-status::before { background: var(--warning); }
-.assistant-turn.has-error .assistant-turn-status { color: var(--error); }
-.assistant-turn.has-error .assistant-turn-status::before { background: var(--error); }
-
-/* Conversation errors are owned by features/conversation/styles/conversation-error.css. */
-
-/* 错误卡是“发生过什么”的提示，不是持续状态：右上角常驻关闭按钮。 */
-
-.shortcut-list { padding: 8px 20px 14px; }
+.shortcut-list { padding: var(--space-2) var(--space-5) var(--space-3-5); }
 .shortcut-row { display: flex; align-items: center; justify-content: space-between; min-height: 38px; border-top: 1px solid var(--border); color: var(--muted); font-size: var(--text-description); }
 .shortcut-row:first-child { border-top: 0; }
 .shortcut-row kbd { min-width: 88px; text-align: center; }
-.code-work-view { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 7px 0 3px; }
-.code-work-label { margin-right: 3px; color: var(--faint); font: var(--text-code) var(--mono); letter-spacing: .08em; text-transform: uppercase; }
-.code-work-view code { max-width: 260px; overflow: hidden; padding: 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-tag); background: var(--surface-soft); color: var(--muted); font: var(--text-code) var(--mono); text-overflow: ellipsis; white-space: nowrap; }
-.messages .markdown, .messages .user-bubble { font-size: var(--chat-font-size); }
-.messages .assistant-response.is-narration .markdown,
-.messages .narrative-journal-note .markdown {
-  font-size: var(--chat-text-detail);
-  line-height: var(--leading-relaxed);
-}
-
-/* Local outgoing queue: visible, editable, and reorderable before it reaches Pi. */
-/* 本地待发队列：收起时只有一行摘要（与计划胶囊同一套语言），展开后才是逐条
-列表与批处理操作。列表限高并滚动，队列为空时整个面板不渲染。 */
-
-.queued-panel { width: 100%; max-width: var(--content); margin: 0 auto 8px; }
-/* 与计划胶囊逐项对齐：28px 行高、0/8/0/6 内边距、10px 间距、
- * 12px 图标、12px/500 的 text-3 标题、等宽 faint 计数。 */
-.queued-panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  min-height: 28px;
-  padding: 0 8px 0 6px;
-  border-radius: var(--radius-tag);
-  text-align: left;
-}
-.queued-panel-head:hover { background: var(--surface-hover); }
-.queued-panel-title { display: inline-flex; align-items: center; gap: 5px; flex: none; color: var(--text-3); font-size: var(--text-subtitle); font-weight: var(--weight-medium); }
-.queued-panel-title svg { width: var(--icon-xs); height: var(--icon-xs); flex: none; }
-.queued-panel-meta { display: inline-flex; align-items: center; gap: 10px; flex: none; color: var(--faint); }
-.queued-panel-meta b { font: var(--text-caption) var(--mono); font-weight: var(--weight-regular); }
-.queued-panel-meta svg { width: var(--icon-xs); height: var(--icon-xs); flex: none; transition: transform var(--transition); }
-.queued-panel-meta svg.is-flipped { transform: rotate(180deg); }
-
-.queued-body {
-  margin-top: 4px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface-raised);
-}
-
-.queued-list { display: flex; flex-direction: column; gap: 1px; max-height: 184px; overflow: auto; padding: 4px; }
-
-.app .queued-panel .queued-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 2px 6px 2px 4px;
-  border-radius: var(--radius-tag);
-  background: var(--transparent);
-}
-
-.app .queued-panel .queued-item:hover { background: var(--surface-hover); }
-.queued-item.is-dragging { opacity: .45; }
-.queued-item.is-error { box-shadow: inset 0 0 0 1px var(--error-border); }
-.queued-item.is-sending { box-shadow: inset 0 0 0 1px var(--accent-border); }
-.queued-grip { display: grid; place-items: center; width: 14px; height: 22px; flex: none; color: var(--text-3); opacity: .55; cursor: grab; }
-.queued-grip:active { cursor: grabbing; }
-.queued-grip svg { width: var(--icon-xs); height: var(--icon-xs); }
-/* 一条排队项就是一行：正文截断、附件计数与状态跟在后面，不换行。 */
-.queued-copy { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; }
-.queued-text { flex: 1; min-width: 0; overflow: hidden; color: var(--text-2); font-size: var(--text-description); line-height: var(--leading-normal); text-overflow: ellipsis; white-space: nowrap; }
-.queued-error { flex: none; max-width: 46%; overflow: hidden; color: var(--error); font-size: var(--text-description); line-height: var(--leading-normal); text-overflow: ellipsis; white-space: nowrap; }
-.queued-state { flex: none; max-width: 46%; overflow: hidden; color: var(--text-2); font-size: var(--text-description); line-height: var(--leading-normal); text-overflow: ellipsis; white-space: nowrap; }
-.queued-meta { flex: none; color: var(--text-3); font-size: var(--text-description); white-space: nowrap; }
-.queued-actions { display: flex; align-items: center; gap: 1px; flex: none; opacity: 0; transition: opacity var(--transition); }
-.queued-item:hover .queued-actions,
-.queued-item:focus-within .queued-actions { opacity: 1; }
-.queued-actions button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--radius-tag); color: var(--text-3); }
-.queued-actions button:hover { background: var(--surface-active); color: var(--text-1); }
-.queued-actions button:disabled { cursor: wait; opacity: .46; }
-.queued-actions svg { width: var(--icon-xs); height: var(--icon-xs); }
-
-/* 批处理操作放在列表底部：收起态不占版面，展开后与逐条操作分开。 */
-.queued-footer { display: flex; align-items: center; justify-content: flex-end; padding: 4px 6px 6px; border-top: 1px solid var(--divider); }
-.queued-send-all { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: var(--radius-tag); color: var(--text-2); font-size: var(--text-description); }
-.queued-send-all:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-1); }
-.queued-send-all:disabled { color: var(--text-3); cursor: default; }
-.composer textarea.has-queued::placeholder { color: var(--muted); -webkit-text-fill-color: var(--muted); }
 
 /* Paging keeps existing turns still; historical rows must not animate on mount. */
 .chat-scroll .assistant-turn { animation: none; }
@@ -261,7 +57,7 @@
 .pi-side-drawer:not([data-page]) .shortcuts-dialog .shortcut-row { font: var(--font-label); gap: var(--space-2); color: var(--text); }
 .pi-side-drawer:not([data-page]) .shortcuts-dialog .shortcut-row kbd {
   min-width: var(--space-7);
-  padding: 3px var(--space-2);
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   background: var(--studio-surface);
   border: 1px solid var(--divider);

@@ -1,62 +1,47 @@
 import { Moon, Play } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type {
   TeamThread,
   TeamThreadTerminalState,
   WorktreeSetupStatus,
 } from '../../types/team';
 import { errorText } from '../../shared/lib/error-text';
-import {
-  getActivePreferences,
-  requestPreferenceUpdate,
-  resolveTheme,
-  subscribeActivePreferences,
-  type Preferences,
-} from '../../shared/lib/preferences';
 import { useToast } from '../../shared/ui/Toast';
 import {
   TerminalPanel,
-  type TerminalAppearance,
-  type TerminalBehavior,
   type TerminalTransport,
   type WorkspaceScriptItem,
 } from '../terminal/TerminalPanel';
-import { resolveEffectiveTerminalThemeId } from '../terminal/terminal-themes';
-
-function useLivePreferences(): Preferences {
-  const [prefs, setPrefs] = useState<Preferences>(() => getActivePreferences());
-  useEffect(() => {
-    const sync = () => setPrefs(getActivePreferences());
-    const off = subscribeActivePreferences(sync);
-    const mq = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(prefers-color-scheme: dark)')
-      : null;
-    mq?.addEventListener?.('change', sync);
-    return () => {
-      off();
-      mq?.removeEventListener?.('change', sync);
-    };
-  }, []);
-  return prefs;
-}
+import { useTerminalPreferences } from '../terminal/use-terminal-preferences';
 
 export function TeamThreadTerminal({
   thread,
   worktreeSetup,
+  active,
+  keepRenderer,
+  toolbarHost,
+  cwd,
   onOpenFile,
   onOpenUrl,
+  onShell,
   onSendToChat,
   onOpenSettings,
 }: {
   thread: TeamThread;
+  active?: boolean;
+  keepRenderer?: boolean;
+  toolbarHost?: HTMLElement | null;
+  cwd?: string;
   worktreeSetup?: WorktreeSetupStatus | null;
   onOpenFile?: (path: string) => void;
   onOpenUrl?: (url: string) => void;
+  onShell?: (name: string, cwd: string) => void;
   onSendToChat?: (text: string, submit: boolean) => void;
   onOpenSettings?: () => void;
 }) {
   const toast = useToast();
-  const p = useLivePreferences();
+  const preferences = useTerminalPreferences();
+  const docked = toolbarHost !== undefined;
   const [termMeta, setTermMeta] = useState<{ port: number; status: TeamThreadTerminalState['status'] }>({
     port: 0,
     status: 'idle',
@@ -65,7 +50,7 @@ export function TeamThreadTerminal({
   const [sessionRevision, setSessionRevision] = useState(0);
   const forceRestartRef = useRef(false);
 
-  const threadCwd = thread.workspace || '';
+  const threadCwd = cwd || thread.workspace || '';
 
   const transport = useMemo<TerminalTransport>(() => ({
     relaxedSequence: true,
@@ -74,22 +59,24 @@ export function TeamThreadTerminal({
       forceRestartRef.current = false;
       const attached = await window.piApi.teamThreadTerminalAttach(thread.id, { lastSequence: null });
       let state = attached;
-      if (
-        forceRestart
-        || attached.status === 'idle'
-        || attached.status === 'hibernated'
-        || attached.status === 'exited'
-        || attached.status === 'error'
-      ) {
-        state = await window.piApi.teamThreadTerminalStart(thread.id, {
-          cols: request.cols,
-          rows: request.rows,
-          shellIntegration: request.shellIntegration,
-          shell: request.shell,
-          shellArgs: request.shellArgs,
-          env: request.env,
-          forceRestart,
-        });
+      if (docked || forceRestart || attached.status !== 'running') {
+        try {
+          // Recheck the current binding even when a previous shell is running.
+          state = await window.piApi.teamThreadTerminalStart(thread.id, {
+            mode: docked ? 'shell' : undefined,
+            expectedCwd: docked ? threadCwd : undefined,
+            cols: request.cols,
+            rows: request.rows,
+            shellIntegration: request.shellIntegration,
+            shell: request.shell,
+            shellArgs: request.shellArgs,
+            env: request.env,
+            forceRestart,
+          });
+        } catch (error) {
+          await window.piApi.teamThreadTerminalDetach(thread.id).catch(() => {});
+          throw error;
+        }
       }
       setTermMeta({ port: state.port || 0, status: state.status });
       if (state.status === 'error') {
@@ -146,7 +133,7 @@ export function TeamThreadTerminal({
         }
       }) ?? (() => {});
     },
-  }), [thread.id]);
+  }), [thread.id, threadCwd, docked]);
 
   const handleHibernate = useCallback(async () => {
     setBusy(true);
@@ -165,90 +152,6 @@ export function TeamThreadTerminal({
     forceRestartRef.current = true;
     setSessionRevision((value) => value + 1);
   }, []);
-
-  const handleFontSizeChange = useCallback((size: number) => {
-    requestPreferenceUpdate('terminalFontSize', size);
-  }, []);
-
-  const effectiveThemeId = resolveEffectiveTerminalThemeId({
-    themeMode: p.terminalThemeMode,
-    darkTheme: p.terminalDarkTheme,
-    lightTheme: p.terminalLightTheme,
-    legacyTheme: p.terminalTheme,
-    appTone: resolveTheme(p.theme),
-  });
-
-  const appearance = useMemo<TerminalAppearance>(() => ({
-    fontSize: p.terminalFontSize,
-    fontFamily: p.terminalFontFamily,
-    lineHeight: p.terminalLineHeight,
-    letterSpacing: p.terminalLetterSpacing,
-    cursorStyle: p.terminalCursorStyle,
-    cursorBlink: p.terminalCursorBlink,
-    padding: p.terminalPadding,
-    themeId: effectiveThemeId,
-    customThemes: p.terminalCustomThemes,
-    backgroundMode: p.terminalBackgroundMode,
-    customBackground: p.terminalCustomBackground,
-    gpuAcceleration: p.terminalGpuAcceleration,
-    contrastMode: p.terminalContrastMode,
-    contrastRatio: p.terminalContrastRatio,
-    fontLigatures: p.terminalFontLigatures,
-  }), [
-    effectiveThemeId,
-    p.terminalBackgroundMode,
-    p.terminalContrastMode,
-    p.terminalContrastRatio,
-    p.terminalCursorBlink,
-    p.terminalCursorStyle,
-    p.terminalCustomBackground,
-    p.terminalCustomThemes,
-    p.terminalFontFamily,
-    p.terminalFontLigatures,
-    p.terminalFontSize,
-    p.terminalGpuAcceleration,
-    p.terminalLetterSpacing,
-    p.terminalLineHeight,
-    p.terminalPadding,
-  ]);
-
-  const behavior = useMemo<TerminalBehavior>(() => ({
-    copyOnSelect: p.terminalCopyOnSelect,
-    rightClickBehavior: p.terminalRightClickBehavior,
-    macOptionIsMeta: p.terminalMacOptionIsMeta,
-    macOptionMode: p.terminalMacOptionMode,
-    confirmMultiLinePaste: p.terminalConfirmMultiLinePaste,
-    scrollback: p.terminalScrollback,
-    scrollSensitivity: p.terminalScrollSensitivity,
-    fastScrollSensitivity: p.terminalFastScrollSensitivity,
-    smoothScrollDuration: p.terminalSmoothScrollDuration,
-    scrollOnUserInput: p.terminalScrollOnUserInput,
-    focusFollowsMouse: p.terminalFocusFollowsMouse,
-    allowOsc52Clipboard: p.terminalAllowOsc52Clipboard,
-    wordSeparator: p.terminalWordSeparator,
-    bellStyle: p.terminalBellStyle,
-    shellPath: p.terminalShellPath,
-    shellArgs: p.terminalShellArgs,
-    envVars: p.terminalEnvVars,
-  }), [
-    p.terminalAllowOsc52Clipboard,
-    p.terminalBellStyle,
-    p.terminalConfirmMultiLinePaste,
-    p.terminalCopyOnSelect,
-    p.terminalEnvVars,
-    p.terminalFastScrollSensitivity,
-    p.terminalFocusFollowsMouse,
-    p.terminalMacOptionIsMeta,
-    p.terminalMacOptionMode,
-    p.terminalRightClickBehavior,
-    p.terminalScrollOnUserInput,
-    p.terminalScrollSensitivity,
-    p.terminalScrollback,
-    p.terminalShellArgs,
-    p.terminalShellPath,
-    p.terminalSmoothScrollDuration,
-    p.terminalWordSeparator,
-  ]);
 
   const verifyCmd = worktreeSetup?.trusted ? worktreeSetup.config.verifyCommand : '';
   const extraScripts = useMemo<WorkspaceScriptItem[]>(() => [
@@ -294,18 +197,27 @@ export function TeamThreadTerminal({
         id={thread.id}
         cwd={threadCwd}
         transport={transport}
-        appearance={appearance}
-        behavior={behavior}
-        shellIntegration={p.terminalShellIntegration}
-        onFontSizeChange={handleFontSizeChange}
+        {...preferences}
+        active={active}
+        keepRenderer={keepRenderer}
+        compactToolbar={docked}
+        suppressInlineToolbar={docked}
+        headerPortalTarget={toolbarHost}
         onRestartTerminal={handleRestartOrWake}
         onOpenFile={onOpenFile}
         onOpenUrl={onOpenUrl}
+        onShell={onShell}
         onSendToChat={onSendToChat}
         onOpenSettings={onOpenSettings}
         extraScripts={extraScripts}
         toolbarBadge={toolbarBadge}
+        toolbarHint={termMeta.port > 0 ? `端口 ${termMeta.port}` : undefined}
         toolbarActions={toolbarActions}
+        extraMenuActions={!docked ? undefined : termMeta.status === 'running'
+          ? [{ label: '休眠线程终端', disabled: busy, dividerBefore: true, run: () => void handleHibernate() }]
+          : termMeta.status === 'hibernated'
+            ? [{ label: '唤醒线程终端', disabled: busy, dividerBefore: true, run: handleRestartOrWake }]
+            : undefined}
         statusLabel={termMeta.status === 'hibernated' ? '已休眠' : undefined}
         className="is-embedded"
       />

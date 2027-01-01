@@ -8,10 +8,11 @@
   overflow-x: hidden;
   overscroll-behavior: contain;
 }
+.popover-surface.action-menu > button,
 .pi-select-menu.popover-surface > .pi-select-option {
   gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  min-height: 30px;
+  padding: var(--space-1) var(--space-2-5);
+  min-height: var(--space-8);
 }
 /* Reserve the check column even when the widest option is not selected. */
 .pi-select-menu .pi-select-option:not(.is-selected)::after {
@@ -25,10 +26,6 @@
 
 .popover-surface.action-menu > button.is-danger {
   justify-content: flex-start;
-  color: var(--error);
-}
-.popover-surface.action-menu > button.is-danger:is(:hover, :focus-visible):not(:disabled) {
-  background: var(--error-soft);
 }
 .popover-surface.action-menu > button.is-danger:disabled {
   color: var(--disabled-text);
@@ -40,9 +37,6 @@
 }
 
 :is(.settings-overlay, .settings-dialog, .detail-overlay, .confirm-native-dialog) .popover-surface > :is(.pi-select-option, [role="menuitem"], [role="menuitemcheckbox"]) {
-  min-height: var(--settings-control-height);
-  padding: var(--space-1) var(--space-2);
-  gap: var(--space-2);
   font: var(--font-label);
   overflow-wrap: anywhere;
 }

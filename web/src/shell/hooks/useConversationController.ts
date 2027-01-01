@@ -3,7 +3,6 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -12,26 +11,20 @@ import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import { useMessageDelivery } from '../../features/conversation/hooks/useMessageDelivery';
 import { useConversationSessions } from '../../features/conversation/hooks/useConversationSessions';
 import { useConversationSubscription } from '../../features/conversation/hooks/useConversationSubscription';
-import { peekTemporary } from '../../features/temporary-chat/temporary-chat-store';
+import { peekTemporary, stopTemporarySend } from '../../features/temporary-chat/temporary-chat-store';
 import { errorText } from '../../shared/lib/error-text';
 import { restoreDismissedFocus } from '../../shared/lib/keyboard-navigation';
 import { useStableCallback } from '../../shared/lib/use-stable-callback';
-import { useTranscriptNavigation } from '../../features/conversation/hooks/useTranscriptNavigation';
 import { useComposerCommands } from '../../features/conversation/composer/useComposerCommands';
 import { useComposerPersistence } from '../../features/conversation/composer/useComposerPersistence';
-import type { ChatMessage, TurnDiff, TurnDiffFile } from '../../types/chat-types';
-import type { OutlineData } from '../../features/conversation/outline/outline-model';
+import type { TurnDiff, TurnDiffFile } from '../../types/chat-types';
 import type { PiSessionSummary, PanelFileSource } from '../layout/app-types';
 import type { SettingsTab } from '../layout/app-shell-config';
-import { useSessionInspection } from './useSessionInspection';
-import { inspectionSummary, type Inspection } from '../session/session-inspection';
 import { useSettingsWorkspace } from './useSettingsWorkspace';
-import { useSessionContextControl } from '../../features/conversation/hooks/useSessionContextControl';
+import type { ThinkingLevel } from '../../types/model-types';
 import { useConversationExtensions } from './useConversationExtensions';
 import { useSidebarActions } from './useSidebarActions';
 import { useAppCommandPalette } from './useAppCommandPalette';
-import { useSidebarWorkspaceActions } from './useSidebarWorkspaceActions';
-import { useSubagentWorkspace } from '../../features/subagents/useSubagentWorkspace';
 import type { AppFoundation } from './useAppFoundation';
 
 /**
@@ -63,11 +56,6 @@ export function useConversationController(foundation: AppFoundation) {
     setQueueAdmissionPendingBySession,
     queueAdmissionPendingRef,
     queuedEditContextsRef,
-    setOutlineActive,
-    outlineItems,
-    setOutlineItems,
-    setOutlineTotalMessages,
-    outlineRequestRef,
     defaultModelWorkspaceRef,
     modelRevisionRef,
     modelWritesRef,
@@ -93,14 +81,9 @@ export function useConversationController(foundation: AppFoundation) {
     changeWorkspace,
     expandWorkspace,
     loadState,
-    setExpanded,
     queuedPrompts,
     messages,
     setMessages,
-    contextPolicy,
-    setContextPolicy,
-    requestTraces,
-    setRequestTraces,
     prompt,
     setPrompt,
     composerAttachments,
@@ -132,7 +115,6 @@ export function useConversationController(foundation: AppFoundation) {
     turnActive,
     turnActiveRef,
     sendBlockedRef,
-    error,
     setError,
     conversationSubscriptionError,
     setConversationSubscriptionError,
@@ -210,57 +192,7 @@ export function useConversationController(foundation: AppFoundation) {
     resourcePendingRef,
     mcpDetailGenerationRef,
   } = settingsWorkspace.state;
-  const transcriptPageRef = useRef<{ sessionId: string; page: { hasOlder?: boolean; hasNewer?: boolean; nextCursor?: string; olderCursor?: string } } | null>(null);
   const pendingLocalSubmissionRef = useRef<Map<string, string>>(new Map());
-  // useTranscriptNavigation 先于 useConversationSessions 调用，用 ref 把补页函数桥接过去。
-  const resetToLatestRef = useRef<() => Promise<void>>(async () => {});
-  const [transcriptTruncated, setTranscriptTruncated] = useState(false);
-  const loadOlderMessagesRef = useRef<(beforeApply: () => number[]) => Promise<boolean>>(async () => false);
-  const loadNewerMessagesRef = useRef<(beforeApply: () => number[]) => Promise<boolean>>(async () => false);
-  const loadMessageWindowRef = useRef<(id: number) => Promise<boolean>>(async () => false);
-  const {
-    scrollRef,
-    topSentinelRef,
-    bottomSentinelRef,
-    chatContentRef,
-    turnWindowFrom,
-    visibleTurns,
-    todoDetails,
-    toolResultMap,
-    transcriptTurns,
-    lastAssistantTurnIndex,
-    nextUserTimestamps,
-    requestPlacement,
-    pendingAssistantVisible,
-    pendingTurnError,
-    outlineSamples,
-    markUserScrollIntent,
-    pauseTranscriptFollow,
-    resumeTranscriptFollow,
-    handleTranscriptScroll,
-    jumpToOutline,
-    jumpToMessage,
-    setNearBottomListener,
-  } = useTranscriptNavigation({
-    savedReading: workbench.reading, layoutReady: workbench.ready, onReading: workbench.saveReading,
-    onLoadOlder: (beforeApply) => loadOlderMessagesRef.current(beforeApply),
-    onLoadNewer: (beforeApply) => loadNewerMessagesRef.current(beforeApply),
-    hasNewer: transcriptTruncated,
-    onLoadTarget: (id) => loadMessageWindowRef.current(id),
-    sessionId: session?.id,
-    goalUpdatedAt: session?.longTask?.updatedAt,
-    messages,
-    requestTraces,
-    busy,
-    turnActive,
-    error,
-    visible: section === 'conversations' && !settingsOpen && !workbench.activeTab,
-    filesOpen,
-    outlineItems,
-    setOutlineActive,
-    showComposerFeedback,
-  });
-
   const notifyExtension = useCallback((notice: ExtensionNotice) => {
     showToast(notice.message, notice.tone === 'error' || notice.tone === 'success' ? notice.tone : 'info');
   }, [showToast]);
@@ -269,15 +201,6 @@ export function useConversationController(foundation: AppFoundation) {
     workbench.activate('chat');
     requestAnimationFrame(() => composerEditorRef.current?.focus());
   }, [selectSection, composerEditorRef, workbench.activate]);
-  const inspection = useSessionInspection(session?.id, foundation.preferences.inspectorDefaultMode, setError);
-  const inspectorToggleRef = useRef<HTMLButtonElement>(null);
-  const openInspection = (details: Partial<Inspection>) => {
-    if (!session) return;
-    selectSection('conversations');
-    workbench.activate('chat');
-    inspection.patch({ ...details, mode: 'expanded' });
-  };
-  const openProgress = (progressPage: Inspection['progressPage'] = 'summary') => openInspection({ tab: 'progress', progressPage });
   const openRequestEvents = () => {
     settingsWorkspace.state.openRequestEvents(session?.id ? { conversationId: session.id } : undefined);
   };
@@ -343,7 +266,6 @@ export function useConversationController(foundation: AppFoundation) {
   const [liveDiff, setLiveDiff] = useState<TurnDiff | null>(null);
   const requestRef = useRef<string | null>(null);
   const modelPickerRequestRef = useRef(0);
-  const prefetchedSessionsRef = useRef<Set<string>>(new Set());
   // Native navigation and keyboard shortcuts outlive individual renders.
   // Always checkpoint the latest composer draft when they switch conversations.
   const conversationNavigationRef = useRef<{
@@ -382,32 +304,6 @@ export function useConversationController(foundation: AppFoundation) {
 
   const loadStateRef = useRef(loadState);
   loadStateRef.current = loadState;
-  const subagentWorkspace = useSubagentWorkspace({
-    session,
-    sessionRef,
-    childKey: inspection.view.childKey,
-    visible: !settingsOpen && !workbench.activeTab && section === 'conversations' && inspection.view.mode === 'expanded' && inspection.view.tab === 'subagents',
-    openSubagentsTab: childKey => openInspection({ tab: 'subagents', childKey }),
-    turnActive,
-    actionConfirmation,
-    loadState,
-  });
-  const cardSummary = useMemo(() => inspectionSummary(todoDetails, subagentWorkspace.subagentChildren, session?.longTask),
-    [todoDetails, subagentWorkspace.subagentChildren, session?.longTask]);
-  useEffect(() => {
-    if (cardSummary.activity) inspection.hydrate(cardSummary.activity);
-  }, [cardSummary.activity, inspection.hydrate]);
-  const {
-    subagentChildren,
-    setSubagentChildren,
-    setSubagentBudget,
-    setSubagentTranscript,
-    setSubagentLoading,
-    setSubagentError,
-    subagentRequestRef,
-    refreshSubagentChildren,
-    openAgentOverview,
-  } = subagentWorkspace;
   const {
     canLeaveSettings,
     selectSettingsTab,
@@ -419,35 +315,18 @@ export function useConversationController(foundation: AppFoundation) {
     loadModelCatalog,
     writeModelSelection,
   } = settingsWorkspace.controller;
-  const {
-    activeContextPolicy,
-    contextUsageInfo,
-    compactContext,
-    selectModel,
-    selectThinking,
-  } = useSessionContextControl({
-    sessionId: session?.id,
-    sessionRef,
-    modelSelection,
-    models,
-    messages,
-    settingsOpen,
-    compaction,
-    setCompaction,
-    contextPolicy,
-    setContextPolicy,
-    composerAttachments,
-    setComposerFeedback,
-    showComposerFeedback,
-    writeModelSelection,
-  });
-  const outlineHandlersRef = useRef<{
-    applyOutline: (data: OutlineData | undefined, loadedMessages: ChatMessage[], fallbackStart?: number) => void;
-    refreshOutline: (sessionId: string, generation?: number) => Promise<OutlineData | undefined>;
-  }>({
-    applyOutline: () => {},
-    refreshOutline: async () => undefined,
-  });
+  const selectModel = useCallback(async (next: string, thinkingLevel?: ThinkingLevel) => {
+    const target = models.find((item) => item.id === next);
+    if (target?.supportsImages === false && composerAttachments.some((item) => item.kind === 'image')) {
+      const message = `${target.name || target.id} 不支持图片输入。请先移除输入框中的图片，再切换模型。`;
+      showComposerFeedback(message);
+      throw new Error(message);
+    }
+    setComposerFeedback(null);
+    // 会话配置写入下一次请求；正在生成时也不禁用，当前回复不受影响。
+    await writeModelSelection({ modelRef: next, ...(thinkingLevel && { thinkingLevel }) });
+  }, [composerAttachments, models, setComposerFeedback, showComposerFeedback, writeModelSelection]);
+
   const composerCommandHandlersRef = useRef<{
     findExtensionCommand: (input: string) => Promise<{ commandId: string; argument: string } | undefined>;
     executeBuiltinCommand: (input: string) => Promise<boolean>;
@@ -486,7 +365,6 @@ export function useConversationController(foundation: AppFoundation) {
     session,
     sessionRef,
     sessionLoadRef,
-    transcriptPageRef,
     workspaces,
     workspace,
     modelSelection,
@@ -531,19 +409,9 @@ export function useConversationController(foundation: AppFoundation) {
     requestRef,
     modelPickerRequestRef,
     setModelPickerRequest,
-    openTodoHistory: () => openProgress('history'),
     setSession,
     setMessages,
-    setRequestTraces,
     loadState,
-    applyOutline: (data, loadedMessages, fallbackStart) => (
-      outlineHandlersRef.current.applyOutline(data, loadedMessages, fallbackStart)
-    ),
-    refreshOutline: (sessionId, generation) => (
-      outlineHandlersRef.current.refreshOutline(sessionId, generation)
-    ),
-    refreshSubagentChildren,
-    resumeTranscriptFollow,
     showComposerFeedback,
     commandHandlersRef: composerCommandHandlersRef,
   });
@@ -551,19 +419,11 @@ export function useConversationController(foundation: AppFoundation) {
     draftModelLoading,
     startSession,
     selectDraftWorkspace,
-    prefetchSession,
-    applyOutline,
-    refreshOutline,
     openSession,
-    loadOlderMessages,
-    loadNewerMessages,
-    loadMessageWindow,
-    resetToLatest,
   } = useConversationSessions({
     onNavigate: () => selectSection('conversations'),
     onPresent: workbench.showConversation,
     session,
-    messages,
     sessionRef,
     sessionLoadRef,
     workspace,
@@ -575,10 +435,6 @@ export function useConversationController(foundation: AppFoundation) {
     modelRevisionRef,
     modelWriteResultsRef,
     transcriptCacheRef,
-    transcriptPageRef,
-    prefetchedSessionsRef,
-    outlineRequestRef,
-    subagentRequestRef,
     composerDraftKeyRef,
     composerDraftsRef,
     requestRef,
@@ -589,16 +445,6 @@ export function useConversationController(foundation: AppFoundation) {
     setModelSelection,
     setDefaultModelSelection,
     setMessages,
-    setTranscriptTruncated,
-    setRequestTraces,
-    setSubagentChildren,
-    setSubagentBudget,
-    setSubagentTranscript,
-    setSubagentError,
-    setSubagentLoading,
-    setOutlineItems,
-    setOutlineTotalMessages,
-    setOutlineActive,
     setComposerMenu,
     setModelPickerRequest,
     setBusy,
@@ -613,11 +459,6 @@ export function useConversationController(foundation: AppFoundation) {
     installComposerDraft,
     currentComposerDraft,
   });
-  outlineHandlersRef.current = { applyOutline, refreshOutline };
-  loadOlderMessagesRef.current = loadOlderMessages;
-  loadNewerMessagesRef.current = loadNewerMessages;
-  loadMessageWindowRef.current = loadMessageWindow;
-  resetToLatestRef.current = resetToLatest;
   conversationNavigationRef.current = { open: openSession, start: startSession };
   const {
     updateComposerMenu,
@@ -664,7 +505,7 @@ export function useConversationController(foundation: AppFoundation) {
     startSession,
     openSettings,
     selectModel,
-    selectThinking,
+    selectThinking: thinkingLevel => writeModelSelection({ thinkingLevel }),
     loadState,
     showComposerFeedback,
     openExtensionPanel,
@@ -701,24 +542,11 @@ export function useConversationController(foundation: AppFoundation) {
   const settingsNavigationRef = useRef({ open: openSettings, close: closeSettings, select: selectSettingsTab });
   settingsNavigationRef.current = { open: openSettings, close: closeSettings, select: selectSettingsTab };
 
-  // 扩展请求工具确认时，渲染进程负责显示统一样式的弹窗。
-  useEffect(() => window.piApi.onConfirmRequest((request) => foundation.setConfirmRequest(request)), [foundation.setConfirmRequest]);
-  useEffect(() => window.piApi.onConfirmDismissed?.(id =>
-    foundation.setConfirmRequest(current => current?.id === id ? null : current)), [foundation.setConfirmRequest]);
-
   // Viewing one finished conversation acknowledges only that result. Opening
   // the application itself must not clear completion marks for other sessions.
   useEffect(() => {
     if (section === 'conversations' && !settingsOpen && session?.id && !turnActive) window.piApi.markMenuBarSessionSeen?.(session.id);
   }, [section, settingsOpen, session?.id, turnActive]);
-
-  useEffect(() => {
-    window.piApi?.setNotificationActiveContext?.({
-      conversationId: settingsOpen ? '' : (session?.id || ''),
-      cwd: workspace || '',
-      section: settingsOpen ? 'settings' : section,
-    });
-  }, [section, settingsOpen, session?.id, workspace]);
 
   useEffect(() => window.piApi?.onNotificationNavigate?.((route) => {
     if (!route || typeof route !== 'object') return;
@@ -746,12 +574,6 @@ export function useConversationController(foundation: AppFoundation) {
     }
     if (route.kind === 'settings') {
       void settingsNavigationRef.current.open((route.tab || 'notifications') as SettingsTab);
-      return;
-    }
-    if (route.kind === 'team') {
-      void settingsNavigationRef.current.close().then(() => {
-        selectSection('team');
-      });
       return;
     }
     if (route.kind === 'plans') {
@@ -805,10 +627,10 @@ export function useConversationController(foundation: AppFoundation) {
     const opener = settingsReturnFocusRef.current;
     if (settingsOpen || !opener) return;
     // A sidebar opener can still be fading out when the user returns to the workbench.
-    const folded = opener.closest('.is-sidebar-collapsed .shell-sidebar');
+    const folded = opener.closest('.studio-sidebar[data-closed="true"] .studio-sidebar-inner');
     if (!folded && opener.isConnected) restoreDismissedFocus(opener);
     if (folded || document.activeElement === document.body) {
-      restoreDismissedFocus(document.querySelector<HTMLButtonElement>('.spatial-header [aria-expanded], .app > .content-region:not([hidden]) .sidebar-expand'));
+      restoreDismissedFocus(document.querySelector<HTMLButtonElement>('.studio-sidebar-toggle, .spatial-header [aria-expanded], .app > .content-region:not([hidden]) .sidebar-expand'));
     }
   }, [settingsOpen]);
 
@@ -853,11 +675,8 @@ export function useConversationController(foundation: AppFoundation) {
     composerEditorRef,
     subscriptionRetryRef: conversationSubscriptionRetryRef,
     loadState,
-    refreshSubagentChildren,
-    refreshOutline,
     setBusy,
     setStoppingSessionIds,
-    setRequestTraces,
     setCompaction,
     setRetryInfo,
     setModelSelection,
@@ -865,9 +684,6 @@ export function useConversationController(foundation: AppFoundation) {
     setMessages,
     setError,
     setLiveDiff,
-    setOutlineItems,
-    setOutlineTotalMessages,
-    setOutlineActive,
     setConversationSubscriptionError,
   });
 
@@ -911,43 +727,13 @@ export function useConversationController(foundation: AppFoundation) {
       await startSession(cwd, { focusTab: false, keepError: Boolean(last) });
     }
   }
-  async function inspectSession(id: string) {
-    if (sessionRef.current?.id === id && section === 'conversations') {
-      workbench.activate('chat');
-    } else if (!await openSession({ id })) return;
-    inspection.patch({ mode: 'expanded' }, id);
-    requestAnimationFrame(() => {
-      if (sessionRef.current?.id === id) restoreDismissedFocus(inspectorToggleRef.current);
-    });
-  }
-  const sidebarActions = useSidebarWorkspaceActions({
-    inspectSession,
-    openWorktree,
-    workspaces,
-    sidebarFiltering: foundation.sidebarFiltering,
-    dragPreviewRef: foundation.dragPreviewRef,
-    setExpanded,
-    setSearchCollapsed: foundation.setSearchCollapsed,
-    openSession,
-    prefetchSession,
-    startSession,
-    sidebarAction,
-    reorderWorkspaces: foundation.reorderWorkspaces,
-    reorderSessions: foundation.reorderSessions,
-    clearSidebarFilters: foundation.clearSidebarFilters,
-    makeDragPreview: foundation.makeDragPreview,
-  });
 
   const stopFocusedGeneration = useStableCallback(() => {
     if (section === 'temporary' && peekTemporary(temporary.activeId)?.busy) {
-      void window.piApi.temporaryStop(temporary.activeId).catch(cause => showToast(errorText(cause), 'error'));
+      void stopTemporarySend(temporary.activeId).catch(cause => showToast(errorText(cause), 'error'));
     } else if (section === 'conversations' && turnActive) {
       void stopGeneration();
     }
-  });
-  const resetToLatestAndFollow = useStableCallback(async () => {
-    await resetToLatestRef.current();
-    resumeTranscriptFollow(true);
   });
   const openSettingsPage = useStableCallback((page: Parameters<typeof openSettings>[0]) => openSettings(page));
   const retryConversationSubscription = useStableCallback(rawRetryConversationSubscription);
@@ -971,7 +757,6 @@ export function useConversationController(foundation: AppFoundation) {
     stateLoading,
     sessionLoading,
     messageCount: messages.length,
-    subagentCount: subagentChildren.length,
     extensionCount: conversationExtensions.toolPanels.length,
     prompt,
     conversationNavigationRef,
@@ -985,9 +770,7 @@ export function useConversationController(foundation: AppFoundation) {
     openTerminalTab: foundation.openTerminalTab,
     stopFocusedGeneration,
     focusConversation,
-    openAgentOverview,
     openExtensions: openAppHub,
-    openProgress,
     openRequestEvents,
     openGit: workbench.openGitTab,
     openTemporaryChat: foundation.openTemporaryChat,
@@ -1039,38 +822,9 @@ export function useConversationController(foundation: AppFoundation) {
     refreshSavedSkillConfiguration,
     loadModelCatalog,
     selectModel,
-    activeContextPolicy,
-    contextUsageInfo,
-    compactContext,
-    selectThinking,
-    scrollRef,
-    topSentinelRef,
-    bottomSentinelRef,
-    chatContentRef,
-    turnWindowFrom,
-    visibleTurns,
-    todoDetails,
-    toolResultMap,
-    transcriptTurns,
-    lastAssistantTurnIndex,
-    nextUserTimestamps,
-    requestPlacement,
-    pendingAssistantVisible,
-    pendingTurnError,
-    outlineSamples,
-    markUserScrollIntent,
-    pauseTranscriptFollow,
-    resumeTranscriptFollow,
-    handleTranscriptScroll,
-    jumpToOutline,
-    jumpToMessage,
-    setNearBottomListener,
-    resetToLatest: resetToLatestAndFollow,
-    transcriptTruncated,
     notifyExtension,
     focusConversation,
     openRequestEvents,
-    inspection, inspectorToggleRef, cardSummary, openProgress, inspectSession,
     appHubOpen,
     openAppHub,
     section,
@@ -1086,8 +840,6 @@ export function useConversationController(foundation: AppFoundation) {
     handleOpenAttachment,
     handleOpenChanges,
     undoTurnDiff,
-    subagentWorkspace,
-    subagentChildren,
     clearSessionQueuedPrompts,
     attachPastedText,
     addComposerFiles,
@@ -1107,7 +859,6 @@ export function useConversationController(foundation: AppFoundation) {
     reorderQueued,
     startSession,
     selectDraftWorkspace,
-    prefetchSession,
     openSession,
     updateComposerMenu,
     executeBuiltinCommand,
@@ -1122,7 +873,7 @@ export function useConversationController(foundation: AppFoundation) {
     undoArchive, restoreArchivedConversation,
     permanentlyDeleteArchivedConversation,
     deleteArchivedGroup,
-    sidebarActions, openWorktree,
+    openWorktree,
     actionPaletteOpen,
     setActionPaletteOpen,
     availableConversationActions,

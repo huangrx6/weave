@@ -10,14 +10,24 @@ if (!isMainThread) {
 
 let worker, idle, sequence = 0;
 const pending = new Map();
+const listeners = new Set();
+function onLanguageStatus(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+function setWorker(current) {
+  worker = current;
+  for (const notify of listeners) notify();
+}
+
 function query(request) {
   clearTimeout(idle);
   if (!worker) {
     const current = new Worker(__filename, { execArgv: [] });
-    worker = current;
+    setWorker(current);
     function disconnect(error) {
       if (worker !== current) return;
-      worker = undefined;
+      setWorker(undefined);
       for (const entry of pending.values()) entry.reject(error);
       pending.clear();
     }
@@ -29,7 +39,9 @@ function query(request) {
       pending.delete(id);
       if (error) entry.reject(new Error(error));
       else entry.resolve(value);
-      if (!pending.size) idle = setTimeout(() => { worker = undefined; void current.terminate(); }, 60_000).unref();
+      if (!pending.size) idle = setTimeout(() => {
+        if (worker === current) void releaseLanguage();
+      }, 60_000).unref();
     });
     current.unref();
   }
@@ -39,4 +51,17 @@ function query(request) {
     worker.postMessage({ id, request });
   });
 }
-module.exports = { query };
+function languageStatus() {
+  return { languageActive: Boolean(worker) };
+}
+
+async function releaseLanguage() {
+  if (!worker) return;
+  if (pending.size) throw new Error('语言服务正在处理请求，请稍后再试');
+  clearTimeout(idle);
+  const current = worker;
+  setWorker(undefined);
+  await current.terminate();
+}
+
+module.exports = { query, languageStatus, onLanguageStatus, releaseLanguage };

@@ -74,8 +74,9 @@ function positiveInteger(value) {
 }
 
 function normalizeBaseUrl(value) {
+  if (!value) return '';
   try {
-    const url = new URL(String(value || '').trim());
+    const url = new URL(String(value).trim());
     if (!['http:', 'https:'].includes(url.protocol)) return '';
     url.hash = '';
     url.search = '';
@@ -99,17 +100,16 @@ function baseUrlCandidates(value) {
   return [...candidates];
 }
 
-function providerBaseUrl(provider) {
-  return provider?.baseUrl || provider?.getModels?.()[0]?.baseUrl || '';
-}
-
 function createOfficialCatalog(providers) {
-  return (providers || []).map((provider) => ({
-    id: provider.id,
-    name: provider.name || provider.id,
-    baseUrl: providerBaseUrl(provider),
-    models: provider.getModels?.() || [],
-  }));
+  return (providers || []).map(provider => {
+    const models = provider.getModels?.() || [];
+    return {
+      id: provider.id,
+      name: provider.name || provider.id,
+      baseUrl: provider.baseUrl || models[0]?.baseUrl || '',
+      models,
+    };
+  });
 }
 
 function catalogIndex(catalog) {
@@ -142,8 +142,7 @@ function catalogIndex(catalog) {
 function resolveOfficialModel(catalog, { providerId, baseUrl, modelId } = {}) {
   const providers = Array.isArray(catalog) ? catalog : [];
   const index = catalogIndex(providers);
-  const urls = new Set(baseUrlCandidates(baseUrl));
-  for (const url of urls) {
+  for (const url of baseUrlCandidates(baseUrl)) {
     const entry = index.byUrl.get(url);
     const model = entry?.models.get(modelId)
       || entry?.models.get(String(modelId).toLowerCase());

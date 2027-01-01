@@ -5,7 +5,7 @@ const {
   pruneExpiredPlanRunActions,
   reconcileInterruptedPlanRuns,
 } = require('./plan-action-audit.cjs');
-const { verifyPlanRiskAcknowledgment } = require('./plan-risk-fingerprint.cjs');
+const { hasStaleRunPermissions, verifyPlanRiskAcknowledgment } = require('./plan-risk-fingerprint.cjs');
 const {
   isManagedPlanPath,
   prunePlanRunDirectories,
@@ -80,9 +80,12 @@ class PlanScheduler {
     try {
       const now = this.now();
       if (this.store.collectDue(now)) this.notify();
-      if (!this.active && !this.holds) {
+      // A preflight rejection settles synchronously. Drain rejected runs here
+      // so only the outer tick arms an alarm for the next runnable plan.
+      while (!this.active && !this.holds) {
         const run = this.store.claim(now);
-        if (run) this.launch(run);
+        if (!run) break;
+        this.launch(run);
       }
       if (this.active && !this.active.controller.signal.aborted && this.active.deadline <= now) {
         this.cancel(this.active.id, TIMEOUT_REASON);
@@ -121,7 +124,11 @@ class PlanScheduler {
             body: verification.reason,
           });
           this.notify();
-          this.tick();
+          return;
+        }
+        if (!run.session_id && hasStaleRunPermissions(run, verification.computed, riskOptions)) {
+          this.store.finish(run.id, 'cancelled', '计划配置已变更，已取消按旧权限排队的定时运行', this.now());
+          this.notify();
           return;
         }
       }
@@ -135,7 +142,6 @@ class PlanScheduler {
         }
         this.store.finish(run.id, 'failed', reason, this.now());
         this.notify();
-        this.tick();
         return;
       }
     }

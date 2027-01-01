@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Weave · 思考与回复动效</title>
+<style>
+/* WEAVE_CSS */
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-canvas); color: var(--text); font: var(--font-body); }
+main { max-width: 1280px; margin: auto; padding: clamp(24px, 6vh, 80px) clamp(16px, 4vw, 48px); }
+header, footer, nav, .toolbar, .group, .actions { display: flex; align-items: center; gap: 12px; }
+header, footer, nav { flex-wrap: wrap; justify-content: space-between; }
+header { padding-bottom: 22px; border-bottom: 1px solid var(--divider); }
+h1 { margin: 0; font: var(--font-title); }
+h2 { margin: 0 0 20px; font: var(--font-subtitle); }
+small, .toolbar, .group { color: var(--muted); font: var(--font-label); }
+button { font: var(--font-label); color: var(--muted); background: transparent; border: 0; border-radius: var(--radius-control); cursor: pointer; padding: 6px 12px; }
+button:hover, button[aria-current=true] { color: var(--text); background: var(--control-hover-bg); }
+button:focus-visible { outline: 2px solid var(--focus-color); }
+.actions { background: var(--surface-hover); gap: 2px; padding: 3px; border-radius: var(--radius-card); }
+.actions button[aria-pressed=true] { background: var(--button-bg); color: var(--on-button); }
+#scenes { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 28px; margin: 36px 0 28px; }
+article { min-width: 0; }
+.ask { width: fit-content; margin: 0 0 16px auto; font-size: var(--text-item); background: var(--composer-surface); border-radius: var(--radius-card); padding: 7px 12px; }
+.answer { line-height: 1.65; height: 4.95em; overflow: hidden; }
+.waiting .answer { color: var(--muted); }
+.writing .answer::after { content: ''; display: inline-block; width: 2px; height: 1em; margin-left: 3px; background: var(--muted); vertical-align: -2px; }
+.composer { position: relative; margin-top: 78px; padding: 14px; color: var(--muted); background: var(--composer-surface); border-radius: var(--radius-panel); box-shadow: inset 0 0 0 1px var(--border); }
+.motion-scene { position: absolute; top: -66px; right: var(--radius-panel); width: 174px; height: 82px; transform: scale(1.5); transform-origin: right top; }
+.toolbar { position: relative; margin-top: 18px; gap: 8px; }
+.toolbar b { color: var(--text); font-weight: var(--weight-medium); margin-left: auto; }
+.stop { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--border); border-radius: 50%; }
+.stop::before { content: ''; width: 9px; height: 9px; background: var(--error); border-radius: 2px; }
+.done .stop::before { content: '↑'; width: auto; height: auto; font-size: var(--text-heading); background: none; }
+.moves { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; margin-top: 12px; }
+.moves button { padding-inline: 0; white-space: nowrap; }
+nav { border-top: 1px solid var(--divider); padding-top: 18px; }
+#play, #shuffle { color: var(--text); border: 1px solid var(--border); min-width: 64px; }
+#handoff { color: var(--text); }
+input { flex: 1; margin: 0; accent-color: var(--text); cursor: pointer; min-width: 90px; }
+output { min-width: 12ch; text-align: right; color: var(--muted); font: var(--font-code); font-variant-numeric: tabular-nums; }
+footer { margin-top: 24px; }
+@media (max-width: 970px) {
+  main { max-width: 500px; padding-block: 20px; }
+  #scenes { grid-template-columns: 1fr; margin: 24px 0; gap: 24px; }
+  h2 { margin-bottom: 8px; }
+  .ask { display: none; }
+  .answer { height: 3.3em; }
+  .composer { margin-top: 66px; }
+  .toolbar { margin-top: 10px; }
+  nav { position: sticky; bottom: 0; padding-block: 10px; background: var(--surface-canvas); }
+  nav .actions, #handoff { order: -1; }
+  input { flex-basis: 58%; }
+  button { padding-inline: 9px; }
+}
+@media (max-width: 380px) {
+  .motion-scene { top: -55px; transform: scale(1.25); }
+  nav { gap: 6px; }
+  button { padding-inline: 6px; }
+}
+</style>
+<main>
+  <header>
+    <h1>思考与回复动效</h1>
+    <div class="group">思考强度
+      <div class="actions" id="ranks" role="group" aria-label="思考强度">
+        <button>关闭</button><button>低</button><button>中</button><button>高</button><button>极高</button>
+      </div>
+    </div>
+  </header>
+  <div id="scenes"></div>
+  <template>
+    <article>
+      <h2></h2>
+      <div class="ask">能把备份分支折叠起来吗？</div>
+      <div class="answer"></div>
+      <div class="composer">
+        <div class="motion-scene" data-motion-scene="corner"><canvas></canvas></div>
+        继续对话…
+        <div class="toolbar" aria-hidden="true">＋　@　上下文 <b>Hy4 Flash</b><span></span><i class="stop"></i></div>
+      </div>
+      <div class="moves" role="group"></div>
+    </article>
+  </template>
+  <nav aria-label="试播控制">
+    <button id="play">暂停</button>
+    <button id="shuffle">换一组</button>
+    <div class="actions" id="phases" role="group" aria-label="跳转至阶段">
+      <button>思考</button><button>流式输出</button><button>收尾</button>
+    </div>
+    <button id="handoff">看首字衔接</button>
+    <input type="range" min="0" step="0.01" value="0" aria-label="试播进度">
+    <output></output>
+  </nav>
+  <footer><small>Weave 0.0.30 · 本地模拟 · 角色放大试播</small><small>切换阶段后，点动作名可单独试播</small></footer>
+</main>
+<script>/* WEAVE_RENDERER */</script>
+<script>
+(async () => {
+  const { Frame, paint, ready } = companion;
+  await ready;
+  const { roles, starts, duration, fps, initialSeed } = /* WEAVE_SCENARIO */;
+  const play = document.querySelector('#play'), bar = document.querySelector('input'), clock = document.querySelector('output');
+  const phases = document.querySelectorAll('#phases button'), ranks = document.querySelectorAll('#ranks button');
+  const message = '已经把备份分支收进了 backup 目录，平时只占一行，旁边的数字表示里面有多少条分支。'
+    + '点击目录可以展开，再点一次就收起来。当前使用的分支始终置顶。'
+    + '想直接找到某条分支，可以在搜索框里输入日期或关键词，列表会显示匹配的完整名称。'
+    + '清空搜索后，刚才展开的目录仍然开着。用键盘也能操作，按右键进入目录，按左键返回上一级。';
+  bar.max = duration;
+  let rank = 3, time = 0, playing = false, raf, last, seed = initialSeed;
+
+  const actors = Object.entries(roles).map(([suite, { name, thoughts, actions }], index) => {
+    const el = document.querySelector('template').content.firstElementChild.cloneNode(true);
+    el.querySelector('h2').textContent = name;
+    const canvas = el.querySelector('canvas');
+    const scale = Math.max(3, devicePixelRatio * 1.5);
+    canvas.width = Math.round(174 * scale);
+    canvas.height = Math.round(82 * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.scale(canvas.width / 174, canvas.height / 82);
+    const group = el.querySelector('.moves');
+    group.setAttribute('aria-label', name + '动作');
+    const jumps = new Map();
+    for (const [phase, list] of [thoughts, actions].entries()) {
+      for (const [id, title] of Object.entries(list)) {
+        const button = document.createElement('button');
+        button.textContent = title;
+        button.dataset.phase = phase;
+        button.dataset.action = id;
+        button.onclick = () => { seek(jumps.get(id)); run(true); };
+        group.append(button);
+      }
+    }
+    document.querySelector('#scenes').append(el);
+    return { suite, index, el, ctx, jumps, buttons: [...group.children],
+      answer: el.querySelector('.answer'), label: el.querySelector('.toolbar span') };
+  });
+
+  // Reconstruct the same seeded sequence when scrubbing or changing the visual tier.
+  function create(actor) {
+    const frame = new Frame({ suite: actor.suite, rank, variant: 'corner', busy: true }, seed + actor.index * 17);
+    frame.dark = true;
+    return frame;
+  }
+  function step(frame, tick) {
+    if (tick === starts[1] * fps) frame.update({ ...frame.props, streaming: true });
+    if (tick === starts[2] * fps) frame.update({ ...frame.props, streaming: false, busy: false });
+    frame.advance(1 / fps);
+  }
+  function indexMoves() {
+    for (const actor of actors) {
+      const frame = create(actor);
+      actor.jumps.clear();
+      for (let tick = 1; tick < starts[2] * fps && actor.jumps.size < actor.buttons.length; tick++) {
+        step(frame, tick);
+        const { action, progress } = frame.props.streaming ? frame.reply : frame.reply.thought;
+        if (progress >= .06 && progress < .25 && !actor.jumps.has(action)) {
+          actor.jumps.set(action, tick / fps);
+        }
+      }
+      for (const button of actor.buttons) button.disabled = !actor.jumps.has(button.dataset.action);
+    }
+  }
+  function draw() {
+    const tick = Math.round(time * fps);
+    const phase = tick < starts[1] * fps ? 0 : tick < starts[2] * fps ? 1 : 2;
+    phases.forEach((button, i) => button.setAttribute('aria-pressed', i === phase));
+    const progress = Math.min(1, (time - starts[1]) / (starts[2] - starts[1]));
+    const text = phase === 0 ? '正在思考…' : message.slice(0, 1 + Math.floor(progress * message.length));
+    for (const { ctx, frame, answer, buttons, el } of actors) {
+      el.className = ['waiting', 'writing', 'done'][phase];
+      paint(ctx, 174, 82, frame);
+      if (answer.textContent !== text) {
+        answer.textContent = text;
+        answer.scrollTop = answer.scrollHeight;
+      }
+      const { action, progress } = phase === 0 ? frame.reply.thought : frame.reply;
+      for (const button of buttons) {
+        button.hidden = Number(button.dataset.phase) !== Math.min(phase, 1);
+        button.setAttribute('aria-current', phase < 2 && action === button.dataset.action && progress < 1);
+      }
+    }
+    bar.value = time;
+    clock.value = time.toFixed(1) + ' / ' + duration + 's';
+  }
+  function seek(target) {
+    time = target;
+    for (const actor of actors) {
+      actor.frame = create(actor);
+      for (let tick = 1; tick <= Math.round(time * fps); tick++) step(actor.frame, tick);
+      actor.label.textContent = ['Off', 'Low', 'Medium', 'High', 'Max'][rank];
+    }
+    ranks.forEach((button, i) => button.setAttribute('aria-pressed', i === rank));
+    draw();
+  }
+  function tick(now) {
+    const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
+    last = now;
+    if (time + dt >= duration) shuffle();
+    else {
+      const from = Math.round(time * fps);
+      time += dt;
+      for (let i = from + 1; i <= Math.round(time * fps); i++) {
+        for (const actor of actors) step(actor.frame, i);
+      }
+      draw();
+    }
+    raf = requestAnimationFrame(tick);
+  }
+  function run(on) {
+    cancelAnimationFrame(raf);
+    playing = on;
+    play.textContent = on ? '暂停' : '播放';
+    if (on) { last = performance.now(); raf = requestAnimationFrame(tick); }
+  }
+  function shuffle(start = 0) {
+    seed = Math.floor(Math.random() * 0x7fffffff);
+    indexMoves();
+    seek(start);
+  }
+  play.onclick = () => run(!playing);
+  bar.oninput = () => { run(false); seek(Number(bar.value)); };
+  phases.forEach((button, i) => button.onclick = () => { seek(starts[i]); run(true); });
+  ranks.forEach((button, i) => button.onclick = () => { rank = i; seek(time); });
+  document.querySelector('#shuffle').onclick = () => { shuffle(time >= starts[1] && time < starts[2] ? starts[1] : 0); run(true); };
+  document.querySelector('#handoff').onclick = () => { seek(starts[1] - 1.5); run(true); };
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  indexMoves();
+  seek(reduced ? 2.6 : 0);
+  run(!reduced);
+})();
+</script>
+</html>

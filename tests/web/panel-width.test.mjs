@@ -6,6 +6,8 @@ test('saved widths stay in pixels, invalid or reset preferences follow the works
   assert.equal(normalizePanelWidth(700), 700);
   assert.equal(normalizePanelWidth(430.4), 430);
   assert.equal(normalizePanelWidth(320), 340);
+  assert.equal(normalizePanelWidth(320, 180), 320);
+  assert.equal(normalizePanelWidth(120, 180), 180);
   for (const value of [null, undefined, '700', -10, 0, NaN, Infinity, {}, []]) {
     assert.equal(normalizePanelWidth(value), null);
   }

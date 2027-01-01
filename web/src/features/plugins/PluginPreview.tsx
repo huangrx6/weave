@@ -1,34 +1,13 @@
 import { useEffect, useState } from 'react';
-import { PackageIcon } from '../../shared/ui/PackageIcon';
+import { PluginMark } from '../../shared/ui/PluginMark';
 import type { PluginCatalogEntry } from './plugin-catalog';
 
-export function PluginArtwork({ id, source, icon, name, className, preferLocal = false }: {
-  id?: string; source?: string; icon?: string; name: string; className: string; preferLocal?: boolean;
-}) {
-  const [local, setLocal] = useState<{ id: string; url: string }>();
-  const [failed, setFailed] = useState<string[]>([]);
-  const remote = source && !failed.includes(source) ? source : '';
-  const readLocal = preferLocal || !remote;
-  useEffect(() => {
-    if (!id || !readLocal) return;
-    let current = true;
-    void window.piApi.pluginArtwork(id).catch(() => '').then(url => {
-      if (current) setLocal({ id, url });
-    });
-    return () => { current = false; };
-  }, [id, readLocal]);
-  const cached = local && local.id === id && !failed.includes(local.url) ? local.url : '';
-  const art = preferLocal ? cached || (local?.id === id ? remote : '') : remote || cached;
-  if (art) return <img className={className} src={art} alt="" decoding="async" onError={() => setFailed(prev => [...prev, art])} />;
-  return <span className="plugin-detail-icon"><PackageIcon source={icon} name={name} /></span>;
-}
-
-export function CatalogArt({ item, installed, className = 'catalog-print' }: PluginCatalogEntry & { className?: string }) {
-  const source = 'artworkDataUrl' in item ? item.artworkDataUrl : undefined;
-  const sameVersion = installed && 'latestVersion' in item && installed.version === item.latestVersion;
-  return <PluginArtwork key={item.id + ':' + installed?.version} id={installed?.id} source={source}
-    preferLocal={sameVersion && source?.startsWith('https://')}
-    icon={installed?.iconDataUrl || item.iconDataUrl} name={item.name} className={className} />;
+export function CatalogArt({ item, installed }: PluginCatalogEntry) {
+  const local = !('sourceId' in item);
+  const studio = (local || item.sourceId === 'official') && item.publisher === 'Weave';
+  return <span className="plugin-detail-icon" aria-hidden="true">
+    <PluginMark id={studio ? item.id : undefined} icon={installed?.iconDataUrl || item.iconDataUrl} name={item.name} />
+  </span>;
 }
 
 interface ThemedMedia {
@@ -134,13 +113,7 @@ export function PluginPreview({ item, screenshot = false }: { screenshot?: boole
   const capabilityLabels = extractPluginCapabilityLabels(item).slice(0, 3);
   return (
     <div className="plugin-preview plugin-preview-fallback">
-      <div className="plugin-preview-orbit" aria-hidden="true">
-        <span className="plugin-preview-ring is-outer" />
-        <span className="plugin-preview-ring is-inner" />
-      </div>
-      <span className="plugin-package-icon">
-        <PackageIcon source={item.iconDataUrl} name={item.name} />
-      </span>
+      <span className="plugin-package-icon"><CatalogArt item={item} /></span>
       {(sample || capabilityLabels.length > 0) && (
         <div className="plugin-preview-nodes">
           {sample && <code>{sample}</code>}

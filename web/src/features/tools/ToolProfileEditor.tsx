@@ -1,28 +1,25 @@
 import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { PathLabel } from '../../shared/files/PathLabel';
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronRight,
   ChevronUp,
   CircleAlert,
-  Copy,
   Package,
-  RotateCcw,
-  RotateCw,
   Search,
   Terminal,
-  Wrench,
   X,
-  Trash2,
 } from 'lucide-react';
 import { Accordion } from '../../shared/ui/Accordion';
+import { Disclosure } from '../../shared/ui/useDisclosure';
 import { ActionMenu } from '../../shared/ui/ActionMenu';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { DetailDialog } from '../../shared/ui/DetailDialog';
 import { InfoHint } from '../../shared/ui/InfoHint';
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
 import { SettingsDialog } from '../../shared/settings/SettingsDialog';
+import { SettingsProfileBinding, SettingsProfileHeading, type ProfileBindingScope } from '../../shared/settings/SettingsProfileLibrary';
 import { useSettingsDraftGuard } from '../../shared/settings/SettingsDraftGuard';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import type { ModalDismiss } from '../../shared/ui/useModalDialog';
@@ -44,8 +41,6 @@ import { patternMatches, sameToolNames, selectionFromSources, toggleToolSelectio
 
 export const RECOMMENDED_TOOL_NAMES = ['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls', 'tool_search'];
 
-export type ToolProfileBindingScope = 'workspace' | 'global' | 'inherit' | 'temporary';
-
 const EXTENSION_MODE_OPTIONS: Array<{ id: AgentToolExtensionMode; shortLabel: string; label: string; hint: string }> = [
   { id: 'all-enabled', shortLabel: '全部已启用', label: '全部已启用扩展', hint: '放行已在下方勾选（或通配匹配）且受信任的已安装扩展工具（含插件安装的扩展）' },
   { id: 'safe-only', shortLabel: '仅安全扩展', label: '仅安全扩展', hint: '在下方勾选的已安装扩展工具中，仅放行只读安全工具，拦截写入类操作' },
@@ -53,7 +48,7 @@ const EXTENSION_MODE_OPTIONS: Array<{ id: AgentToolExtensionMode; shortLabel: st
 ];
 
 const MCP_MODE_OPTIONS: Array<{ id: AgentToolMcpMode; shortLabel: string; label: string; hint: string }> = [
-  { id: 'follow-server', shortLabel: '跟随全局 MCP', label: '跟随 MCP 全局', hint: '所有已启用的 MCP 服务器均可在此方案中调用' },
+  { id: 'follow-server', shortLabel: '已启用的服务', label: '使用已启用的 MCP 服务', hint: '所有已启用的 MCP 服务器均可在此方案中调用' },
   { id: 'picked', shortLabel: '指定服务器', label: '指定服务器', hint: '仅放行下方勾选的 MCP 服务器（方法规则仍以 MCP 设置为准）' },
   { id: 'none', shortLabel: '禁用 MCP', label: '禁用 MCP', hint: '此方案下不挂载任何 MCP 服务器或工具搜索目录' },
 ];
@@ -121,7 +116,6 @@ export function ToolProfileEditor({
   creating,
   source,
   snapshot,
-  cwd,
   mcpServers,
   catalog,
   catalogLoading,
@@ -140,7 +134,6 @@ export function ToolProfileEditor({
   creating: boolean;
   source: AgentToolProfile;
   snapshot: ToolProfilesSnapshot;
-  cwd: string;
   mcpServers: Array<{ name: string; enabled: boolean }>;
   catalog: AgentToolCatalog | null;
   catalogLoading: boolean;
@@ -150,7 +143,7 @@ export function ToolProfileEditor({
   onOpenMcp: () => void;
   onOpenExtensions?: () => void;
   onSave: (payload: { mode: 'create' | 'edit'; profile: AgentToolProfilePatch }, dismiss: ModalDismiss) => Promise<void>;
-  onApply: (id: string, scope: ToolProfileBindingScope) => Promise<void>;
+  onApply: (id: string, scope: ProfileBindingScope) => Promise<void>;
   onReset: (id: string, dismiss: ModalDismiss) => Promise<void>;
   onDelete: (id: string, dismiss: ModalDismiss) => Promise<void>;
   onCopy: (profile: AgentToolProfile) => void;
@@ -165,8 +158,8 @@ export function ToolProfileEditor({
   const [draft, setDraft] = useState<AgentToolProfile>(() => cloneToolProfile(initial));
   const [manualId, setManualId] = useState<string | null>(null);
   const [fallbackId] = useState(() => creating ? 'tools-' + crypto.randomUUID().slice(0, 8) : '');
-  const [scope, setScope] = useState<'workspace' | 'global' | 'temporary'>(cwd ? 'workspace' : 'global');
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [customName, setCustomName] = useState('');
   const [groupExpansion, setGroupExpansion] = useState<Record<string, boolean>>({});
@@ -212,15 +205,6 @@ export function ToolProfileEditor({
   const unavailable = catalog ? draft.enabled.filter(name => !name.includes('*') && !availableNames.has(name)) : [];
   const groups = useMemo(() => catalog ? groupAgentTools(catalog, query) : [], [catalog, query]);
   const searching = Boolean(query.trim());
-
-  const scopeId = scope === 'global'
-    ? snapshot.mainProfileId
-    : scope === 'temporary'
-      ? snapshot.temporaryProfileId
-      : snapshot.workspaceProfileId;
-  const applied = scopeId === initial.id;
-  const boundId = scopeId || snapshot.mainProfileId;
-  const boundName = snapshot.profiles.find(item => item.id === boundId)?.name || boundId;
 
   const allServerNames = useMemo(() => {
     const names = new Set(mcpServers.map(item => item.name));
@@ -300,7 +284,7 @@ export function ToolProfileEditor({
   async function handleReset(dismiss: ModalDismiss) {
     if (await confirmation.confirm({
       title: '恢复内置工具方案默认值？',
-      description: `「${initial.name}」的内置工具、扩展和 MCP 策略将恢复为系统默认设置。`,
+      description: `「${initial.name}」的内置工具、扩展和 MCP 策略将恢复为内置方案的初始设置。`,
       confirmLabel: '恢复默认',
     })) {
       await onReset(initial.id, dismiss);
@@ -310,7 +294,7 @@ export function ToolProfileEditor({
   async function handleDelete(dismiss: ModalDismiss) {
     if (!initial.builtin && await confirmation.confirm({
       title: '删除工具方案？',
-      description: `删除「${initial.name}」后，引用它的项目线程工作区、临时对话或子智能体会自动回退到默认方案。`,
+      description: `使用此方案的项目、聊天或房间将恢复默认设置。如果 Bot 指定了「${initial.name}」，请先在 Bot 设置中更换方案。`,
       confirmLabel: '删除方案',
       tone: 'danger',
     })) {
@@ -320,7 +304,6 @@ export function ToolProfileEditor({
 
   return <>
     <SettingsDialog layout="page"
-      wide
       className="tool-profile-dialog"
       title={creating ? '新建工具方案' : `编辑工具方案 · ${initial.name}`}
       description={creating && source.name ? `以「${source.name}」为模板创建，可单独配置工具、用户扩展和 MCP 范围。` : undefined}
@@ -333,7 +316,9 @@ export function ToolProfileEditor({
       onSubmit={handleSave}
       onRequestClose={async dismiss => {
         if (!dirty || await confirmation.confirm({
-          title: '放弃未保存的工具方案更改？',
+          title: '放弃更改？',
+          description: creating ? '新建的工具方案尚未保存，放弃后将丢失填写的内容。' : `「${initial.name}」的本次修改将丢失。`,
+          cancelLabel: '继续编辑',
           confirmLabel: '放弃更改',
           tone: 'danger',
         })) {
@@ -343,7 +328,7 @@ export function ToolProfileEditor({
       footerHint={!creating && (dismiss => <>
         <button
           type="button"
-          className="settings-outline harness-actions-trigger"
+          className="dialog-text-action"
           aria-label="更多方案操作"
           aria-haspopup="menu"
           aria-expanded={Boolean(menuAnchor)}
@@ -357,7 +342,7 @@ export function ToolProfileEditor({
           id={menuId}
           anchor={menuAnchor}
           placement="above"
-          className="harness-actions-menu"
+          className="settings-profile-menu"
           onClose={() => setMenuAnchor(null)}
           items={[
             { label: '复制为新方案', disabled: dirty, run: () => onCopy(initial) },
@@ -377,7 +362,7 @@ export function ToolProfileEditor({
                 required
                 maxLength={80}
                 value={draft.name}
-                placeholder="例如，只读检索 / 临时联网助手"
+                placeholder="例如，只读检索 / 联网调研"
                 onChange={event => setDraft(current => ({ ...current, name: event.target.value }))}
               />
             </label>
@@ -394,7 +379,7 @@ export function ToolProfileEditor({
                 aria-invalid={Boolean(idIssue)}
                 placeholder="read-only-search"
                 onChange={event => setManualId(event.target.value)}
-              /> : <code className="harness-stored-id">{id}</code>}
+              /> : <code className="settings-profile-id">{id}</code>}
             </div>
             <label className="profile-identity-field profile-identity-desc">
               <span>说明</span>
@@ -407,47 +392,7 @@ export function ToolProfileEditor({
             </label>
           </div>
 
-          {!creating && <div className="harness-setting-row harness-editor-context">
-            <div>
-              <span>应用范围</span>
-              <p>当前：{boundName}{scope === 'workspace' && !scopeId ? '（继承全局）' : ''}</p>
-            </div>
-            <div className="harness-binding-controls">
-              <div className="settings-segments" role="group" aria-label="工具方案应用范围">
-                {(['workspace', 'global', 'temporary'] as const).map(item => (
-                  <button
-                    key={item}
-                    type="button"
-                    aria-pressed={scope === item}
-                    disabled={item === 'workspace' && !cwd}
-                    onClick={() => setScope(item)}
-                  >
-                    {item === 'workspace' ? '当前工作区' : item === 'global' ? '项目线程默认' : '临时对话'}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="settings-outline"
-                disabled={dirty || applied || busy}
-                title={dirty ? '请先保存方案修改' : undefined}
-                onClick={() => void onApply(id, scope)}
-              >
-                {applied && <Check aria-hidden="true" />}
-                {applied ? '已应用' : scope === 'global' ? '设为项目线程默认' : scope === 'temporary' ? '设为临时对话' : '应用到工作区'}
-              </button>
-              {scope === 'workspace' && applied && (
-                <button
-                  type="button"
-                  className="settings-text-button"
-                  disabled={dirty || busy}
-                  onClick={() => void onApply(id, 'inherit')}
-                >
-                  恢复继承
-                </button>
-              )}
-            </div>
-          </div>}
+          {!creating && <SettingsProfileBinding label="工具方案应用范围" id={id} snapshot={snapshot} dirty={dirty} busy={busy} onApply={onApply} />}
         </section>
 
         <section className="settings-form-section">
@@ -530,43 +475,41 @@ export function ToolProfileEditor({
           </div>
         </section>
 
-        <section className="settings-form-section">
+        <section className="settings-form-section tool-profile-catalog">
           <div className="tool-profile-catalog-head">
-            <div>
-              <h3>扩展工具白名单</h3>
-              <p>已启用 {draft.enabled.length}{catalog ? ` / ${localTools.length}` : ''} 项</p>
-            </div>
-            <div className="tool-profile-catalog-actions">
+            <SettingsProfileHeading title="扩展工具白名单">
+              已启用 {draft.enabled.length}{catalog ? ` / ${localTools.length}` : ''} 项
+            </SettingsProfileHeading>
+            <div className="dialog-row-actions">
               <button
                 type="button"
-                className="settings-outline"
                 disabled={sameToolNames(draft.enabled, RECOMMENDED_TOOL_NAMES)}
                 onClick={() => updateEnabled(RECOMMENDED_TOOL_NAMES)}
               >
-                <Wrench aria-hidden="true" />填入推荐核心工具
+                填入推荐核心工具
               </button>
               <button
                 type="button"
-                className="settings-outline"
                 disabled={catalogLoading}
                 onClick={onReloadCatalog}
               >
-                {catalogLoading ? <LoadingIndicator /> : <RotateCw aria-hidden="true" />}刷新目录
+                {catalogLoading && <LoadingIndicator />}刷新目录
               </button>
             </div>
           </div>
 
-          <div className="agent-tool-search-wrap">
+          <div className="search-field agent-tool-search-wrap">
             <Search aria-hidden="true" />
             <input
-              className="agent-tool-search"
+              ref={searchRef} type="search"
               aria-label="搜索方案内工具"
               placeholder="搜索工具、命令或来源…"
               value={query}
               onChange={event => { setQuery(event.target.value); setCollapsedMatches([]); }}
             />
             {query && (
-              <button type="button" aria-label="清除工具搜索" title="清除搜索" onClick={() => { setQuery(''); setCollapsedMatches([]); }}>
+              <button type="button" className="icon-button" aria-label="清除工具搜索"
+                onClick={() => { setQuery(''); setCollapsedMatches([]); searchRef.current?.focus(); }}>
                 <X />
               </button>
             )}
@@ -600,22 +543,21 @@ export function ToolProfileEditor({
                     <ChevronRight aria-hidden="true" />
                   </button>
                 </h4>
-                <div id={panel} hidden={!expanded}>
-                  {expanded && <ul className="agent-tool-list">
+                <Disclosure id={panel} open={expanded}>
+                  {() => <ul className="agent-tool-list">
                     {group.tools.map(tool => {
                       const enabled = selectionEnables(tool.name);
-                      return <li className="agent-tool-row" key={tool.name}>
-                        <div>
-                          <button
-                            type="button"
-                            className="agent-tool-open settings-row-link"
-                            aria-label={`查看工具 ${tool.name} 详情`}
-                            onClick={() => setDetail({ kind: 'tool', item: tool })}
-                          >
-                            <code>{tool.name}</code><ChevronRight className="settings-row-link-indicator" aria-hidden="true" />
-                          </button>
-                          <p>{tool.description}</p>
-                        </div>
+                      return <li className="agent-tool-row dialog-list-row" key={tool.name}>
+                        <button
+                          type="button"
+                          className="agent-tool-open settings-row-link" data-overflow-hint="fields"
+                          aria-label={`查看工具 ${tool.name} 详情`}
+                          onClick={() => setDetail({ kind: 'tool', item: tool })}
+                        >
+                          <code data-hint-text="">{tool.name}</code>
+                          <span className="dialog-row-meta" data-hint-text="">{tool.description}</span>
+                          <ChevronRight className="settings-row-link-indicator" aria-hidden="true" />
+                        </button>
                         <button
                           type="button"
                           role="switch"
@@ -626,22 +568,21 @@ export function ToolProfileEditor({
                         ><span /></button>
                       </li>;
                     })}
-                    {group.commands.map(command => <li className="agent-tool-row" key={`command:${command.name}`}>
-                      <div>
-                        <button
-                          type="button"
-                          className="agent-tool-open settings-row-link"
-                          aria-label={`查看扩展命令 ${command.name} 详情`}
-                          onClick={() => setDetail({ kind: 'command', item: command })}
-                        >
-                          <code>/{command.name}</code><ChevronRight className="settings-row-link-indicator" aria-hidden="true" />
-                        </button>
-                        <p>{command.description}</p>
-                      </div>
-                      <small>随扩展策略启停</small>
+                    {group.commands.map(command => <li className="agent-tool-row dialog-list-row" key={`command:${command.name}`}>
+                      <button
+                        type="button"
+                        className="agent-tool-open settings-row-link" data-overflow-hint="fields"
+                        aria-label={`查看扩展命令 ${command.name} 详情`}
+                        onClick={() => setDetail({ kind: 'command', item: command })}
+                      >
+                        <code data-hint-text="">/{command.name}</code>
+                        <span className="dialog-row-meta" data-hint-text="">{command.description}</span>
+                        <ChevronRight className="settings-row-link-indicator" aria-hidden="true" />
+                      </button>
+                      <span className="dialog-row-meta">随扩展策略启停</span>
                     </li>)}
                   </ul>}
-                </div>
+                </Disclosure>
               </section>;
             })}
             {!groups.length && <p className="agent-tool-empty" role="status">{searching ? '没有匹配的工具或命令。' : '当前工作区没有检测到可配置工具。'}</p>}
@@ -656,14 +597,15 @@ export function ToolProfileEditor({
               {wildcardRules.length > 0 && <section aria-label="批量工具规则">
                 <h4>通配规则</h4>
                 <ul className="agent-tool-rule-list">
-                  {wildcardRules.map(name => <li key={name}>
-                    <div><code>{name}</code>{catalog && <p>匹配 {localTools.filter(tool => patternMatches(name, tool.name)).length} 个工具</p>}</div>
+                  {wildcardRules.map(name => <li key={name} className="dialog-list-row">
+                    <code className="dialog-row-title" title={name}>{name}</code>
+                    {catalog && <span className="dialog-row-meta">匹配 {localTools.filter(tool => patternMatches(name, tool.name)).length} 个工具</span>}
                     <button
                       type="button"
-                      className="icon-button"
+                      className="dialog-text-action is-danger-hover"
                       aria-label={`移除工具规则 ${name}`}
                       onClick={() => updateEnabled(draft.enabled.filter(item => item !== name))}
-                    ><Trash2 /></button>
+                    >移除</button>
                   </li>)}
                 </ul>
               </section>}
@@ -672,9 +614,10 @@ export function ToolProfileEditor({
                 <ul className="agent-tool-rule-list">
                   {unavailable.map(name => {
                     const src = toolSource({ enabled: draft.enabled, sources: draft.sources }, name);
-                    return <li key={name}>
-                      <div><code>{name}</code><p>{src.label} · {src.source}</p></div>
-                      <button type="button" className="icon-button" aria-label={`移除不可用工具 ${name}`} onClick={() => toggleTool(name, false)}><Trash2 /></button>
+                    return <li key={name} className="dialog-list-row">
+                      <code className="dialog-row-title" title={name}>{name}</code>
+                      <span className="dialog-row-meta" title={src.label + ' · ' + src.source}>{src.label} · {src.source}</span>
+                      <button type="button" className="dialog-text-action is-danger-hover" aria-label={`移除不可用工具 ${name}`} onClick={() => toggleTool(name, false)}>移除</button>
                     </li>;
                   })}
                 </ul>
@@ -714,7 +657,7 @@ export function ToolProfileEditor({
         {detail.item.originalDescription && <Accordion className="agent-tool-original" compact summary="查看作者原文">
           <p dir="auto">{detail.item.originalDescription}</p>
         </Accordion>}
-        <dl className="detail-list">
+        <dl className="detail-list panel-block is-flush">
           <div><dt>类型</dt><dd>{detail.kind === 'tool' ? '智能体工具' : '扩展命令'}</dd></div>
           {detail.item.source.baseDir && detail.item.source.baseDir !== detail.item.source.path && <div><dt>来源目录</dt><dd><PathLabel path={detail.item.source.baseDir} /></dd></div>}
           {detail.kind === 'tool' && <div><dt>提供方式</dt><dd>{exposureLabel(detail.item.exposure)}</dd></div>}

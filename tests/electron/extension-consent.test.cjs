@@ -169,12 +169,12 @@ test('plugin and extension installation require trusted consent before importing
   assert.equal(db.getPlugin('test.bundle'), undefined);
   assert.equal(consents.length, 2);
   assert.equal(consents[0].theme, 'dark');
-  assert.equal(consents[0].palette, 'rose');
+  assert.equal(consents[0].palette, 'weave');
   assert.equal(consents[0].radiusStyle, 'soft');
   assert.equal(consents[0].visualStyle, 'pop3d');
   assert.equal(pluginReviews.length, 1);
   assert.equal(pluginReviews[0].theme, 'dark');
-  assert.equal(pluginReviews[0].palette, 'rose');
+  assert.equal(pluginReviews[0].palette, 'weave');
   assert.equal(pluginReviews[0].radiusStyle, 'soft');
   assert.equal(pluginReviews[0].visualStyle, 'pop3d');
   assert.equal(pluginReviews[0].execution.contentHash, plugin.provides.extension.treeSha256 ?? preview.treeSha256);

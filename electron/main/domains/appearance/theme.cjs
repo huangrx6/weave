@@ -13,6 +13,14 @@ const path = require('node:path');
 const palette = fs.readFileSync(path.join(__dirname, '../../../../web/src/styles/palette.css'), 'utf8');
 const typography = fs.readFileSync(path.join(__dirname, '../../../../web/src/styles/typography.css'), 'utf8');
 
+// Independent windows and the browser's shadow root don't load the app stylesheet.
+// Only expose fixed spacing steps, without importing any app selectors.
+const steps = fs.readFileSync(path.join(__dirname, '../../../../web/src/styles/tokens.css'), 'utf8')
+  .match(/--space-(?:px|half|[0-9-]+):\s*\d+px;/g);
+function scopedSpacing(selector) {
+  return `${selector} { ${steps.join(' ')} }`;
+}
+
 /** Independent documents and in-page badges use the renderer's type scale on their own element. */
 function scopedTypography(selector) {
   return typography.replaceAll(':root', selector);
@@ -36,21 +44,17 @@ const backgrounds = Object.fromEntries(['light', 'dark'].map((theme) => {
   return [theme, color];
 }));
 
-const APPEARANCE_PALETTES = new Set(['ocean', 'teal', 'jade', 'gold', 'amber', 'rose', 'berry', 'slate']);
-
 function themeBackground(preference, systemDark) {
   return backgrounds[preference === 'system' ? (systemDark ? 'dark' : 'light') : preference];
 }
 
 function resolveWindowAppearance(nativeTheme) {
-  let palette = '';
   let radiusStyle = '';
   let visualStyle = '';
   try {
     const { getStudioDatabase } = require('../../core/studio-db.cjs');
     const db = getStudioDatabase();
     if (typeof db?.getSetting === 'function') {
-      palette = String(db.getSetting('studio.app.palette') || '');
       const { normalizeRadiusStyle } = require('../../core/app-settings.cjs');
       radiusStyle = normalizeRadiusStyle(db.getSetting('studio.app.radiusStyle'), '');
       visualStyle = String(db.getSetting('studio.app.visualStyle') || '');
@@ -61,10 +65,10 @@ function resolveWindowAppearance(nativeTheme) {
   const theme = nativeTheme?.shouldUseDarkColors ? 'dark' : 'light';
   return {
     theme,
-    palette: APPEARANCE_PALETTES.has(palette) ? palette : '',
+    palette: require('../../core/app-settings.cjs').DEFAULT_PALETTE,
     radiusStyle,
     visualStyle: visualStyle === 'pop3d' || visualStyle === 'sculpture' ? visualStyle : '',
   };
 }
 
-module.exports = { themeBackground, scopedTypography, resolveWindowAppearance };
+module.exports = { themeBackground, scopedTypography, scopedSpacing, resolveWindowAppearance };

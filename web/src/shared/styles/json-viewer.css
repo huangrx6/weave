@@ -29,7 +29,7 @@
   --w-rjv-copied-success-color: var(--success);
   --w-rjv-update-color: var(--accent-soft);
 
-  padding: 10px 12px;
+  padding: var(--space-2-5) var(--space-3);
   border: 1px solid var(--divider);
   border-radius: var(--radius-control);
   background: var(--surface-canvas);

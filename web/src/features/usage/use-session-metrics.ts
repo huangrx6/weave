@@ -34,7 +34,7 @@ export function useSessionMetrics(
   useEffect(() => {
     if (!effectiveId) return;
     void store.refresh(effectiveId);
-  }, [store, effectiveId]);
+  }, [store, effectiveId, turnActive]);
 
   const isLive = Boolean(turnActive || snapshot.summary?.running);
 
@@ -54,6 +54,7 @@ export function useSessionMetrics(
   return {
     summary: snapshot.summary,
     loading: snapshot.loading,
+    failed: snapshot.failed,
     isLive,
     refresh,
   };

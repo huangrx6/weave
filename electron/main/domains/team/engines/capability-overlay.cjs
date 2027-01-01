@@ -20,7 +20,7 @@ const { issueTaskMcpBridgeGrant } = require('./team-mcp-bridge.cjs');
  *    global CLI config directories (~/.claude, ~/.codex, ~/.gemini, ~/.pi).
  * 2. MCP: injects selected Weave MCP servers + optional loopback
  *    `pi-studio-team` MCP bridge via per-run temporary config files, CLI flags,
- *    env vars (`OPENCODE_CONFIG_CONTENT`), or ACP session params — cleaned up
+ *    or env vars (`OPENCODE_CONFIG_CONTENT`) — cleaned up
  *    automatically in `finally`.
  */
 
@@ -193,7 +193,7 @@ function toOpenCodeMcpConfigObject(servers) {
   return { mcp };
 }
 
-function toCodexOverrideArgs(servers) {
+function toCodexOverrideArgs(servers, extraEnv = {}) {
   const args = [];
   for (const srv of servers) {
     if (srv.transport === 'stdio' && srv.command) {
@@ -203,6 +203,13 @@ function toCodexOverrideArgs(servers) {
         args.push('-c', `mcp_servers.${safeName}.args=${JSON.stringify(srv.args)}`);
       }
       for (const [k, v] of Object.entries(srv.env || {})) {
+        if (k === 'PI_TEAM_BRIDGE_TOKEN' && srv.name === 'pi-studio-team') {
+          // A command line is visible in process listings. Forward the
+          // per-turn grant by name so it never becomes an argv value.
+          extraEnv[k] = String(v);
+          args.push('-c', `mcp_servers.${safeName}.env_vars=${JSON.stringify([k])}`);
+          continue;
+        }
         args.push('-c', `mcp_servers.${safeName}.env.${k}=${JSON.stringify(String(v))}`);
       }
     }
@@ -210,22 +217,11 @@ function toCodexOverrideArgs(servers) {
   return args;
 }
 
-function toAcpMcpServers(servers) {
-  return servers
-    .filter((srv) => srv.transport === 'stdio' && srv.command)
-    .map((srv) => ({
-      name: srv.name,
-      command: srv.command,
-      args: srv.args || [],
-      env: Object.entries(srv.env || {}).map(([name, value]) => ({ name, value: String(value) })),
-    }));
-}
-
 function buildSkillPromptBlock(skills) {
   if (!skills.length) return '';
   const lines = [
     '',
-    '[已为本次任务挂载的 Weave Skills]',
+    '[本次任务可用的 Weave Skills]',
     '如需使用下列专项技能，可直接读取对应 SKILL.md 指南：',
   ];
   for (const skill of skills) {
@@ -238,41 +234,64 @@ function buildSkillPromptBlock(skills) {
  * Prepares isolated Worktree skill symlinks, `.git/info/exclude` entries,
  * per-run temporary MCP config/flags, and loopback `pi-studio-team` MCP bridge.
  */
-async function prepareCapabilityOverlay({
+async function prepareCapabilityOverlay(options) {
+  const cleanups = [];
+  const cleanup = () => {
+    while (cleanups.length) {
+      try { cleanups.pop()(); } catch { /* Continue revoking the other grants. */ }
+    }
+  };
+  try {
+    return { ...await buildOverlay(options, cleanups), cleanup };
+  } catch (error) {
+    // The caller cannot revoke a grant if setup failed before returning it.
+    cleanup();
+    throw error;
+  }
+}
+
+async function buildOverlay({
   task,
   answerEventId,
   bot,
   executionCwd,
   isolated = true,
+  shared = false,
   onTeamChange,
-}) {
+}, cleanupFns) {
   const spec = getEngineSpec(bot?.engineId);
-  if (spec.id === 'pi-studio') {
+  if (spec.id === 'pi-studio' || bot?.roleId) {
     return {
       extraArgs: [],
       extraEnv: {},
-      acpMcpServers: [],
       skillPromptBlock: '',
       injectedSkills: [],
       injectedMcps: [],
-      cleanup: () => {},
     };
   }
 
   const runMarker = crypto.randomBytes(6).toString('hex');
-  const cleanupFns = [];
   const excludeEntries = [];
   const injectedSkills = [];
   const extraArgs = [];
   const extraEnv = {};
 
-  // 1. Project selected Weave skills into Worktree-local directories (never global HOME).
+  // A room may run several CLIs in one directory. A symlink or credential
+  // file in that directory would be discoverable by every other member.
+  const readOnly = task?.fileAccess === 'read-only';
+  const canProject = isolated && !shared && !readOnly && executionCwd;
+  const canInject = !readOnly && (spec.id === 'opencode'
+    || ['flag_mcp_config', 'flag_codex_override'].includes(spec.mcpInjection)
+    || (spec.mcpInjection === 'worktree_json' && canProject && spec.worktreeMcpFile
+      && !fs.existsSync(path.join(executionCwd, spec.worktreeMcpFile))));
+
+  // 1. Shared rooms keep skill references in the prompt only.
   const skills = selectBotSkills(bot, task.workspace);
   const targetSkillDirs = Array.isArray(spec.skillDirs) && spec.skillDirs.length
     ? spec.skillDirs
     : ['.agents/skills'];
 
-  if (skills.length && executionCwd && fs.existsSync(executionCwd)) {
+  if (skills.length && canProject && fs.existsSync(executionCwd)) {
     const symlinkType = process.platform === 'win32' ? 'junction' : 'dir';
     for (const relDir of targetSkillDirs) {
       const absBase = path.join(executionCwd, relDir);
@@ -304,8 +323,8 @@ async function prepareCapabilityOverlay({
   }
 
   // 2. Collect MCP servers: selected Studio MCPs + optional loopback Team MCP Bridge.
-  const mcpList = selectBotMcpServers(bot);
-  if (bot?.enableTeamMcp !== false && task?.id) {
+  const mcpList = canInject ? selectBotMcpServers(bot) : [];
+  if (canInject && bot?.enableTeamMcp !== false && task?.id) {
     try {
       const grant = await issueTaskMcpBridgeGrant({
         taskId: task.id,
@@ -321,9 +340,8 @@ async function prepareCapabilityOverlay({
   }
 
   const injectedMcps = mcpList.map((m) => m.name);
-  const acpMcpServers = toAcpMcpServers(mcpList);
 
-  if (spec.id === 'opencode') {
+  if (spec.id === 'opencode' && !readOnly) {
     const ocConfig = {};
     if (mcpList.length > 0) {
       Object.assign(ocConfig, toOpenCodeMcpConfigObject(mcpList));
@@ -345,10 +363,7 @@ async function prepareCapabilityOverlay({
         read: 'allow',
         glob: 'allow',
         grep: 'allow',
-        external_directory: 'allow',
       };
-    } else if (skills.length > 0) {
-      ocConfig.permission = { external_directory: 'allow' };
     }
     if (Object.keys(ocConfig).length > 0) {
       extraEnv.OPENCODE_CONFIG_CONTENT = JSON.stringify(ocConfig);
@@ -358,6 +373,7 @@ async function prepareCapabilityOverlay({
       const tmpPath = path.join(os.tmpdir(), `pi-studio-team-mcp-${runMarker}.json`);
       fs.writeFileSync(tmpPath, JSON.stringify(toStandardMcpConfigObject(mcpList), null, 2), {
         encoding: 'utf8',
+        flag: 'wx',
         mode: 0o600,
       });
       extraArgs.push('--mcp-config', tmpPath);
@@ -369,13 +385,14 @@ async function prepareCapabilityOverlay({
         }
       });
     } else if (spec.mcpInjection === 'flag_codex_override') {
-      extraArgs.push(...toCodexOverrideArgs(mcpList));
-    } else if (spec.mcpInjection === 'worktree_json' && spec.worktreeMcpFile && isolated && executionCwd) {
+      extraArgs.push(...toCodexOverrideArgs(mcpList, extraEnv));
+    } else if (spec.mcpInjection === 'worktree_json' && spec.worktreeMcpFile && canProject) {
       const targetFile = path.join(executionCwd, spec.worktreeMcpFile);
       if (!fs.existsSync(targetFile)) {
         fs.mkdirSync(path.dirname(targetFile), { recursive: true });
         fs.writeFileSync(targetFile, JSON.stringify(toStandardMcpConfigObject(mcpList), null, 2), {
           encoding: 'utf8',
+          flag: 'wx',
           mode: 0o600,
         });
         excludeEntries.push(spec.worktreeMcpFile);
@@ -398,25 +415,12 @@ async function prepareCapabilityOverlay({
     cleanupFns.push(removeExclude);
   }
 
-  let cleaned = false;
   return {
     extraArgs,
     extraEnv,
-    acpMcpServers,
     skillPromptBlock: buildSkillPromptBlock(skills),
     injectedSkills,
     injectedMcps,
-    cleanup() {
-      if (cleaned) return;
-      cleaned = true;
-      for (let i = cleanupFns.length - 1; i >= 0; i -= 1) {
-        try {
-          cleanupFns[i]();
-        } catch {
-          // Best-effort cleanup.
-        }
-      }
-    },
   };
 }
 
@@ -425,7 +429,6 @@ module.exports = {
   buildSkillPromptBlock,
   prepareCapabilityOverlay,
   resolveGitInfoExcludePath,
-  toAcpMcpServers,
   toCodexOverrideArgs,
   toOpenCodeMcpConfigObject,
   toStandardMcpConfigObject,

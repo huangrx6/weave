@@ -1,9 +1,13 @@
 # Weave 仓库开发约定
 
+## 桌面前端 UI
+
+设计、实现或评审 `web/src/` 的界面与交互前，先读 [Weave 前端 UI 规则与设计偏好](web/AGENTS.md)。先找现有组件、设计令牌和同类页面，再决定改动位置。共享控件出现问题时，检查其他使用场景，清理重复覆盖，并按文末清单验证。
+
 ## 产品与数据边界
 
 - Weave 是基于 Pi Durable 的独立 Electron 应用。不得读取或修改旧版 `~/.pi` 目录、Pi CLI 设置及其中的 `settings.json`、`auth.json`、`models.json`。
-- Weave 通过 SQLite 和 `~/.weave` 下的托管目录保存自身数据（开发模式 `PI_STUDIO_DEV=1` 或未打包 Electron 默认隔离到 `~/.weave-dev`）；该数据根目录与 Electron 的 `userData` 分离。项目资源显式放在 `.weave/`（开发模式 `.weave-dev/`），远程主机运行目录使用 `$HOME/.weave`（开发模式 `$HOME/.weave-dev`），统一由 `electron/main/core/studio-paths.cjs` 提供。测试和交互检查可使用 `PI_STUDIO_USER_DATA` 指定隔离目录。
+- Weave 通过 SQLite 和 `~/.weave` 下的托管目录保存自身数据（开发模式 `PI_STUDIO_DEV=1` 或未打包 Electron 默认隔离到 `~/.weave-dev`）；该数据根目录与 Electron 的 `userData` 分离。项目资源显式放在 `.weave/`（开发模式 `.weave-dev/`），远程主机运行目录使用 `$HOME/.weave`（开发模式 `$HOME/.weave-dev`），统一由 `electron/main/core/studio-paths.cjs` 提供。Node 自动测试用 `PI_STUDIO_USER_DATA` 指向临时目录，禁止把建表、清库或故障注入测试指向用户数据。桌面交互验收使用真实开发环境。
 - 扩展以明确受信任的 Node.js 代码在 Electron 主进程执行。完整性摘要和静态命令检查不属于操作系统级沙箱，不得据此描述隔离能力。
 
 ## 目录归属
@@ -96,6 +100,12 @@ node sdk/cli/pi-studio-extension.mjs validate examples/extensions/agent-starter 
 ```
 
 涉及产品网站时，还需运行 `pnpm run qa:website`。GitHub Pages 直接发布 `website/`；网站本地资源应完整放在该目录内，源码文档链接指向实际维护的手册或仓库文件。
+
+### 桌面交互验收
+
+- 使用开发版 Electron、`~/.weave-dev`、正式预加载和实际配置的角色与模型。通过应用入口创建验收工作空间，保留对话、任务、画板和对应的工作树供用户回看。禁止预写答案、注入模拟客户端、讲解模型、宿主或替换 IPC。
+- 工作空间验收先启动 `pnpm run web`，再运行 `pnpm run qa:workspace`。该命令启动自己的可见开发桌面。已有开发桌面在运行时可直接在其界面验收。真实请求会消耗模型额度，涉及写入、交付或远程操作时先核对目标和授权。
+- 桌面验收与自动化单元测试分开。禁止将遗留隔离脚本改指开发库运行。下列临时文件清理规则不包括在开发版中留给用户的验收记录。
 
 ### 每次验证后的清理与归档
 

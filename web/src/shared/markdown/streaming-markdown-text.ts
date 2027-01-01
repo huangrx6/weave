@@ -22,12 +22,16 @@ export function splitStreamingMarkdown(
 ): { frozen: string; live: string } {
   if (source.length < freezeMin) return { frozen: '', live: source };
   const liveBudget = Math.max(400, Math.floor(liveChars));
-  const liveStartMin = Math.max(0, source.length - liveBudget);
+  // Advance in half-window steps, not at every paragraph. Short deltas should
+  // only invalidate the tail, even if they each contain a new blank line.
+  const step = Math.floor(liveBudget / 2);
+  const boundaryLimit = Math.ceil((source.length - liveBudget) / step) * step;
+  if (boundaryLimit <= 0) return { frozen: '', live: source };
   let frozenEnd = 0;
   let fence = '';
   const boundaries = /^(?:[ \t]*\r?\n|(?:[ \t]{0,3}>[ \t]?)*[ \t]{0,3}(`{3,}|~{3,})([^\r\n]*))/gm;
   for (const match of source.matchAll(boundaries)) {
-    if (match.index > liveStartMin) break;
+    if (match.index > boundaryLimit) break;
     const marker = match[1];
     if (marker) {
       if (!fence) fence = marker;
@@ -36,7 +40,7 @@ export function splitStreamingMarkdown(
       frozenEnd = match.index + match[0].length;
     }
   }
-  if (!frozenEnd || frozenEnd < source.length * 0.2) return { frozen: '', live: source };
+  if (!frozenEnd) return { frozen: '', live: source };
   return {
     frozen: source.slice(0, frozenEnd),
     live: source.slice(frozenEnd),

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { SettingsDialog } from '../../shared/settings/SettingsDialog';
 import { useSettingsDraftGuard } from '../../shared/settings/SettingsDraftGuard';
 import { Select } from '../../shared/ui/Select';
@@ -23,6 +23,7 @@ export function RemoteTunnelEditor({
   onClose: () => void;
   onSaved: (saved: RemoteTunnel, startAfterSave: boolean) => void;
 }) {
+  const portHintId = useId();
   const defaultHostId = tunnel?.hostId || fixedHostId || hosts[0]?.id || '';
   const [name, setName] = useState(tunnel?.name || '');
   const [hostId, setHostId] = useState(defaultHostId);
@@ -82,11 +83,14 @@ export function RemoteTunnelEditor({
   return (
     <SettingsDialog
       confirmSave={startAfterSave && { title: '保存并立即开启映射？', description: '将连接所选主机，并在本机启动此端口映射。', confirmLabel: '保存并开启' }}
-      layout="page"
       className="remote-tunnel-editor-dialog"
       title={tunnel ? '编辑端口映射' : '新建端口映射'}
       description="将服务器内部端口仅映射到本机回环地址。"
       action={startAfterSave ? '保存并开启' : '保存'}
+      footerHint={<label className="dialog-footer-option">
+        <input type="checkbox" disabled={busy} checked={startAfterSave} onChange={event => setStartAfterSave(event.target.checked)} />
+        <span>保存后立即开启映射</span>
+      </label>}
       busyAction="正在保存…"
       busy={busy}
       dirty={dirty}
@@ -96,8 +100,8 @@ export function RemoteTunnelEditor({
       onClose={onClose}
       onSubmit={() => { void handleSubmit(); }}
     >
-      <div className="remote-form-sections">
-        <section className="remote-form-section">
+      <div className="studio-form-sections">
+        <section className="studio-form-section">
           <h3>基本信息</h3>
           <div className="remote-editor-grid">
             <label className="remote-field">
@@ -125,9 +129,9 @@ export function RemoteTunnelEditor({
           </div>
         </section>
 
-        <section className="remote-form-section">
+        <section className="studio-form-section">
           <h3>映射规则</h3>
-          <div className="remote-editor-grid">
+          <div className="remote-editor-grid remote-port-grid">
             <label className="remote-field">
               <span>本机访问范围</span>
               <Select
@@ -141,13 +145,13 @@ export function RemoteTunnelEditor({
               <span>本机端口号</span>
               <input
                 type="number"
+                aria-describedby={portHintId}
                 min={0}
                 max={65535}
                 required
                 value={localPortText}
                 onChange={(event) => setLocalPortText(event.target.value)}
               />
-              <small>填 0 表示开启时自动挑选一个空闲端口。</small>
             </label>
             <label className="remote-field">
               <span>服务器内部地址</span>
@@ -172,14 +176,7 @@ export function RemoteTunnelEditor({
             </label>
           </div>
 
-          <label className="remote-fp-checkbox">
-            <input
-              type="checkbox"
-              checked={startAfterSave}
-              onChange={(event) => setStartAfterSave(event.target.checked)}
-            />
-            <span>保存后立即开启映射</span>
-          </label>
+          <small id={portHintId} className="remote-detail-muted">本机端口号填 0 时，开启映射会自动选择空闲端口。</small>
         </section>
       </div>
     </SettingsDialog>

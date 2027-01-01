@@ -1,5 +1,7 @@
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, History } from 'lucide-react';
+import { History } from 'lucide-react';
+import { Disclosure } from '../../../shared/ui/useDisclosure';
+import { ReplyCard, ReplyCardMark, ReplyCardToggle } from '../../../shared/ui/ReplyCard';
 import type { TodoDetails } from '../../../types/chat-types';
 import { TaskStatusIcon } from './TaskStatusIcon';
 import { summarizeTurnTodo, turnTaskStatus, turnTodoHeadline } from './turn-todo';
@@ -9,11 +11,10 @@ import '../styles/turn-task-checklist.css';
 type TurnTaskChecklistProps = {
   details: TodoDetails;
   live: boolean;
-  placement?: 'inline' | 'dock';
   onOpenHistory?: () => void;
 };
 
-function TurnTaskChecklistComponent({ details, live, placement = 'inline', onOpenHistory }: TurnTaskChecklistProps) {
+function TurnTaskChecklistComponent({ details, live, onOpenHistory }: TurnTaskChecklistProps) {
   const listId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -27,6 +28,7 @@ function TurnTaskChecklistComponent({ details, live, placement = 'inline', onOpe
 
   useLayoutEffect(() => {
     // Reveal the current task on opening a long list without scrolling the conversation.
+    if (!expanded) return;
     const list = listRef.current;
     const active = list?.querySelector<HTMLElement>('[aria-current="step"]');
     if (list && active) list.scrollTop = active.offsetTop - (list.clientHeight - active.offsetHeight) / 2;
@@ -34,82 +36,64 @@ function TurnTaskChecklistComponent({ details, live, placement = 'inline', onOpe
 
   if (!summary.tasks.length) return null;
 
-  return (
-    <section
-      className={`turn-todo-card${live ? ' is-live' : ''}${summary.allDone ? ' is-all-done' : ''}${expanded ? ' is-open' : ''}`}
-      data-placement={placement}
-      aria-label={placement === 'dock' ? '当前任务' : '本轮任务'}
-      onKeyDown={event => {
-        if (!expanded || event.key !== 'Escape') return;
-        event.stopPropagation();
-        setExpandedPhase(null);
-        toggleRef.current?.focus({ preventScroll: true });
-      }}
-    >
-      <div className="turn-todo-bar">
-        <button
-          ref={toggleRef}
-          type="button"
-          className="turn-todo-toggle"
-          aria-label={['任务清单', headline, countLabel].filter(Boolean).join('，')}
-          aria-expanded={expanded}
-          aria-controls={expanded ? listId : undefined}
-          onClick={() => setExpandedPhase(expanded ? null : phase)}
-        >
-          {summary.allDone || !live || !summary.total ? (
-            <TaskStatusIcon status={summary.allDone ? 'completed' : 'unfinished'} />
-          ) : (
-            <svg className="turn-todo-ring" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <circle cx="8" cy="8" r="6" />
-              <circle className="turn-todo-ring-progress" cx="8" cy="8" r="6" pathLength="100"
-                strokeDasharray={`${summary.percent} 100`} />
-            </svg>
-          )}
-          <span className="turn-todo-toggle-title" title={headline}>
-            {expanded && live && !summary.allDone ? '任务清单' : headline}
-          </span>
-          {summary.total > 0 && <span className="turn-todo-count">{summary.done}/{summary.total}</span>}
-          <ChevronDown className="turn-todo-chevron" aria-hidden="true" />
-        </button>
-        {onOpenHistory && (placement === 'dock' || expanded) && (
-          <button
-            type="button"
-            className="turn-todo-history"
-            onClick={onOpenHistory}
-            aria-label="查看历史任务"
-            title="查看历史任务"
-          >
-            <History size={14} aria-hidden="true" />
-            <span>历史任务</span>
-          </button>
-        )}
-      </div>
+  const showRing = !summary.allDone && summary.total > 0;
+  const progress = showRing ? (
+    <svg className="turn-todo-ring" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <circle cx="8" cy="8" r="6" />
+      <circle className="turn-todo-ring-progress" cx="8" cy="8" r="6" pathLength="100"
+        strokeDasharray={`${summary.percent} 100`} />
+    </svg>
+  ) : <TaskStatusIcon status={summary.allDone ? 'completed' : 'unfinished'} />;
 
-      {expanded && (
-        <ul id={listId} className="turn-todo-list" ref={listRef} aria-label="任务清单" tabIndex={0}>
-          {summary.tasks.map((task) => {
-            const status = turnTaskStatus(task, summary, live);
-            const text = status === 'active' ? (task.activeForm?.trim() || task.subject) : task.subject;
-            return (
-              <li
-                key={task.id}
-                className={`turn-todo-item is-${status}`}
-                aria-current={live && task === summary.activeTask ? 'step' : undefined}
-                title={task.closedReason || task.description || task.subject}
-              >
-                <TaskStatusIcon status={status} label={taskStatusNames[status]} />
-                <span className="turn-todo-text">{text}</span>
-                {status === 'blocked' && <span className="turn-todo-badge">阻塞</span>}
-                {status === 'unfinished' && (
-                  <span className="turn-todo-badge">{task.closedAt ? '已结束' : '未完成'}</span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
+  const title = expanded && live && !summary.allDone ? '任务清单' : headline;
+  const count = summary.total > 0 && <span className="turn-todo-count">
+    {progress}
+    {summary.done}/{summary.total}
+  </span>;
+  const history = onOpenHistory && expanded && (
+    <button type="button" className="turn-todo-history" onClick={onOpenHistory}
+      aria-label="查看历史任务" title="查看历史任务">
+      <History size={14} aria-hidden="true" />
+      <span>历史任务</span>
+    </button>
   );
+  return <ReplyCard as="section" tone={summary.allDone ? 'success' : 'info'}
+    className={`turn-todo-card${live ? ' is-live' : ''}`}
+    aria-label={live ? '当前任务' : '本轮任务'}
+    onKeyDown={event => {
+      if (!expanded || event.key !== 'Escape') return;
+      event.stopPropagation();
+      setExpandedPhase(null);
+      toggleRef.current?.focus({ preventScroll: true });
+    }}>
+    <ReplyCardToggle ref={toggleRef} className="turn-todo-toggle" icon={<ReplyCardMark name="tasks" />}
+      title={<span title={headline}>{title}</span>} meta={count} expanded={expanded} controls={listId} actions={history}
+      aria-label={['任务清单', headline, countLabel].filter(Boolean).join('，')}
+      onClick={() => setExpandedPhase(expanded ? null : phase)} />
+    <Disclosure open={expanded} id={listId}>{() => (
+      <ul className="turn-todo-list" ref={listRef} aria-label="任务清单" tabIndex={0}>
+        {summary.tasks.map((task) => {
+          const status = turnTaskStatus(task, summary, live);
+          const text = status === 'active' ? (task.activeForm?.trim() || task.subject) : task.subject;
+          return (
+            <li
+              key={task.id}
+              className={`turn-todo-item is-${status}`}
+              aria-current={live && task === summary.activeTask ? 'step' : undefined}
+              title={task.closedReason || task.description || task.subject}
+            >
+              <TaskStatusIcon status={status} label={taskStatusNames[status]} />
+              <span className="turn-todo-text">{text}</span>
+              {status === 'blocked' && <span className="turn-todo-badge">阻塞</span>}
+              {status === 'unfinished' && (
+                <span className="turn-todo-badge">{task.closedAt ? '已结束' : '未完成'}</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    )}</Disclosure>
+  </ReplyCard>;
 }
 
 function sameTodoDetails(a: TodoDetails, b: TodoDetails): boolean {
@@ -141,7 +125,6 @@ function sameTodoDetails(a: TodoDetails, b: TodoDetails): boolean {
 export const TurnTaskChecklist = memo(
   TurnTaskChecklistComponent,
   (prev, next) => prev.live === next.live
-    && prev.placement === next.placement
     && prev.onOpenHistory === next.onOpenHistory
     && sameTodoDetails(prev.details, next.details),
 );

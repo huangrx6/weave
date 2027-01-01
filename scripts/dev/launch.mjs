@@ -9,14 +9,45 @@
  *
  * 运行方式：
  *   pnpm start                                 直接启动
- *   pnpm dev                                   先起 Vite（127.0.0.1:5180），再经本脚本启动 Electron
+ *   pnpm dev [--port 5181]                     Vite 监听成功后再启动 Electron
  *   node scripts/dev/launch.mjs --inspect=9229       手动附加 Electron 参数
  *
  * 依赖：electron（devDependency）、Node.js 内置的 node:child_process。
  */
 import { spawn } from 'node:child_process';
+import { parseArgs } from 'node:util';
 import electron from 'electron';
+import { devServer } from '../../electron/main/core/dev-server.cjs';
 import { buildComputerUseHelper } from '../build/build-computer-use-helper.mjs';
+import { buildWindowZoom } from '../build/build-window-zoom.mjs';
+
+let args = process.argv.slice(2);
+let server;
+if (args[0] === '--with-vite') {
+  try {
+    const { values, positionals } = parseArgs({
+      args: args.slice(1), options: { port: { type: 'string' } }, allowPositionals: true,
+    });
+    const { port } = devServer(values.port);
+    process.env.WEAVE_DEV_PORT = String(port);
+    args = positionals;
+    // A TCP probe could accept an unrelated listener before our Vite failed to bind.
+    const { createServer } = await import('vite');
+    server = await createServer();
+    await server.listen();
+    server.printUrls();
+  } catch (error) {
+    console.error('[weave] 开发服务启动失败:', error.message);
+    await server?.close();
+    process.exit(1);
+  }
+}
+
+try {
+  buildWindowZoom();
+} catch (error) {
+  console.warn('[window] Using standard resize handling:', error.message);
+}
 
 if (process.platform === 'darwin' && process.env.PI_STUDIO_SKIP_COMPUTER_USE_BUILD !== '1') {
   try {
@@ -31,13 +62,21 @@ if (process.platform === 'darwin' && process.env.PI_STUDIO_SKIP_COMPUTER_USE_BUI
 // DSH 和部分终端会导出 ELECTRON_RUN_AS_NODE；桌面窗口不能继承它，
 // 否则 Electron 会退化成普通 Node 解释器，不会创建 BrowserWindow。
 const env = { ...process.env };
+if (server) env.PI_STUDIO_DEV = '1';
 delete env.ELECTRON_RUN_AS_NODE;
 
 // 参数 '.' 表示当前项目根目录（Electron 会读取其中的 package.json）。
 // stdio: 'inherit' 让主进程日志直接输出到终端，便于排查启动问题。
-const child = spawn(electron, ['.', ...process.argv.slice(2)], { stdio: 'inherit', env });
+const child = spawn(electron, ['.', ...args], { stdio: 'inherit', env });
+const stop = signal => child.kill(signal);
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);
 
-child.on('exit', (code, signal) => {
+child.once('error', error => console.error('[weave] Electron 启动失败:', error.message));
+child.once('close', async (code, signal) => {
+  process.off('SIGINT', stop);
+  process.off('SIGTERM', stop);
+  await server?.close();
   // 被信号终止时（例如 Ctrl+C）用同样的信号结束自己，保持退出状态一致；
   // 否则透传子进程退出码，code 为空时按成功处理。
   if (signal) process.kill(process.pid, signal);

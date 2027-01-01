@@ -2,12 +2,12 @@ import {
   ArrowUpRight,
   CheckCircle2,
   FileCode2,
-  GitBranch,
   RefreshCw,
+  Search,
   Sparkles,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TurnDiffFile } from '../../types/chat-types';
 import type {
   ReviewAnnotation,
@@ -15,19 +15,28 @@ import type {
   TeamReviewProgress,
   TeamThread,
   TeamThreadDiff,
+  TeamThreadEvent,
+  WorktreeSetupStatus,
 } from '../../types/team';
+import { SegmentedControl } from '../../shared/settings/SegmentedControl';
 import { DiffView, type NewDiffAnnotationPayload } from '../../shared/ui/DiffView';
 import { LoadingIndicator, LoadingState } from '../../shared/ui/LoadingState';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { useToast } from '../../shared/ui/Toast';
 import { errorText } from '../../shared/lib/error-text';
+import { useSurfaceActive } from '../../shared/lib/surface-visibility';
 import { AnnotationDraftBar } from '../../features/conversation/diff-and-trace/AnnotationDraftBar';
 import { TeamChangedFileRow } from './TeamChangedFileRow';
+import { TeamDiffEnvironment } from './TeamDiffEnvironment';
 import { splitUnifiedPatchByFile } from './team-display';
 
 export function TeamThreadDiffView({
   thread,
+  delivery,
+  onContinue,
   diff,
+  worktreeSetup,
+  onRefreshSetup,
   loading,
   reviewProgress,
   reviewResult,
@@ -39,7 +48,11 @@ export function TeamThreadDiffView({
   onSubmittedBatch,
 }: {
   thread: TeamThread;
+  delivery?: TeamThreadEvent;
+  onContinue?: () => void;
   diff: TeamThreadDiff | null;
+  worktreeSetup?: WorktreeSetupStatus | null;
+  onRefreshSetup?: () => Promise<void> | void;
   loading: boolean;
   reviewProgress?: TeamReviewProgress | null;
   onLocateReview: (reviewId: string) => void;
@@ -51,9 +64,13 @@ export function TeamThreadDiffView({
   onSubmittedBatch?: () => void;
 }) {
   const toast = useToast();
+  const visible = useSurfaceActive();
   const confirmation = useActionConfirmation();
-  const [annotations, setAnnotations] = useState<ReviewAnnotation[]>([]);
+  const [loaded, setLoaded] = useState<{ threadId: string; items: ReviewAnnotation[] }>();
+  const annotations = loaded?.threadId === thread.id ? loaded.items : [];
   const [fileFilter, setFileFilter] = useState<'all' | 'annotated'>('all');
+  const [query, setQuery] = useState('');
+  const search = useRef<HTMLInputElement>(null);
   const [internalSelected, setInternalSelected] = useState('');
   const [submittingBatch, setSubmittingBatch] = useState(false);
   const [reviewElapsedSec, setReviewElapsedSec] = useState(0);
@@ -70,25 +87,33 @@ export function TeamThreadDiffView({
     return () => window.clearInterval(timer);
   }, [reviewProgress?.active, reviewProgress?.startedAt]);
 
+  const annotationRead = useRef({ threadId: '', sequence: 0 });
   const loadAnnotations = useCallback(async () => {
-    if (!window.piApi?.reviewListAnnotations) return;
+    const scope = annotationRead.current;
+    if (scope.threadId !== thread.id || !window.piApi?.reviewListAnnotations) return;
+    const read = ++scope.sequence;
     try {
       const list = await window.piApi.reviewListAnnotations('team_thread', thread.id);
-      setAnnotations(list || []);
+      if (annotationRead.current === scope && read === scope.sequence) {
+        setLoaded({ threadId: thread.id, items: list || [] });
+      }
     } catch {
       // Ignore transient errors.
     }
   }, [thread.id]);
 
   useEffect(() => {
+    if (!visible) return;
+    annotationRead.current = { threadId: thread.id, sequence: 0 };
     void loadAnnotations();
     const off = window.piApi?.onTeamStateChanged?.((event) => {
+      if (event?.streaming || event?.reviewProgress || (event?.kind && event.kind !== 'thread')) return;
       if (!event?.id || event.id === thread.id) {
         void loadAnnotations();
       }
     });
-    return () => { off?.(); };
-  }, [loadAnnotations, thread.id]);
+    return () => { annotationRead.current = { threadId: '', sequence: 0 }; off?.(); };
+  }, [loadAnnotations, thread.id, visible]);
 
   const patchesByFile = useMemo(
     () => splitUnifiedPatchByFile(diff?.patch || ''),
@@ -111,23 +136,12 @@ export function TeamThreadDiffView({
   );
 
   const files = diff?.files || [];
-  const visibleFiles = useMemo(() => {
-    if (fileFilter === 'all') return files;
-    return files.filter((f) => (annotationsByFile.get(f.path)?.length || 0) > 0);
-  }, [files, fileFilter, annotationsByFile]);
-
-  const activePath = selectedFilePath || internalSelected || visibleFiles[0]?.path || files[0]?.path || '';
-
-  useEffect(() => {
-    if (!activePath && files[0]?.path) {
-      setInternalSelected(files[0].path);
-    }
-  }, [activePath, files]);
-
-  const activeFileEntry = useMemo(
-    () => files.find((f) => f.path === activePath) || files[0] || null,
-    [files, activePath],
-  );
+  const term = query.trim().toLowerCase();
+  const matchingFiles = useMemo(() => term ? files.filter(f => f.path.toLowerCase().includes(term)) : files, [files, term]);
+  const annotatedFiles = useMemo(() => matchingFiles.filter(f => annotationsByFile.has(f.path)), [matchingFiles, annotationsByFile]);
+  const visibleFiles = fileFilter === 'all' ? matchingFiles : annotatedFiles;
+  const activePath = selectedFilePath || internalSelected;
+  const activeFileEntry = visibleFiles.find(f => f.path === activePath) || visibleFiles[0] || null;
 
   const activeDiffFile = useMemo<TurnDiffFile | null>(() => {
     if (!activeFileEntry) return null;
@@ -217,7 +231,7 @@ export function TeamThreadDiffView({
   }
 
   async function handleSubmitBatch(summaryNote: string) {
-    if (draftAnnotations.length === 0 || submittingBatch) return;
+    if (thread.groupMerged || draftAnnotations.length === 0 || submittingBatch) return;
     setSubmittingBatch(true);
     try {
       const res = await window.piApi.reviewSubmitBatch('team_thread', thread.id, {
@@ -239,35 +253,37 @@ export function TeamThreadDiffView({
   }
 
   if (loading && !diff) {
-    return <LoadingState>正在检查工作树代码变更…</LoadingState>;
+    return <LoadingState variant="panel">正在检查工作树代码变更…</LoadingState>;
   }
 
-  if (diff?.inspectionError) {
-    return (
-      <div className="t2-diff-empty">
-        <p className="t2-inline-alert is-danger">{diff.inspectionError}</p>
-        <button type="button" className="secondary-button t2-btn" onClick={() => void onRefreshDiff()}>
-          <RefreshCw size={13} />
-          <span>重新检查</span>
-        </button>
-      </div>
-    );
+  const environment = <TeamDiffEnvironment thread={thread} diff={diff} worktreeSetup={worktreeSetup} onRefreshSetup={onRefreshSetup} />;
+
+  async function refresh() {
+    await Promise.all([onRefreshDiff(), onRefreshSetup?.()]);
   }
 
-  if (!diff || files.length === 0) {
+  if (!diff || diff.inspectionError || files.length === 0) {
+    const merged = !diff?.inspectionError && delivery?.kind === 'system_notice' && delivery.payload.deliveryMode === 'merge'
+      && typeof delivery.payload.targetBranch === 'string' && delivery.payload.targetBranch;
     return (
-      <div className="t2-diff-empty">
-        <FileCode2 size={26} />
-        <h3>暂无文件变更</h3>
-        <p>
-          {thread.branchName
-            ? `分支 ${thread.branchName} 相对 ${thread.baseBranch || 'HEAD'} 尚未产生改动。`
-            : '当前工作目录尚未检测到未提交或新增改动。'}
-        </p>
-        <button type="button" className="secondary-button t2-btn" onClick={() => void onRefreshDiff()}>
-          <RefreshCw size={13} />
-          <span>刷新变更</span>
-        </button>
+      <div className="t2-diff-shell">
+        {!merged && environment}
+        <div className="t2-diff-empty">
+          {diff?.inspectionError ? (
+            <p className="t2-inline-alert is-danger">{diff.inspectionError}</p>
+          ) : <>
+            {merged ? <CheckCircle2 size={26} /> : <FileCode2 size={26} />}
+            <h3>{merged ? `已合入 ${merged}` : '暂无文件变更'}</h3>
+            {merged && <p>{delivery?.payload.stashPopConflict ? '本地改动未能自动恢复，请检查 Git stash。' : '当前没有待合入的变更，可以继续在此工作空间提需求。'}</p>}
+            {thread.groupMerged && <p>本组已合入。可在「整组验收」查看最终变更。</p>}
+          </>}
+          {merged && onContinue ? <button type="button" className="secondary-button t2-btn" onClick={onContinue}>
+            回到项目经理
+          </button> : <button type="button" className="secondary-button t2-btn" onClick={() => void refresh()}>
+            <RefreshCw size={13} />
+            <span>{diff?.inspectionError ? '重新检查' : '刷新变更'}</span>
+          </button>}
+        </div>
       </div>
     );
   }
@@ -284,6 +300,7 @@ export function TeamThreadDiffView({
 
   return (
     <div className="t2-diff-shell">
+      {environment}
       {reviewProgress?.active ? (
         <button className="t2-diff-review-banner is-running" type="button"
           onClick={() => onLocateReview(reviewProgress.reviewId)} title="查看审查进度">
@@ -313,14 +330,15 @@ export function TeamThreadDiffView({
           <span className="t2-diff-review-detail" title={reviewResult.summary}>
             {reviewResult.summary}
           </span>
-          <button type="button" className="t2-diff-review-action" onClick={() => onLocateReview(reviewResult.reviewId)}>
+          <button type="button" className="secondary-button is-accent" onClick={() => onLocateReview(reviewResult.reviewId)}>
             查看审查节点
           </button>
           {reviewResult.notesCount > 0 && (
             <button
               type="button"
-              className="t2-diff-review-action"
+              className="secondary-button is-accent"
               onClick={() => {
+                setQuery('');
                 setFileFilter('annotated');
                 const firstAnnotated = files.find((f) => (annotationsByFile.get(f.path)?.length || 0) > 0);
                 if (firstAnnotated) selectFile(firstAnnotated.path);
@@ -332,7 +350,7 @@ export function TeamThreadDiffView({
           {onDismissReviewResult && (
             <button
               type="button"
-              className="t2-diff-review-close"
+              className="icon-button is-compact"
               aria-label="关闭初审提示"
               onClick={onDismissReviewResult}
             >
@@ -344,33 +362,28 @@ export function TeamThreadDiffView({
       <div className="t2-diff-layout">
         <aside className="t2-diff-files" aria-label="变更文件列表">
           <div className="t2-diff-files-head">
-            <div className="t2-seg-row">
-              <button
-                type="button"
-                className={`t2-seg-pill${fileFilter === 'all' ? ' is-active' : ''}`}
-                onClick={() => setFileFilter('all')}
-              >
-                全部 ({files.length})
-              </button>
-              <button
-                type="button"
-                className={`t2-seg-pill${fileFilter === 'annotated' ? ' is-active' : ''}`}
-                onClick={() => setFileFilter('annotated')}
-              >
-                含批注 ({annotationsByFile.size})
-              </button>
-            </div>
+            <SegmentedControl<typeof fileFilter> label="按批注筛选文件" value={fileFilter} onChange={setFileFilter}
+              options={[
+                { value: 'all', label: '全部 (' + matchingFiles.length + ')' },
+                { value: 'annotated', label: '含批注 (' + annotatedFiles.length + ')' },
+              ]} />
             <button
               type="button"
-              className="t2-icon-btn"
-              title="静默刷新 Diff"
+              className="icon-button"
+              title="刷新变更"
               aria-label="刷新变更"
-              onClick={() => void onRefreshDiff()}
+              onClick={() => void refresh()}
             >
               <RefreshCw size={12} />
             </button>
           </div>
 
+          <div className="search-field t2-diff-search">
+            <Search size={14} aria-hidden="true" />
+            <input type="search" ref={search} value={query} onChange={e => setQuery(e.target.value)}
+              aria-label="筛选变更文件" placeholder="搜索文件或目录" />
+            {query && <button type="button" className="icon-button" aria-label="清空筛选" onClick={() => { setQuery(''); search.current?.focus(); }}><X aria-hidden /></button>}
+          </div>
           <div className="t2-diff-files-list">
             {visibleFiles.map(file => (
               <TeamChangedFileRow
@@ -404,16 +417,6 @@ export function TeamThreadDiffView({
                 <span className="t2-muted">未选择文件</span>
               )}
             </div>
-            {diff.branchName && (
-              <div
-                className="t2-diff-branch-meta"
-                title={`${diff.branchName} ← ${diff.baseBranch || 'main'}`}
-              >
-                <GitBranch size={11} aria-hidden="true" />
-                <span className="t2-diff-branch-name">{diff.branchName}</span>
-                <span className="t2-muted">← {diff.baseBranch || 'main'}</span>
-              </div>
-            )}
           </div>
           <div className="t2-diff-viewer-body">
             {activeDiffFile ? (
@@ -422,25 +425,25 @@ export function TeamThreadDiffView({
                 embedded
                 responsive
                 annotations={annotationsByFile.get(activeDiffFile.path) || []}
-                onAddAnnotation={handleAddAnnotation}
-                onUpdateAnnotation={handleUpdateAnnotation}
-                onDeleteAnnotation={handleDeleteAnnotation}
-                onResolveAnnotation={handleResolveAnnotation}
+                onAddAnnotation={thread.groupMerged ? undefined : handleAddAnnotation}
+                onUpdateAnnotation={thread.groupMerged ? undefined : handleUpdateAnnotation}
+                onDeleteAnnotation={thread.groupMerged ? undefined : handleDeleteAnnotation}
+                onResolveAnnotation={thread.groupMerged ? undefined : handleResolveAnnotation}
               />
             ) : (
-              <div className="t2-diff-empty">选择左侧文件查看差异并添加行级批注</div>
+              <div className="t2-diff-empty" role="status">{term ? '没有匹配的文件' : '还没有含批注的文件'}</div>
             )}
           </div>
         </div>
       </div>
 
       {confirmation.dialog}
-      <AnnotationDraftBar
+      {!thread.groupMerged && <AnnotationDraftBar
         drafts={draftAnnotations}
         busy={submittingBatch}
         submitLabel="发给 Agent 原地精修"
         onSubmit={handleSubmitBatch}
-      />
+      />}
     </div>
   );
 }

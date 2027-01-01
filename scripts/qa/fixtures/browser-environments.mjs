@@ -1,4 +1,4 @@
-import { hideToolPanel } from './tool-panel.mjs';
+import { hideToolPanel, reopenEmptyToolPanel } from './tool-panel.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -36,7 +36,7 @@ export async function checkBrowserEnvironments({ app, page, url, tab, tool, serv
       if (!personal) await delay(50);
     }
     assert.ok(personal, 'Control Center browser should be mounted');
-    personal.setDefaultTimeout(5000);
+    personal.setDefaultTimeout(process.env.WEAVE_QA_DEV ? 90000 : 5000);
     await personal.locator('.browser-environment-trigger').filter({hasText:'工作环境'}).waitFor();
     await personal.locator('[aria-label="刷新"]:enabled').waitFor();
     const address = personal.getByRole('textbox', { name:'浏览器地址' });
@@ -67,7 +67,7 @@ export async function checkBrowserEnvironments({ app, page, url, tab, tool, serv
     assert.deepEqual(await activeGrant(), {name:'工作环境', origin:url});
     assert.equal(await stage.evaluate(async id => (await window.piApi.browserControlState()).pausedTabs.includes(id), tab.id), true);
     await hideToolPanel(page);
-    await page.locator('.agent-browser-preview strong').filter({hasText:'工作环境'}).waitFor();
+    await page.locator('.agent-browser-preview .activity-stage-caption').filter({hasText:'工作环境'}).waitFor();
     await page.getByRole('button', {name:'在右侧面板查看网页', exact:true}).click();
     await stage.getByRole('button', {name:'继续此标签的 AI 操作', exact:true}).click();
     assert.equal(await content(granted, "fetch('/other').then(r=>r.ok)"), true);
@@ -87,6 +87,7 @@ export async function checkBrowserEnvironments({ app, page, url, tab, tool, serv
     assert.equal(await content(isolated, 'localStorage.theme'), 'blue');
     const grantedAgain = await grant(isolated);
     await page.locator('.rw-tab.is-active .rw-tab-close').click();
+    await reopenEmptyToolPanel(page);
     await page.locator('.rw-start-card').filter({hasText:'AI 网页'}).click();
     assert.equal(await content(await currentId(grantedAgain), 'localStorage.theme'), 'blue');
     console.log('Site-only environment, cross-origin block, revoke and reopen verified.');

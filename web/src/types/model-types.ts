@@ -6,12 +6,25 @@
  * 启用列表和默认等级都由 Studio 读取自己的 SQLite 后计算。
  */
 
+import type definitions from '../../../assets/settings/model-capabilities.json';
+
+export type ModelCapability = keyof typeof definitions;
+export type ModelCapabilities = {
+  [K in ModelCapability]?: (typeof definitions)[K] extends { modes: unknown[] } ? string : true;
+};
+
 /** Pi 向模型暴露的具体推理等级；'default' 只属于选择器状态，不是模型能力。 */
 export type ConcreteThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 /** 推理等级。'default' 表示跟随 Pi 配置，不是具体等级。 */
 export type ThinkingSource = 'manual' | 'auto' | 'provider' | 'catalog' | 'unknown' | 'imported';
 export type ThinkingLevel = 'default' | ConcreteThinkingLevel;
+export type DiscoveredModel = {
+  capabilities: ModelCapabilities;
+  id: string; name: string; contextWindow?: number; maxTokens?: number;
+  supportsImages: boolean; reasoning: boolean; thinkingSource?: ThinkingSource;
+  syncThinking?: boolean; thinkingLevels: ConcreteThinkingLevel[];
+};
 
 /** 模型状态装载前的占位快照；新对话和当前会话各自持有一份。 */
 export function createEmptyModelSelection(): ModelSelection {
@@ -39,8 +52,11 @@ export const concreteThinkingLevels: readonly ConcreteThinkingLevel[] = [
 
 /** 当前模型选择快照，主进程返回后由 ModelPicker 和状态栏共同使用。 */
 export type ModelSelection = {
+  contextWindow?: number;
   /** 模型唯一引用，形如 `provider/model`。 */
   modelRef: string;
+  /** 模型来源的展示名，同名模型可据此区分。 */
+  providerName?: string;
   /** 展示名（按钮上显示）。 */
   label: string;
   /** 当前等级，可能是 'default'（尚未解析）。 */

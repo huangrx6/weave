@@ -400,11 +400,13 @@ function connectSshClient(hostRecord, secrets = {}, options = {}) {
 
 /**
  * Bounded read-only exec helper over an established ssh2.Client.
- * Never sets agentForward and caps combined stdout/stderr bytes.
+ * Never sets agentForward. A streaming consumer receives stdout exactly once,
+ * without retaining a second copy of a large CLI log in the SSH layer.
  */
 function execBounded(client, command, {
   timeoutMs = 5_000,
   maxBytes = 64 * 1024,
+  onStdoutChunk,
 } = {}) {
   return new Promise((resolve, reject) => {
     let finished = false;
@@ -412,6 +414,7 @@ function execBounded(client, command, {
     let stdout = Buffer.alloc(0);
     let stderr = Buffer.alloc(0);
     let truncated = false;
+    let received = 0;
     let streamRef = null;
 
     const timer = setTimeout(() => {
@@ -428,8 +431,8 @@ function execBounded(client, command, {
       });
     }, timeoutMs);
 
-    const append = (current, chunk) => {
-      const remaining = maxBytes - current.length;
+    const append = (current, chunk, limit = maxBytes) => {
+      const remaining = limit - current.length;
       if (remaining <= 0) {
         truncated = true;
         return current;
@@ -451,8 +454,34 @@ function execBounded(client, command, {
         return;
       }
       streamRef = stream;
-      stream.on('data', (chunk) => { stdout = append(stdout, Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); });
-      stream.stderr.on('data', (chunk) => { stderr = append(stderr, Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); });
+      const fail = error => {
+        if (finished) return;
+        clearTimeout(timer);
+        finished = true;
+        reject(error);
+        try { stream.close(); } catch { /* noop */ }
+      };
+      stream.on('error', fail);
+      if (finished) { try { stream.close(); } catch { /* noop */ } return; }
+      stream.on('data', chunk => {
+        if (finished || (onStdoutChunk && truncated)) return;
+        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        if (!onStdoutChunk) { stdout = append(stdout, bytes); return; }
+        received += bytes.length;
+        if (received > maxBytes) {
+          truncated = true;
+          fail(makeSshError('OUTPUT_LIMIT', '远程输出超过读取上限。'));
+          return;
+        }
+        try {
+          onStdoutChunk(bytes);
+        } catch (error) {
+          fail(error);
+        }
+      });
+      stream.stderr.on('data', (chunk) => {
+        if (!finished) stderr = append(stderr, Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk), onStdoutChunk ? 64 * 1024 : maxBytes);
+      });
       stream.on('close', (code) => {
         clearTimeout(timer);
         if (finished) return;

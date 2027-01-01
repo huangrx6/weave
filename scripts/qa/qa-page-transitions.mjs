@@ -75,8 +75,9 @@ try {
   const sub = name => page.locator('.spatial-subnav').getByRole('button', { name, exact: true }).click();
   const brand = page.getByRole('button', { name: '切换空间' });
   const brandBounds = await brand.boundingBox();
-  await menu('临时对话');
   await page.locator('.temporary-chat').waitFor();
+  await menu('项目空间');
+  await page.locator('.spatial-workspace[data-page=desktop]').waitFor();
   await idle();
   await menu('能力中心');
   await page.locator('.spatial-subnav').waitFor();
@@ -120,6 +121,16 @@ try {
   const retry = placeholder.getByRole('button', { name: '重新读取' });
   await retry.waitFor();
   await shot('slow-retry');
+  // Shrink the real loading surface without reloading the pending page.
+  const short = await placeholder.evaluate(mask => {
+    const before = mask.style.cssText;
+    mask.style.cssText += ';inset:auto auto 0 0;width:240px;height:110px;';
+    const rect = mask.getBoundingClientRect();
+    const button = mask.querySelector('button').getBoundingClientRect();
+    mask.style.cssText = before;
+    return { top: button.top - rect.top, bottom: rect.bottom - button.bottom };
+  });
+  assert.ok(short.top >= 0 && short.bottom >= 0, 'retry clipped in short pane ' + JSON.stringify(short));
   await retry.click();
   await page.getByText('把规律的事，交给时间').waitFor();
   await app.evaluate(() => globalThis.finishFirstPlanRead());
@@ -155,7 +166,7 @@ try {
   assert.equal(reverse.railSnapshot, 'none');
   assert.equal(reverse.railOpacity, '1');
   await brand.press('ArrowDown');
-  await page.getByRole('menuitemradio', { name: '项目空间' }).press('ArrowDown');
+  await page.getByRole('menuitemradio', { name: '项目空间' }).press('ArrowUp');
   await page.keyboard.press('Enter');
   await page.locator('.spatial-workspace[data-page=scratchpad]').waitFor();
   // Interrupt a running switch before it settles. A stale callback must not change the route.

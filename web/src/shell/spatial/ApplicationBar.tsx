@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AppWindow, ChevronLeft, ChevronRight, Globe, Pin, Plus, SquareTerminal, X } from 'lucide-react';
+import { AppWindow, Globe, Pin, Plus, SquareTerminal, X } from 'lucide-react';
+import { ScrollableTabList } from '../../shared/ui/ScrollableTabList';
 import { pluginPanelIcon } from '../../shared/ui/PluginMark';
 import { ActionMenu, type MenuAction } from '../../shared/ui/ActionMenu';
 import { ActionConfirmDialog } from '../../shared/ui/ConfirmDialog';
@@ -31,7 +32,7 @@ function tabIcon(tab: { id: string; icon?: string }) {
 
 function TabIcon({ tab }: { tab: TabState['tabs'][number] }) {
   const { icon: Icon, iconUrl } = tabIcon(tab);
-  return iconUrl ? <img src={iconUrl} alt="" width={22} height={22} /> : <Icon aria-hidden="true" />;
+  return iconUrl ? <img src={iconUrl} alt="" /> : <Icon aria-hidden="true" />;
 }
 
 export function ApplicationBar() {
@@ -44,69 +45,25 @@ export function ApplicationBar() {
   }, [command, subscribe]);
   const add = useRef<HTMLButtonElement>(null);
   const point = useRef({ x: 0, y: 0 });
-  const rail = useRef<HTMLElement>(null);
-  const [edges, setEdges] = useState({ overflow: false, left: false, right: false });
-  useLayoutEffect(() => {
-    const list = rail.current!;
-    const holder = list.parentElement!;
-    function measure() {
-      const overflow = list.scrollWidth > holder.clientWidth + 1;
-      const left = list.scrollLeft > 1;
-      const right = list.scrollLeft + list.clientWidth < list.scrollWidth - 1;
-      setEdges(prev => prev.overflow === overflow && prev.left === left && prev.right === right
-        ? prev : { overflow, left, right });
-    }
-    function reveal() {
-      list.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      measure();
-    }
-    function wheel(event: WheelEvent) {
-      if (event.ctrlKey || event.metaKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)
-        || list.scrollWidth <= list.clientWidth) return;
-      event.preventDefault();
-      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? list.clientWidth : 1;
-      list.scrollLeft += event.deltaY * unit;
-    }
-    const observer = new ResizeObserver(reveal);
-    observer.observe(holder);
-    observer.observe(list);
-    // Renaming a tab can change the scroll range without resizing the viewport.
-    const labels = new ResizeObserver(measure);
-    for (const tab of list.children) labels.observe(tab);
-    list.addEventListener('wheel', wheel, { passive: false });
-    list.addEventListener('scroll', measure);
-    reveal();
-    return () => {
-      observer.disconnect();
-      labels.disconnect();
-      list.removeEventListener('wheel', wheel);
-      list.removeEventListener('scroll', measure);
-    };
-  }, [state.active, state.tabs.length]);
-  function scroll(direction: number) {
-    const list = rail.current!;
-    list.scrollBy({ left: direction * Math.max(100, list.clientWidth * .75) });
-  }
   const overlay = state.overlay;
   const adding = overlay?.type === 'menu' && !overlay.key;
   return <><header className="app-strip" data-traffic-lights={location.search === '?bar=darwin' && !state.fullscreen}>
-    <div className="app-strip-rail">
-    {edges.overflow && <button aria-label="向左滚动标签页" disabled={!edges.left} onClick={() => scroll(-1)}><ChevronLeft aria-hidden="true" /></button>}
-    <nav ref={rail} aria-label="悬浮窗标签页">{state.tabs.map(tab => <div key={tab.key} aria-current={tab.key === state.active}
-      onContextMenu={event => {
-        event.preventDefault();
-        const rect = event.currentTarget.getBoundingClientRect();
-        point.current = { x: event.clientX || rect.left, y: event.clientY || rect.bottom };
-        void command('context', tab.key);
-      }}>
-      <button title={tab.title} onClick={() => command('select', tab.key)}>
-        <TabIcon tab={tab} />
-        <span>{tab.title}</span>
-      </button>
-      <button aria-label={'关闭 ' + tab.title} onClick={() => command('remove', tab.key)}><X aria-hidden="true" /></button>
-    </div>)}</nav>
-    {edges.overflow && <button aria-label="向右滚动标签页" disabled={!edges.right} onClick={() => scroll(1)}><ChevronRight aria-hidden="true" /></button>}
-    </div>
+    <ScrollableTabList activeId={state.active} className="app-strip-rail" role="navigation" label="悬浮窗标签页">
+      {state.tabs.map(tab => <div key={tab.key} className="workbench-tab" aria-current={tab.key === state.active}
+        data-current-tab={tab.key === state.active || undefined}
+        onContextMenu={event => {
+          event.preventDefault();
+          const rect = event.currentTarget.getBoundingClientRect();
+          point.current = { x: event.clientX || rect.left, y: event.clientY || rect.bottom };
+          void command('context', tab.key);
+        }}>
+        <button className="workbench-tab-hit" title={tab.title} onClick={() => command('select', tab.key)}>
+          <TabIcon tab={tab} />
+          <span className="workbench-tab-label">{tab.title}</span>
+        </button>
+        <button className="tab-close" aria-label={'关闭 ' + tab.title} onClick={() => command('remove', tab.key)}><X aria-hidden="true" /></button>
+      </div>)}
+    </ScrollableTabList>
     <button ref={add} aria-haspopup="menu" aria-expanded={adding} aria-label="新建标签页" onClick={() => command(adding ? 'dismiss' : 'add')}><Plus aria-hidden="true" /></button>
     <button aria-pressed={state.pinned} aria-label="窗口置顶" title="窗口置顶" onClick={() => command('pin')}><Pin aria-hidden="true" fill={state.pinned ? 'currentColor' : 'none'} /></button>
   </header>

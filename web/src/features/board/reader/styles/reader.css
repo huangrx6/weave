@@ -1,0 +1,29 @@
+.board-reader {
+  container: reader / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  color: var(--text);
+  font: var(--font-body);
+  overflow-wrap: anywhere;
+}
+.reader-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--action-gap);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.board-reader .text-button { min-height: var(--control-sm); font: var(--font-label); }
+.board-reader .text-button svg { width: var(--icon-sm); height: var(--icon-sm); flex: none; }
+.reader-view { flex: 1 1 auto; min-width: 0; overflow: auto; overscroll-behavior: contain; user-select: text; }
+.reader-question > p { margin: 0; white-space: pre-wrap; color: var(--text-2); font-size: var(--chat-font-size); }
+.reader-block { min-width: 0; margin-block: var(--chat-paragraph-gap); }
+.reader-block:first-child { margin-block-start: 0; }
+.reader-block + .reader-block:has(> .markdown > :is(h1, h2):first-child) { margin-block-start: var(--space-6); }
+.reader-plain { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.reader-block > .reader-plain { font: var(--chat-prose); }
+.reader-simulation summary { width: fit-content; cursor: pointer; color: var(--text-2); }
+.reader-simulation-grid { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-block: var(--space-3); }
+.reader-simulation-grid > div { flex: 1 1 180px; min-width: 0; }

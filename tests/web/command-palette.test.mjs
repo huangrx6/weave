@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCommandPaletteItems,
+  commandPaletteRows,
   filterCommandPaletteItems,
   splitMatchSegments,
 } from '../../web/src/shell/spatial/command-palette.ts';
@@ -34,15 +35,15 @@ function sampleItems(route = { level: 'desktop' }) {
       { id: 'space:desktop', group: '工作台空间', title: '项目空间', featured: true, iconKey: 'projects-all', keywords: ['desktop', 'home'], select: () => opened.push('desktop') },
     ],
     capabilities: [
-      { tab: 'plugins', pageId: 'mcp', groupLabel: '能力扩展', label: 'MCP工具', iconKey: 'studio:mcp', keywords: ['mcp', 'tools'], select: () => opened.push('mcp') },
-      { tab: 'hosts', pageId: 'tunnels', groupLabel: '远程主机', label: '端口映射', iconKey: 'studio:ports', keywords: ['port', 'tunnel'], select: () => opened.push('tunnels') },
+      { tab: 'plugins', pageId: 'mcp', groupLabel: '能力扩展', label: 'MCP工具', description: '连接外部工具服务', iconKey: 'studio:mcp', keywords: ['mcp', 'tools'], select: () => opened.push('mcp') },
+      { tab: 'hosts', pageId: 'tunnels', groupLabel: '远程主机', label: '端口映射', description: '在本机访问远程服务', iconKey: 'studio:ports', keywords: ['port', 'tunnel'], select: () => opened.push('tunnels') },
     ],
     scratchDrafts: [
       { id: 'd1', title: '接口性能草稿', select: () => opened.push('draft:d1') },
     ],
     settings: [
-      { id: 'network', group: '系统与数据', label: '网络代理', keywords: ['proxy', 'HTTP', 'SOCKS'], select: () => opened.push('settings:network') },
-      { id: 'models', group: '模型与用量', label: '模型配置', keywords: ['API', 'OpenAI', 'Gemini', '价格'], select: () => opened.push('settings:models') },
+      { id: 'network', group: '系统与数据', label: '网络代理', description: '设置代理服务器', keywords: ['proxy', 'HTTP', 'SOCKS'], select: () => opened.push('settings:network') },
+      { id: 'models', group: '模型与用量', label: '模型配置', description: '连接模型供应商', keywords: ['API', 'OpenAI', 'Gemini', '价格'], select: () => opened.push('settings:models') },
     ],
     onOpenBoard: (cwd, id) => opened.push(`board:${cwd}:${id}`),
     onOpenProject: cwd => opened.push(`project:${cwd}`),
@@ -50,6 +51,21 @@ function sampleItems(route = { level: 'desktop' }) {
 
   return { items, opened };
 }
+
+test('交付执行记录仅出现在搜索结果，打开时保留原执行线程标识', () => {
+  const opened = [];
+  const root = { id: 'run', workspace: '/project', title: '时长实现', displayState: 'running', deliveryOrigin: { roomId: 'room', batchId: 'b' } };
+  const items = buildCommandPaletteItems({
+    route: { level: 'desktop' }, workspaces: [{ cwd: '/project', name: 'Project' }],
+    threads: [root, { ...root, id: 'worker', title: '时长检查', parentThreadId: 'run' }],
+    onOpenBoard: (cwd, id) => opened.push([cwd, id]), onOpenProject: () => {},
+  });
+  assert.deepEqual(filterCommandPaletteItems(items, '', 'boards'), []);
+  const found = filterCommandPaletteItems(items, '时长检查');
+  assert.equal(found[0].group, '交付记录');
+  found[0].select();
+  assert.deepEqual(opened, [['/project', 'worker']]);
+});
 
 test('default all-scope palette shows curated overview without flooding settings or child boards', () => {
   const { items } = sampleItems();
@@ -115,6 +131,26 @@ test('categories keep all their items, including child boards only while searchi
   assert.equal(filterCommandPaletteItems(items, '认证', 'settings').length, 0);
 });
 
+test('the feature directory groups every available command without project, thread or draft records', () => {
+  const { items, opened } = sampleItems();
+  const extra = { ...items[0], id: 'control:example', title: '新工具', current: true };
+  const source = [...items, extra];
+  const directory = commandPaletteRows(source, '', 'features');
+  assert.deepEqual(directory.map(row => row.id), [
+    'cap:plugins:mcp', 'cap:hosts:tunnels', 'action:add', 'control:example', 'action:theme-dark',
+    'space:desktop', 'settings:network', 'settings:models',
+  ]);
+  assert.deepEqual(commandPaletteRows(source, 'alpha', 'features'), []);
+  assert.deepEqual(commandPaletteRows(source, '接口性能草稿', 'features'), []);
+  assert.equal(commandPaletteRows(source, '接口性能草稿', 'all')[0].id, 'scratch:d1');
+  assert.equal(commandPaletteRows(source, '访问远程服务', 'features')[0].title, '端口映射');
+  const [model] = commandPaletteRows(source, '供应商', 'features');
+  assert.equal(model.subtitle, '连接模型供应商');
+  assert.deepEqual(opened, []);
+  model.select();
+  assert.deepEqual(opened, ['settings:models']);
+});
+
 test('empty overview caps work at four and actions at three without hiding search hits', () => {
   const { items } = sampleItems();
   const many = Array.from({ length: 20 }, (_, i) => ({
@@ -153,4 +189,39 @@ test('splitMatchSegments merges adjacent/overlapping query tokens cleanly for hi
   assert.deepEqual(splitMatchSegments('项目空间', ''), [
     { text: '项目空间', match: false },
   ]);
+});
+
+test('overview reserves one assistant and a single theme row while preserving real work and keyboard commands', () => {
+  const { items, opened } = sampleItems();
+  const base = items[0];
+  const ask = { ...base, id: 'scratch', title: '新建临时对话', ask: text => opened.push(text) };
+  const dark = { ...items[1], themeLabel: '深色' };
+  const light = { ...dark, id: 'light', title: '切换到浅色模式', themeLabel: '浅色', current: true };
+  const source = [ask, dark, light, ...items.filter(item => item !== items[1])];
+  const rows = commandPaletteRows(source, '', 'all');
+  assert.equal(rows[0].title, '问问 Weave');
+  assert.equal(rows.filter(item => item.ask).length, 1);
+  assert.equal(rows.length, 7);
+  assert.equal(rows.filter(item => item.scope === 'boards')[0].id, 'board:b2');
+  assert.equal(rows.at(-1).openThemes, true);
+  assert.equal(rows.at(-1).badge, '浅色');
+  assert.deepEqual(commandPaletteRows(source, '', 'all', 'themes').map(item => item.title), ['深色', '浅色']);
+  commandPaletteRows(source, '深色', 'all')[0].select();
+  assert.deepEqual(opened, ['dark']);
+});
+
+test('an unmatched global query needs explicit activation to draft, and never replaces scoped empty states', () => {
+  const { items, opened } = sampleItems();
+  const source = [...items, { ...items[0], id: 'scratch', ask: text => opened.push(text) }];
+  const query = '  为什么树叶会变黄？  ';
+  assert.deepEqual(commandPaletteRows(source, query, 'settings'), []);
+  assert.deepEqual(commandPaletteRows(source, query, 'features'), []);
+  assert.deepEqual(commandPaletteRows(source, query, 'all', 'themes'), []);
+  assert.equal(commandPaletteRows(source, '#12', 'all')[0].id, 'board:b1');
+  const rows = commandPaletteRows(source, query, 'all');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].subtitle, query.trim());
+  assert.deepEqual(opened, []);
+  rows[0].select();
+  assert.deepEqual(opened, [query.trim()]);
 });

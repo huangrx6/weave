@@ -206,12 +206,15 @@ function composerCapabilityCatalog(cwd, selection, { skills = discoverSkills(cwd
   return rows;
 }
 
-function resolveCapabilityReferences(text, loadCatalog) {
+function resolveCapabilityReferences(text, loadCatalog, onReference) {
   let catalog;
   const blocks = new Map();
   const addContext = row => {
     const key = row.option.type + ':' + row.option.id;
-    if (!blocks.has(key)) blocks.set(key, row.context());
+    if (!blocks.has(key)) {
+      blocks.set(key, row.context());
+      onReference?.(row.option);
+    }
   };
   const display = text.includes('$[') ? text.replace(MENTION, (token, kind, encodedId) => {
     if (!kind) return token;

@@ -1,29 +1,33 @@
-import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
+import { useChatSpace } from '../temporary-chat/chat-space-context';
+import { pinChatBot, type ChatBot } from '../temporary-chat/chat-bot-library';
+import { BotChatFields, useBotChatDraft } from '../temporary-chat/BotChatFields';
+import { templates } from '../temporary-chat/chat-bot-templates';
+import { ActionMenu } from '../../shared/ui/ActionMenu';
 import { PageLoading } from '../../shared/ui/PageLoading';
-import { FeatureEmptyState } from '../../shared/ui/StudioArtwork';
-import { LiveIndicatorGlyph } from '../../shared/ui/LiveIndicatorGlyph';
+import { flushSync } from 'react-dom';
+import { errorText } from '../../shared/lib/error-text';
+import { useBotSettings } from '../agents/bot-settings-context';
+import { FeatureEmptyState } from '../../shared/ui/FeatureEmptyState';
+import type { RoleMemorySection } from '../../types/role-memory';
+import { groupRoleSpaces, matchingRoles } from './role-spaces';
+import './styles/role-directory.css';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { MemoryIcon } from '../../shared/ui/studio-icons';
 import {
-  BookmarkPlus,
   Check,
   Copy,
-  Edit3,
-  FolderGit2,
-  Layers,
+  Edit3, Ellipsis, MessageCircle, Pin, PinOff, Trash2,
   LayoutTemplate,
-  MessagesSquare,
   Plus,
-  Server,
-  SlidersHorizontal,
-  Trash2,
+  Search,
+  X,
 } from 'lucide-react';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { Select } from '../../shared/ui/Select';
-import { nextAvatar } from '../subagents/role-avatars';
+import { DEFAULT_AVATAR } from '../subagents/role-avatars';
 import { SubagentProfileEditor } from '../subagents/SubagentProfileEditor';
 import type { SubagentProfile } from '../../types/subagent-types';
 import { useToast } from '../../shared/ui/Toast';
-import type { SettingsTab } from '../../shell/layout/app-shell-config';
 import type { PiWorkspace } from '../../shell/layout/app-types';
 import type {
   TeamBot,
@@ -32,23 +36,25 @@ import type {
   TeamBotRoleKind,
   TeamBotTemplateInput,
   TeamBotTemplateRecord,
-  TeamCapabilityMode,
   TeamEngineInfo,
   TeamEngineLaunchMode,
   TeamEnginePermissionMode,
   TeamEngineReasoning,
   TeamExecutionHost,
-  TeamIsolationMode,
   TeamSettings,
 } from '../../types/team';
-import { ROLE_KIND_LABEL, copyTeamText, resolveEngineInstallAction } from './team-display';
+import { BUILTIN_PERMISSION_OPTIONS, copyTeamText, resolveEngineInstallAction } from './team-display';
 import { botToTemplateDraft } from './team-bot-templates';
-import { ROLE_WATERMARK_TEXT, resolveBotCardTone } from './team-card-tones';
-import { TeamBotAvatar } from './TeamBotAvatar';
+import { TeamRoleCard } from './TeamRoleCard';
+import { RoleMemoryContent } from './RoleMemoryPanel';
 import { TeamBotTemplateEditorModal } from './TeamBotTemplateEditorModal';
 import { TeamBotDetailDrawer } from './TeamPresetDrawer';
-import { ENGINE_META, TeamEngineBadge, TeamEngineIcon } from './TeamEngineBadge';
-import { TeamWorkspaceShell } from './TeamStage';
+import { usesManagedCli } from './engine-selection';
+import { ENGINE_META, TeamEngineIcon } from './TeamEngineBadge';
+import { canSelectBot, executionHostOptions, remoteEngineIssue, remoteHostIssue } from './engine-selection';
+import { RemoteHostSettingsDialog } from './RemoteHostSettingsDialog';
+import './styles/team-stage.css';
+import { ThreadModelPicker } from './ThreadModelPicker';
 import { useTeamPresets } from './useTeamPresets';
 
 const ROLE_OPTIONS: { value: TeamBotRoleKind; label: string }[] = [
@@ -58,90 +64,117 @@ const ROLE_OPTIONS: { value: TeamBotRoleKind; label: string }[] = [
   { value: 'researcher', label: '研究员（Researcher）' },
 ];
 
-const PERMISSION_OPTIONS: { value: TeamEnginePermissionMode; label: string }[] = [
-  { value: 'cli_default', label: '按需确认（沿用 CLI 默认）' },
-  { value: 'workspace_auto', label: '工作区自动放行' },
-  { value: 'full_auto', label: '全自动（免逐条确认）' },
-];
+type IdentitySeed = Pick<TeamBot, 'name' | 'description' | 'instructions' | 'personality' | 'avatarId'>;
 
-const BUILTIN_PERMISSION_OPTIONS: { value: TeamEnginePermissionMode; label: string }[] = [
-  { value: 'cli_default', label: '跟随系统权限设置' },
-  { value: 'workspace_auto', label: '工作区自动放行' },
-  { value: 'full_auto', label: '全自动（除系统安全边界外）' },
-];
-
-import { ThreadModelPicker } from './ThreadModelPicker';
+function availableName(base: string, bots: ChatBot[]) {
+  const names = new Set(bots.map(bot => bot.name.toLocaleLowerCase()));
+  let name = base;
+  for (let i = 2; names.has(name.toLocaleLowerCase()); i++) name = base + ' ' + i;
+  return name;
+}
 
 export function BotEditorDialog({
-  agents = [],
+  chatBot, seed, action,
   cwd,
+  workspaces,
   bot,
+  initialSection,
   template,
-  initialEngineId,
   resources,
   engines,
   hosts,
+  onHostsChanged,
   teamSettings,
   onSave,
   onClose,
 }: {
-  agents?: readonly TeamBot[];
+  chatBot?: ChatBot;
+  seed?: IdentitySeed;
+  action?: string;
   bot: TeamBot | null;
+  initialSection?: RoleMemorySection;
   cwd: string;
+  workspaces?: PiWorkspace[];
   template?: TeamBotTemplateRecord | null;
-  initialEngineId?: string;
   resources: TeamBotResources | null;
   engines: TeamEngineInfo[];
   hosts: TeamExecutionHost[];
+  onHostsChanged: (hosts: TeamExecutionHost[]) => void;
   teamSettings?: TeamSettings | null;
   onSave: (input: TeamBotInput) => Promise<void>;
   onClose: () => void;
 }) {
-  const initialResolvedEngineId = bot?.engineId || template?.engineId || initialEngineId || 'pi-studio';
-  const initialEnginePref = teamSettings?.engines?.[initialResolvedEngineId];
+  // Both projections must describe the same revision when the draft opens.
+  const [initialChat] = useState(chatBot);
+  const staleChat = bot && (!initialChat || initialChat.revision !== bot.revision || chatBot?.revision !== bot.revision);
+  const chat = useBotChatDraft(initialChat);
+  const { library } = useChatSpace();
+  const [engineId, setEngineId] = useState(() => bot
+    ? bot.engineId || 'pi-studio'
+    : template?.engineId || (action ? 'pi-studio' : teamSettings?.defaultEngineId) || 'pi-studio');
+  const [memoryBusy, setMemoryBusy] = useState(false);
+  const isBuiltinEngine = engineId === 'pi-studio';
   const [initialRole] = useState<SubagentProfile>(() => ({
     id: bot?.id ?? '', revision: bot?.revision ?? 0,
-    name: bot?.name ?? template?.name ?? '',
-    description: bot?.description ?? template?.description ?? '',
-    instructions: bot?.instructions ?? template?.instructions ?? '',
-    avatarId: bot?.avatarId || template?.avatarId || nextAvatar(agents),
-    model: bot?.model ?? (template?.engineId === 'pi-studio' ? template.engineModel : '') ?? '',
+    name: bot?.name ?? seed?.name ?? template?.name ?? '',
+    description: bot?.description ?? seed?.description ?? template?.description ?? '',
+    instructions: bot?.instructions ?? seed?.instructions ?? template?.instructions ?? '',
+    personality: bot?.personality ?? seed?.personality ?? '',
+    memory: bot?.memory ?? '',
+    avatarId: bot?.avatarId || seed?.avatarId || template?.avatarId || DEFAULT_AVATAR,
+    model: bot?.model ?? (isBuiltinEngine ? template?.engineModel : '') ?? '',
     mcpServers: bot?.mcpServers ?? null, skills: bot?.skills ?? null,
     toolProfileId: bot?.toolProfileId ?? '', permissionProfileId: bot?.permissionProfileId ?? '',
     harnessId: bot?.harnessId ?? '', runtimeOverrides: bot?.runtimeOverrides ?? {},
   }));
   const [title, setTitle] = useState(bot?.title || template?.title || '');
   const [roleKind, setRoleKind] = useState<TeamBotRoleKind>(bot?.roleKind || template?.roleKind || 'worker');
-  const [engineId, setEngineId] = useState(initialResolvedEngineId);
-  const [engineModel, setEngineModel] = useState(
-    bot?.engineModel
-      ?? (initialResolvedEngineId !== 'pi-studio' ? (template?.engineModel || initialEnginePref?.defaultModel || '') : ''),
-  );
-  const [engineReasoning, setEngineReasoning] = useState<TeamEngineReasoning>(
-    initialResolvedEngineId === 'pi-studio'
-      ? 'default'
-      : (bot?.engineReasoning || template?.engineReasoning || initialEnginePref?.defaultReasoning || 'default'),
-  );
-  const [enginePermissionMode, setEnginePermissionMode] = useState<TeamEnginePermissionMode>(
-    bot?.enginePermissionMode || template?.enginePermissionMode || initialEnginePref?.defaultPermissionMode || 'cli_default',
-  );
-  const [engineLaunchMode, setEngineLaunchMode] = useState<TeamEngineLaunchMode>(
-    bot?.engineLaunchMode || template?.engineLaunchMode || 'chat',
-  );
-  const [executionHostId, setExecutionHostId] = useState(
-    bot?.executionHostId || template?.executionHostId || 'local',
-  );
-  const [capabilityMode, setCapabilityMode] = useState<TeamCapabilityMode>(
-    bot?.capabilityMode || template?.capabilityMode || 'cli_native',
-  );
-  const [enableTeamMcp, setEnableTeamMcp] = useState(
-    bot ? bot.enableTeamMcp !== false : template?.enableTeamMcp !== false,
-  );
-  const [customBinaryPath, setCustomBinaryPath] = useState(bot?.customEngine?.binaryPath || '');
-  const [customArgsText, setCustomArgsText] = useState((bot?.customEngine?.args || []).join(' '));
-  const [defaultIsolation, setDefaultIsolation] = useState<TeamIsolationMode>(
-    bot?.defaultIsolation || template?.defaultIsolation || teamSettings?.defaultIsolation || 'worktree',
-  );
+  const [enginePermissionMode, setEnginePermissionMode] = useState<TeamEnginePermissionMode>(() => isBuiltinEngine
+    ? bot?.enginePermissionMode || template?.enginePermissionMode || 'cli_default'
+    : 'cli_default');
+  // Location belongs to the role. Engine changes must never silently move it.
+  const [executionHostId, setExecutionHostId] = useState(bot?.executionHostId || template?.executionHostId || 'local');
+  const [hostSettings, setHostSettings] = useState(false);
+  const [hostError, setHostError] = useState('');
+  useEffect(() => {
+    if (hostSettings) return;
+    let live = true;
+    void window.piApi.teamHosts().then(next => {
+      if (!live) return;
+      onHostsChanged(next);
+      setHostError('');
+    }).catch(() => { if (live) setHostError('无法读取远程主机，请检查主机设置。'); });
+    return () => { live = false; };
+  }, [hostSettings, onHostsChanged]);
+  type EngineDraft = {
+    model: string;
+    reasoning: TeamEngineReasoning;
+    launchMode: TeamEngineLaunchMode;
+  };
+  function initialDraft(id: string, saved?: TeamBot | TeamBotTemplateRecord): EngineDraft {
+    const spec = engines.find(engine => engine.id === id);
+    const pref = teamSettings?.engines?.[id];
+    return {
+      model: saved?.engineModel ?? pref?.defaultModel ?? '',
+      reasoning: saved?.engineReasoning || pref?.defaultReasoning || 'default',
+      launchMode: saved?.engineLaunchMode || (spec && !spec.supportsChat && spec.supportsTerminal ? 'terminal' : 'chat'),
+    };
+  }
+  const [drafts, setDrafts] = useState<Record<string, EngineDraft>>(() => ({
+    [engineId]: initialDraft(engineId, bot ?? template ?? undefined),
+  }));
+  const { model: engineModel, reasoning: engineReasoning, launchMode: engineLaunchMode } = drafts[engineId];
+  function selectEngine(id: string) {
+    if (!drafts[id]) setDrafts({ ...drafts, [id]: initialDraft(id) });
+    setEngineId(id);
+    setCopiedHint(false);
+  }
+  function updateEngine(patch: Partial<EngineDraft>) {
+    setDrafts(previous => ({ ...previous, [engineId]: { ...previous[engineId], ...patch } }));
+  }
+  const savedCommand = bot?.engineId === 'custom-cli' ? bot.customEngine : undefined;
+  const [customBinaryPath, setCustomBinaryPath] = useState(savedCommand?.binaryPath || '');
+  const [customArgsText, setCustomArgsText] = useState((savedCommand?.args || []).join(' '));
   const [copiedHint, setCopiedHint] = useState(false);
   const copiedHintTimerRef = useRef<number | null>(null);
   useEffect(() => () => {
@@ -152,27 +185,21 @@ export function BotEditorDialog({
   }, []);
 
   const selectedEngine = useMemo(
-    () => engines.find((e) => e.id === engineId) || engines[0] || null,
+    () => engines.find((e) => e.id === engineId) || null,
     [engines, engineId],
   );
   const selectedInstallAction = useMemo(
     () => resolveEngineInstallAction(selectedEngine),
     [selectedEngine],
   );
-  const isBuiltinEngine = engineId === 'pi-studio';
-  const remote = !isBuiltinEngine && executionHostId !== 'local';
-  const supportsRemote = selectedEngine?.protocol === 'stream-json' && engineLaunchMode === 'chat';
-  const isCustomEngine = engineId === 'custom-acp' || engineId === 'custom-cli';
+  const remote = executionHostId !== 'local';
+  const managed = !remote && usesManagedCli(engineId, bot?.engineId === engineId ? bot.customEngine : undefined);
+  const host = hosts.find(item => item.id === executionHostId);
+  const remoteIssue = remoteEngineIssue(selectedEngine, engineLaunchMode);
+  const hostIssue = hostError || remoteHostIssue(host);
+  const isCustomEngine = engineId === 'custom-cli';
 
-  const hostOptions = useMemo(() => {
-    if (!hosts.length) {
-      return [{ value: 'local', label: '本地电脑' }];
-    }
-    return hosts.map((h) => ({
-      value: h.id,
-      label: h.kind === 'local' ? `${h.name}（本机）` : `${h.name} · ${h.host || 'SSH'}`,
-    }));
-  }, [hosts]);
+  const hostOptions = executionHostOptions(hosts, executionHostId, remoteIssue);
 
   async function handleCopyInstallCommand(command: string) {
     const ok = await copyTeamText(command);
@@ -190,25 +217,25 @@ export function BotEditorDialog({
   const binding = {
     engineId, engineModel: isBuiltinEngine ? '' : engineModel.trim(), roleKind, title: title.trim(),
     engineReasoning: isBuiltinEngine ? 'default' as const : engineReasoning,
-    enginePermissionMode,
-    engineLaunchMode, executionHostId: isBuiltinEngine ? 'local' : executionHostId, defaultIsolation,
-    capabilityMode: remote ? 'cli_native' as const : capabilityMode, enableTeamMcp: !remote && enableTeamMcp,
-    customEngine: isCustomEngine
-      ? { ...bot?.customEngine, binaryPath: customBinaryPath.trim(), args: customArgsText.trim() ? customArgsText.trim().split(/\s+/) : [] }
-      : undefined,
+    enginePermissionMode: isBuiltinEngine ? enginePermissionMode : 'cli_default' as const,
+    engineLaunchMode, executionHostId,
+    ...(remote ? { defaultIsolation: 'workspace' as const } : {}),
+    capabilityMode: 'cli_native' as const,
+    enableTeamMcp: isBuiltinEngine && (bot ?? template)?.enableTeamMcp !== false,
+    customEngine: isCustomEngine ? {
+      ...savedCommand,
+      binaryPath: customBinaryPath.trim(),
+      args: savedCommand?.args?.join(' ') === customArgsText ? savedCommand.args : customArgsText.trim().split(/\s+/).filter(Boolean),
+    } : undefined,
   };
   const initialBinding = useRef(JSON.stringify(binding));
   const changed = initialBinding.current !== JSON.stringify(binding);
   const hasBinding = Boolean(bot?.hasExecutionBinding || template || !isBuiltinEngine || changed);
-  const validationError = isCustomEngine && !customBinaryPath.trim()
-    ? '请填写自定义引擎的可执行命令路径。'
-    : remote && !supportsRemote
-      ? '当前引擎不支持远程 SSH 执行，请将执行位置切回本机。'
-      : remote && defaultIsolation !== 'workspace'
-        ? '远程执行不支持本地分支副本，请将代码修改方式设为「直接改远程目录」。'
-        : '';
-
-  const showMcpAndSkills = isBuiltinEngine || (!remote && capabilityMode === 'overlay_studio');
+  const validationError = !selectedEngine
+    ? '当前执行引擎不可用，请重新选择。'
+    : isCustomEngine && !customBinaryPath.trim()
+      ? '请填写自定义引擎的可执行命令路径。'
+      : remote ? remoteIssue || hostIssue : '';
 
   const identityExtra = (
     <div className="role-identity-extra">
@@ -218,100 +245,75 @@ export function BotEditorDialog({
       </div>
       <label className="role-field">
         <span>岗位头衔</span>
-        <input value={title} maxLength={60} placeholder="可选，例如：后端架构师" onChange={event => setTitle(event.target.value)} />
+        <input name="roleTitle" autoComplete="off" value={title} maxLength={60}
+          placeholder="可选，例如后端架构师…" onChange={event => setTitle(event.target.value)} />
       </label>
     </div>
   );
 
   const engineSection = (
-    <div className="role-engine-block team-bot-form">
-      <div className="role-section-head">
-        <h3>执行引擎</h3>
-        <span>切换引擎后，下方模型与权限能力会自动适配</span>
+    <div className="role-field">
+      <span>执行引擎</span>
+      <Select label="选择执行引擎" value={engineId} onChange={selectEngine} placeholder="请选择执行引擎"
+        options={engines.map(engine => ({
+          value: engine.id,
+          label: ENGINE_META[engine.id]?.shortName || engine.name,
+          icon: <TeamEngineIcon engineId={engine.id} size={16} />,
+          description: engine.group === 'custom' ? '自定义命令'
+            : engine.id === 'pi-studio' ? '内置'
+              : !engine.available ? '本机未安装' : engine.version || '已就绪',
+        }))} />
+    </div>
+  );
+
+  const externalModelSection = selectedEngine && !isBuiltinEngine ? (
+    <>
+      {isCustomEngine ? (
+        <label className="role-field">
+          <span>可执行命令路径</span>
+          <input required name="binaryPath" autoComplete="off" spellCheck={false} value={customBinaryPath} placeholder="/usr/local/bin/my-agent-cli…"
+            onChange={event => setCustomBinaryPath(event.target.value)} />
+        </label>
+      ) : (
+        <div className="role-field">
+          <span>{selectedEngine.reasoningLevels.some(level => level !== 'default') ? '模型与思考强度' : '模型'}</span>
+          <ThreadModelPicker field locked cwd={cwd} label="绑定模型"
+            executors={[{ value: engineId, engineId, label: engineModel ? selectedEngine.name : '使用引擎默认模型', remote }]}
+            value={{ actor: engineId, model: engineModel, reasoning: engineReasoning }}
+            onChange={next => updateEngine({ model: next.model, reasoning: next.reasoning ?? 'default' })} />
+        </div>
+      )}
+    </>
+  ) : null;
+
+  const locationSection = (
+    <>
+      <div className="role-field">
+        <span>执行位置</span>
+        <Select label="执行位置" disabled={!remote && (!!remoteIssue || hostOptions.length === 1)}
+          value={executionHostId} options={hostOptions} onChange={setExecutionHostId} />
       </div>
-      <ChoiceGroup className="tm-engine-picker-grid" role="radiogroup" aria-label="选择执行引擎">
-        {engines.map((engine) => {
-          const meta = ENGINE_META[engine.id];
-          const selected = engineId === engine.id;
-          const custom = engine.group === 'custom';
-          const ready = custom ? (selected && Boolean(customBinaryPath.trim())) : engine.available;
-          return (
-            <button
-              key={engine.id}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              className={'tm-engine-option' + (selected ? ' is-selected' : '')}
-              onClick={() => {
-                const prevEngineId = engineId;
-                setEngineId(engine.id);
-                setCopiedHint(false);
-                if (engine.id !== prevEngineId) {
-                  setExecutionHostId('local');
-                  const nextPref = teamSettings?.engines?.[engine.id];
-                  if (engine.id === 'pi-studio') {
-                    setEngineModel('');
-                    setEngineReasoning('default');
-                    setEnginePermissionMode('cli_default');
-                  } else {
-                    setEngineModel(nextPref?.defaultModel || '');
-                    setEngineReasoning(nextPref?.defaultReasoning || 'default');
-                    setEnginePermissionMode(nextPref?.defaultPermissionMode || 'cli_default');
-                  }
-                }
-                if (!engine.supportsChat && engine.supportsTerminal) {
-                  setEngineLaunchMode('terminal');
-                } else if (engine.supportsChat) {
-                  setEngineLaunchMode('chat');
-                }
-              }}
-            >
-              <div className="tm-engine-option-top">
-                <span className="tm-engine-pill">
-                  <TeamEngineIcon engineId={engine.id} size={12} />
-                  <span>{meta?.shortName || engine.name}</span>
-                </span>
-                <span
-                  className={`tm-engine-dot ${ready ? 'is-online' : 'is-missing'}`}
-                  title={custom
-                    ? (ready ? '已配置命令路径' : '需填写可执行命令路径')
-                    : (engine.available ? '本机已就绪' : '本机未检测到命令')}
-                />
-              </div>
-              <span className="tm-engine-option-sub">
-                {custom
-                  ? (meta?.badge || '自定义')
-                  : engine.acpAvailable
-                    ? 'ACP 就绪'
-                    : engine.available
-                      ? (engine.version || meta?.badge || engine.vendor)
-                      : (meta?.badge || engine.vendor)}
-              </span>
-            </button>
-          );
-        })}
-      </ChoiceGroup>
-      {selectedEngine && (
-        <div className="tm-engine-banner">
-          {isCustomEngine ? (
-            <span>
-              {customBinaryPath.trim()
-                ? `自定义命令 · ${customBinaryPath.trim()}`
-                : `自定义 ${selectedEngine.name} · 请在下方填写本地可执行命令路径`}
-            </span>
-          ) : selectedEngine.available ? (
-            <span>
-              已就绪 · {selectedEngine.name}
-              {selectedEngine.version ? ` (${selectedEngine.version})` : ''}
-              {selectedEngine.acpAvailable ? ' · ACP 长连接' : ` · ${selectedEngine.protocol}`}
-            </span>
-          ) : selectedInstallAction.kind === 'command' ? (
+      <p className={isBuiltinEngine ? 'role-location-note' : 'role-engine-note'}>
+        {remote ? <>
+          {host?.defaultWorkdir && <>执行目录 <code>{host.defaultWorkdir}</code>。</>}
+          {!validationError && <>使用远端账户与 CLI 权限，仅发送文字和已选摘录，无法保证只读。</>}
+        </> : isBuiltinEngine ? '使用「项目权限」中设置的工具和审批规则。' : remoteIssue || hostError || (managed
+          ? '项目对话使用 Weave 的技能、工具和审批规则。CLI 接收文本和工具结果。独立终端使用 CLI 自身配置。'
+          : '使用本机 CLI 的工具和权限配置。')}
+        {engineLaunchMode === 'terminal' && selectedEngine?.supportsChat &&
+          <button type="button" className="dialog-text-action" onClick={() => updateEngine({ launchMode: 'chat' })}>改用对话模式</button>}
+        {(!remoteIssue || remote) && <button className="dialog-text-action" type="button" aria-haspopup="dialog"
+          onClick={() => setHostSettings(true)}>前往远程主机设置</button>}
+      </p>
+      {!remote && !isBuiltinEngine && !isCustomEngine && selectedEngine && !selectedEngine.available && (
+        <div className="tm-engine-banner role-engine-note">
+          {selectedInstallAction.kind === 'command' ? (
             <span className="tm-engine-install-row">
-              <span>未在本机 PATH 检测到 {selectedEngine.name}，安装命令：</span>
+              <span>本机未检测到 {selectedEngine.name}</span>
               <code>{selectedInstallAction.command}</code>
               <button
                 type="button"
-                className={`tm-engine-copy-btn${copiedHint ? ' is-copied' : ''}`}
+                className={`tm-engine-copy-btn dialog-text-action${copiedHint ? ' is-copied' : ''}`}
                 onClick={() => void handleCopyInstallCommand(selectedInstallAction.command)}
               >
                 {copiedHint ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
@@ -328,199 +330,131 @@ export function BotEditorDialog({
               </span>
             </span>
           )}
-          <span>支持：{selectedEngine.locationSupport.includes('remote_ssh') ? '本机 + 远程 SSH' : '仅本机'}</span>
         </div>
       )}
       {isCustomEngine && (
-        <div className="team-form-grid">
-          <label className="settings-field">
-            <span>可执行命令路径 *</span>
-            <input
-              required
-              value={customBinaryPath}
-              placeholder="/usr/local/bin/my-agent-cli"
-              onChange={(e) => setCustomBinaryPath(e.target.value)}
-            />
-          </label>
-          <label className="settings-field">
-            <span>附加启动参数（空格分隔）</span>
-            <input
-              value={customArgsText}
-              placeholder="例如：--acp 或 run"
-              onChange={(e) => setCustomArgsText(e.target.value)}
-            />
-          </label>
-        </div>
+        <label className="role-field role-engine-note">
+          <span>附加启动参数（空格分隔）</span>
+          <input name="customArgs" autoComplete="off" spellCheck={false}
+            value={customArgsText} placeholder="按命令行工具的要求填写模型等参数…"
+            onChange={event => setCustomArgsText(event.target.value)} />
+        </label>
       )}
+    </>
+  );
+
+  const permissionSection = (profileName?: string) => (
+    <div className="role-editor-block">
+      <div className="role-editor-row">
+        <h3>操作审批</h3>
+        <Select label="操作审批" value={enginePermissionMode} options={BUILTIN_PERMISSION_OPTIONS}
+          onChange={value => setEnginePermissionMode(value as TeamEnginePermissionMode)} />
+      </div>
+      <p>{enginePermissionMode === 'cli_default'
+        ? profileName ? `使用「${profileName}」中的审批规则。` : '使用项目在「工具与权限」中设置的审批规则。'
+        : BUILTIN_PERMISSION_OPTIONS.find(option => option.value === enginePermissionMode)?.description}</p>
     </div>
   );
 
-  const externalModelSection = !isBuiltinEngine ? (
-    <div className="role-field">
-      <span>模型与思考强度（{selectedEngine?.name || engineId}）</span>
-      <ThreadModelPicker locked cwd={cwd} label="绑定模型"
-        executors={[{ value: engineId, engineId, label: selectedEngine?.name || engineId,
-          remote: executionHostId !== 'local' }]}
-        value={{ actor: engineId, model: engineModel, reasoning: engineReasoning }}
-        onChange={next => { setEngineModel(next.model); setEngineReasoning(next.reasoning ?? 'default'); }} />
-    </div>
-  ) : null;
-
-  const executionOptionsSection = (
-    <div className={isBuiltinEngine ? 'role-exec-grid-2' : 'role-exec-grid-3'}>
-      <div className="role-field">
-        <span>权限预设</span>
-        <Select
-          label="权限预设"
-          value={enginePermissionMode}
-          options={isBuiltinEngine ? BUILTIN_PERMISSION_OPTIONS : PERMISSION_OPTIONS}
-          onChange={(value) => setEnginePermissionMode(value as TeamEnginePermissionMode)}
-        />
-      </div>
-      {!isBuiltinEngine && (
-        <div className="role-field">
-          <span>执行位置</span>
-          <Select
-            label="执行位置"
-            disabled={!supportsRemote && !remote}
-            value={binding.executionHostId}
-            options={hostOptions}
-            onChange={(nextHost) => {
-              setExecutionHostId(nextHost);
-              if (nextHost !== 'local') {
-                setDefaultIsolation('workspace');
-              }
-            }}
-          />
-        </div>
-      )}
-      <div className="role-field">
-        <span>代码修改方式</span>
-        <Select
-          label="代码修改方式"
-          value={defaultIsolation}
-          options={[
-            { value: 'worktree', label: remote ? '独立分支副本（仅本机可用）' : '独立分支副本（推荐）', disabled: remote },
-            { value: 'workspace', label: remote ? '直接改远程目录' : '直接改当前目录' },
-          ]}
-          onChange={(value) => setDefaultIsolation(value as TeamIsolationMode)}
-        />
-      </div>
-    </div>
-  );
-
-  const capabilitySection = !isBuiltinEngine ? (
-    <div className="team-bot-form role-capability-block">
-      {remote ? (
-        <p className={supportsRemote && defaultIsolation === 'workspace' ? 'role-scope-note' : 'role-field-error'}>
-          {!supportsRemote
-            ? '当前引擎不支持远程执行，请将执行位置切回本机。'
-            : '远程执行直接在远端主机工作目录运行，使用远端 CLI 自身配置，不挂载本机技能与 MCP。'}
-        </p>
-      ) : (
-        <>
-          <div className="tm-engine-banner">
-            <ChoiceGroup className="tm-segmented" role="radiogroup" aria-label="能力托管模式">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={capabilityMode === 'cli_native'}
-                className={capabilityMode === 'cli_native' ? 'is-active' : ''}
-                onClick={() => setCapabilityMode('cli_native')}
-              >
-                使用工具自身配置
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={capabilityMode === 'overlay_studio'}
-                className={capabilityMode === 'overlay_studio' ? 'is-active' : ''}
-                onClick={() => setCapabilityMode('overlay_studio')}
-              >
-                启用 Weave 扩展能力
-              </button>
-            </ChoiceGroup>
-            <span>
-              {capabilityMode === 'cli_native'
-                ? '沿用该命令行工具自带的技能、MCP 与登录状态'
-                : '将下方勾选的 Weave 技能与 MCP 服务注入该外部引擎'}
-            </span>
-          </div>
-          <label className="team-checkbox-row">
-            <input
-              type="checkbox"
-              checked={enableTeamMcp}
-              onChange={(e) => setEnableTeamMcp(e.target.checked)}
-            />
-            <span>允许跨角色协作（支持拆解任务、求助与交接结果）</span>
-          </label>
-        </>
-      )}
-    </div>
-  ) : null;
-
-  return (
+  return <>
     <SubagentProfileEditor
-      initial={initialRole}
+      initial={initialRole} action={action}
+      chat={<BotChatFields state={chat} />} chatIncomplete={chat.incomplete}
+      presets={!bot && !template && !seed ? choose => <div className="role-quick-start" role="group" aria-label="快速填入">
+        {templates.map(item => <button type="button" className="secondary-button" key={item.name}
+          onClick={() => choose({ ...item, name: availableName(item.name, library.bots) })}>{item.name}</button>)}
+      </div> : undefined}
       cwd={cwd}
       onClose={onClose}
       resources={resources}
       identityExtra={identityExtra}
+      initialSection={initialSection}
+      memoryBusy={memoryBusy}
+      roleMemory={bot && <RoleMemoryContent roleId={bot.id} workspaces={workspaces} initialSection={initialSection}
+        onBusyChange={setMemoryBusy} />}
       engineSection={engineSection}
       externalModelSection={externalModelSection}
-      executionOptionsSection={executionOptionsSection}
-      capabilitySection={capabilitySection}
+      locationSection={locationSection}
+      permissionSection={permissionSection}
       isBuiltinEngine={isBuiltinEngine}
-      showMcpAndSkills={showMcpAndSkills}
-      mcpSkillsNote={!isBuiltinEngine && !remote && capabilityMode === 'cli_native'
-        ? '当前使用外部工具自身配置，如需由 Weave 注入 MCP 或技能，请切换为「启用 Weave 扩展能力」。'
-        : undefined}
-      executionDirty={changed}
-      invalidBinding={Boolean(validationError)}
-      validationError={validationError}
-      confirmAutomatic={hasBinding && enginePermissionMode === 'full_auto' && bot?.enginePermissionMode !== 'full_auto'}
-      onSave={profile => onSave({ ...profile, ...binding, hasExecutionBinding: hasBinding })}
+      weaveAccess={isBuiltinEngine || managed}
+      executionDirty={changed || chat.dirty}
+      validationError={staleChat ? 'Bot 配置已变化，请重新打开编辑器。' : bot && !changed ? '' : validationError}
+      confirmAutomatic={isBuiltinEngine && hasBinding && enginePermissionMode === 'full_auto'
+        && (bot?.engineId !== 'pi-studio' || bot?.enginePermissionMode !== 'full_auto')}
+      onSave={profile => onSave({ ...profile, ...((!bot || changed) && { ...binding, hasExecutionBinding: hasBinding }),
+        ...((!bot || chat.dirty) && { chat: chat.value }) })}
     />
-  );
+    {hostSettings && <RemoteHostSettingsDialog onClose={() => setHostSettings(false)} />}
+  </>;
 }
 
 export function TeamMembersView({
   workspaces,
   onOpenTemplates,
-  onOpenSettings,
-  embedded = false,
   renderToolbar,
 }: {
   workspaces: PiWorkspace[];
   onOpenTemplates?: () => void;
-  onOpenSettings?: (page?: SettingsTab) => void;
-  embedded?: boolean;
-  renderToolbar?: (actions?: ReactNode, count?: number) => ReactNode;
+  renderToolbar: (actions?: ReactNode) => ReactNode;
 }) {
   const toast = useToast();
   const confirmation = useActionConfirmation();
-  const { data: overview, error, reload } = useTeamPresets();
+  const { request, finishBotSettings, chatWithBot, showBotMemory } = useBotSettings();
+  const { library, openMemory } = useChatSpace();
+  const fromChat = request?.origin === 'chat' ? request : null;
+  const direct = Boolean(request?.create || fromChat?.botId);
+  const created = useRef<string>();
+  const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement }>();
+  const chatById = useMemo(() => new Map(library.bots.map(bot => [bot.id, bot])), [library.bots]);
+  const fromRoom = request?.origin === 'project' ? request : null;
+  const cwd = fromRoom?.cwd ?? workspaces[0]?.cwd;
+  const { data: overview, error, reload } = useTeamPresets(true);
   const [resources, setResources] = useState<TeamBotResources | null>(null);
+  const [resourceError, setResourceError] = useState('');
+  const resourceRequest = useRef(0);
   const [engines, setEngines] = useState<TeamEngineInfo[]>([]);
   const [hosts, setHosts] = useState<TeamExecutionHost[]>([]);
-  const [editingBot, setEditingBot] = useState<TeamBot | null | undefined>(undefined);
+  const [editor, setEditor] = useState<{ bot: TeamBot | null; section?: RoleMemorySection; seed?: IdentitySeed } | undefined>(() => {
+    const title = fromChat?.createFrom?.trim();
+    return request?.create ? { bot: null, seed: fromChat?.template || (title ? {
+      name: availableName(title.slice(0, 12) + '助手', library.bots),
+      description: ('帮助我处理与「' + title + '」有关的问题，缺少必要信息时先问我。').slice(0, 500),
+    } : undefined) } : undefined;
+  });
+  const opened = useRef(false);
+  useEffect(() => {
+    if (fromChat?.botId && overview && !opened.current) {
+      opened.current = true;
+      const bot = overview.bots.find(row => row.id === fromChat.botId);
+      if (bot) setEditor({ bot });
+      else toast.error('Bot 已删除，请重新选择。');
+    }
+  }, [fromChat, overview, toast]);
+  const editingBot = editor?.bot;
   const [inspectingBotId, setInspectingBotId] = useState<string | null>(null);
-  const [preselectedEngineId, setPreselectedEngineId] = useState<string | undefined>(undefined);
+  const [query, setQuery] = useState<string>(fromChat?.template?.name ?? '');
+  const search = useRef<HTMLInputElement>(null);
   const [savingTemplateBot, setSavingTemplateBot] = useState<TeamBot | null>(null);
 
   const loadResources = useCallback(async () => {
+    const current = ++resourceRequest.current;
+    setResourceError('');
     try {
-      const res = await window.piApi.teamBotResources(workspaces[0]?.cwd);
+      const res = await window.piApi.teamBotResources(cwd);
+      if (current !== resourceRequest.current) return;
       setResources(res);
       if (Array.isArray(res.engines)) setEngines(res.engines);
       if (Array.isArray(res.hosts)) setHosts(res.hosts);
-    } catch {
-      // ignore initial auxiliary resource failures
+    } catch (cause) {
+      if (current === resourceRequest.current) setResourceError(errorText(cause));
     }
-  }, [workspaces]);
+  }, [cwd]);
 
   useEffect(() => {
+    setResources(null);
     void loadResources();
+    return () => { ++resourceRequest.current; };
   }, [loadResources]);
 
   useEffect(() => {
@@ -542,11 +476,6 @@ export function TeamMembersView({
   );
 
   const enginePrefs = overview?.settings?.engines || {};
-  const officialEngines = useMemo(() => engines.filter((e) => e.group !== 'custom'), [engines]);
-  const availableOfficialEngines = useMemo(
-    () => officialEngines.filter((e) => e.available && (e.id === 'pi-studio' || enginePrefs[e.id]?.enabled !== false)),
-    [officialEngines, enginePrefs],
-  );
   const pickerEngines = useMemo(() => {
     const boundEngineId = editingBot?.engineId;
     return engines.filter((e) => (
@@ -556,77 +485,98 @@ export function TeamMembersView({
     ));
   }, [engines, enginePrefs, editingBot?.engineId]);
 
-  const activeTaskByBotId = useMemo(() => {
-    const map = new Map<string, { seqNo: number; title: string; status: string }>();
-    for (const thread of overview?.threads || []) {
-      if (thread.botPresetId && thread.displayState === 'running') {
-        if (!map.has(thread.botPresetId)) {
-          map.set(thread.botPresetId, { seqNo: thread.seqNo, title: thread.title, status: thread.displayState });
-        }
-      }
-    }
-    return map;
-  }, [overview?.threads]);
-
-  const roomCountByBotId = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const thread of overview?.threads || []) {
-      if (thread.botPresetId) {
-        map.set(thread.botPresetId, (map.get(thread.botPresetId) || 0) + 1);
-      }
-    }
-    return map;
-  }, [overview?.threads]);
+  const byRole = useMemo(() => groupRoleSpaces(overview?.spaces || []), [overview?.spaces]);
+  const visibleRoles = useMemo(() => matchingRoles(overview?.bots || [], byRole, query), [overview?.bots, byRole, query]);
 
   const inspectingBot = useMemo(
     () => (inspectingBotId && overview ? overview.bots.find((b) => b.id === inspectingBotId) || null : null),
     [inspectingBotId, overview],
   );
 
-  if (error) {
+  // A background refresh must not unmount an editor with unsaved fields.
+  const loadError = (!overview || !editor ? error : '') || (direct && !resources && resourceError)
+    || (!library.bots.length && library.error);
+  if (loadError) {
     const errNode = (
       <div role="alert" className="team-notice">
-        <span>{error}</span>
-        <button className="secondary-button" onClick={() => void reload()}>重试</button>
+        <span>{loadError}</span>
+        {direct && <button className="secondary-button" onClick={finishBotSettings}>返回</button>}
+        <button className="secondary-button" onClick={() => {
+          if (library.error) void library.refresh();
+          if (error) void reload();
+          if (resourceError) void loadResources();
+        }}>重试</button>
       </div>
     );
-    return embedded ? (
+    return (
       <div className="agents-roles-pane">
-        {renderToolbar?.()}
+        {renderToolbar()}
         {errNode}
       </div>
-    ) : (
-      <TeamWorkspaceShell art="members">{errNode}</TeamWorkspaceShell>
     );
   }
-  if (!overview) {
+  if (!overview || library.loading || (direct && !resources)) {
     return (
-      <div className={embedded ? 'agents-roles-pane' : undefined}>
-        {embedded && renderToolbar?.()}
-        <PageLoading onRetry={() => void reload()}>正在读取智能体与引擎…</PageLoading>
+      <div className="agents-roles-pane">
+        {renderToolbar()}
+        <PageLoading onRetry={() => { void reload(); void loadResources(); }}>正在读取 Bot 与引擎…</PageLoading>
       </div>
     );
   }
 
   async function handleSaveBot(input: TeamBotInput) {
-    await window.piApi.teamSaveBot(input);
-    await reload(true);
-    toast.success(input.id ? '已更新智能体配置' : '已创建智能体');
+    const savedBot = await window.piApi.teamSaveBot(input);
+    if (fromRoom) fromRoom.onCreated(savedBot, hosts);
+    else if (!input.id && fromChat) {
+      created.current = savedBot.id;
+      fromChat.onCreated?.(savedBot.id);
+    } else await reload(true);
+    toast.success(input.id ? '已更新 Bot 配置' : '已创建 Bot');
+  }
+
+  function closeEditor() {
+    if (!direct && !created.current) return setEditor(undefined);
+    // The editor already saved or confirmed discard. Release its draft guard
+    // before Settings runs its own leave check.
+    flushSync(() => setEditor(undefined));
+    if (created.current && !fromChat?.onCreated) chatWithBot(created.current, true);
+    else finishBotSettings();
   }
 
   async function handleDeleteBot(bot: TeamBot) {
-    const activeTask = activeTaskByBotId.get(bot.id);
+    if (bot.revision === undefined) return toast.error('无法读取 Bot 版本，请刷新后重试。');
+    let running: number;
+    let personal: string;
+    let chatCount = 0;
+    let deleteChats = false;
+    try {
+      const [current, usage] = await Promise.all([
+        window.piApi.teamThreadsList(undefined, { includeSettled: false }),
+        window.piApi.chatBotUsage(bot.id),
+      ]);
+      if (usage.rooms.length) {
+        toast.error('请先从使用此 Bot 的项目中移除成员或结束对应工作空间。');
+        return;
+      }
+      chatCount = usage.chats;
+      personal = (usage.chats ? `聊天空间的 ${usage.chats} 段聊天默认保留为只读记录。` : '')
+        + (usage.memories ? `同时删除 ${usage.memories} 条聊天记忆。` : '');
+      running = current.filter(thread => thread.botPresetId === bot.id && thread.displayState === 'running').length;
+    } catch (cause) {
+      toast.error(cause);
+      return;
+    }
     const accepted = await confirmation.confirm({
-      title: `删除智能体「${bot.name}」？`,
-      description: activeTask
-        ? `该智能体正在执行任务 #${activeTask.seqNo}。删除后将同步从 # 面板与执行者列表中移除，历史任务记录不受影响，无法恢复。`
-        : '删除后将永久移除该智能体的角色指令与引擎绑定配置，并同步从 # 面板与执行者列表中移除，无法恢复。',
-      confirmLabel: '删除智能体',
+      title: `删除 Bot「${bot.name}」？`,
+      description: (running ? `还有 ${running} 个对话正在运行。` : '')
+        + personal + '删除将移除此 Bot 的资料、用户偏好、项目经验和由其共享的共识。历史任务记录会保留。此操作无法撤销。',
+      checkbox: chatCount ? { label: '同时删除这 ' + chatCount + ' 段私聊', onChange: checked => { deleteChats = checked; } } : undefined,
+      confirmLabel: '删除 Bot',
       tone: 'danger',
     });
     if (!accepted) return;
     try {
-      await window.piApi.teamDeleteBot(bot.id, bot.revision);
+      await window.piApi.teamDeleteBot(bot.id, bot.revision, deleteChats);
       if (inspectingBotId === bot.id) setInspectingBotId(null);
       await reload(true);
       toast.success(`已删除「${bot.name}」`);
@@ -635,177 +585,103 @@ export function TeamMembersView({
     }
   }
 
-  function openCreateBlank(engineId?: string) {
-    setPreselectedEngineId(engineId);
-    setEditingBot(null);
-  }
-
   async function handleSaveBotAsTemplate(input: TeamBotTemplateInput) {
     await window.piApi.teamSaveBotTemplate(input);
-    toast.success(`已保存模板「${input.name}」，可在「模板库」随时复用`);
+    toast.success(`已保存模板「${input.name}」，可在「Bot 模板」中复用`);
   }
-
-  const statusPill = (
-    <span className="tm-status-pill" data-tone="success">
-      <span className="tm-status-dot" aria-hidden="true" />
-      {availableOfficialEngines.length} 个引擎已就绪
-    </span>
-  );
 
   const actions = (
     <>
-      {!embedded && onOpenSettings && (
-        <button
-          type="button"
-          className="secondary-button"
-          onClick={() => onOpenSettings('team-engines')}
-        >
-          <SlidersHorizontal size={14} aria-hidden="true" />
-          引擎与协作设置
-        </button>
-      )}
+      {overview.bots.length > 0 && <div className="search-field role-directory-search">
+        <Search size={14} aria-hidden />
+        <input type="search" ref={search} name="role-search" aria-label="搜索 Bot 或工作空间" placeholder="搜索 Bot 或工作空间…"
+          autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} />
+        {query && <button type="button" className="icon-button" aria-label="清除 Bot 搜索" onClick={() => { setQuery(''); search.current?.focus(); }}>
+          <X size={13} aria-hidden />
+        </button>}
+      </div>}
       <button
         type="button"
         className="primary-button"
-        onClick={() => openCreateBlank(undefined)}
+        onClick={() => setEditor({ bot: null })}
       >
         <Plus size={14} aria-hidden="true" />
-        新建智能体
+        新建 Bot
       </button>
     </>
   );
 
   const content = (
     <>
-      {/* AI Members Grid or Empty Stage */}
-      <section className="team-section" aria-label="Team Bots 列表">
-        {overview.bots.length ? (
-          <div className="tm-char-grid">
-            {overview.bots.map((bot) => {
-              const eId = bot.engineId || 'pi-studio';
-              const engineInfo = engineById.get(eId);
-              const hostInfo = hostById.get(bot.executionHostId || 'local');
-              const shownModel = eId === 'pi-studio' ? (bot.model || '') : (bot.engineModel || '');
-              const role = bot.roleKind || 'worker';
-              const tone = resolveBotCardTone(role);
-              const isRemoteHost = hostInfo?.kind === 'remote_ssh';
-              const isOnline = isRemoteHost || (engineInfo ? engineInfo.available : eId === 'pi-studio');
-              const activeTask = activeTaskByBotId.get(bot.id);
-              const roomCount = roomCountByBotId.get(bot.id) || 0;
+      <section className="role-directory" aria-label="Bot 列表">
+        {visibleRoles.length > 0 && (
+          <ul className="tm-char-grid role-directory-grid">
+            {visibleRoles.map(bot => {
+              const chat = chatById.get(bot.id);
+              const engineId = bot.engineId || 'pi-studio';
+              const spaces = byRole.get(bot.id) || [];
+              const remoteHost = bot.executionHostId && bot.executionHostId !== 'local' ? bot.executionHostId : '';
+              const available = canSelectBot(bot, engines, overview.settings) && !(remoteHost && remoteHostIssue(hostById.get(remoteHost)));
+              const spaceNames = spaces.map(space => space.project + ' / ' + space.title);
+              const active = spaces.filter(space => space.state === '运行中').length;
+              const model = engineId === 'pi-studio' ? bot.model : bot.engineModel;
               return (
-                <article
-                  key={bot.id}
-                  className="tm-char-card is-clickable"
-                  data-tone={tone}
-                  tabIndex={0}
-                  aria-label={`查看 ${bot.name} 详情`}
-                  onClick={() => setInspectingBotId(bot.id)}
-                  onKeyDown={(e) => {
-                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                      e.preventDefault();
-                      setInspectingBotId(bot.id);
-                    }
-                  }}
-                >
-                  <div className="tm-char-stage">
-                    <span className="tm-char-watermark" aria-hidden="true">
-                      {ROLE_WATERMARK_TEXT[role]}
+                <TeamRoleCard key={bot.id} role={bot} selected={inspectingBotId === bot.id}
+                  onOpen={() => setInspectingBotId(bot.id)}
+                  actions={<>
+                    <button type="button" className="icon-button is-compact" disabled={!chat} aria-pressed={!!chat?.pinned}
+                      title={chat?.pinned ? '取消固定' : '固定到聊天侧栏顶部'} aria-label={(chat?.pinned ? '取消固定 ' : '固定 ') + bot.name}
+                      onClick={() => void pinChatBot(bot.id, !chat?.pinned).catch(toast.error)}>
+                      {chat?.pinned ? <PinOff /> : <Pin />}
+                    </button>
+                    <button type="button" className="icon-button is-compact" aria-haspopup="menu" aria-expanded={menu?.id === bot.id}
+                      aria-label={bot.name + ' 的更多操作'} onClick={event => setMenu({ id: bot.id, anchor: event.currentTarget })}>
+                      <Ellipsis />
+                    </button>
+                    {menu?.id === bot.id && <ActionMenu anchor={menu.anchor} placement="below" align="end" label="Bot 操作"
+                      onClose={() => setMenu(undefined)} items={[
+                        { label: '新对话', icon: Plus, disabled: !chat || !!chat.unavailable, run: () => chatWithBot(bot.id, true) },
+                        { label: '聊天记忆', iconNode: <MemoryIcon />, run: () => showBotMemory(() => openMemory(bot.id)) },
+                        { label: '项目记忆', iconNode: <MemoryIcon />, run: () => setEditor({ bot, section: 'project' }) },
+                        { label: '复制 Bot', icon: Copy, dividerBefore: true, run: () => setEditor({ bot: null, seed: {
+                          name: availableName(bot.name.slice(0, 88) + ' 副本', library.bots), avatarId: bot.avatarId,
+                          description: bot.description, instructions: bot.instructions, personality: bot.personality,
+                        } }) },
+                        { label: '保存为模板', icon: LayoutTemplate, run: () => setSavingTemplateBot(bot) },
+                        { label: '删除 Bot', icon: Trash2, destructive: true, run: () => void handleDeleteBot(bot) },
+                      ]} />}
+                  </>}
+                  footer={<>
+                    <span className="tm-char-spec role-directory-meta">
+                      <span className="role-directory-engine" title={model || undefined}>
+                        {ENGINE_META[engineId]?.shortName || '需重新绑定'}
+                      </span>
+                      {remoteHost && <span>远程</span>}
+                      {!available && <span className="role-directory-warning">项目不可用</span>}
+                      {spaces.length > 0 && <span title={spaceNames.join('\n')}>{spaces.length} 个空间</span>}
+                      {active > 0 && <span>{active} 个运行中</span>}
                     </span>
-                    <div className="tm-char-stage-top">
-                      <span className="tm-char-role-pill">
-                        {activeTask ? (
-                          <LiveIndicatorGlyph />
-                        ) : (
-                          <span
-                            className={'tm-char-status-dot' + (isOnline ? ' is-online' : '')}
-                            aria-hidden="true"
-                          />
-                        )}
-                        {activeTask ? `执行中 #${activeTask.seqNo}` : ROLE_KIND_LABEL[role]}
-                      </span>
-                      <div className="tm-char-actions" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          className="tm-char-action-btn"
-                          title="保存为模板"
-                          aria-label={`将 ${bot.name} 保存为模板`}
-                          onClick={() => setSavingTemplateBot(bot)}
-                        >
-                          <BookmarkPlus size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          className="tm-char-action-btn"
-                          title="编辑智能体"
-                          aria-label={`编辑 ${bot.name}`}
-                          onClick={() => {
-                            setPreselectedEngineId(undefined);
-                            setEditingBot(bot);
-                          }}
-                        >
-                          <Edit3 size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          className="tm-char-action-btn is-danger"
-                          title="删除智能体"
-                          aria-label={`删除 ${bot.name}`}
-                          onClick={() => void handleDeleteBot(bot)}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="tm-char-halo" aria-hidden="true" />
-                    <div className="tm-char-portrait">
-                      <TeamBotAvatar id={bot.avatarId} />
-                    </div>
-                  </div>
-
-                  <div className="tm-char-body">
-                    <div className="tm-char-identity">
-                      <h3 className="tm-char-name">{bot.name}</h3>
-                      {bot.title && <span className="tm-char-title">{bot.title}</span>}
-                    </div>
-                    <p className="tm-char-bio">{bot.description || '尚未填写职责说明'}</p>
-
-                    <div className="tm-char-footer">
-                      <TeamEngineBadge
-                        engineId={eId}
-                        engineModel={shownModel || undefined}
-                        available={isOnline}
-                      />
-                      <span className="tm-char-spec">
-                        {roomCount > 0 ? (
-                          <>
-                            <MessagesSquare size={12} aria-hidden="true" />
-                            {roomCount} 个任务
-                          </>
-                        ) : hostInfo && hostInfo.kind === 'remote_ssh' ? (
-                          <>
-                            <Server size={12} aria-hidden="true" />
-                            {hostInfo.name}
-                          </>
-                        ) : bot.capabilityMode === 'overlay_studio' && eId !== 'pi-studio' ? (
-                          <>
-                            <Layers size={12} aria-hidden="true" />
-                            Weave 扩展
-                          </>
-                        ) : (
-                          <>
-                            <FolderGit2 size={12} aria-hidden="true" />
-                            {bot.defaultIsolation === 'workspace' ? '直接改当前目录' : '独立分支副本'}
-                          </>
-                        )}
-                      </span>
-                    </div>
-                  </div>
-                </article>
+                    <button type="button" className="tm-char-cta" title={chat?.unavailable} disabled={!chat || !!chat.unavailable}
+                      onClick={() => chatWithBot(bot.id, false)} aria-label={'继续聊天 · ' + bot.name}>
+                      <MessageCircle size={13} aria-hidden />聊天
+                    </button>
+                    <button type="button" className="tm-char-cta" aria-label={`编辑 ${bot.name}`} onClick={() => setEditor({ bot })}>
+                      <Edit3 size={13} aria-hidden />
+                      编辑
+                    </button>
+                  </>}
+                />
               );
             })}
+          </ul>
+        )}
+        {overview.bots.length > 0 && !visibleRoles.length && (
+          <div className="role-directory-no-match" role="status">没有匹配的 Bot
+            <button type="button" className="settings-text-button" onClick={() => { setQuery(''); search.current?.focus(); }}>清除搜索</button>
           </div>
-        ) : (
-          <FeatureEmptyState scene="bots" heading="h3" title="备好顺手的搭档，随时并肩">
+        )}
+        {!overview.bots.length && (
+          <FeatureEmptyState heading="h3" title="添加第一个 Bot">
             {onOpenTemplates && (
               <button
                 type="button"
@@ -813,7 +689,7 @@ export function TeamMembersView({
                 onClick={onOpenTemplates}
               >
                 <LayoutTemplate size={14} aria-hidden="true" />
-                从模板库创建
+                从 Bot 模板创建
               </button>
             )}
           </FeatureEmptyState>
@@ -823,37 +699,33 @@ export function TeamMembersView({
       {inspectingBot && (
         <TeamBotDetailDrawer
           bot={inspectingBot}
+          spaces={byRole.get(inspectingBot.id) || []}
+          resources={resources}
           engine={engineById.get(inspectingBot.engineId || 'pi-studio')}
           host={hostById.get(inspectingBot.executionHostId || 'local')}
           onClose={() => setInspectingBotId(null)}
-          onEdit={() => {
-            const target = inspectingBot;
-            setPreselectedEngineId(undefined);
-            setEditingBot(target);
-          }}
-          onSaveAsTemplate={() => {
-            const target = inspectingBot;
-            setSavingTemplateBot(target);
-          }}
+          onEdit={() => setEditor({ bot: inspectingBot })}
+          onMemory={section => setEditor({ bot: inspectingBot, section })}
+          onSaveAsTemplate={() => setSavingTemplateBot(inspectingBot)}
           onDelete={() => void handleDeleteBot(inspectingBot)}
         />
       )}
 
-      {editingBot !== undefined && (
+      {editor && (
         <BotEditorDialog
-          cwd={workspaces[0]?.cwd || ''}
-          agents={overview.bots}
-          bot={editingBot}
-          initialEngineId={preselectedEngineId}
+          cwd={cwd || ''}
+          workspaces={workspaces}
+          bot={editor.bot} seed={editor.seed}
+          chatBot={editingBot ? chatById.get(editingBot.id) : undefined}
+          action={!editingBot && fromChat ? fromChat.onCreated ? '创建并选中' : '创建并聊天' : undefined}
+          initialSection={editor.section}
           resources={resources}
           engines={pickerEngines}
           hosts={hosts}
+          onHostsChanged={setHosts}
           teamSettings={overview.settings}
           onSave={handleSaveBot}
-          onClose={() => {
-            setEditingBot(undefined);
-            setPreselectedEngineId(undefined);
-          }}
+          onClose={closeEditor}
         />
       )}
 
@@ -862,6 +734,7 @@ export function TeamMembersView({
           mode="from_bot"
           initial={botToTemplateDraft(savingTemplateBot)}
           engines={engines}
+          hosts={hosts}
           onSave={handleSaveBotAsTemplate}
           onClose={() => setSavingTemplateBot(null)}
         />
@@ -870,23 +743,10 @@ export function TeamMembersView({
     </>
   );
 
-  if (embedded) {
-    return (
-      <div className="agents-roles-pane">
-        {renderToolbar?.(actions, overview.bots.length)}
-        {content}
-      </div>
-    );
-  }
-
   return (
-    <TeamWorkspaceShell
-      art="members"
-      count={overview.bots.length}
-      statusPill={statusPill}
-      actions={actions}
-    >
+    <div className="agents-roles-pane">
+      {renderToolbar(actions)}
       {content}
-    </TeamWorkspaceShell>
+    </div>
   );
 }

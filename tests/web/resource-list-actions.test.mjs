@@ -11,7 +11,7 @@ const source = [
   fs.readFileSync(new URL('../../web/src/shell/hooks/useMcpSkillResourceActions.ts', import.meta.url), 'utf8'),
 ].join('\n');
 const tree = ts.createSourceFile('resource-list-actions.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const names = new Set(['toggleProvider', 'deleteProvider', 'deleteCustomModel', 'importProviderModels', 'toggleMcp', 'deleteMcp', 'setEnabled', 'invalidateProviderCatalog', 'runResourceWrite', 'invalidateResourceReads', 'invalidateModelRefresh', 'invalidateMcpRefresh', 'modelProjectionOwner', 'acceptModelResources', 'acceptMcpResources', 'refreshSavedModelConfiguration', 'refreshSavedMcpConfiguration', 'runEditorWrite', 'editorOwner', 'finishEditorRefresh', 'writeModelSelection', 'saveDefaultSelection', 'selectDefaultModel', 'selectDefaultThinking']);
+const names = new Set(['toggleProvider', 'deleteProvider', 'deleteCustomModel', 'importProviderModels', 'toggleMcp', 'deleteMcp', 'setEnabled', 'invalidateProviderCatalog', 'runResourceWrite', 'invalidateResourceReads', 'invalidateModelRefresh', 'invalidateMcpRefresh', 'modelProjectionOwner', 'acceptModelResources', 'acceptMcpResources', 'refreshSavedModelConfiguration', 'refreshSavedMcpConfiguration', 'runEditorWrite', 'editorOwner', 'finishEditorRefresh', 'writeModelSelection', 'saveDefaultSelection', 'selectDefaultModel']);
 const functions = [];
 function visit(node) { if (ts.isFunctionDeclaration(node) && names.has(node.name?.text)) functions.push(node.getText(tree)); else ts.forEachChild(node, visit); }
 visit(tree); assert.equal(functions.length, names.size);
@@ -104,9 +104,10 @@ test('late resource projection updates catalog but cannot replace a newer explic
 
 test('settings default writes deduplicate same scope, never configure active session, and ignore stale workspace errors',async()=>{
  const {h,calls}=harness();h.sessionRef.current={id:'session-a'};h.modelSelection=selection('session-model');
- const first=h.selectDefaultModel('default-a');await h.selectDefaultThinking('high');assert.equal(calls.length,1);assert.equal(calls[0].method,'setDefaultModel');
+ const first=h.saveDefaultSelection('default-a','high');await h.selectDefaultModel('ignored');assert.equal(calls.length,1);assert.equal(calls[0].method,'setDefaultModel');
+ assert.deepEqual(calls[0].args,['default-a','/A','high']);
  calls[0].resolve(selection('default-a'));await first;assert.equal(h.defaultModelSelection.modelRef,'default-a');assert.equal(h.modelSelection.modelRef,'session-model');
- const stale=h.selectDefaultThinking('high');h.workspaceRef.current='/B';const current=h.selectDefaultModel('default-b');calls[1].reject(new Error('old error'));await stale;assert.equal(h.settingsError,null);assert.equal(h.defaultModelBusy,true);
+ const stale=h.saveDefaultSelection('default-a','low');h.workspaceRef.current='/B';const current=h.selectDefaultModel('default-b');calls[1].reject(new Error('old error'));await stale;assert.equal(h.settingsError,null);assert.equal(h.defaultModelBusy,true);
  calls[2].resolve(selection('default-b'));await current;assert.equal(h.defaultModelSelection.modelRef,'default-b');assert.equal(h.defaultModelBusy,false);assert.equal(h.modelSelection.modelRef,'session-model');
 });
 
@@ -155,4 +156,17 @@ test('pending editor IPC cannot start a second write after its UI owner is disca
  await h.runEditorWrite(async()=>{writes++;return async()=>{};});await h.runResourceWrite('mcp',{summary:'new',write:async()=>{writes++;return ready({mcp:[]});},apply:h.acceptMcpResources});assert.equal(writes,0);
  old.resolve(async()=>assert.fail('obsolete recovery must not execute'));await saving;assert.equal(h.resourceCommitRef.current,null);
  await h.runEditorWrite(async()=>{writes++;return async()=>{};});assert.equal(writes,1);
+});
+
+test('a failed default choice keeps the previous selection and lets the dialog retry', async () => {
+  const { h, calls } = harness();
+  const save = h.saveDefaultSelection('other', 'high');
+  calls[0].reject(new Error('unavailable'));
+  await assert.rejects(save, /unavailable/);
+  assert.equal(h.defaultModelSelection.modelRef, 'initial');
+  assert.equal(h.defaultModelBusy, false);
+  const retry = h.saveDefaultSelection('other', 'medium');
+  calls[1].resolve(selection('other'));
+  await retry;
+  assert.equal(h.defaultModelSelection.modelRef, 'other');
 });

@@ -2,6 +2,7 @@
  * IPC surface for desktop control settings and permission helpers.
  */
 const { BrowserWindow, ipcMain } = require('electron');
+const { getWindow } = require('../../core/state.cjs');
 const {
   getDesktopControlStatus,
   getDesktopControlPreferences,
@@ -15,6 +16,7 @@ const {
   listDesktopActivity,
   clearDesktopActivity,
   captureDesktopPreviewFrame,
+  handoffDesktopControl,
   focusAllowedDesktopWindow,
 } = require('./service/index.cjs');
 
@@ -115,8 +117,17 @@ function registerDesktopControlIpc() {
         ok: false,
         error: cause && cause.message ? String(cause.message) : String(cause),
         code: cause && cause.code ? cause.code : 'desktop_preview_failed',
+        clearFrame: cause?.clearFrame === true,
       };
     }
+  });
+
+  ipcMain.handle('pi:desktop-control-handoff', (event, payload = {}) => {
+    const win = assertMainWindow(event);
+    if (win !== getWindow() || win.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('仅主窗口可以交接电脑操控。');
+    }
+    return handoffDesktopControl(payload && typeof payload === 'object' ? payload : {});
   });
 
   ipcMain.handle('pi:desktop-control-focus-window', async (event, payload = {}) => {

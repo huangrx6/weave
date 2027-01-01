@@ -581,7 +581,7 @@ export function RemotePlacementsView({
                   )}
                   <button
                     type="button"
-                    className="settings-outline is-danger-outline"
+                    className="settings-outline is-danger-hover"
                     disabled={busy}
                     onClick={() => handleAdjudicate(item.requestKey, 'abandon')}
                   >
@@ -672,7 +672,7 @@ export function RemotePlacementsView({
 
       {placements.length === 0 ? (
         <SettingsEmptyState
-          variant="inline" scene="jobs"
+          variant="inline"
           title="暂无后台任务"
         />
       ) : listNode}

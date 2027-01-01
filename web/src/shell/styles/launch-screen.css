@@ -1,10 +1,10 @@
-/* Paint the same mark before React mounts and in the window toolbar. */
+/* The static brand also appears in the window toolbar. */
 .studio-weave {
   display: inline-block;
   width: 1em;
   height: 1em;
   flex: none;
-  background: var(--accent);
+  background: var(--brand);
   mask: url('../../../../assets/pi-mark.svg') center / contain no-repeat;
 }
 .launch-screen {
@@ -18,35 +18,33 @@
   user-select: none;
   -webkit-app-region: drag;
 }
-.launch-wordmark {
-  --loading-mark-size: 44px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  font-size: var(--text-title);
-  font-weight: var(--weight-semibold);
-  letter-spacing: .1em;
+.launch-screen canvas {
+  position: absolute;
+  width: min(100%, 920px);
+  height: min(100%, 380px);
+  background: var(--surface-chrome);
+  color: var(--brand);
+  opacity: 0;
 }
+.launch-screen[data-visible=true] canvas { opacity: 1; }
+.launch-screen[data-fallback=true] canvas,
+.launch-screen:not([data-fallback]) .launch-wordmark { display: none; }
+.launch-wordmark { display: flex; align-items: center; font: var(--font-title); }
+.launch-wordmark .pi-mark { width: 1.25em; }
 #launch-status {
   position: absolute;
-  top: calc(50% + 40px);
+  bottom: 8.5%;
   color: var(--muted);
   font: var(--font-label);
+  letter-spacing: .085em;
+  opacity: 0;
 }
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduced-motion="true"]) #launch-status {
-    animation: launch-status-reveal 160ms ease-out 800ms both;
+#launch-screen[data-status=true] #launch-status { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root:not([data-reduced-motion=true]) .launch-screen canvas {
+    transition: opacity 100ms ease-in-out;
   }
-  :root:not([data-reduced-motion="true"]) .launch-wordmark {
-    animation: launch-wordmark-reveal 320ms cubic-bezier(.2,.75,.25,1) both;
+  :root:not([data-reduced-motion=true]) #launch-status {
+    transition: opacity 330ms ease-in-out;
   }
-}
-@keyframes launch-status-reveal {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@keyframes launch-wordmark-reveal {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: none; }
 }

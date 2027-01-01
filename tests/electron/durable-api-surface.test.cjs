@@ -8,7 +8,7 @@
  * 实际依赖的符号固定下来：上游一旦删除任何一项，`pnpm test` 立刻失败，
  * 而不是等用户机器上运行时崩溃。
  *
- * 升级依赖时同步更新下面的清单，并在 docs/upgrades/ 留下记录。
+ * 升级依赖时同步更新下面的清单和知识库的 Pi Durable 依赖升级手册。
  */
 
 const test = require('node:test');
@@ -16,6 +16,9 @@ const assert = require('node:assert/strict');
 
 /** '@earendil-works/pi-durable' 等模块必须具备的运行时导出。 */
 const MODULE_EXPORTS = {
+  '@earendil-works/pi-durable/storage/sqlite/node': [
+    'openNodeSqliteStorage',
+  ],
   '@earendil-works/pi-durable': [
     'Harness',
     'ProviderDoc',
@@ -72,7 +75,18 @@ const CONVERSATION_METHODS = [
   'watch',
 ];
 
-const REEXPORT_HINT = '若这是有意的上游升级，请同步更新本清单与 docs/upgrades/。';
+const REEXPORT_HINT = '若这是有意的上游升级，请同步更新本清单与 Pi Durable 依赖升级手册。';
+
+test('Pi 直接依赖使用同一精确版本，安装结果与清单一致', () => {
+  const { dependencies } = require('../../package.json');
+  const version = dependencies['@earendil-works/pi-durable'];
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  for (const name of ['pi-durable', 'pi-ai', 'chord', 'pi-mcp', 'pi-telemetry']) {
+    const id = '@earendil-works/' + name;
+    assert.equal(dependencies[id], version, id);
+    assert.equal(require('../../node_modules/' + id + '/package.json').version, version, id);
+  }
+});
 
 async function loadModule(specifier) {
   try {

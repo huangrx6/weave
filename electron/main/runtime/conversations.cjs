@@ -50,14 +50,15 @@ const {
 } = require('../domains/models/index.cjs');
 const { guardSensitiveInput } = require('../domains/secrets/index.cjs');
 const { composerSkills, discoverSkills } = require('../domains/skills/index.cjs');
-const { executionRole, setExecutionRole, stopParentWork } = require('../domains/subagents/index.cjs');
-const { runtimeSelection } = require('../domains/tools/index.cjs');
+const { executionRole, fileAccessFilter, setExecutionRole, stopParentWork } = require('../domains/subagents/index.cjs');
+const { isRoomPlanTool, runtimeSelection, waitForRequestTools } = require('../domains/tools/index.cjs');
 const {
   deleteWorkspaceScopedSettings,
   describeWorkspaceTrees,
   publishFileChanges,
 } = require('../domains/workspace/index.cjs');
 const { composerCapabilityCatalog } = require('./composer-capabilities.cjs');
+const { compactionStatus } = require('./compaction-status.cjs');
 const {
   conversationAvailable,
   conversationKey,
@@ -427,7 +428,7 @@ function validateWorkspace(cwd) {
   return path.resolve(cwd);
 }
 
-async function createConversation({ cwd, title = '新会话', goal = '', adoptDraftTools = false, modelRef = '' } = {}, { managedSessionId } = {}) {
+async function createConversation({ cwd, title = '新会话', goal = '', adoptDraftTools = false, modelRef = '' } = {}, { managedSessionId, cliBinding } = {}) {
   const workspace = validateWorkspace(cwd);
   const cleanGoal = String(goal || '').trim();
   const runtime = await getDurableRuntime();
@@ -437,10 +438,10 @@ async function createConversation({ cwd, title = '新会话', goal = '', adoptDr
     longTask: Boolean(cleanGoal),
     cwd: workspace,
   });
-  const modelSelection = await modelInfo(workspace);
+  const modelSelection = cliBinding?.selection ?? await modelInfo(workspace);
   const pinnedModelRef = typeof modelRef === 'string' ? modelRef.trim() : '';
-  const ref = pinnedModelRef ? splitModelRef(pinnedModelRef) : splitModelRef(modelSelection.modelRef);
-  const model = runtimeModelFor(modelRuntime.models, ref);
+  const ref = cliBinding ? { provider: cliBinding.model.provider, modelId: cliBinding.model.id } : pinnedModelRef ? splitModelRef(pinnedModelRef) : splitModelRef(modelSelection.modelRef);
+  const model = cliBinding?.model ?? runtimeModelFor(modelRuntime.models, ref);
   if (!model) {
     throw new Error(
       pinnedModelRef
@@ -492,7 +493,7 @@ async function createConversation({ cwd, title = '新会话', goal = '', adoptDr
   if (adoptDraftTools === true) require('../services/tool-window/index.cjs').adoptDraftTools(workspace, row.publicId, row.title);
   return conversationDto(row, {
     messages: [],
-    model: await sessionModelInfo({
+    model: cliBinding?.selection ?? await sessionModelInfo({
       model: { provider: ref.provider, modelId: ref.modelId },
       thinkingLevel,
     }),
@@ -638,9 +639,20 @@ async function submitConversation(input = {}, options = {}) {
 async function admitConversation(row, conversation, runtime, originalText, input, options) {
   const projectedGoal = Boolean(row.goal);
   // Only privileged main-process callers can select an execution role.
-  const role = options.executionRoleId ? executionRole(options.executionRoleId, row.workspace, options.fileAccess) : null;
+  const canProposeRoomPlan = options.canProposeRoomPlan === true;
+  const currentRole = () => options.executionRoleId
+    ? executionRole(options.executionRoleId, row.workspace, options.fileAccess, canProposeRoomPlan, options.approvedMissingHarnessId) : null;
+  if (options.fileAccess !== 'read-only') {
+    const initial = currentRole();
+    await waitForRequestTools(originalText, { cwd: row.workspace, profileId: initial?.profileId,
+      mcpServers: initial?.mcpServers, signal: options.signal });
+    options.signal?.throwIfAborted();
+  }
+  const role = currentRole();
+  const filterTool = role?.filterTool ?? (options.fileAccess === 'read-only'
+    ? fileAccessFilter(options.fileAccess, canProposeRoomPlan) : undefined);
   const select = longTask => runtimeSelection({
-    kind: row.kind, longTask, cwd: row.workspace, profileId: role?.profileId, filterTool: role?.filterTool,
+    kind: row.kind, longTask, cwd: row.workspace, profileId: role?.profileId, filterTool, canProposeRoomPlan,
   });
   let selection = await select(projectedGoal);
   // A revoked reference must not create or resume a goal before admission.
@@ -651,6 +663,21 @@ async function admitConversation(row, conversation, runtime, originalText, input
     selection = await select(activeGoal);
     references = submissionReferences(originalText, row.workspace, selection, role);
   }
+  if (options.cliBinding) {
+    // Keep an upper bound for this submission. A refresh may remove a tool,
+    // but a same-name replacement must wait for the next submission.
+    const admitted = new Map(selection.toolEntries.map(({ tool }) => [tool.name, tool]));
+    options.cliBinding.permits = async name => {
+      const liveRole = currentRole();
+      if (liveRole?.permissionProfileId !== role?.permissionProfileId || !admitted.has(name)) return false;
+      const current = await runtimeSelection({
+        kind: row.kind, longTask: activeGoal, cwd: row.workspace, profileId: liveRole?.profileId,
+        filterTool: liveRole?.filterTool ?? filterTool, canProposeRoomPlan,
+      });
+      options.cliBinding.assertCurrent();
+      return !options.signal?.aborted && current.toolEntries.some(({ tool }) => tool === admitted.get(name));
+    };
+  }
   const { displayText, readable, prompt } = references;
   if (options.executionRoleId !== undefined) {
     await setExecutionRole(conversation, runtime, role);
@@ -658,6 +685,7 @@ async function admitConversation(row, conversation, runtime, originalText, input
   await conversation.configure({
     extensions: selection.extensions,
     tools: selection.tools,
+    ...(options.cliBinding && { modelTools: null }),
     // 提示词只做辅助约束：真正的路径解析在主进程（file-target.cjs），
     // 模型写 `~` 或相对路径也不会打不开文件。
     // 路径写法 + 链接打开策略（网页/本地全部适用；细节见 studio-browser-open section）。
@@ -695,7 +723,13 @@ async function admitConversation(row, conversation, runtime, originalText, input
     entry: {
       kind: 'studio.user',
       data: {
-        displayText,
+        // Only the main-process team adapter can separate a user-facing
+        // question from its execution context. Keep the full model input above.
+        displayText: typeof options.teamDisplayText === 'string' ? options.teamDisplayText : displayText,
+        ...(canProposeRoomPlan && !role?.profileId && selection.toolEntries?.some(isRoomPlanTool)
+          && { roomPlanProposal: true }),
+        ...(options.readOnlyRoomTask === true && options.fileAccess === 'read-only' && { readOnlyRoomTask: true }),
+        ...(options.roomSummary === true && options.fileAccess === 'read-only' && { roomSummary: true }),
         attachments,
         ...(Array.isArray(input.images) && input.images.length ? {
           imageNames: input.images.filter(image => image?.type === 'image' && image.data && image.mimeType)
@@ -1138,7 +1172,7 @@ async function forkManagedAnswer(sourceId, requestId, { publicId, cwd, signal })
  * 手动压缩：摘要任务按 Durable 规则提交，空闲时立即落地，忙碌时在下一个边界写入，
  * 因此正在运行的回合不会被打断，摘要应用后自动继续。
  */
-async function compactConversation(id, instructions) {
+async function compactConversation(id, instructions, waitForResult = false) {
   const row = await getConversationRow(id);
   const conversation = await getConversationHandle(id);
   if (!row || !conversation) throw new Error('会话不存在');
@@ -1148,7 +1182,9 @@ async function compactConversation(id, instructions) {
     : undefined;
   const taskId = await withConversationMutation(row.id, () => conversation.compact(text, runtime.context));
   await refreshRuntimeState();
-  return { ok: true, taskId: String(taskId) };
+  const result = { ok: true, taskId: String(taskId) };
+  if (waitForResult) result.status = await compactionStatus(runtime, conversation.id, taskId, 120_000);
+  return result;
 }
 
 function purgeConversationData(rootIds, options = {}) {
@@ -1180,6 +1216,12 @@ async function conversationAction(input = {}) {
       };
     }
     else if (input.action === 'remove') {
+      const { assertDevStudioIdle } = require('../domains/dev-studio/index.cjs');
+      db.assertWorkspaceRemoteIdle(input.id);
+      assertDevStudioIdle(input.id);
+      for (const tree of db.listManagedWorktrees()) {
+        if (tree.workspace === input.id) assertDevStudioIdle(tree.path);
+      }
       const sessions = db.listConversations({ includeArchived: true })
         .filter((item) => item.workspace === input.id);
       const archivedCount = sessions.filter((item) => item.archived).length;
@@ -1199,6 +1241,7 @@ async function conversationAction(input = {}) {
         }
       }
       db.removeWorkspace(input.id);
+      require('../domains/board/index.cjs').sweepWorkspaceBoards();
       require('../services/tool-window/index.cjs').forgetToolWindowOwners(['draft:' + input.id, ...threads.map(thread => 'thread:' + thread.id)]);
       return {
         ok: true,
@@ -1333,7 +1376,7 @@ function applyMetricsView(entry, durableId, previous, next, changes) {
   if (usage && !previousRun) metrics.recordConversationEvent({ ...usage, conversationId });
 
   const message = next.generation?.message;
-  if (message && message !== previous?.generation?.message) {
+  if (message && message !== previous?.generation?.message && metrics.wantsStreamProgress(conversationId)) {
     metrics.recordStreamProgress(conversationId, durableView.streamingMetricSample(message));
   }
 }
@@ -1551,8 +1594,8 @@ async function ensureWatch(id, emit, owner = '__default__') {
     conversationId: String(conversation.id),
     payload: { run: Boolean(snapshot.run), usage: snapshot.usage },
   });
-  if (entry.partial) {
-    entry.metricsRuntime?.recordStreamProgress(String(conversation.id), durableView.streamingMetricSample(entry.partial));
+  if (entry.partial && entry.metricsRuntime?.wantsStreamProgress(String(conversation.id))) {
+    entry.metricsRuntime.recordStreamProgress(String(conversation.id), durableView.streamingMetricSample(entry.partial));
   }
   if (entry.running) {
     runningConversations.add(key);

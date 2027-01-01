@@ -152,8 +152,7 @@ async function typeBrowserRef(tabId, ref, text, options = {}) {
   if (value.length > 20_000) throw new Error('输入过长');
   const clear = options.clear !== false;
   const submit = options.submit === true;
-  const preview = value.length > 20 ? `${value.slice(0, 20)}…` : value;
-  const label = options.label || (preview ? `输入「${preview}」` : '输入文本');
+  const label = submit ? '填写并提交表单' : '输入文本';
   return withTabAction(tabId, 'act', async (id) => {
     const activeEntry = resolveBrowserTab(id);
     const contents = getTabWebContents(activeEntry);
@@ -527,7 +526,7 @@ async function pressBrowserKey(tabId, key, options = {}) {
     if (native) {
       await pressNativeReference(contents, id, native, parsed, options);
     } else if (targetRef) {
-      await flashHighlight(id, targetRef, `按键 ${parsed.raw}`, 'move');
+      await flashHighlight(id, targetRef, '发送按键', 'move');
       const guestFocused = Boolean(contents.isFocused?.());
       const { result: focused } = await runInTab(id, `(() => {
         ${FIND_REF_HELPER}
@@ -546,7 +545,7 @@ async function pressBrowserKey(tabId, key, options = {}) {
         throw browserActionError('browser_ref_stale', '元素引用已失效，请重新 browser_snapshot');
       }
     } else {
-      await showBrowserCursorAction(id, { label: `按下 ${parsed.raw}`, kind: 'move' });
+      await showBrowserCursorAction(id, { label: '发送按键', kind: 'move' });
       if (shouldAnimateOverlay()) await sleep(120);
     }
     let cdpDispatched = false;
@@ -588,7 +587,7 @@ async function pressBrowserKey(tabId, key, options = {}) {
       snapshot: await maybeSnapshot(entry, options.snapshot === true,
         native ? { ...ACTION_SNAPSHOT_OPTIONS, mode: 'ax', tabId: id } : ACTION_SNAPSHOT_OPTIONS),
     };
-  }, { action: 'press', label: `按下 ${parsed.raw}` });
+  }, { action: 'press', label: '发送按键' });
 }
 
 module.exports = {

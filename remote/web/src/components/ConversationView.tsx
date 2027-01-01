@@ -1,5 +1,6 @@
+import { effortLabels, effortOptions, type PickerMode } from '../../../client-ui/model-picker.ts';
 import type { Submission } from '../../../client-ui/submissions.ts';
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
   ArrowUp,
   Brain,
@@ -46,21 +47,10 @@ interface ConversationViewProps {
   onSend: (text: string) => Promise<boolean>;
   onInterrupt: () => Promise<void>;
   onContinue: () => Promise<void>;
-  onSelectModel: (modelRef: string) => Promise<void>;
-  onSelectThinking: (level: string) => Promise<void>;
+  onOpenPicker: (mode: PickerMode) => void;
   onOpenApprovals: () => void;
   onOpenWorkDrawer: () => void;
 }
-
-const THINKING_LABELS: Record<string, string> = {
-  auto: '思考：自动',
-  off: '思考：关闭',
-  minimal: '思考：极简',
-  low: '思考：低',
-  medium: '思考：中',
-  high: '思考：高',
-  xhigh: '思考：极高',
-};
 
 function summarizeToolArgs(block: MessageContentBlock): string {
   const raw = block.arguments ?? block.input;
@@ -121,6 +111,35 @@ function renderMessageBody(content: ConversationMessage['content'], isUser: bool
   });
 }
 
+function renderMessage(msg: ConversationMessage, index: number) {
+  if (msg.role === 'toolResult') {
+    return (
+      <div key={msg.id || `tr-${index}`} className="rc-tool-card">
+        <div className="rc-tool-head">
+          <Wrench size={13} />
+          <span className="rc-tool-name">{String(msg.toolName || '工具结果')}</span>
+        </div>
+      </div>
+    );
+  }
+  const isUser = msg.role === 'user';
+  return (
+    <article
+      key={msg.id || `${msg.role}-${index}`}
+      className={`rc-msg ${isUser ? 'rc-msg-user' : 'rc-msg-assistant'}`}
+    >
+      {isUser ? (
+        <div className="rc-user-bubble">{renderMessageBody(msg.content, true)}</div>
+      ) : (
+        <div className="rc-assistant-flow">
+          <div className="rc-assistant-label">Weave</div>
+          <div className="rc-assistant-body">{renderMessageBody(msg.content, false)}</div>
+        </div>
+      )}
+    </article>
+  );
+}
+
 export function ConversationView({
   conversation,
   phase,
@@ -145,18 +164,19 @@ export function ConversationView({
   onSend,
   onInterrupt,
   onContinue,
-  onSelectModel,
-  onSelectThinking,
+  onOpenPicker,
   onOpenApprovals,
   onOpenWorkDrawer,
 }: ConversationViewProps) {
   const [draft, setDraft] = useState('');
+  const draftText = draft.trim();
   const sending = submission?.status === 'sending';
-  const blocked = sending || Boolean(submission && draft.trim() !== submission.text);
+  const blocked = sending || Boolean(submission && draftText !== submission.text);
   // A failed request can outlive the screen if the user returns to the list.
   useEffect(() => {
     if (submission && !sending) setDraft(current => current || submission.text);
   }, [submission, sending]);
+  const history = useMemo(() => messages.map(renderMessage), [messages]);
   const transcript = useRef<HTMLElement>(null);
   const following = useRef(true);
   const [showLatest, setShowLatest] = useState(false);
@@ -177,10 +197,9 @@ export function ConversationView({
   }
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const canWrite = scopes.includes('write');
-  const activeModel = models.find((m) => m.ref === selectedModelRef);
-  const thinkingOptions = activeModel?.thinkingLevels?.length
-    ? activeModel.thinkingLevels
-    : ['auto', 'off', 'low', 'medium', 'high'];
+  const activeModel = useMemo(() => models.find(m => m.ref === selectedModelRef), [models, selectedModelRef]);
+  const modelTitle = activeModel?.name || selectedModelRef || '切换模型';
+  const effortTitle = selectedThinking ? '思考 · ' + (effortLabels[selectedThinking] || selectedThinking) : '思考强度';
 
   useLayoutEffect(() => {
     const body = transcript.current!;
@@ -204,7 +223,7 @@ export function ConversationView({
   async function submitDraft(raw = draft) {
     const text = raw.trim();
     if (!text || !canWrite || sending || phase !== 'online') return;
-    if (draft.trim() === text) setDraft('');
+    if (draftText === text) setDraft('');
     if (!await onSend(text)) setDraft(current => current || raw);
   }
 
@@ -283,34 +302,7 @@ export function ConversationView({
           </div>
         ) : (
           <div className="rc-thread">
-            {messages.map((msg, index) => {
-              if (msg.role === 'toolResult') {
-                return (
-                  <div key={msg.id || `tr-${index}`} className="rc-tool-card">
-                    <div className="rc-tool-head">
-                      <Wrench size={13} />
-                      <span className="rc-tool-name">{String(msg.toolName || '工具结果')}</span>
-                    </div>
-                  </div>
-                );
-              }
-              const isUser = msg.role === 'user';
-              return (
-                <article
-                  key={msg.id || `${msg.role}-${index}`}
-                  className={`rc-msg ${isUser ? 'rc-msg-user' : 'rc-msg-assistant'}`}
-                >
-                  {isUser ? (
-                    <div className="rc-user-bubble">{renderMessageBody(msg.content, true)}</div>
-                  ) : (
-                    <div className="rc-assistant-flow">
-                      <div className="rc-assistant-label">Weave</div>
-                      <div className="rc-assistant-body">{renderMessageBody(msg.content, false)}</div>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
+            {history}
 
             {(running || streamingText || streamingThinking) && (
               <article className="rc-msg rc-msg-assistant">
@@ -354,7 +346,7 @@ export function ConversationView({
             <div className="rc-ellipsis">{submission.text}</div>
             {!sending && (
               <div className="rc-approval-actions">
-                <button type="button" className="rc-btn-secondary" onClick={onDismissSubmission}>{draft && draft.trim() !== submission.text ? '放弃原消息' : '关闭提示'}</button>
+                <button type="button" className="rc-btn-secondary" onClick={onDismissSubmission}>{draft && draftText !== submission.text ? '放弃原消息' : '关闭提示'}</button>
                 {canWrite && <button type="button" className="rc-btn-secondary"
                   disabled={phase !== 'online'} onClick={() => void submitDraft(submission.text)}>重试发送</button>}
               </div>
@@ -372,42 +364,20 @@ export function ConversationView({
 
         {canWrite ? (
           <div className="rc-composer-card">
-            {(models.length > 0 || thinkingOptions.length > 0) && (
-              <div className="rc-composer-controls">
-                {models.length > 0 && (
-                  <select
-                    className="rc-pill-select"
-                    aria-label="切换模型"
-                    value={selectedModelRef}
-                    disabled={phase !== 'online'}
-                    onChange={(e) => {
-                      if (e.target.value) void onSelectModel(e.target.value);
-                    }}
-                  >
-                    <option value="">默认模型</option>
-                    {models.map((m) => (
-                      <option key={m.ref} value={m.ref}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                <select
-                  className="rc-pill-select"
-                  aria-label="切换思考强度"
-                  value={selectedThinking}
-                  disabled={phase !== 'online'}
-                  onChange={(e) => void onSelectThinking(e.target.value)}
-                >
-                  {thinkingOptions.map((lvl) => (
-                    <option key={lvl} value={lvl}>
-                      {THINKING_LABELS[lvl] || `思考：${lvl}`}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            <div className="rc-composer-controls">
+              {models.length > 0 && (
+                <button type="button" className="rc-pill-select" aria-label="切换模型" aria-haspopup="dialog"
+                  title={modelTitle} disabled={phase !== 'online'} onClick={() => onOpenPicker('model')}>
+                  <span>{modelTitle}</span><ChevronDown aria-hidden size={12} />
+                </button>
+              )}
+              {effortOptions(activeModel).length > 0 && (
+                <button type="button" className="rc-pill-select" aria-label="切换思考强度" aria-haspopup="dialog"
+                  disabled={phase !== 'online'} onClick={() => onOpenPicker('thinking')}>
+                  <span>{effortTitle}</span><ChevronDown aria-hidden size={12} />
+                </button>
+              )}
+            </div>
 
             <form className="rc-composer-row" onSubmit={handleSubmit}>
               <textarea aria-label="消息内容"
@@ -420,7 +390,7 @@ export function ConversationView({
                 disabled={phase !== 'online'}
               />
 
-              {running && !draft.trim() ? (
+              {running && !draftText ? (
                 <button
                   type="button"
                   className="rc-circle-btn rc-circle-stop"
@@ -433,7 +403,7 @@ export function ConversationView({
                 <button
                   type="submit"
                   className="rc-circle-btn rc-circle-send"
-                  disabled={!draft.trim() || blocked || phase !== 'online'}
+                  disabled={!draftText || blocked || phase !== 'online'}
                   aria-label="发送"
                 >
                   <ArrowUp size={17} strokeWidth={2.2} />

@@ -1,7 +1,7 @@
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { BrowserWindow, nativeTheme } = require('electron');
-const { DEV, getWindow } = require('../../core/state.cjs');
+const { DEV, DEV_URL, getWindow } = require('../../core/state.cjs');
 const { themeBackground, resolveWindowAppearance } = require('../appearance/index.cjs');
 
 let activeReview;
@@ -41,7 +41,7 @@ function confirmPluginInstall(event, review) {
   });
   activeReview = window;
   const contents = window.webContents;
-  const url = DEV ? 'http://127.0.0.1:5180/plugin-review.html'
+  const url = DEV ? DEV_URL + 'plugin-review.html'
     : pathToFileURL(path.join(__dirname, '../../../../dist/renderer/plugin-review.html')).href;
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   contents.on('will-navigate', navigation => navigation.preventDefault());

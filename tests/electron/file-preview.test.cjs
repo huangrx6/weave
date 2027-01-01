@@ -101,6 +101,12 @@ test('archive previews expose bounded file lists and only relevant Office parts'
   ]);
   const docx = previewFromBytes('notes.docx', contents.length, contents);
   assert.deepEqual(docx.archive.parts, { 'word/document.xml': '<doc>示例</doc>' });
+  const { previewOfficeUpload } = require('../../electron/main/domains/workspace/archive-preview.cjs');
+  const data = Buffer.from(contents).toString('base64');
+  assert.deepEqual(previewOfficeUpload({ format: 'docx', data }), docx.archive);
+  assert.throws(() => previewOfficeUpload({ format: 'zip', data }));
+  assert.throws(() => previewOfficeUpload({ format: 'docx', path: 'notes.docx' }));
+  assert.throws(() => previewOfficeUpload({ format: 'xlsx', data: 'bad' }));
   assert.match(docx.dataUrl, /^data:application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document;base64,/);
   const zipPreview = previewFromBytes('files.zip', contents.length, contents);
   assert.equal(zipPreview.dataUrl, undefined);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { gitChangedEvent } from '../../features/git/useWorkspaceRepositories';
 import type { GitWorkspaceStatus } from '../../types/git-types';
 
 const EMPTY_STATUS: GitWorkspaceStatus = {
@@ -56,11 +57,11 @@ export function useGitWorkspaceStatus(cwd?: string, repository?: string) {
     const timer = window.setInterval(onVisibilityChange, 20_000);
     document.addEventListener('visibilitychange', onVisibilityChange);
     const onChanged = () => { if (!document.hidden) void refresh(); };
-    window.addEventListener('pi-studio:git-changed', onChanged);
+    window.addEventListener(gitChangedEvent, onChanged);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('pi-studio:git-changed', onChanged);
+      window.removeEventListener(gitChangedEvent, onChanged);
       requestRef.current += 1;
     };
   }, [cwd, repository, refresh]);

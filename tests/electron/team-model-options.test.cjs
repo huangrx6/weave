@@ -1,6 +1,13 @@
+require('./helpers/isolated-studio-data.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { codexModelOptions, cliModelIds, configuredModelIds, rememberModels, engineModelIds } = require('../../electron/main/domains/team/engines/model-options.cjs');
+const {
+  codexModelOptions, cliModelOptions, configuredModelIds, discoverEngineModels, modelIds, probeModels,
+} = require('../../electron/main/domains/team/engines/model-options.cjs');
+
+function cliModelIds(engine, text) {
+  return modelIds(cliModelOptions(engine, text).map(item => item.id));
+}
 
 test('engine catalogues expose only model IDs, with no hidden models or diagnostic output', () => {
   const models = [{ slug: 'alpha' }, { slug: 'beta', visibility: 'hide' }, { slug: 'alpha' }];
@@ -17,12 +24,12 @@ test('CLI settings only contribute model identifiers from the selected engine', 
   assert.deepEqual(configuredModelIds('gemini-cli', '{"model":{"name":"selected"}}'), ['selected']);
 });
 
-test('ACP model suggestions are scoped to the workspace and engine, unsupported CLIs are never executed', async () => {
-  rememberModels('demo', '/work', ['one', 'two', 'line\nbreak', 'one']);
-  const probe = () => { throw new Error('Unexpected probe'); };
-  assert.deepEqual(await engineModelIds('demo', '/work', probe), ['one', 'two']);
-  assert.deepEqual(await engineModelIds('demo', '/other', probe), []);
-  assert.deepEqual(await engineModelIds('pi-cli', '/work', probe), []);
+test('unsupported CLIs are never executed', async t => {
+  const probe = t.mock.fn();
+  for (const engine of ['demo', 'pi-cli']) {
+    assert.deepEqual((await discoverEngineModels(engine, probe)).ids, []);
+  }
+  assert.equal(probe.mock.callCount(), 0);
 });
 
 test('CLI model capabilities expose normalized supported levels and no private cache fields', () => {
@@ -37,7 +44,6 @@ test('CLI model capabilities expose normalized supported levels and no private c
   ]);
 });
 
-const { cliModelOptions, discoverEngineModels, probeModels } = require('../../electron/main/domains/team/engines/model-options.cjs');
 const { engineModelCatalog } = require('../../electron/main/domains/team/engines/model-catalog.cjs');
 const { MODEL_SOURCES } = require('../../electron/main/domains/team/engines/model-sources.cjs');
 const { listEngineSpecs } = require('../../electron/main/domains/team/engines/catalog.cjs');
@@ -45,6 +51,57 @@ const { listEngineSpecs } = require('../../electron/main/domains/team/engines/ca
 function discovery(entries = []) {
   return { ids: entries.map(item => item.id), options: new Map(entries.map(item => [item.id, item])) };
 }
+
+test('Claude settings and environment select gateway IDs without importing Anthropic rows or limits', async t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'claude-catalog-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const settings = path.join(dir, 'settings.json');
+  const runtime = { officialCatalog: [{ id: 'anthropic', models: [
+    { id: 'official' }, { id: 'shared', contextWindow: 200000, name: 'Official' },
+  ] }] };
+  const engine = 'claude-code';
+  const read = async (env = {}, preference = {}) => {
+    const found = await discoverEngineModels(engine, () => ({
+      probe: { id: engine, binaryPath: '/local/claude' }, env: { CLAUDE_CONFIG_DIR: dir, ...env },
+    }));
+    assert.doesNotMatch(JSON.stringify(found), /PRIVATE/);
+    return engineModelCatalog(engine, found, [], preference, runtime);
+  };
+  assert.deepEqual((await read()).models, [], 'no speculative Anthropic entries without a discovered or configured ID');
+  const endpoint = 'https://PRIVATE.invalid';
+  assert.deepEqual((await read({}, { connection: { baseUrl: endpoint } })).models, []);
+  const saved = await read({}, { connection: { baseUrl: endpoint }, defaultModel: 'gateway/configured' });
+  assert.deepEqual(saved.models.map(m => m.id), ['gateway/configured']);
+  assert.deepEqual((await read({ ANTHROPIC_BASE_URL: endpoint, ANTHROPIC_MODEL: 'gw/fast' })).models.map(m => m.id), ['gw/fast']);
+  fs.writeFileSync(settings, JSON.stringify({ env: { ANTHROPIC_BASE_URL: endpoint,
+    ANTHROPIC_AUTH_TOKEN: 'PRIVATE', ANTHROPIC_MODEL: 'shared', ANTHROPIC_DEFAULT_SONNET_MODEL: 'gw/sonnet',
+    ANTHROPIC_CUSTOM_MODEL_OPTION: 'gw/fast', ANTHROPIC_CUSTOM_MODEL_OPTION_NAME: 'Fast' },
+    modelOverrides: { 'claude-alias': 'PRIVATE' }, modelPicker: { options: [{ model: 'gw/long', label: 'Long' }] } }));
+  const result = await read();
+  assert.equal(result.defaultModel, 'shared');
+  assert.deepEqual(result.models.map(m => m.name), ['shared', 'gw/sonnet', 'Fast', 'claude-alias', 'Long']);
+  assert.ok(result.models.every(m => m.origin === 'configured' && !m.contextWindow && m.provider === engine));
+  fs.writeFileSync(settings, JSON.stringify({ model: 'old', availableModels: ['gw/only'] }));
+  assert.deepEqual((await read()).models.map(m => m.id), ['gw/only']);
+  fs.writeFileSync(settings, JSON.stringify({ model: 'old', availableModels: ['gw/only', 'old'],
+    modelPicker: { replaceBuiltInOptions: true, options: [{ model: 'gw/only' }, { model: 'gw/blocked' }] } }));
+  assert.deepEqual((await read()).models.map(m => m.id), ['gw/only']);
+  fs.writeFileSync(settings, JSON.stringify({ availableModels: [] }));
+  assert.deepEqual((await read()).models, []);
+  fs.writeFileSync(settings, '{');
+  assert.equal((await read()).unavailable, true);
+  assert.deepEqual((await read()).models, []);
+});
+
+test('a custom Gemini endpoint keeps only configured models even when the public catalog is populated', async () => {
+  const id = 'gemini-cli';
+  const found = await discoverEngineModels(id, () => ({ probe: { id, binaryPath: '/local/gemini' },
+    env: { GEMINI_CLI_HOME: process.env.PI_STUDIO_USER_DATA, GOOGLE_GEMINI_BASE_URL: 'https://PRIVATE.invalid', GEMINI_MODEL: 'gateway/chat' } }));
+  const catalog = engineModelCatalog(id, found, [], {}, { officialCatalog: [{ id: 'google', models: [{ id: 'gemini-demo' }] }] });
+  assert.deepEqual(catalog.models.map(m => m.id), ['gateway/chat']);
+});
 
 test('every registered engine has an explicit strategy; only built-in commands are probed', async () => {
   assert.deepEqual([...MODEL_SOURCES.keys()].sort(), listEngineSpecs().map(spec => spec.id).sort());
@@ -103,15 +160,6 @@ test('Pi references join live and bundled directories only for known providers a
   assert.deepEqual(engineModelCatalog('custom-cli', discovery(), [], {}, runtime).models, []);
 });
 
-test('ACP levels follow the active model and do not bleed into another workspace', async () => {
-  rememberModels('custom-acp', '/workspace', ['one', 'two'], 'one', ['high', 'none']);
-  rememberModels('custom-acp', '/workspace', ['one', 'two'], 'two', ['medium']);
-  const result = await discoverEngineModels('custom-acp', '/workspace');
-  assert.deepEqual(result.options.get('one').thinkingLevels, ['off', 'high']);
-  assert.deepEqual(result.options.get('two').thinkingLevels, ['medium']);
-  assert.equal((await discoverEngineModels('custom-acp', '/other')).options.size, 0);
-});
-
 test('additional engine formats filter diagnostics, aliases, credentials and ambiguous effort variants', () => {
   const agy = cliModelOptions('antigravity-cli', 'a-low\tA (Low)\na-high\tA (High)\nb-medium\tB (Medium)');
   assert.deepEqual(agy[0].thinkingModelIds, { low: 'a-low', high: 'a-high' });
@@ -158,20 +206,6 @@ test('only adapters that forward an effort flag offer manual levels', () => {
   assert.deepEqual(engineModelCatalog('gemini-cli', discovery(), []).engineLevels, []);
   const { args } = buildStreamCliInvocation(getEngineSpec('opencode'), { bot: { engineReasoning: 'off' }, prompt: 'test' });
   assert.equal(args[args.indexOf('--variant') + 1], 'none');
-});
-
-test('a changed workspace engine cannot reuse ACP levels from its previous version', { skip: process.platform === 'win32' }, async t => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'studio-model-version-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const binaryPath = path.join(dir, 'cursor');
-  fs.writeFileSync(binaryPath, '#!/bin/sh\necho "agent-1 - Agent"\n', { mode: 0o755 });
-  const read = version => discoverEngineModels('cursor-agent', dir, async () => ({ probe: { available: true, version, binaryPath } }));
-  await read('v1');
-  rememberModels('cursor-agent', dir, ['agent-1'], 'agent-1', ['high']);
-  assert.deepEqual((await read('v1')).options.get('agent-1').thinkingLevels, ['high']);
-  assert.equal((await read('v2')).options.get('agent-1').thinkingLevels, undefined);
 });
 
 test('a configured Codex ID missing from the native list borrows only exact OpenAI metadata', () => {

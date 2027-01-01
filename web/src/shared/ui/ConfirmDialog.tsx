@@ -1,25 +1,22 @@
 /**
- * 应用内的确认弹窗。
- *
- * 两个用途：
- *  1. Studio 权限守卫在策略要求确认时触发的工具确认：
- *     把操作类型、命令或目标路径结构化展示，并给出「取消 / 允许」。
- *  2. 启用「完全权限」前的风险确认：必须勾选已知风险才能继续。
- *
- * 确认结果通过 window.piApi.confirmResponse 回传主进程；
- * 弹窗本身不做任何权限判断，只负责呈现与收集选择。
+ * 对话中的工具确认卡片和应用级确认弹窗。两种工具确认共用风险信息和
+ * 授权范围，权限判断与决策持久化由主进程负责。
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, FilePenLine, FileSearch, Globe2, Monitor, Save, ShieldAlert, Terminal, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Bot, ChevronRight, FilePenLine, FileSearch, Globe2, Monitor, ShieldAlert, Terminal, X } from 'lucide-react';
 import type {
   PermissionConfirmRequest,
   PermissionConfirmResponse,
   PermissionRememberScope,
 } from '../../types/permission-types';
+import { guardDecisionClick } from '../lib/decision-click';
 import { Select } from './Select';
-import { useModalDialog, type ModalDismiss } from './useModalDialog';
+import { ChoiceGroup } from './ChoiceGroup';
+import { ReplyCard, ReplyCardHeader, ReplyCardMark } from './ReplyCard';
+import { Disclosure } from './useDisclosure';
+import { useModalDialog, type DialogSize, type ModalDismiss } from './useModalDialog';
 import '../styles/confirm-shell.css';
 
 export type ConfirmRequest = PermissionConfirmRequest;
@@ -33,7 +30,7 @@ export type ActionConfirmOptions = {
   cancelLabel?: string;
   tone?: 'default' | 'danger';
   cardClassName?: string;
-  /** Visual intent for the leading icon. Defaults from tone/labels when omitted. */
+  /** Operation intent determines initial focus and warning cues. */
   kind?: 'delete' | 'discard' | 'save' | 'risk' | 'default';
 };
 
@@ -75,29 +72,34 @@ function parseConfirmMessage(request: ConfirmRequest): ParsedConfirm {
     : request.risk?.level === 'medium'
       ? '中风险'
       : '低风险';
-  const risk = request.risk ? `${riskLabel} · ${request.risk.title}` : undefined;
+  const info = {
+    explanation: request.explanation,
+    risk: request.risk ? `${riskLabel} · ${request.risk.title}` : undefined,
+  };
   if (request.tool) {
     const detail = request.tool === 'bash'
       ? text.replace(/^执行命令\s*·\s*/, '')
-      : text.includes('→')
+      : text.startsWith(`${request.tool} →`) || text.startsWith('Computer Use →')
         ? text.slice(text.indexOf('→') + 1).trim()
         : text;
     return {
       kind: kindForTool(request.tool, detail),
       tool: request.tool,
       detail,
-      explanation: request.explanation,
-      risk,
+      ...info,
     };
   }
-  if (text.startsWith('执行命令')) return { kind: 'command', detail: text.replace(/^执行命令\s*·\s*/, '') };
+  if (text.startsWith('执行命令')) return { kind: 'command', detail: text.replace(/^执行命令\s*·\s*/, ''), ...info };
   const arrow = /^([\w.-]+)\s*→\s*([\s\S]+)$/.exec(text);
-  if (arrow) return { kind: kindForTool(arrow[1], arrow[2]), tool: arrow[1], detail: arrow[2] };
-  return { kind: 'tool', detail: text };
+  if (arrow) return { kind: kindForTool(arrow[1], arrow[2]), tool: arrow[1], detail: arrow[2], ...info };
+  return { kind: 'tool', detail: text, ...info };
 }
 
 /** 命令着色：首词、参数、路径/引号内容分别取不同语义色，便于快速扫读。 */
 function CommandPreview({ command }: { command: string }) {
+  // Large scripts stay fully readable and selectable without creating thousands
+  // of React elements on each change of permission scope.
+  if (command.length > 8192) return <pre className="confirm-command">{command}</pre>;
   const parts = command.split(/(\s+)/);
   return <pre className="confirm-command">{parts.map((part, index) => {
     if (!part.trim()) return part;
@@ -113,6 +115,8 @@ function CommandPreview({ command }: { command: string }) {
 export function ConfirmShell({
   onCancel,
   label,
+  describedBy,
+  size = 'sm',
   cardClassName,
   initialFocusRef,
   role = 'dialog',
@@ -120,8 +124,10 @@ export function ConfirmShell({
 }: {
   onCancel: () => void;
   label: string;
+  describedBy?: string;
   cardClassName?: string;
   initialFocusRef?: RefObject<HTMLElement>;
+  size?: DialogSize;
   role?: 'dialog' | 'alertdialog';
   children: ReactNode | ((dismiss: ModalDismiss) => ReactNode);
 }) {
@@ -138,12 +144,14 @@ export function ConfirmShell({
     role={role}
     aria-modal="true"
     aria-label={label}
+    aria-describedby={describedBy}
     onKeyDown={onKeyDown}
     onCancel={(event) => { event.preventDefault(); cancel(); }}
     onMouseDown={(event) => { if (event.target === event.currentTarget) cancel(); }}
   >
     <div
       className={`confirm-card${cardClassName ? ` ${cardClassName}` : ''}`}
+      data-dialog-size={size}
       tabIndex={-1}
       ref={cardRef}
     >
@@ -179,36 +187,37 @@ export function ActionConfirmDialog({
   onConfirm,
 }: ActionConfirmOptions & { onCancel: () => void; onConfirm: () => void }) {
   const resolvedKind = actionConfirmKind({ title, confirmLabel, tone, kind });
-  const icon = resolvedKind === 'delete' || resolvedKind === 'discard'
-    ? <Trash2 />
-    : resolvedKind === 'save'
-      ? <Save />
-      : <AlertTriangle />;
-  const iconTone = resolvedKind === 'save' ? 'is-tool' : (tone === 'danger' || resolvedKind !== 'default' ? 'is-danger' : 'is-tool');
+  const descriptionId = useId();
+  const initialFocus = useRef<HTMLButtonElement>(null);
+  // Neutral styling is also used for discarding unsent replies. Opening the
+  // dialog with Enter must never put the destructive action under a held key.
+  const warn = resolvedKind === 'delete' || resolvedKind === 'risk';
+  const destructive = tone === 'danger' || warn || resolvedKind === 'discard';
   return <ConfirmShell
     label={title}
+    describedBy={description ? descriptionId : undefined}
+    size="xs"
+    initialFocusRef={initialFocus}
     cardClassName={`is-action is-${resolvedKind} ${cardClassName}`.trim()}
     role={tone === 'danger' ? 'alertdialog' : 'dialog'}
     onCancel={onCancel}
   >
     {(dismiss) => <>
-    <header className="confirm-head">
-      <span className={`confirm-icon ${iconTone}`}>{icon}</span>
-      <div className="confirm-heading">
+    <div className="confirm-body">
+      <header className="confirm-head">
+        {warn && tone !== 'danger' && <AlertTriangle aria-hidden="true" />}
         <h2>{title}</h2>
-      </div>
-      <button type="button" className="confirm-close" aria-label="关闭确认" onClick={() => void dismiss(onCancel)}><X /></button>
-    </header>
-    {(description || checkbox) && <div className="confirm-body">
-      {description && <p className="confirm-text">{description}</p>}
+        <button type="button" className="icon-button" aria-label="关闭确认" onClick={() => void dismiss(onCancel)}><X aria-hidden="true" /></button>
+      </header>
+      {description && <p className="confirm-text" id={descriptionId}>{description}</p>}
       {checkbox && <label className="confirm-check">
         <input type="checkbox" defaultChecked={false} onChange={event => checkbox.onChange(event.currentTarget.checked)} />
         {checkbox.label}
       </label>}
-    </div>}
+    </div>
     <footer className="confirm-actions">
-      <button type="button" className="confirm-cancel" onClick={() => void dismiss(onCancel)} autoFocus={tone === 'danger' || undefined}>{cancelLabel}</button>
-      <button type="button" className={`confirm-accept${tone === 'danger' ? ' danger-button' : ''}`} onClick={() => void dismiss(onConfirm)} autoFocus={tone !== 'danger' || undefined}>{confirmLabel}</button>
+      <button type="button" className="confirm-cancel" onClick={() => void dismiss(onCancel)} ref={destructive ? initialFocus : undefined}>{cancelLabel}</button>
+      <button type="button" className={`confirm-accept${tone === 'danger' ? ' danger-button' : ''}`} onClick={() => void dismiss(onConfirm)} ref={destructive ? undefined : initialFocus}>{confirmLabel}</button>
     </footer>
     </>}
   </ConfirmShell>;
@@ -260,22 +269,144 @@ export function useActionConfirmation(cardClassName?: string) {
   };
 }
 
-/** 工具操作确认。 */
-export function ToolConfirmDialog({ request, onRespond }: { request: ConfirmRequest; onRespond: (result: ConfirmResult) => void }) {
+type ToolConfirmProps = { request: ConfirmRequest; sendFailed?: boolean; onRespond: (result: ConfirmResult) => void };
+function SendFailure() {
+  return <p className="confirm-risk" role="alert">
+    <AlertTriangle aria-hidden="true" /><span>未能提交决定，请核对后重试。</span>
+  </p>;
+}
+
+type Remember = Exclude<PermissionRememberScope, 'once'>;
+const scopeLabels: Record<Remember, string> = {
+  session: '本会话中相同操作',
+  workspace: '当前工作区中相同操作',
+  always: '所有工作区中的相同操作',
+};
+
+function useToolConfirmation({ request, onRespond }: ToolConfirmProps) {
   const parsed = parseConfirmMessage(request);
   const meta = KIND_META[parsed.kind];
-  const rememberOptions = (request.rememberScopes || []).filter((scope): scope is Exclude<PermissionRememberScope, 'once'> => scope !== 'once');
-  const [remember, setRemember] = useState<Exclude<PermissionRememberScope, 'once'> | ''>('');
-  const respond = (accepted: boolean, explicitRemember?: Exclude<PermissionRememberScope, 'once'>) => {
-    const chosen = explicitRemember || remember || undefined;
+  const options: { value: Remember | ''; label: string }[] = [{ value: '', label: '仅本次' }];
+  const scopes = new Set(request.rememberScopes);
+  for (const scope of scopes) {
+    if (scope === 'once' || !Object.hasOwn(scopeLabels, scope)) continue;
+    const label = scope === 'session' && parsed.kind === 'sensitive' ? '本会话中相同凭据' : scopeLabels[scope];
+    options.push({ value: scope, label });
+  }
+  // A replacement may change the operation or its allowed scopes, even for the same id.
+  const [selection, setSelection] = useState<{ request: ConfirmRequest; value: Remember | '' }>();
+  const remember = selection?.request === request ? selection.value : '';
+  const choose = (value: Remember | '') => setSelection({ request, value });
+  const respond = (accepted: boolean, scope = remember) => {
+    if (accepted && scope && !scopes.has(scope)) return;
     onRespond({
       accepted,
-      ...(accepted && chosen ? { remember: chosen } : {}),
+      ...(accepted && scope ? { remember: scope } : {}),
     });
   };
+  return { parsed, meta, options, scopes, remember, choose, respond };
+}
+
+// Only summarize a complete, single task. Extra options, truncated JSON and
+// credential notices must remain visible before the user makes a decision.
+function subagentTask(parameters: string) {
+  try {
+    const args: Record<string, unknown> = JSON.parse(parameters);
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return;
+    if (args.action !== undefined && args.action !== 'run') return;
+    if (args.name !== undefined && typeof args.name !== 'string') return;
+    const field = args.task === undefined ? 'message' : 'task';
+    if (Object.keys(args).some(key => !['action', 'name', field].includes(key))) return;
+    const task = args[field];
+    if (typeof task === 'string' && task.trim()) return { name: args.name, task };
+  } catch {
+    return;
+  }
+}
+
+function SubagentPreview({ name, task, detail }: { name?: string; task: string; detail: string }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return <div className="confirm-agent">
+    <div className="confirm-agent-head" data-overflow-hint="fields">
+      <Bot aria-hidden="true" />
+      <span data-hint-text="">运行子智能体{name && <>「<bdi>{name}</bdi>」</>}</span>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        原始参数<ChevronRight className="reply-card-chevron" aria-hidden="true" />
+      </button>
+    </div>
+    <p className="confirm-text" dir="auto">{task}</p>
+    <Disclosure id={id} open={open}>
+      <pre className="confirm-command">{detail}</pre>
+    </Disclosure>
+  </div>;
+}
+
+function ToolConfirmContent({ parsed, inline }: { parsed: ParsedConfirm; inline: boolean }) {
+  if (parsed.kind === 'command') return <CommandPreview command={parsed.detail} />;
+  if (parsed.kind === 'tool') {
+    const prefix = parsed.tool && `${parsed.tool}\n\n`;
+    if (inline && prefix && parsed.detail.startsWith(prefix)) {
+      const agent = parsed.tool === 'subagent' && subagentTask(parsed.detail.slice(prefix.length));
+      if (agent) return <SubagentPreview {...agent} detail={parsed.detail} />;
+      return <pre className="confirm-command">{parsed.detail}</pre>;
+    }
+    return <p className="confirm-text">{parsed.detail}</p>;
+  }
+  return <div className="confirm-target">
+    {parsed.tool && <span className="confirm-tool">{parsed.tool}</span>}
+    <code title={parsed.detail}>{parsed.detail}</code>
+  </div>;
+}
+
+function ToolConfirmDetails({ parsed, inline = false }: { parsed: ParsedConfirm; inline?: boolean }) {
+  return <>
+    {!inline && parsed.risk && <p className="confirm-risk"><AlertTriangle aria-hidden="true" /><span>{parsed.risk}</span></p>}
+    <ToolConfirmContent parsed={parsed} inline={inline} />
+    {parsed.explanation && <p className="confirm-explanation">{parsed.explanation}</p>}
+  </>;
+}
+
+/** A pending request belongs to its conversation. Reading or leaving it has no side effects. */
+export function ToolConfirmCard({ request, sendFailed, onRespond }: ToolConfirmProps) {
+  const { parsed, meta, options, scopes, remember, choose, respond } = useToolConfirmation({ request, onRespond });
+  const desktop = request.tool === 'desktop_control_app';
+  const title = request.title && request.title !== request.risk?.title ? request.title : '需要授权';
+  return <ReplyCard as="section" className="tool-confirm-card" id={'confirm-' + request.id}
+    aria-label={title} tone={request.risk?.level === 'high' ? 'error' : 'warning'}>
+    <ReplyCardHeader icon={<ReplyCardMark name="permission" />}
+      meta={parsed.risk && <span className="confirm-risk">{parsed.risk}</span>}>
+      {title}
+      {desktop && <span className="tool-confirm-kind">电脑操控</span>}
+    </ReplyCardHeader>
+    <div className="reply-card-body">
+      <ToolConfirmDetails parsed={parsed} inline />
+      {sendFailed && <SendFailure />}
+    </div>
+    <footer className="reply-card-footer">
+      {!desktop && options.length > 1 && <ChoiceGroup role="radiogroup" aria-label="记住选择范围" className="settings-segments tool-confirm-scopes">
+        {options.map(({ value, label }) => <button type="button" key={value} role="radio"
+          aria-checked={remember === value} onClick={() => choose(value)}>{label}</button>)}
+      </ChoiceGroup>}
+      <div className="reply-card-actions" onClickCapture={guardDecisionClick}>
+        {desktop && scopes.has('always') && <button type="button" className="reply-card-action" onClick={() => respond(true, 'always')}>始终允许</button>}
+        <button type="button" className="reply-card-action" onClick={() => respond(false)}>
+          {parsed.kind === 'sensitive' ? '取消发送' : '拒绝'}
+        </button>
+        {desktop
+          ? scopes.has('session') && <button type="button" className="reply-card-action is-primary" onClick={() => respond(true, 'session')}>允许此对话</button>
+          : <button type="button" className="reply-card-action is-primary" onClick={() => respond(true)}>{meta.acceptLabel}</button>}
+      </div>
+    </footer>
+  </ReplyCard>;
+}
+
+/** 应用级工具确认兜底。 */
+export function ToolConfirmDialog({ request, sendFailed, onRespond }: ToolConfirmProps) {
+  const { parsed, meta, options, scopes, remember, choose, respond } = useToolConfirmation({ request, onRespond });
 
   if (request.tool === 'desktop_control_app') {
-    return <ConfirmShell label={request.title} cardClassName="confirm-card-desktop" onCancel={() => respond(false)}>
+    return <ConfirmShell label={request.title} size="xs" cardClassName="confirm-card-desktop" onCancel={() => respond(false)}>
       {(dismiss) => <>
       <header className="confirm-desktop-head">
         <span className="confirm-desktop-badge" aria-hidden="true"><Monitor /></span>
@@ -285,24 +416,25 @@ export function ToolConfirmDialog({ request, onRespond }: { request: ConfirmRequ
       <div className="confirm-desktop-body">
         <h2>{request.title}</h2>
         {parsed.explanation && <p className="confirm-explanation">{parsed.explanation}</p>}
+        {sendFailed && <SendFailure />}
       </div>
-      <footer className="confirm-desktop-actions">
-        <button
+      <footer className="confirm-desktop-actions" onClickCapture={guardDecisionClick}>
+        {scopes.has('always') && <button
           type="button"
-          className="confirm-desktop-always"
+          className="secondary-button confirm-desktop-always"
           onClick={() => void dismiss(() => respond(true, 'always'))}
         >
           始终允许
-        </button>
+        </button>}
         <div className="confirm-desktop-right">
           <button type="button" className="confirm-cancel" onClick={() => void dismiss(() => respond(false))}>拒绝</button>
-          <button
+          {scopes.has('session') && <button
             type="button"
             className="confirm-accept"
             onClick={() => void dismiss(() => respond(true, 'session'))}
           >
             允许此对话
-          </button>
+          </button>}
         </div>
       </footer>
       </>}
@@ -320,39 +452,21 @@ export function ToolConfirmDialog({ request, onRespond }: { request: ConfirmRequ
     </header>
 
     <div className="confirm-body">
-      {parsed.kind === 'command'
-        ? <CommandPreview command={parsed.detail} />
-        : parsed.kind === 'tool'
-          ? <p className="confirm-text">{parsed.detail}</p>
-          : <div className="confirm-target">
-            {parsed.tool && <span className="confirm-tool">{parsed.tool}</span>}
-            <code title={parsed.detail}>{parsed.detail}</code>
-          </div>}
-      {parsed.explanation && <p className="confirm-explanation">{parsed.explanation}</p>}
-      {parsed.risk && <p className="confirm-risk"><AlertTriangle aria-hidden="true" /><span>{parsed.risk}</span></p>}
-      {rememberOptions.length > 0 && <div className="confirm-remember">
+      <ToolConfirmDetails parsed={parsed} />
+      {options.length > 1 && <div className="confirm-remember">
         <span>允许后记住这次选择</span>
         <Select
           className="confirm-remember-select"
           label="记住选择范围"
           value={remember}
-          options={[
-            { value: '', label: '仅本次' },
-            ...rememberOptions.map((scope) => ({
-              value: scope,
-              label: scope === 'session'
-                ? '本会话中相同操作'
-                : scope === 'workspace'
-                  ? '当前工作区中相同操作'
-                  : '所有工作区中的相同操作',
-            })),
-          ]}
-          onChange={(value) => setRemember(value as typeof remember)}
+          options={options}
+          onChange={(value) => choose(value as typeof remember)}
         />
       </div>}
+      {sendFailed && <SendFailure />}
     </div>
 
-    <footer className="confirm-actions">
+    <footer className="confirm-actions" onClickCapture={guardDecisionClick}>
       <button type="button" className="confirm-cancel" onClick={() => void dismiss(() => respond(false))}>取消</button>
       <button type="button" className="confirm-accept" onClick={() => void dismiss(() => respond(true))}>{meta.acceptLabel}</button>
     </footer>

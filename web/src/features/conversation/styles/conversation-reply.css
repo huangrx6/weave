@@ -1,0 +1,26 @@
+/* Same reading column in the thread, a member pane and temporary chat. */
+.t2-chat-shell, .collab-pane, .temporary-chat, .agent-context-view {
+  --page-content-width: 760px;
+  --content: var(--page-content-width);
+}
+.conversation-reply,
+.conversation-reply-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--space-2);
+}
+.conversation-reply {
+  width: 100%;
+  max-width: var(--page-content-width);
+  margin-inline: auto;
+}
+.conversation-reply-body {
+  gap: var(--chat-paragraph-gap);
+}
+.conversation-reply-body > * { min-width: 0; }
+.conversation-reply-body > .message-actions { margin-block-start: calc(var(--space-1) - var(--chat-paragraph-gap)); }
+.conversation-reply-body > :is(.narrative-stream, .narrative-live-status),
+.conversation-reply-body .narrative-stream.is-live,
+.conversation-reply-body > [id^="turn-trace-"] > .narrative-stream { margin-block: 0; }
+.conversation-reply-body > .narrative-live-status:first-child { padding-top: 0; border-top: 0; }

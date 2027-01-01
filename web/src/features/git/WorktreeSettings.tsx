@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronRight, Copy, FolderGit2, FolderOpen, GitCommitHorizontal, MoreHorizontal, Plus } from 'lucide-react';
-import { BranchIcon } from './git-icons';
-import { ActionMenu, type MenuAction } from '../../shared/ui/ActionMenu';
+import { ChevronRight, Copy, FolderGit2, FolderOpen, GitCommitHorizontal, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { branchNameProblem, worktreeFolderProblem } from './git-names';
+import { BranchIcon } from '../../shared/ui/studio-icons';
+import { ActionMenu, type MenuAction, type MenuPosition } from '../../shared/ui/ActionMenu';
 import { HintButton } from '../../shared/ui/HintButton';
-import { PreferenceGroup } from '../../shared/settings/PreferenceGroup';
 import { GitDirectory, GitSettingsList } from './GitSettingsList';
 import { worktreeAvailability, worktreeHint, worktreeName, worktreeRef } from './worktree-label';
-import { gitChangedEvent } from './useGitTools';
+import { gitChangedEvent } from './useWorkspaceRepositories';
 import { SettingsDialog } from '../../shared/settings/SettingsDialog';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import type { ModalDismiss } from '../../shared/ui/useModalDialog';
@@ -40,7 +40,8 @@ function CreateTreeDialog({ cwd, repository, mainPath, close, created }: {
       if (!initialized.current) {
         initialized.current = true;
         setBase(data.head ? data.branch : data.branches[0]?.name || '');
-        setExisting(data.branches.find(branch => !branch.occupied)?.name || '');
+        const free = data.branches.filter(branch => !branch.occupied);
+        setExisting((free.find(branch => branch.name === 'main') ?? free.find(branch => branch.name === 'master') ?? free[0])?.name || '');
       }
     }, e => { if (active) setError(errorText(e)); });
     return () => { active = false; };
@@ -48,18 +49,20 @@ function CreateTreeDialog({ cwd, repository, mainPath, close, created }: {
   const branches = refs?.branches || [];
   const start = base ? branches.find(item => item.name === base)?.head : (refs?.branch ? '' : refs?.head);
   const branch = mode === 'new' ? name.trim() : existing;
-  const duplicate = mode === 'new' && !!branch && branches.some(item => item.name === branch);
-  const eligible = mode === 'new' ? !!start && !duplicate : branches.some(item => item.name === branch && !item.occupied);
+  const branchError = mode === 'new' ? branchNameProblem(branch, branches) : '';
+  const eligible = mode === 'new' ? !!start && !branchError : branches.some(item => item.name === branch && !item.occupied);
   const split = Math.max(mainPath.lastIndexOf('/'), mainPath.lastIndexOf('\\'));
   const parent = destination ? destination.replace(/[\\/]+$/, '') + mainPath[split] : mainPath.slice(0, split + 1);
   const suggested = branch ? mainPath.slice(split + 1) + '-' + branch.replace(/[\\/]/g, '-') : '';
   const directory = folder ?? suggested;
+  const folderError = worktreeFolderProblem(directory.trim());
+  const canCreate = !!refs && !!branch && eligible && !!directory.trim() && !folderError;
   const targetPath = parent + directory.trim();
   function reloadBranches() {
     setError(null); setRefs(undefined); setRevision(n => n + 1);
   }
   async function create(dismiss: ModalDismiss) {
-    if (!refs || !eligible || busy) return;
+    if (!canCreate || busy) return;
     setBusy(true); setError(null);
     try {
       const target = await window.piApi.gitWorktree(cwd, { repository, kind: 'create', mode, name: branch, folder: directory.trim(),
@@ -69,7 +72,11 @@ function CreateTreeDialog({ cwd, repository, mainPath, close, created }: {
   }
   return <SettingsDialog title="创建工作树" description="用独立的文件夹检出分支，当前目录可以继续使用。"
     action="创建工作树" busyAction="正在创建…" busy={busy} loading={!refs && !error} error={error}
-    unavailable={!refs || !branch || !eligible || !directory.trim()} onClose={close} onSubmit={dismiss => void create(dismiss)}>
+    footerHint={refs && <label className="dialog-footer-option">
+      <input type="checkbox" disabled={busy} checked={open} onChange={event => setOpen(event.target.checked)} />
+      <span>创建后切换到此工作树</span>
+    </label>}
+    unavailable={!canCreate} onClose={close} onSubmit={dismiss => void create(dismiss)}>
     {refs && <div className="git-tree-form">
       <section className="git-tree-form-section" aria-label="分支">
         <div className="git-tree-form-head"><h3>检出分支</h3><div className="settings-segments" role="group" aria-label="分支来源">
@@ -79,8 +86,8 @@ function CreateTreeDialog({ cwd, repository, mainPath, close, created }: {
         {mode === 'new' ? <div className="git-tree-branch-fields">
           <div className="git-tree-field"><label htmlFor={fieldId + '-branch'}>新分支名称</label>
             <input id={fieldId + '-branch'} value={name} placeholder="feature/review" onChange={e => setName(e.target.value)}
-              aria-invalid={duplicate || undefined} aria-describedby={duplicate ? fieldId + '-duplicate' : undefined} />
-            {duplicate && <small id={fieldId + '-duplicate'}>分支已存在，可在「已有分支」中查看。</small>}</div>
+              aria-invalid={!!branchError || undefined} aria-describedby={branchError ? fieldId + '-problem' : undefined} />
+            {branchError && <small role="status" id={fieldId + '-problem'}>{branchError}</small>}</div>
           <div className="git-tree-field"><span>分支起点</span>
             <Select label="分支起点" value={base} onChange={setBase} placeholder="选择起点" options={[
               ...(!refs.branch && refs.head ? [{ value: '', label: '当前提交（游离 HEAD）', description: refs.head.slice(0, 8) }] : []),
@@ -96,10 +103,14 @@ function CreateTreeDialog({ cwd, repository, mainPath, close, created }: {
       </section>
       <section className="git-tree-form-section" aria-label="工作树目录">
         <div className="git-tree-field">
-          <label htmlFor={fieldId + '-name'}>工作树名称</label>
+          <div className="git-tree-form-head">
+            <label htmlFor={fieldId + '-name'}>工作树名称</label>
+            {folder !== undefined && suggested && <button type="button" className="git-tree-suggest"
+              onClick={() => setFolder(undefined)}>恢复建议名称</button>}
+          </div>
           <input id={fieldId + '-name'} value={directory} placeholder="可根据分支名自动填写" aria-describedby={fieldId + '-help'}
-            onChange={e => setFolder(e.target.value)} />
-          <small id={fieldId + '-help'}>这也是新文件夹的名称。以后切换分支，文件夹名会保留。</small>
+            aria-invalid={!!folderError || undefined} onChange={e => setFolder(e.target.value)} />
+          <small id={fieldId + '-help'} role="status">{folderError || '这也是新文件夹的名称。以后切换分支，文件夹名会保留。'}</small>
         </div>
         <div className="git-tree-destination">
           <span>{directory.trim() ? '新目录' : '父目录'}</span><bdi dir="ltr" title={targetPath}>{targetPath}</bdi>
@@ -109,7 +120,6 @@ function CreateTreeDialog({ cwd, repository, mainPath, close, created }: {
           }}><FolderOpen aria-hidden="true" /></HintButton>
         </div>
       </section>
-      <label className="git-tree-check"><input type="checkbox" checked={open} onChange={e => setOpen(e.target.checked)} />创建后切换到此工作树</label>
     </div>}
     {error && <button type="button" className="settings-outline git-tree-retry" onClick={reloadBranches}>刷新分支</button>}
   </SettingsDialog>;
@@ -142,8 +152,8 @@ function RemoveTreeDialog({ cwd, repository, activeCwd, tree, close, removed }: 
   function checkAgain() {
     setError(null); setNeedsReview(false); setReview(undefined); setRead(n => n + 1);
   }
-  return <SettingsDialog title={review?.missing ? '解除失效登记？' : '移除工作树？'} action={retry ? '重新检查' : review?.missing ? '解除登记' : '移入回收站'} busyAction="正在移除…"
-    busy={busy} loading={!review && !error} unavailable={!review && !retry} error={error} onClose={close}
+  return <SettingsDialog size="xs" title={review?.missing ? '解除失效登记？' : '移除工作树？'} action={retry ? '重新检查' : review?.missing ? '解除登记' : '移入回收站'} busyAction="正在移除…"
+    destructive={!retry} busy={busy} loading={!review && !error} unavailable={!review && !retry} error={error} onClose={close}
     onSubmit={dismiss => { if (retry) checkAgain(); else void remove(dismiss); }}>
     <div className="git-tree-fields">
       <div><strong>{worktreeName(tree.path)}</strong><small>{worktreeRef(tree)}</small><small>{tree.path}</small></div>
@@ -160,13 +170,13 @@ function RemoveTreeDialog({ cwd, repository, activeCwd, tree, close, removed }: 
 
 const treeSearch = (tree: GitWorktree) => [tree.branch, tree.path, tree.locked ? '已锁定' : ''].join(' ');
 
-export function WorktreeSettings({ cwd, repository, activeCwd, status, onOpen, embedded = false }: {
-  cwd: string; repository: string; activeCwd: string; status: GitWorkspaceStatus; onOpen: (target: string) => Promise<void>; embedded?: boolean;
+export function WorktreeSettings({ cwd, repository, activeCwd, status, onOpen }: {
+  cwd: string; repository: string; activeCwd: string; status: GitWorkspaceStatus; onOpen: (target: string) => Promise<void>;
 }) {
   const showToast = useSettingsToast();
   const [create, setCreate] = useState(false);
   const [remove, setRemove] = useState<GitWorktree>();
-  const [menu, setMenu] = useState<{ tree: GitWorktree; anchor: HTMLButtonElement; x: number; y: number }>();
+  const [menu, setMenu] = useState<{ tree: GitWorktree; position: MenuPosition }>();
   const [opening, setOpening] = useState('');
   const mounted = useRef(true);
   const copyRequest = useRef(0);
@@ -198,12 +208,12 @@ export function WorktreeSettings({ cwd, repository, activeCwd, status, onOpen, e
   const trees = currentTree && currentTree !== status.worktrees[0]
     ? [currentTree, ...status.worktrees.filter(tree => tree !== currentTree)] : status.worktrees;
   function treeActions(tree: GitWorktree): MenuAction[] {
-    const actions: MenuAction[] = [{ label: '复制路径', run: () => void copyPath(tree.path) }];
+    const actions: MenuAction[] = [{ label: '复制路径', icon: Copy, run: () => void copyPath(tree.path) }];
     if (tree.path !== mainPath) {
       const current = tree.path === status.worktree.path || activeCwd === tree.path || activeCwd.startsWith(tree.path + '/') || activeCwd.startsWith(tree.path + '\\');
       const label = tree.unavailable === 'prunable' ? '检查失效登记…' : '移除工作树';
       actions.push({ label: current ? '请先切换工作区' : tree.locked ? '工作树已锁定' : label, disabled: current || tree.locked,
-        destructive: true, run: () => setRemove(tree) });
+        destructive: true, icon: Trash2, run: () => setRemove(tree) });
     }
     return actions;
   }
@@ -216,10 +226,15 @@ export function WorktreeSettings({ cwd, repository, activeCwd, status, onOpen, e
       const availability = worktreeAvailability(tree);
       const ref = worktreeRef(tree) || availability || '分支未知';
       const hint = bare ? '裸仓库\n' + tree.path : [worktreeHint(tree.path, primary), availability].filter(Boolean).join('\n');
-      return <li key={tree.path} className="git-worktree-row" data-current={current || undefined}>
+      return <li key={tree.path} className="git-worktree-row panel-block" data-current={current || undefined}>
         <HintButton className={'git-tree-open' + (tree.unavailable ? '' : ' settings-row-link')}
           aria-label={tree.unavailable ? ref : '打开工作树 ' + ref} hint={hint}
           aria-current={current || undefined} aria-disabled={!!opening || !!tree.unavailable}
+          onContextMenu={event => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!opening) setMenu({ tree, position: { anchor: event.currentTarget, x: event.clientX, y: event.clientY } });
+          }}
           onClick={() => { if (!opening && !tree.unavailable) void open(tree.path); }}>
           <span className="git-tree-top">
             <span className="git-tree-headline">
@@ -231,64 +246,42 @@ export function WorktreeSettings({ cwd, repository, activeCwd, status, onOpen, e
               {current && <span className="git-tree-badge is-current">当前</span>}
               {availability && ref !== availability && <span className="git-tree-badge is-warn">{availability}</span>}
             </span>
-            {current ? <Check className="git-tree-indicator settings-row-link-indicator" aria-label="当前工作树" />
-              : !tree.unavailable && <ChevronRight className="git-tree-indicator settings-row-link-indicator" aria-hidden="true" />}
+            {!current && !tree.unavailable && <ChevronRight className="git-tree-indicator settings-row-link-indicator" aria-hidden="true" />}
           </span>
           <GitDirectory path={tree.path} />
         </HintButton>
         <HintButton className="icon-button git-tree-more" aria-label={'更多工作树操作 ' + tree.path} hint={'更多操作 · ' + worktreeName(tree.path, mainPath)}
           aria-haspopup="menu" aria-expanded={menu?.tree.path === tree.path} disabled={!!opening} onClick={e => {
             const anchor = e.currentTarget;
-            const bounds = anchor.getBoundingClientRect();
-            setMenu(menu?.tree.path === tree.path ? undefined : { tree, anchor, x: bounds.right, y: bounds.bottom + 4 });
+            setMenu(menu?.tree.path === tree.path ? undefined : { tree, position: { anchor, placement: 'below' } });
           }}><MoreHorizontal aria-hidden="true" /></HintButton>
       </li>;
     }}
   </GitSettingsList> : <p className="git-list-note">未能读取工作树列表，请刷新仓库状态。</p>;
 
   const modals = <>
-    {menu && <ActionMenu x={menu.x} y={menu.y} anchor={menu.anchor} align="end" items={treeActions(menu.tree)} onClose={() => setMenu(undefined)} />}
+    {menu && <ActionMenu {...menu.position} align="end" className="git-tree-menu"
+      label="工作树操作" hint={worktreeName(menu.tree.path, mainPath)} items={treeActions(menu.tree)} onClose={() => setMenu(undefined)} />}
     {create && mainPath && <CreateTreeDialog cwd={cwd} repository={repository} mainPath={mainPath} close={() => { setCreate(false); window.dispatchEvent(new Event(gitChangedEvent)); }}
       created={(target, enter) => { changed('已创建工作树'); if (enter) void open(target); }} />}
     {remove && <RemoveTreeDialog cwd={cwd} repository={repository} activeCwd={activeCwd} tree={remove} close={() => setRemove(undefined)} removed={() => changed('已移除工作树')} />}
   </>;
 
-  if (embedded) {
-    return <>
-      <div className="detail-body git-settings git-worktrees-body">
-        {listContent}
-      </div>
-      <footer className="detail-footer git-worktrees-footer">
-        <span className="git-worktrees-summary">共 {trees.length} 个工作树</span>
-        <button
-          type="button"
-          className="settings-save git-create-tree-btn"
-          disabled={!mainPath || !trees.length || !!opening}
-          onClick={() => setCreate(true)}
-        >
-          <Plus aria-hidden="true" />创建工作树
-        </button>
-      </footer>
-      {modals}
-    </>;
-  }
-
-  return <PreferenceGroup
-    className="git-worktree-card"
-    title="工作树"
-    description="在独立目录中检出其他分支，随时切换而不影响当前工作区。"
-    actions={
+  return <>
+    <div className="detail-body git-worktrees-body">
+      {listContent}
+    </div>
+    <footer className="detail-footer git-worktrees-footer">
+      <span className="git-worktrees-summary">共 {trees.length} 个工作树</span>
       <button
         type="button"
-        className="settings-outline git-create-tree-btn"
+        className="settings-save git-create-tree-btn"
         disabled={!mainPath || !trees.length || !!opening}
         onClick={() => setCreate(true)}
       >
         <Plus aria-hidden="true" />创建工作树
       </button>
-    }
-  >
-    {listContent}
+    </footer>
     {modals}
-  </PreferenceGroup>;
+  </>;
 }

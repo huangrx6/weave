@@ -1,0 +1,15 @@
+.team-delivery-preview .detail-body {
+  user-select: text;
+  font: var(--font-label);
+}
+.team-delivery-preview p { margin: 0 0 var(--space-1); }
+.team-delivery-preview p + p { color: var(--muted); margin-bottom: var(--dialog-field-gap); }
+.team-delivery-preview .detail-list dt, .team-delivery-preview dd > span { color: var(--muted); }
+.team-delivery-preview .detail-list dd { color: var(--text); white-space: pre-wrap; }
+.team-delivery-preview ol { margin: 0; padding-inline-start: var(--space-6); }
+.team-delivery-preview li + li { margin-block-start: var(--dialog-field-gap); }
+
+@media (max-width: 440px) {
+  .team-delivery-preview .detail-footer, .team-delivery-draft .dialog-footer { flex-wrap: wrap; }
+  .team-delivery-draft .dialog-footer-start { flex-basis: 100%; }
+}

@@ -14,13 +14,14 @@ iOS / Android 双端原生远程控制客户端，直接复用 `../protocol`（`
 
 ```sh
 cd remote/app
-npm install
-npm run typecheck
-npm start
+pnpm install --frozen-lockfile
+pnpm exec expo install --check
+pnpm run typecheck
+pnpm start
 ```
 
 - **最快真机预览**：在 iPhone / Android 上安装最新版 **Expo Go（SDK 58）**，扫描终端二维码即可直接运行体验。
 - **本地打包原生工程**：
-  - iOS：`npx expo prebuild --platform ios && npx expo run:ios`（需要 macOS + Xcode）
-  - Android：`npx expo prebuild --platform android && npx expo run:android`（需要 Android SDK）
+  - iOS：`pnpm exec expo prebuild --platform ios && pnpm exec expo run:ios`（需要 macOS + Xcode）
+  - Android：`pnpm exec expo prebuild --platform android && pnpm exec expo run:android`（需要 Android SDK）
 - **云端构建安装包（无需本地 Xcode / Android Studio）**：使用 `npx eas-cli build --platform android --profile preview` 直接生成 `.apk`，或 `--platform ios` 生成 TestFlight / Ad-Hoc `.ipa`。

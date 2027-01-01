@@ -1,0 +1,41 @@
+/* A zero minimum is essential inside flex and grid. Otherwise a closing
+   branch still reserves its children's full intrinsic height. */
+.disclosure-fold {
+  display: flow-root;
+  flex: none;
+  min-height: 0;
+  min-width: 0;
+}
+.disclosure-fold[aria-hidden="true"] { block-size: 0; overflow: clip; }
+
+/* Preferences and policy editors have dedicated timing. Other native
+   disclosures and lazy React branches share the same reveal. */
+@supports (interpolate-size: allow-keywords) {
+  @media (prefers-reduced-motion: no-preference) {
+    :where(details:not(.preference-disclosure, .harness-disclosure))::details-content,
+    .disclosure-fold {
+      display: flow-root;
+      min-block-size: 0;
+      interpolate-size: allow-keywords;
+      overflow: clip;
+      block-size: 0;
+      opacity: 0;
+      transition:
+        block-size var(--motion-switch),
+        opacity var(--motion-crossfade),
+        content-visibility var(--motion-switch) allow-discrete;
+    }
+    :where(details:not(.preference-disclosure, .harness-disclosure)[open])::details-content,
+    .disclosure-fold[aria-hidden="false"] {
+      block-size: auto;
+      opacity: 1;
+      transition: block-size var(--motion-expand), opacity var(--motion-enter);
+    }
+    :where(details > summary) :is(.lucide-chevron-down, .lucide-chevron-right) {
+      transition: transform var(--motion-switch);
+    }
+    :where(details[open] > summary) :is(.lucide-chevron-down, .lucide-chevron-right) {
+      transition: transform var(--motion-expand);
+    }
+  }
+}

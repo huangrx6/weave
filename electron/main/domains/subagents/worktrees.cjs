@@ -191,6 +191,8 @@ function safeWorktreePath(record, options = {}) {
 
 async function removeDirectory(record, options = {}) {
   const target = safeWorktreePath(record, options);
+  const { assertDevStudioIdle, forgetDevStudioWorkspace } = require('../dev-studio/index.cjs');
+  assertDevStudioIdle(target);
   if (fs.existsSync(target)) {
     try {
       await git(record.repositoryRoot, ['worktree', 'remove', '--force', ...(record.storageRoot ? ['--force'] : []), target]);
@@ -202,6 +204,7 @@ async function removeDirectory(record, options = {}) {
     }
   }
   if (!fs.existsSync(target)) {
+    forgetDevStudioWorkspace(target, resolveOptions(options).database);
     // Git can remove a missing registration by path. A global prune could also forget a disconnected disk.
     await git(record.repositoryRoot, ['worktree', 'remove', ...(record.storageRoot ? ['--force', '--force'] : []), '--', target], { allowFailure: true });
   }
@@ -286,7 +289,7 @@ async function snapshotChanges(record, options = {}, { includePatch = true } = {
       git(worktreePath, ['diff', '--numstat', '-z', '--no-renames', baseTree, endTree]),
       git(worktreePath, ['diff', '--name-status', '-z', '--no-renames', baseTree, endTree]),
       includePatch
-        ? git(worktreePath, ['diff', '--binary', '--full-index', '--no-ext-diff', '--no-color', baseTree, endTree])
+        ? git(worktreePath, ['diff', '--binary', '--full-index', '--no-ext-diff', '--no-color', '--no-renames', baseTree, endTree])
         : Promise.resolve(''),
     ]);
     const statuses = new Map(parseNameStatus(statusText).map((item) => [item.path, item.status]));
@@ -355,6 +358,26 @@ async function describeRecord(record, options = {}, { includePatch = false, incl
   };
 }
 
+// An additional checkout in a room must start with the room's files, including
+// uncommitted and untracked work. The throwaway index in snapshotChanges keeps
+// the room's real index untouched. Only the new managed branch references this
+// private baseline; neither the room HEAD nor the project HEAD advances.
+async function managedSourceBaseline(source, info, options) {
+  if (!source || !PRESERVED_STATUSES.has(source.status)
+      || fs.realpathSync(safeWorktreePath(source, options)) !== info.repositoryRoot) {
+    throw new Error('房间工作树已变化，请重新打开房间');
+  }
+  const snapshot = await snapshotChanges(source, options, { includePatch: false });
+  const tree = snapshot.changed ? snapshot.endTree
+    : (await git(source.path, ['rev-parse', source.baseCommit + '^{tree}'])).trim();
+  const headTree = (await git(source.path, ['rev-parse', info.baseCommit + '^{tree}'])).trim();
+  if (tree === headTree) return info.baseCommit;
+  return (await git(source.path, [
+    '-c', 'user.name=Weave Team', '-c', 'user.email=team@pi-studio.local',
+    'commit-tree', tree, '-p', info.baseCommit, '-m', 'Weave room snapshot',
+  ])).trim();
+}
+
 async function createManagedWorktree(input = {}, options = {}) {
   const resolved = resolveOptions(options);
   const database = resolved.database;
@@ -370,6 +393,9 @@ async function createManagedWorktree(input = {}, options = {}) {
   }
 
   const info = await repositoryInfo(input.workspace);
+  if (input.sourceWorktreeId) {
+    info.baseCommit = await managedSourceBaseline(database.getManagedWorktree(input.sourceWorktreeId), info, resolved);
+  }
   const limit = Math.max(1, Math.min(GLOBAL_WORKTREE_LIMIT, Number(input.limit) || DEFAULT_PENDING_LIMIT));
   if (pendingCount(database) >= GLOBAL_WORKTREE_LIMIT) throw new Error('本机已保留 32 个工作树，请先合并或丢弃已有工作树');
   if (pendingCount(database, info.repositoryRoot) >= limit) {
@@ -483,6 +509,7 @@ async function acquireManagedWorktree(previousId, input, options = {}) {
 async function completeManagedWorktree(id, {
   status = 'finished',
   error = '',
+  keepCheckout = false,
 } = {}, options = {}) {
   const resolved = resolveOptions(options);
   if (!id) return undefined;
@@ -501,7 +528,7 @@ async function completeManagedWorktree(id, {
       finishedAt: Date.now(),
     });
   }
-  if (!changes.changed) {
+  if (!changes.changed && !keepCheckout) {
     await removeDirectory(record, resolved);
     return resolved.database.updateManagedWorktree(id, {
       status: 'removed',
@@ -551,7 +578,11 @@ async function applyManagedWorktree(id, options = {}) {
   if (!record) throw new Error('托管工作树不存在');
   if (record.status === 'active') throw new Error('任务仍在运行，结束后才能应用改动');
   if (TERMINAL_STATUSES.has(record.status)) throw new Error('这个托管工作树已经结束');
+  require('../dev-studio/index.cjs').assertDevStudioIdle(record.path);
   const changes = await snapshotChanges(record, resolved);
+  if (options.expectedPatch !== undefined && changes.patch !== options.expectedPatch) {
+    throw new Error('成员改动已变化，请重新查看变更');
+  }
   if (!changes.changed) {
     await removeDirectory(record, resolved);
     resolved.database.updateManagedWorktree(id, {
@@ -769,6 +800,7 @@ module.exports = {
   isGitRepository,
   listManagedWorktrees,
   managedRoot,
+  safeWorktreePath,
   markManagedWorktreeFailed: (id, error, options) => serialized(() => markManagedWorktreeFailed(id, error, options), options),
   reactivateManagedWorktree: (id, options) => id
     ? serialized(() => reactivateManagedWorktree(id, options), options)

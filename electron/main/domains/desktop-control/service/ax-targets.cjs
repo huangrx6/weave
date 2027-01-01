@@ -30,6 +30,10 @@ function bindSnapshotNodes(sessionId, windowId, pid, nodes) {
   if (snapshots.size > 32) snapshots.delete(snapshots.keys().next().value);
 }
 
+function discardSnapshot(sessionId, windowId) {
+  snapshots.delete(snapshotKey(sessionId, windowId));
+}
+
 function snapshotTarget(sessionId, windowId, ref, path) {
   const snapshot = snapshots.get(snapshotKey(sessionId, windowId));
   const target = ref ? snapshot?.refs.get(ref) : snapshot?.paths.get(path);
@@ -51,4 +55,4 @@ function axIdentity(el, role, name, subrole, description) {
 }
 `;
 
-module.exports = { bindSnapshotNodes, snapshotTarget, JXA_AX_IDENTITY };
+module.exports = { bindSnapshotNodes, snapshotTarget, discardSnapshot, JXA_AX_IDENTITY };

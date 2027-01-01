@@ -42,7 +42,7 @@ function ExtensionDisplayOrder({ items, order, saving, onSave, onRetry }: Extens
         {order === null ? <div className="extension-order-feedback" role="status">
           无法读取扩展顺序<button className="settings-outline" type="button" onClick={onRetry}>重试</button>
         </div> : !order ? <LoadingState variant="section">正在读取扩展顺序…</LoadingState> : (
-          <ol ref={reorder.ref} className="extension-order-list" aria-label="扩展显示顺序" aria-busy={saving}>
+          <ol ref={reorder.ref} className="extension-order-list panel-block is-flush" aria-label="扩展显示顺序" aria-busy={saving}>
             {items.map((item, index) => <li key={item.extensionId} className="extension-order-row">
               <small aria-hidden="true">{index + 1}</small>
               <ExtensionStatusIcon item={item} /><span>{item.extensionName}</span>
@@ -118,7 +118,6 @@ export function InstalledExtensionsSection({ toolsHost, items, errors = [], disp
         className="extension-library-empty"
         heading="h3"
         title="从插件目录或本地添加扩展"
-        scene="extensions"
         actions={onBrowsePlugins && (
           <button type="button" className="settings-outline" onClick={onBrowsePlugins}>浏览插件</button>
         )}

@@ -5,7 +5,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { eventSaysConversationRunning, resolveSubscriptionSnapshotBusy } from '../../web/src/features/conversation/tasks/conversation-activity.ts';
-import { mergeRequestTrace, mergeStreamMessage } from '../../web/src/features/conversation/transcript/transcript-events.ts';
+import { mergeStreamMessage } from '../../web/src/features/conversation/transcript/transcript-events.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -43,7 +43,7 @@ function loadHookModule(globals) {
         return { eventSaysConversationRunning, resolveSubscriptionSnapshotBusy };
       }
       if (id.endsWith('/submission-failure')) return { submissionFailureText: () => '' };
-      if (id.endsWith('/transcript-events')) return { mergeRequestTrace, mergeStreamMessage };
+      if (id.endsWith('/transcript-events')) return { mergeStreamMessage };
       return require(id);
     },
   };
@@ -108,11 +108,8 @@ test('switching sessions before old subscription cleanup drops queued rAF flushe
     composerEditorRef: { current: null },
     subscriptionRetryRef: { current: null },
     loadState: async () => {},
-    refreshSubagentChildren: async () => {},
-    refreshOutline: async () => undefined,
     setBusy: (v) => { busy = typeof v === 'function' ? v(busy) : v; },
     setStoppingSessionIds: () => {},
-    setRequestTraces: () => {},
     setCompaction: () => {},
     setRetryInfo: () => {},
     setModelSelection: () => {},
@@ -120,9 +117,6 @@ test('switching sessions before old subscription cleanup drops queued rAF flushe
     setMessages: (v) => { messages = typeof v === 'function' ? v(messages) : v; },
     setError: () => {},
     setLiveDiff: (v) => { liveDiff = typeof v === 'function' ? v(liveDiff) : v; },
-    setOutlineItems: () => {},
-    setOutlineTotalMessages: () => {},
-    setOutlineActive: () => {},
     setConversationSubscriptionError: () => {},
   });
 
@@ -242,11 +236,8 @@ test('idle snapshot with stale generation does not inject a streaming assistant 
     composerEditorRef: { current: null },
     subscriptionRetryRef: { current: null },
     loadState: async () => {},
-    refreshSubagentChildren: async () => {},
-    refreshOutline: async () => undefined,
     setBusy: () => {},
     setStoppingSessionIds: () => {},
-    setRequestTraces: () => {},
     setCompaction: () => {},
     setRetryInfo: () => {},
     setModelSelection: () => {},
@@ -254,9 +245,6 @@ test('idle snapshot with stale generation does not inject a streaming assistant 
     setMessages: (v) => { messages = typeof v === 'function' ? v(messages) : v; },
     setError: () => {},
     setLiveDiff: () => {},
-    setOutlineItems: () => {},
-    setOutlineTotalMessages: () => {},
-    setOutlineActive: () => {},
     setConversationSubscriptionError: () => {},
   });
 

@@ -9,18 +9,21 @@ import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { useToast } from '../../shared/ui/Toast';
 import { errorText } from '../../shared/lib/error-text';
 import { BoardStatus } from './BoardStatus';
-import { recentProjectBoards, type ProjectFilter, type ProjectGroups } from './boards';
-import mountains from './assets/covers/mountains.webp';
+import { boardPreview, projectContentsLabel, recentProjectBoards, type ProjectFilter, type ProjectGroups, type AttentionPreviews } from './boards';
+import { boardHint } from './preview-hints';
 import type { ProjectCover } from './project-covers';
+import { useWindowColumn } from './useWindowColumn';
 
 type DesktopFoldersViewProps = {
   onDropFolder: (file: File) => void;
   groups: ProjectGroups;
+  previews: AttentionPreviews;
   art: ReadonlyMap<string, ProjectCover>;
   onEditCover: (ws: PiWorkspace) => void;
   filter: ProjectFilter;
   loading?: boolean;
   loadingBoards: boolean;
+  unavailable: boolean;
   onOpenProject: (cwd: string) => void;
   onOpenBoard: (cwd: string, threadId: string) => void;
   onAddProject: () => void;
@@ -28,10 +31,11 @@ type DesktopFoldersViewProps = {
 };
 
 export function DesktopFoldersView({
-  groups, art, filter, loading, loadingBoards, onDropFolder,
+  groups, art, previews, filter, loading, loadingBoards, unavailable, onDropFolder,
   onOpenProject, onOpenBoard, onAddProject, onEditCover, onDeleteProject,
 }: DesktopFoldersViewProps) {
   const rows = groups[filter];
+  const canvas = useWindowColumn<HTMLElement>('desktop', filter, !groups.all.length && !!loading);
   const recent = useMemo(() => recentProjectBoards(groups, filter), [groups, filter]);
   const heading = filter === 'needs_you' ? '待处理项目' : filter === 'running' ? '运行中的项目' : '项目空间';
   const showAddProject = filter === 'all';
@@ -40,11 +44,11 @@ export function DesktopFoldersView({
   const toast = useToast();
   const [deletingCwd, setDeletingCwd] = useState<string | null>(null);
 
-  async function handleDeleteProject(ws: PiWorkspace, boardCount: number) {
+  async function handleDeleteProject(ws: PiWorkspace, boards: ProjectGroups['all'][number]['boards']) {
     if (!onDeleteProject || deletingCwd) return;
     const sessionCount = ws.sessionCount ?? ws.sessions?.length ?? 0;
     const scopeParts = [
-      boardCount > 0 ? `${boardCount} 个对话` : '',
+      boards.length ? projectContentsLabel(boards) : '',
       sessionCount > 0 ? `${sessionCount} 个会话` : '',
     ].filter(Boolean);
     const description = scopeParts.length > 0
@@ -70,7 +74,8 @@ export function DesktopFoldersView({
   }
 
   return (
-    <main className="spatial-canvas-scroll spatial-desk-canvas" aria-label={heading} key={filter}>
+    <main ref={canvas} className="spatial-canvas-scroll spatial-desk-canvas" aria-label={heading} key={filter}
+      onScroll={({ currentTarget }) => currentTarget.toggleAttribute('data-scrolled', currentTarget.scrollTop > 0)}>
       {!groups.all.length && loading ? <PageLoading>正在读取项目…</PageLoading> :
         <div className="project-desk">
           <header className="spatial-page-hero">
@@ -81,18 +86,22 @@ export function DesktopFoldersView({
           </header>
 
           {rows.length ? <div className="spatial-folder-list">
-            {rows.map(({ ws, parent, boards, running, needsYou, updatedAt }) => (
-              <article className="spatial-folder-card" key={ws.cwd} aria-busy={deletingCwd === ws.cwd}>
+            {rows.map(project => {
+              const { ws, parent, boards, running, needsYou, updatedAt } = project;
+              return <article className="spatial-folder-card" key={ws.cwd}
+                data-card-state={needsYou ? 'needs_you' : running ? 'running' : undefined} aria-busy={deletingCwd === ws.cwd}>
                 <button type="button" className="spatial-folder-open" onClick={() => onOpenProject(ws.cwd)}
-                  title={ws.cwd} disabled={deletingCwd === ws.cwd}>
-                  <span className="project-cover">
-                    <img src={art.get(ws.cwd)?.src} alt="" draggable={false} />
+                  aria-description={ws.cwd} data-overflow-hint="fields" disabled={deletingCwd === ws.cwd}>
+                  <span className="spatial-folder-title">
+                    {art.has(ws.cwd) && <img src={art.get(ws.cwd)?.src} width="32" height="32" alt="" draggable={false} />}
+                    <strong data-hint-text="">{ws.name}</strong>
+                    {needsYou > 0 ? <span data-state="needs_you">待处理 {needsYou}</span> :
+                      running > 0 && <span data-state="running"><LiveIndicatorGlyph />运行中 {running}</span>}
                   </span>
-                  <strong className="spatial-folder-title"><span>{ws.name}</span>{parent && <small>{parent}</small>}</strong>
+                  {parent && <span className="spatial-folder-path" data-hint-text="">{parent}</span>}
                   <span className="spatial-folder-footer">
-                    <span>{loadingBoards ? '同步中…' : boards.length ? `${boards.length} 个对话` : '暂无对话'}</span>
-                    {needsYou > 0 && <span data-state="needs_you">待处理 {needsYou}</span>}
-                    {running > 0 && <span data-state="running"><LiveIndicatorGlyph />运行中 {running}</span>}
+                    <span>{unavailable ? '未同步' : loadingBoards ? '同步中…' : projectContentsLabel(boards)}</span>
+                    {needsYou > 0 && running > 0 && <span data-state="running"><LiveIndicatorGlyph />运行中 {running}</span>}
                     {!loadingBoards && updatedAt > 0 && <time dateTime={new Date(updatedAt).toISOString()}>
                       {formatRelativeTime(updatedAt)}
                     </time>}
@@ -104,12 +113,12 @@ export function DesktopFoldersView({
                 </button>
                 {onDeleteProject && <button type="button" className="spatial-card-delete spatial-folder-delete"
                   aria-label={`删除项目 ${ws.name}`} title="删除项目" disabled={!!deletingCwd}
-                  onClick={() => void handleDeleteProject(ws, boards.length)}>
+                  onClick={() => void handleDeleteProject(ws, boards)}>
                   <Trash2 size={15} aria-hidden="true" />
                 </button>}
-              </article>
-            ))}
-          </div> : loadingBoards && groups.all.length ? <LoadingState variant="section">正在读取对话…</LoadingState> :
+              </article>;
+            })}
+          </div> : unavailable && groups.all.length ? null : loadingBoards && groups.all.length ? <LoadingState variant="section">正在读取工作空间…</LoadingState> :
             showNoProjectsEmpty ? <button type="button" className="project-start" onClick={onAddProject}
               onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }}
               onDrop={event => {
@@ -117,17 +126,16 @@ export function DesktopFoldersView({
                 const file = event.dataTransfer.files[0];
                 if (file) onDropFolder(file);
               }}>
-              <img src={mountains} alt="" draggable={false} />
               <span><strong>打开项目文件夹</strong>也可以把文件夹拖到这里</span>
-              <Plus size={18} />
+              <Plus aria-hidden="true" size={18} />
             </button> : <div role="status" className="project-filter-empty">暂无{heading}</div>}
-          {!!recent.length && <section className="project-recent" aria-label="最近更新的对话">
-            <h2>{filter === 'all' ? '最近对话' : filter === 'needs_you' ? '待处理对话' : '运行中的对话'}</h2>
+          {!!recent.length && <section className="project-recent" aria-labelledby="project-recent-heading">
+            <h2 id="project-recent-heading">{filter === 'needs_you' ? '待处理' : '正在运行'}</h2>
             <div className="project-recent-list">
               {recent.map(({ ws, parent, board }) => (
                 <button type="button" key={board.id} disabled={deletingCwd === ws.cwd}
-                  onClick={() => onOpenBoard(ws.cwd, board.id)} title={`${ws.name} / ${board.title}`}>
-                  <img src={art.get(ws.cwd)?.src} draggable={false} alt="" />
+                  onClick={() => onOpenBoard(ws.cwd, board.id)} title={`${ws.name} / ${board.title}`}
+                  {...boardHint(board, ws.name, boardPreview(board, previews))}>
                   <span className="project-recent-copy">
                     <span className="project-recent-title">{board.title}</span>
                     <span className="project-recent-source">{ws.name}{parent && ` · ${parent}`}</span>

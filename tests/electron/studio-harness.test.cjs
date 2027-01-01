@@ -459,6 +459,26 @@ test('retired drawing profiles fall back to chat without changing other saved pr
   assert.deepEqual(store.profiles.reviewer.sectionOverrides, { preamble: 'Review this change' });
 });
 
+test('default system sections remain stable across tool rounds without requesting progress notes', async () => {
+  selectHarnessProfile({ id: 'studio-coding' });
+  const { sections } = createStudioHarnessExtension({
+    defineExtension: (value) => value,
+    section: (key, render) => ({ key, render }),
+  });
+  const preview = getHarnessSettings().sections.find(section => section.id === 'preamble').defaultContent;
+  assert.doesNotMatch(preview, /progress note|progress during user-facing work/i);
+  const render = async (messages) => Promise.all(sections.map(section =>
+    section.render({ agent: { cwd: temporary, tools: [{ name: 'bash' }] }, messages })));
+  const initial = await render([{ role: 'user', content: 'Check the configuration' }]);
+  assert.equal(initial[0], preview);
+  const subsequent = await render([
+    { role: 'user', content: 'Check the configuration' },
+    { role: 'toolResult', content: 'Missing configuration' },
+    { role: 'assistant', content: 'The configuration is missing. I will check the defaults.' },
+  ]);
+  assert.deepEqual(subsequent, initial);
+});
+
 test('harness previews and child prompts use only conversation sections', async () => {
   selectHarnessProfile({ id: 'studio-coding' });
   const snapshot = getHarnessSettings();
@@ -486,7 +506,6 @@ test('harness previews and child prompts use only conversation sections', async 
     assert.equal(wrappers.some(entry => entry.section === retired), false);
   }
   const preamble = sections.find(entry => entry.key === 'preamble');
-  assert.match(await preamble.render({ agent: { cwd: '', tools: [] } }), /short progress note/);
   const wrapped = wrappers.find(entry => entry.section === 'preamble').wrap(preamble);
   const harness = normalizeHarnessProfile({ sectionOverrides: { preamble: 'Child instructions' } });
   const rendered = await wrapped.render({

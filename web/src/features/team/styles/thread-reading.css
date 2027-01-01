@@ -1,0 +1,432 @@
+/* Keep the right edge aligned with the composer. Both the bubble and
+   the toolbar below it belong to the same hover area. */
+/* Put the breathing room after the last turn, inside the scroll port.
+   The jump button takes no space. Docked cards and companions still need theirs. */
+.t2-chat-shell:has(> :is(.t2-chat-feed-wrap, .t2-jump-latest) + .weave-composer--chat):not(:has(> .weave-composer--chat > .composer-companion)) {
+  & > .t2-chat-feed-wrap > .t2-chat-feed { padding-block-end: var(--space-6); }
+  & > .weave-composer--chat { margin-block-start: 0; }
+}
+@container (min-width: 884px) {
+  /* Keep the jump button clear of links and the last visible line when
+     the reading column leaves enough space in the gutter. */
+  :is(.t2-jump-latest, .collab-pane-body) > .jump-to-latest {
+    left: calc(50% + var(--page-content-width) / 2 + var(--space-3));
+    transform: none;
+  }
+}
+:is(.t2-chat-shell, .collab-pane, .ws-round-body) .t2-msg-user { gap: var(--space-2); }
+:is(.t2-chat-shell, .collab-pane, .ws-round-body) .t2-msg-user-bubble {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 88%;
+  padding: 0;
+  background: transparent;
+}
+.t2-msg-sender {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  margin-block-end: var(--space-1);
+  color: var(--muted);
+  font-size: var(--chat-text-detail);
+  line-height: var(--leading-normal);
+}
+.t2-msg-sender > :first-child { flex: none; }
+.t2-msg-user-content.is-dispatch > .user-text-disclosure .t2-msg-user-text-inner > .markdown > p:first-child {
+  font-weight: var(--weight-medium);
+  &:not(:last-child) { margin-block-end: var(--space-1); }
+}
+.t2-assignment-criteria {
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-1);
+  border-block-start: 1px solid var(--divider);
+}
+.conversation-prompt .t2-assignment-criteria.is-compact > .pi-accordion-trigger {
+  min-height: var(--space-6);
+  padding-inline: 0;
+  color: var(--muted);
+  font-size: var(--chat-text-detail);
+  &:hover { color: var(--text); background: transparent; }
+}
+.conversation-prompt .t2-assignment-criteria[open] > .pi-accordion-trigger {
+  margin-block-end: var(--space-1);
+}
+.t2-msg-sender > :last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Keep the controls in flow so revealing them never moves the reply.
+   Pointer focus after clicking must not keep the toolbar open. */
+@media (hover: hover) and (pointer: fine) {
+  .t2-msg-user-bubble:not(:hover, :has(:focus-visible)) > .message-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.t2-chat-shell .t2-msg-user-bubble.is-jump-highlight { box-shadow: none; }
+.t2-chat-shell .t2-msg-user-bubble.is-jump-highlight > .t2-msg-user-content {
+  background: var(--accent-tint);
+  box-shadow: 0 0 0 2px var(--accent-soft-border);
+}
+/* A settled run has one heading. Its native disclosure still owns the
+   entire width when open, including animated and nested tool history. */
+.thread-reply-heading {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr);
+}
+.thread-reply-heading:has(> div > details.thread-work-history) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  & > .thread-turn-header {
+    grid-area: 1 / 1;
+    min-width: 0;
+    z-index: 1;
+  }
+  & > div:has(> details.thread-work-history),
+  & details.thread-work-history {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-row: 1;
+    grid-template-columns: subgrid;
+    min-width: 0;
+  }
+  & .thread-work-history > summary {
+    grid-column: 2;
+    min-height: var(--icon-button-compact);
+    font-size: var(--chat-text-caption);
+    color: var(--chat-activity-text);
+  }
+  & .thread-work-history > summary:is(:hover, :focus-visible) { color: var(--text-1); }
+  & .thread-work-history::details-content { grid-column: 1 / -1; }
+}
+.thread-reply-heading .thread-work-history > summary .thread-disclosure-failure { color: var(--error); }
+.thread-turn-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+.thread-turn-header > .message-actions {
+  grid-column: 2;
+  margin-inline-start: var(--space-2);
+  min-height: var(--icon-button-compact);
+  font-size: var(--chat-text-caption);
+}
+.thread-attempts .t2-msg-agent-head { min-width: 0; }
+.t2-chat-shell .t2-msg-source { max-width: 100%; }
+.t2-chat-shell .t2-msg-source strong { color: var(--muted); font-weight: var(--weight-regular); }
+.t2-chat-shell .t2-msg-source:hover strong { color: var(--accent); }
+/* Count the question's reserved action row once, whether a reply, a
+   confirmation or an error follows. A trailing excerpt needs its own gap. */
+:is(.t2-chat-shell, .collab-pane, .ws-round-body) .t2-msg-user:not(:last-child):has(> .t2-msg-request:last-child > .t2-msg-user-bubble > .message-actions.is-end) {
+  margin-block-end: calc(-1 * var(--icon-button));
+}
+/* Leave separation even while the last action row is visible. */
+@media (hover: hover) and (pointer: fine) {
+  :is(.t2-chat-feed-inner, .collab-pane-feed) > .t2-msg-agent:has(+ .t2-msg):has(> .conversation-reply-body > .message-actions.is-start:last-child) {
+    margin-block-end: min(0px, var(--space-4) - var(--chat-message-gap));
+  }
+}
+:is(.t2-chat-shell, .collab-pane) .t2-msg-markdown :is(h1,h2,h3,h4) { scroll-margin-block: var(--space-4); }
+:is(.t2-chat-shell, .collab-pane) .t2-msg-markdown ol > li::marker { color: var(--accent); font-variant-numeric: tabular-nums; }
+:is(.t2-chat-shell, .collab-pane) .weave-composer--chat:not(:focus-within) {
+  background: var(--board-surface);
+  box-shadow: var(--board-shadow);
+  border-color: var(--board-border-strong);
+}
+:is(.t2-chat-shell, .collab-pane) .weave-composer--chat:not(:focus-within):hover { border-color: var(--border-hover); }
+
+@container (width < 640px) {
+  :is(.t2-chat-shell, .collab-pane, .ws-round-body) .t2-msg-user-bubble { max-width: calc(100% - var(--space-6)); }
+}
+
+/* Brief, activity and reports all sit below the message text in the hierarchy. */
+.thread-disclosure {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 28px;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  background: transparent;
+  font-size: var(--chat-text-detail);
+  line-height: var(--leading-normal);
+  cursor: pointer;
+}
+.thread-disclosure { list-style: none; }
+.thread-disclosure > strong { flex: none; }
+@container (width < 420px) {
+  .thread-disclosure { column-gap: var(--space-1); }
+}
+.thread-disclosure::-webkit-details-marker { display: none; }
+.thread-disclosure strong, .thread-report-name { color: var(--text-2); font-weight: var(--weight-medium); }
+.thread-disclosure svg, .thread-report-row svg { width: var(--icon-md); height: var(--icon-md); flex: none; }
+.thread-disclosure > svg:last-child,
+.thread-report-content > .lucide-chevron-right {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+.thread-disclosure > svg:last-child {
+  transition: transform var(--motion-switch), opacity var(--transition-fast);
+}
+details[open] > .thread-disclosure > svg:last-child { transform: rotate(90deg); }
+.thread-disclosure:is(:hover, :focus-visible),
+.thread-disclosure:is(:hover, :focus-visible) strong { color: var(--text); }
+:is(.thread-disclosure, button.thread-report-row):focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+.thread-disclosure-body { display: grid; gap: var(--space-2); grid-template-columns: minmax(0, 1fr); }
+/* A finished passage opens in the same text column as its answer. */
+:where(.thread-work-history) > .thread-disclosure {
+  display: flex;
+  width: fit-content;
+  min-height: var(--icon-button-compact);
+  gap: var(--space-1);
+  color: var(--chat-activity-text);
+  font: var(--chat-activity);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: color var(--transition-fast);
+}
+.thread-work-history .thread-disclosure-failure {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-start: var(--space-1);
+  color: var(--error);
+  font-size: var(--chat-text-caption);
+}
+.thread-work-history .thread-disclosure-failure svg { width: var(--icon-xs); height: var(--icon-xs); }
+.thread-work-history[open] > .thread-disclosure > .thread-disclosure-failure { display: none; }
+.thread-work-history > .room-workstream,
+.thread-work-history > .disclosure-fold > .room-workstream { margin-block: var(--chat-paragraph-gap) 0; }
+
+/* Keep a retried question in one answer. Earlier empty attempts remain
+   reachable by keyboard and by the original event anchor. */
+.thread-attempts > summary {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  list-style: none;
+  cursor: pointer;
+  border-radius: var(--radius-control);
+}
+.thread-attempts > summary::-webkit-details-marker { display: none; }
+.thread-attempts .t2-msg-agent-head > svg:last-child { color: var(--muted); }
+.thread-attempts[open] .t2-msg-agent-head > svg:last-child { transform: rotate(180deg); }
+.thread-attempt {
+  display: flex;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+  color: var(--muted);
+  font-size: var(--chat-text-detail);
+}
+
+/* Keep retry independent of the native disclosure and let expanded
+   reports use the full width, including the space below the button. */
+.thread-activity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-1);
+}
+.thread-reports { display: contents; }
+.thread-reports::details-content { order: 1; flex: 1 0 100%; min-width: 0; }
+.thread-reports > summary {
+  flex: 1;
+  /* The retry action shares the row. Adapt to what the summary actually gets. */
+  container: report / inline-size;
+}
+.thread-task-record.reply-card {
+  --reply-bar-height: var(--row-height);
+  --reply-icon-size: var(--icon-md);
+  --reply-inset: var(--space-1);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-control);
+}
+.thread-task-record .thread-task-heading {
+  border-radius: var(--radius-control);
+  padding-block: var(--space-1);
+  padding-inline-start: 0;
+}
+.thread-task-record summary.thread-task-heading:hover { background: var(--surface-hover); }
+.thread-task-heading .reply-card-icon {
+  place-content: center;
+  --team-bot-avatar-size: var(--icon-lg);
+}
+.thread-task-record .thread-task-heading > .reply-card-title {
+  display: flex;
+  flex: 0 1 auto;
+  gap: var(--space-3);
+  align-items: baseline;
+  flex-wrap: nowrap;
+  font-weight: var(--weight-medium);
+}
+.thread-task-record .thread-task-heading > .reply-card-title > .thread-task-name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.thread-task-state {
+  display: inline-flex;
+  flex: none;
+  max-width: 55cqi;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--chat-text-detail);
+  font-weight: var(--weight-regular);
+  color: var(--text-2);
+  min-width: 0;
+}
+.thread-task-state:has(.thread-report-stats) {
+  max-width: 65cqi;
+  flex-wrap: wrap;
+}
+.thread-record-batch { flex: none; color: var(--chat-activity-text); }
+.thread-record-batch::after { content: '·'; margin-inline-start: var(--space-2); }
+.thread-task-name, .thread-task-state > span, .thread-task-subject {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.thread-task-subject { min-width: 0; color: var(--text-2); }
+.t2-msg-agent-head:has(.thread-task-subject) > strong { flex: none; }
+.thread-task-heading .reply-card-chevron {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+.thread-task-record .reply-card-body { border-block-start: 0; }
+.thread-reports[open] .thread-report-meter { display: none; }
+.thread-report-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.thread-report-compact { display: none; }
+.thread-report-compact .lucide-circle-check { color: var(--success); }
+.thread-report-meter {
+  display: flex;
+  gap: var(--space-half);
+  width: clamp(72px, 13cqi, 108px);
+}
+.thread-report-meter > span {
+  flex: 1 1 0;
+  height: 5px;
+  border-radius: var(--radius-round);
+  background: var(--success);
+}
+.thread-report-meter > [data-failed=true] { background: var(--error); }
+.thread-reports[open] > summary > .reply-card-chevron { transform: rotate(90deg); }
+.thread-reports > .thread-disclosure-body > ul { list-style: none; padding: 0; margin: 0; }
+.thread-activity:has(> .thread-activity-retry) .thread-reports > summary,
+.thread-activity > .reply-card-action.thread-activity-retry {
+  min-height: var(--row-height);
+  margin-block: calc((var(--reply-bar-height) - var(--row-height)) / 2);
+}
+.thread-activity:has(> .thread-activity-retry) .thread-reports > summary { padding-block: 0; }
+.thread-activity-retry { margin-inline: auto var(--reply-inset); }
+.thread-attempts > summary:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+@container report (width < 508px) {
+  .thread-report-meter { display: none; }
+}
+@container reply (width < 480px) {
+  .thread-task-record .thread-task-heading > .reply-card-title {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-half);
+  }
+  .thread-task-heading .thread-task-state { max-width: 100%; }
+  .thread-task-state:has(.thread-report-stats) .thread-record-batch { display: none; }
+  .thread-task-heading .reply-card-icon { align-self: start; }
+  .thread-task-heading .reply-card-chevron { margin-inline-start: auto; }
+}
+@container report (width < 240px) or (width < 19em) {
+  .thread-report-label { display: none; }
+  .thread-report-compact { display: inline-flex; align-items: center; gap: var(--space-1); }
+}
+@container report (width < 14em) {
+  .thread-reports > summary > .reply-card-icon { display: none; }
+}
+@container reply (width < 430px) {
+  .thread-report-stats { gap: var(--space-2); }
+  .thread-activity > .reply-card-action.thread-activity-retry {
+    margin-inline-end: var(--space-3);
+    padding-inline: var(--space-2);
+  }
+  .thread-activity:has(> .thread-activity-retry) .thread-reports > summary { padding-inline-end: var(--space-1); }
+}
+
+.thread-report-reason { color: var(--text-2); line-height: var(--leading-body); }
+/* The icon column and text edge come from the card header, including when
+   the drawer is narrow. Neither reports nor the original plan add a rail. */
+.thread-reports > .thread-disclosure-body {
+  --report-indent: calc(var(--reply-control-size) + var(--reply-icon-gap));
+  padding-block: var(--space-2);
+}
+.thread-report-row {
+  display: block;
+  width: 100%;
+  color: var(--muted);
+  font: inherit;
+  text-align: start;
+}
+button.thread-report-row {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  background: transparent;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+button.thread-report-row:is(:hover, :focus-visible) {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+button.thread-report-row:is(:hover, :focus-visible) .thread-report-name { color: inherit; }
+.thread-report-content {
+  display: flex;
+  align-items: center;
+  min-height: var(--row-height);
+  gap: var(--space-2);
+}
+.thread-report-content > .lucide-chevron-right {
+  margin-inline: calc((var(--icon-md) - var(--icon-sm)) / 2);
+}
+.thread-report-row .reply-card-row-icon { color: var(--success); }
+.thread-report-row .reply-card-row-icon[data-failed=true], .thread-disclosure-failure { color: var(--error); }
+.thread-report-row .reply-card-row-icon[data-review="待验收"] { color: var(--warning); }
+.thread-report-row[data-history] .reply-card-row-icon,
+.thread-report-history { color: var(--muted); }
+.thread-report-history { flex: none; font-size: var(--chat-text-caption); }
+.thread-report-name { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.thread-report-owner { flex: none; max-width: 30%; font-size: var(--chat-text-caption); }
+button.thread-report-row :is(.thread-report-name, .thread-report-note), .thread-report-owner {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container reply (width < 320px) {
+  .thread-report-owner { display: none; }
+}
+.thread-report-note {
+  display: block;
+  margin-inline-start: var(--report-indent);
+  padding-block-end: var(--space-2);
+  font-size: var(--chat-text-caption);
+  overflow-wrap: anywhere;
+}

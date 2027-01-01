@@ -1,0 +1,38 @@
+/* Keep the whole edge draggable. Only the small grip at its centre lights up. */
+.resize-handle {
+  --grip-thickness: 2px;
+  position: absolute;
+  touch-action: none;
+  user-select: none;
+  -webkit-app-region: no-drag;
+  outline: none;
+  cursor: col-resize;
+}
+.resize-handle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: var(--grip-thickness);
+  height: 36px;
+  border-radius: var(--radius-round);
+  background: var(--border-hover);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition-fast), background-color var(--transition-fast),
+    width var(--transition-fast), height var(--transition-fast);
+}
+.resize-handle[aria-orientation="horizontal"] { cursor: row-resize; }
+.resize-handle[aria-orientation="horizontal"]::after {
+  width: 36px;
+  height: var(--grip-thickness);
+}
+.resize-handle:hover::after { opacity: .8; }
+.resize-handle:is(:focus-visible, [data-dragging=true])::after {
+  --grip-thickness: 3px;
+  opacity: 1;
+  background: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .resize-handle::after { transition: none; }
+}

@@ -6,6 +6,7 @@
  * positioned before paint, and supports pointer, keyboard, focus restoration,
  * range constraints and a fixed six-week calendar.
  */
+import { readPopoverSpacing } from './spacing';
 import {
   useEffect,
   useId,
@@ -114,18 +115,19 @@ export function DatePicker({
     const update = (): void => {
       const rect = triggerRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const width = Math.min(POPOVER_WIDTH, window.innerWidth - 16);
-      const roomBelow = window.innerHeight - rect.bottom - 10;
-      const roomAbove = rect.top - 10;
+      const { menuGap, edge } = readPopoverSpacing();
+      const width = Math.min(POPOVER_WIDTH, window.innerWidth - 2 * edge);
+      const roomBelow = window.innerHeight - rect.bottom - menuGap - edge;
+      const roomAbove = rect.top - menuGap - edge;
       const height = includeTime ? TIME_POPOVER_HEIGHT : POPOVER_HEIGHT;
       const showAbove = roomBelow < height && roomAbove > roomBelow;
       setPlacement({
-        left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+        left: Math.max(edge, Math.min(rect.left, window.innerWidth - width - edge)),
         width,
         maxHeight: Math.max(0, showAbove ? roomAbove : roomBelow),
         ...(showAbove
-          ? { bottom: window.innerHeight - rect.top + 5 }
-          : { top: rect.bottom + 5 }),
+          ? { bottom: window.innerHeight - rect.top + menuGap }
+          : { top: rect.bottom + menuGap }),
       });
     };
     update();

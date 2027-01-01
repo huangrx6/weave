@@ -1,0 +1,22 @@
+.ws-round-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--board-border);
+}
+.ws-round-head .ws-node-author { flex: 1; min-width: 0; }
+.ws-round-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-6) clamp(var(--space-4), 4cqi, var(--space-8));
+}
+.ws-round-body > * { flex: none; min-width: 0; }
+.ws-round-body > .secondary-button { align-self: flex-start; }
+.ws-round-body details { overflow-wrap: anywhere; }
+.ws-round-body details > div { white-space: pre-wrap; }

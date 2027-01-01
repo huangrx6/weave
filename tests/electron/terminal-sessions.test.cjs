@@ -69,6 +69,17 @@ function fixture() {
   return { cwd, manager, processes, spawns, events };
 }
 
+test('a project terminal reconnects only from its owner and original directory', t => {
+  const { cwd, manager, processes } = fixture();
+  t.after(() => { manager.shutdown(); fs.rmdirSync(cwd); });
+  const request = { ownerId: 7, id: 'studio:one', cwd, lockCwd: true };
+  assert.equal(manager.create(request).createdNow, true);
+  assert.throws(() => manager.create({ ...request, ownerId: 8 }));
+  assert.throws(() => manager.create({ ...request, cwd: os.tmpdir() }), /其他项目/);
+  assert.equal(manager.create(request).createdNow, false);
+  assert.equal(processes.length, 1);
+});
+
 test('terminal sessions keep a bounded replay buffer and sequenced events', () => {
   const { cwd, manager, processes, spawns, events } = fixture();
   const created = manager.create({ ownerId: 7, id: 'terminal:one', cwd, cols: 80, rows: 20 });

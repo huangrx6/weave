@@ -15,25 +15,10 @@
   z-index: 31;
 }
 
-.chat-header .chat-actions {
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  color: var(--icon);
-  -webkit-app-region: no-drag;
-}
-
-.chat-header .chat-actions .git-status-context {
-  max-width: min(34vw, 280px);
-  margin-inline-end: 0;
-}
-
 .chat-header .extension-summaries.is-header {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-half);
   flex: none;
 }
 
@@ -41,9 +26,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: var(--space-1);
   height: var(--icon-button-compact);
-  padding: 0 7px;
+  padding: 0 var(--space-1-5);
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -81,7 +66,7 @@
 
 .chat-header .studio-status-details.is-header-popover {
   position: absolute;
-  top: calc(100% + 10px);
+  top: calc(100% + var(--popover-gap));
   right: 10px;
   bottom: auto;
   z-index: 32;
@@ -99,54 +84,13 @@
   height: auto;
 }
 
-
-.app.is-wallpaper-inside .chat-header .chat-actions {
-  color: var(--text-1);
-}
-
-
-
 /* The title rows stay square because they sit in the shared shell header; the
  * content columns below them carry the visible four-corner canvas radius. */
-.sidebar-top-row {
-  position: relative;
-  overflow: visible;
-  border-radius: 0;
-}
 .chat-header { border-radius: 0; border-bottom: 0; }
-
-.sidebar-top-toggle {
-  position: relative;
-  top: 0;
-  right: auto;
-  bottom: auto;
-  left: auto;
-  align-self: center;
-}
 
 .shell-header .sidebar-expand {
   position: relative;
   top: 0;
   align-self: center;
-  margin-right: 10px;
-}
-
-.content-region > .main > .composer-dock {
-  background: var(--transparent);
-}
-
-
-.app .file-panel :is(
-  .panel-body,
-  .panel-file-browser,
-  .file-code,
-  .file-toolbar
-) {
-  background: var(--canvas-surface, var(--surface-canvas));
-}
-
-
-.file-panel .panel-body {
-  min-height: 0;
-  overflow: hidden;
+  margin-right: var(--space-2-5);
 }

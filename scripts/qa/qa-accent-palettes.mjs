@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron } from 'playwright-core';
-import { PALETTE_PRESETS } from '../../web/src/shared/lib/preferences.ts';
+import { WEAVE_PALETTE } from '../../web/src/shared/lib/preferences.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const output = path.join(root, '.qa/palette');
@@ -44,12 +44,42 @@ try {
   await page.getByRole('menuitemradio', { name: '系统设置' }).click();
   await page.locator('[data-settings-page=appearance]').click();
   const card = page.locator('.settings-preference-card').filter({ has: page.locator('.theme-mode-picker') });
-  const palette = card.getByRole('radiogroup', { name: '强调色' });
+  const palette = card.locator('.theme-mode-picker');
+  assert.equal(await card.locator('[data-palette-choice]').count(), 0);
   await palette.waitFor();
   const checkLayout = async () => assert.ok(await palette.evaluate(grid => grid.scrollWidth <= grid.clientWidth
     && [...grid.children].every(item => item.scrollWidth <= item.clientWidth)
     && grid.getBoundingClientRect().right <= innerWidth));
   const shot = (name, target = card) => target.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled', scale: 'css' });
+  const checkAppearancePreviews = async () => {
+    const preview = page.locator('.general-typography-preview');
+    const samples = page.getByRole('radiogroup', { name: '运行加载样式' });
+    assert.ok(await preview.evaluate(node => {
+      const code = node.querySelector('code');
+      return getComputedStyle(node).backgroundColor === 'rgba(0, 0, 0, 0)'
+        && getComputedStyle(code).borderStyle === 'none' && code.scrollWidth <= code.clientWidth;
+    }));
+    const radios = samples.getByRole('radio');
+    assert.equal(await radios.count(), 6);
+    assert.ok(await samples.evaluate(node => [...node.querySelectorAll('.live-glyph')].every(glyph => {
+      const rgb = getComputedStyle(glyph).color.match(/\d+/g);
+      return new Set(rgb).size === 1 && getComputedStyle(glyph.parentElement).borderStyle === 'none'
+        && !glyph.getAnimations({ subtree: true }).some(animation => animation.playState === 'running');
+    })));
+    const selected = samples.locator('input:checked');
+    const start = await selected.inputValue();
+    await selected.press('ArrowRight');
+    assert.notEqual(await selected.inputValue(), start);
+    assert.equal(await samples.locator('label:has(input:checked) .general-thinking-style-check').count(), 1);
+    await selected.press('ArrowLeft');
+    assert.equal(await selected.inputValue(), start);
+    const motion = page.getByRole('switch', { name: '减少界面动效' });
+    assert.ok(await motion.evaluate(node => new Set(getComputedStyle(node).backgroundColor.match(/\d+/g)).size === 1));
+    await motion.click();
+    assert.equal(await motion.getAttribute('aria-checked'), 'true');
+    await motion.click();
+    assert.equal(await motion.getAttribute('aria-checked'), 'false');
+  };
   const checkSegments = async () => {
     for (const label of ['圆角风格', '阅读字号预设']) {
       const group = page.getByRole('group', { name: label, exact: true });
@@ -64,7 +94,6 @@ try {
       assert.ok(['x', 'y', 'width', 'height'].every(key => Math.abs(active[key] - thumb[key]) < 1));
     }
   };
-  const white = 'rgb(255, 255, 255)';
 
   // This page has no submit action. Use a temporary sample of the shared primary button.
   const addSample = () => card.locator('header').evaluate(header => {
@@ -83,36 +112,38 @@ try {
   for (const [theme, caption] of [['light', '浅色'], ['dark', '深色']]) {
     await card.getByRole('button', { name: caption, exact: true }).click();
     await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
-    for (const { id, label } of PALETTE_PRESETS) {
-      await palette.getByText(label, { exact: true }).click();
-      await page.waitForFunction(id => document.documentElement.dataset.palette === id, id);
-      await page.mouse.move(1, 1);
-      await page.waitForTimeout(300);
-      await checkLayout();
-      const selected = palette.locator('.is-selected');
-      assert.equal(await selected.innerText(), label);
-      const text = await selected.evaluate(contrast);
-      const mark = card.locator('[aria-pressed=true] .theme-choice-check');
-      const check = await mark.evaluate(contrast);
-      assert.equal(await mark.locator('svg').evaluate(node => getComputedStyle(node).color), white);
-      await addSample();
-      const normal = await primary.evaluate(contrast);
-      const { root: doc } = await cdp.send('DOM.getDocument');
-      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: doc.nodeId, selector: '#qa-action' });
-      await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] });
-      await page.waitForTimeout(250);
-      const hover = await primary.evaluate(contrast);
-      console.log(theme, id, { text, check, normal, hover });
-      assert.ok(check >= 3);
-      assert.ok(Math.min(text, normal, hover) >= 4.5);
-      assert.notEqual(normal, hover);
-      await primary.evaluate(node => node.remove());
-    }
-    await palette.getByText(theme === 'dark' ? '极光紫' : '电光蓝', { exact: true }).click();
+    assert.equal(await page.locator('html').getAttribute('data-palette'), WEAVE_PALETTE);
+    const ink = await card.evaluate(node => {
+      const sample = document.createElement('span');
+      sample.style.color = 'var(--on-button)';
+      node.append(sample);
+      const result = getComputedStyle(sample).color;
+      sample.remove();
+      return result;
+    });
+    await page.mouse.move(1, 1);
+    await page.waitForTimeout(300);
+    await checkLayout();
+    const mark = card.locator('[aria-pressed=true] .theme-choice-check');
+    const check = await mark.evaluate(contrast);
+    assert.equal(await mark.locator('svg').evaluate(node => getComputedStyle(node).color), ink);
+    await addSample();
+    const normal = await primary.evaluate(contrast);
+    const { root: doc } = await cdp.send('DOM.getDocument');
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: doc.nodeId, selector: '#qa-action' });
+    await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] });
+    await page.waitForTimeout(250);
+    const hover = await primary.evaluate(contrast);
+    console.log(theme, { check, normal, hover });
+    assert.ok(check >= 3);
+    assert.ok(Math.min(normal, hover) >= 4.5);
+    assert.notEqual(normal, hover);
+    await primary.evaluate(node => node.remove());
     await page.mouse.move(1, 1);
     await page.waitForTimeout(320);
     await shot(theme);
     await checkSegments();
+    await checkAppearancePreviews();
     await page.locator('[data-settings-page=general]').click();
     const general = page.getByRole('group', { name: '会话进展浮卡默认状态' });
     await general.waitFor();
@@ -124,11 +155,11 @@ try {
     await page.mouse.move(1, 1);
     await page.waitForTimeout(350);
     assert.ok(await send.evaluate(contrast) >= 4.5);
-    assert.equal(await send.evaluate(node => getComputedStyle(node).color), white);
-    assert.equal(await send.locator('svg').evaluate(node => getComputedStyle(node).color), white);
+    assert.equal(await send.evaluate(node => getComputedStyle(node).color), ink);
+    assert.equal(await send.locator('svg').evaluate(node => getComputedStyle(node).color), ink);
     const switches = page.locator('.settings-content .switch.is-on > span');
     await switches.first().waitFor();
-    assert.ok(await switches.evaluateAll((nodes, color) => nodes.every(node => getComputedStyle(node).backgroundColor === color), white));
+    assert.ok(await switches.evaluateAll((nodes, color) => nodes.every(node => getComputedStyle(node).backgroundColor === color), ink));
     await shot(theme + '-actions', page.locator('.nf-settings .settings-page-header'));
     await shot(theme + '-switches', page.locator('.settings-preference-card').filter({ has: page.locator('.switch.is-on') }).first());
     await page.locator('[data-settings-page=appearance]').click();
@@ -138,6 +169,7 @@ try {
   await page.waitForTimeout(400);
   await checkLayout();
   await checkSegments();
+  await checkAppearancePreviews();
   await shot('narrow');
 } finally {
   await app?.close();

@@ -61,6 +61,7 @@ export type SpeechPushEvent =
   | { type: 'download-complete'; modelId: string; sizeBytes: number; sha256: string }
   | { type: 'download-cancelled'; modelId: string; message?: string }
   | { type: 'download-error'; modelId: string; message: string }
+  | { type: 'session-preview'; sessionId: string; text: string }
   | { type: 'session-phase'; sessionId: string; phase: 'cleaning' };
 
 export type SpeechCloudProviderOption = {
@@ -71,12 +72,6 @@ export type SpeechCloudProviderOption = {
   ready: boolean;
   isLocalEndpoint: boolean;
   api: string;
-};
-
-export type SpeechCloudModelPreset = {
-  id: string;
-  label: string;
-  description: string;
 };
 
 export type SpeechVocabularyEntry = {
@@ -120,7 +115,6 @@ export type SpeechStateSnapshot = {
   localRuntimeAvailable: boolean;
   localDiskUsageBytes: number;
   cloudProviders: SpeechCloudProviderOption[];
-  cloudModelPresets: SpeechCloudModelPreset[];
   vocabulary: {
     global: SpeechVocabularyEntry[];
     workspace: SpeechVocabularyEntry[];
@@ -137,6 +131,8 @@ export type SpeechCloudTestResult = {
 };
 
 export type SpeechSessionStartResult = {
+  realtime: boolean;
+  sampleRate: number;
   sessionId: string;
   maxDurationMs: number;
   silenceTimeoutSec: number;

@@ -324,17 +324,19 @@ function createTerminalSessionManager(options = {}) {
       charCount: data.length,
       timer: undefined,
     };
-    batch.timer = setTimeout(() => flushOutput(session), OUTPUT_BATCH_DELAY_MS);
+    // Coalesce the first prompt's fragments without waiting another full frame.
+    batch.timer = setTimeout(() => flushOutput(session), sequence === 1 ? 0 : OUTPUT_BATCH_DELAY_MS);
     session.outputBatch = batch;
     if (data.length >= OUTPUT_BATCH_CHARS) flushOutput(session);
   }
 
-  function create({ ownerId, id, cwd, cols, rows, shellIntegration, shell: requestedShell, shellArgs: requestedShellArgs, env: requestedEnv } = {}) {
+  function create({ ownerId, id, cwd, lockCwd = false, cols, rows, shellIntegration, shell: requestedShell, shellArgs: requestedShellArgs, env: requestedEnv } = {}) {
     if (!Number.isInteger(ownerId)) throw new Error('终端缺少有效的窗口标识');
     if (typeof id !== 'string' || !id || id.length > 100) throw new Error('终端标识无效');
     const existing = sessions.get(id);
     if (existing) {
       assertOwner(existing, ownerId);
+      if (lockCwd && existing.cwd !== normalizeCwd(cwd)) throw new Error('终端属于其他项目');
       resize({ ownerId, id, cols, rows });
       return { ...sessionDto(existing, true), createdNow: false };
     }

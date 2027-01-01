@@ -9,6 +9,7 @@ import {
   type StatusPanel,
 } from '../../shared/lib/extension-appearance';
 import { resolveLucideIcon } from '../../shared/ui/IconBadge';
+import { pluginPanelGlyph } from '../../shared/ui/PluginMark';
 import { PackageIcon } from '../../shared/ui/PackageIcon';
 
 export const ExtensionAppearanceContext = createContext<AppearanceOverrides>({});
@@ -29,5 +30,7 @@ export function StatusGlyph({ icon, color }: StatusAppearance) {
 export function ExtensionStatusIcon({ item }: { item: StatusPanel }) {
   const override = useContext(ExtensionAppearanceContext)[item.id];
   const source = statusIconDataUrl(item, override);
+  const Glyph = !override?.icon && !override?.color && pluginPanelGlyph(item.id);
+  if (Glyph) return <Glyph aria-hidden="true" strokeWidth={1.65} />;
   return source ? <PackageIcon source={source} fallback={false} /> : <StatusGlyph {...statusAppearance(item, override)} />;
 }

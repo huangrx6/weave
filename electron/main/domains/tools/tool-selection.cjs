@@ -7,6 +7,7 @@
  */
 
 const path = require('node:path');
+const { isRoomPlanTool } = require('./builtin-tool-contributions.cjs');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { isBrowserAgentControlEnabled } = require('../browser/index.cjs');
 const { getDesktopControlPreferences } = require('../desktop-control/index.cjs');
@@ -16,13 +17,14 @@ const {
   runtimeExtensionName,
   temporarySafeExtensions,
 } = require('../extensions/index.cjs');
-const { mcpSnapshot } = require('../mcp/index.cjs');
+const { mcpSnapshot, waitForMcpRequest } = require('../mcp/index.cjs');
 const {
   LONG_TASK_EXTENSION_NAME,
   LONG_TASK_TOOL_NAME,
 } = require('../coding/long-task/index.cjs');
 const {
   DEFAULT_AGENT_TOOLS,
+  MAIN_DEFAULT_PROFILE_ID,
   MCP_RULES_KEY,
   deleteToolProfile,
   getToolProfilesSnapshot,
@@ -245,6 +247,11 @@ function runtimeToolFilter(selection, mcp, profile, options = {}) {
   const mountedMcpServers = options.mountedMcpServers instanceof Set ? options.mountedMcpServers : null;
 
   return ({ extension, tool }) => {
+    // A room proposal is the structured equivalent of a pi-dag reply. Supply
+    // it only on the inherited main profile, never to a custom tool profile.
+    if (options.canProposeRoomPlan && profile?.id === MAIN_DEFAULT_PROFILE_ID && isRoomPlanTool({ extension, tool })) {
+      return true;
+    }
     if (extension.name === 'studio-browser-tools' && !browserControlEnabled) {
       return false;
     }
@@ -275,8 +282,15 @@ function resolveProfileForOptions(options = {}, db = getStudioDatabase()) {
     if (explicit) return explicit;
     if (options.filterTool) throw new Error('智能体的工具方案已不存在，请重新选择。');
   }
-  if (options.temporary) return resolveTemporaryToolProfile(db);
+  if (options.temporary) return resolveTemporaryToolProfile(db, options.room === true);
   return resolveMainToolProfile(options.cwd || '', db);
+}
+
+async function waitForRequestTools(text, options) {
+  const profile = resolveProfileForOptions(options);
+  if (profile.mcpMode === 'none' || options.mcpServers?.length === 0) return;
+  return waitForMcpRequest(text, name => mcpAllowedByProfile(profile, name)
+    && (!options.mcpServers || options.mcpServers.includes(name)), options.signal);
 }
 
 async function runtimeSelection(options = {}) {
@@ -348,6 +362,7 @@ async function runtimeSelection(options = {}) {
   const selected = readAgentToolSelection(db);
   const policyAllows = runtimeToolFilter(selected, mcp, profile, {
     extensionSnapshot,
+    canProposeRoomPlan: !isTemporary && !options.profileId && options.canProposeRoomPlan === true,
     mountedRuntimeNames,
     mountedMcpServers,
   });
@@ -430,6 +445,7 @@ module.exports = {
   resolveTemporaryToolProfile,
   runtimeToolFilter,
   runtimeSelection,
+  waitForRequestTools,
   saveInstalledToolSelection,
   saveToolProfile,
   selectToolProfile,

@@ -32,7 +32,7 @@
 }
 .spatial-settings-page .content-region > .settings-content {
   margin: 0;
-  padding: calc(var(--studio-titlebar-height) + var(--space-4)) var(--page-padding) var(--space-10);
+  padding: calc(var(--studio-scroll-overlap) + var(--space-4)) var(--page-padding) var(--space-10);
   border-radius: 0;
   border: 0;
   background: var(--spatial-paper);
@@ -50,15 +50,16 @@
 }
 .spatial-subnav, .spatial-settings-nav .settings-navigation-pages {
   overflow: hidden auto;
-  /* Soften partial rows at the dock without dimming a scrolled-to selection. */
-  scroll-padding-block-end: 8px;
-  mask-image: linear-gradient(var(--mask-opaque) calc(100% - 8px), transparent);
-  padding: 4px var(--rail-inset) 18px;
-  gap: 14px;
+  /* Clip moving rows directly instead of compositing the entire rail through a mask. */
+  contain: paint;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-2);
+  padding: var(--space-1) var(--rail-inset) var(--space-4-5);
+  gap: var(--space-3-5);
   display: flex;
   flex-direction: column;
 }
-.spatial-subnav section, .spatial-settings-nav .settings-nav-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; flex: none; }
+.spatial-subnav section, .spatial-settings-nav .settings-nav-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-half); margin: 0; flex: none; }
 .spatial-subnav h2, .spatial-settings-nav .settings-nav-group > .nav-section-label {
   /* Keep the line inside its animated grid track, including the first open frame. */
   min-width: 0;
@@ -68,31 +69,26 @@
   color: var(--text-2);
   font: var(--font-description);
   font-weight: var(--weight-medium);
-  padding: 0 10px;
-  margin: 0 0 3px;
+  padding: 0 var(--space-2-5);
+  margin: 0 0 var(--space-1);
   height: 20px;
   line-height: 20px;
-}
-.has-custom-background :is(.spatial-subnav h2, .spatial-settings-nav .settings-nav-group > .nav-section-label) {
-  color: var(--text);
-  background: var(--sidebar-group-wash);
-  border-radius: var(--radius-control);
 }
 .spatial-subnav button, .spatial-settings-nav .settings-navigation .settings-nav-row {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2-5);
   cursor: pointer;
   border: 0;
   border-radius: var(--radius-control);
   height: 32px;
   min-height: 32px;
-  padding: 0 10px;
+  padding: 0 var(--space-2-5);
   font-size: var(--spatial-label);
   font-weight: var(--weight-regular);
   background: transparent;
-  color: var(--text-2);
+  color: var(--navigation-text);
 }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-reduced-motion=true]) .studio-sidebar :is(.spatial-subnav button, .settings-nav-row, .spatial-subnav button svg, .settings-nav-row svg) {
@@ -107,24 +103,24 @@
   background: var(--nav-selected-bg);
   color: var(--text);
   font-weight: var(--weight-medium);
-  box-shadow: none;
+  box-shadow: var(--nav-shadow);
 }
 .spatial-subnav button svg.lucide, .spatial-settings-nav .settings-nav-row svg.lucide {
   width: var(--icon-md);
   height: var(--icon-md);
-  color: var(--muted);
+  color: inherit;
 }
 .spatial-subnav button:hover svg.lucide, .spatial-settings-nav .settings-nav-row:hover svg.lucide {
   color: var(--text);
 }
 .spatial-subnav button[aria-current] svg.lucide, .spatial-settings-nav .settings-nav-row.is-active svg.lucide {
-  color: var(--control-accent);
+  color: inherit;
 }
 .studio-sidebar :is(.spatial-subnav button, .settings-nav-row) span { text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .studio-sidebar .spatial-subnav svg { flex: none; }
 .spatial-cap-content {
   position: relative;
-  --cap-top: 16px;
+  --cap-top: var(--space-4);
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -147,17 +143,28 @@
   min-height: 0;
   overflow: hidden;
 }
+/* Both bars have a dedicated row above their scrollports. Re-filtering
+   the whole row on every resize samples no additional content here. */
+:root[data-platform="darwin"] .spatial-stage:has(> .spatial-workspace[data-page="capabilities"]) {
+  & > .spatial-header, & > .studio-panel-outlet > .rw-frame[data-mode="split"] > .rw-shell > .rw-tabbar {
+    backdrop-filter: none;
+  }
+  & .spatial-cap-content :is(.plg-workspace-body, .capability-header),
+  & > .studio-panel-outlet > .rw-frame[data-mode="split"] {
+    will-change: transform;
+  }
+}
 .spatial-cap-content > :is(.team-canvas, .main),
 .spatial-cap-stage > :is(.team-canvas, .main),
-.spatial-cap-content :is(.tm-workspace, .ps-workspace, .plg-workspace, .rh-workspace, .rh-stage, .ps-stage, .settings-content) {
+.spatial-cap-content :is(.ps-workspace, .plg-workspace, .rh-workspace, .rh-stage, .ps-stage, .settings-content) {
   background: var(--spatial-paper);
   border: 0;
   border-radius: 0;
   margin: 0;
   box-shadow: none;
 }
-.spatial-cap-content :is(.tm-workspace,.plg-workspace,.ps-workspace,.rh-workspace) { padding: 0; }
-.spatial-cap-content :is(.tm-workspace-shell,.plg-workspace-shell,.ps-workspace-shell,.rh-workspace-shell) {
+.spatial-cap-content :is(.plg-workspace,.ps-workspace,.rh-workspace) { padding: 0; }
+.spatial-cap-content :is(.plg-workspace-shell,.ps-workspace-shell,.rh-workspace-shell) {
   max-width: none;
   width: 100%;
   flex: 1 0 auto;
@@ -166,8 +173,7 @@
   padding: var(--cap-top) var(--page-list) var(--space-8);
   gap: var(--space-4);
 }
-.spatial-cap-content .tm-workspace-shell.is-wide { max-width: none; }
-.spatial-cap-content :is(.mobile-canvas-scroll,.plans-scroll) { background: var(--spatial-paper); }
+.spatial-cap-content :is(.mobile-canvas-scroll,.plans-scroll,.rh-canvas-scroll) { background: var(--spatial-paper); }
 .spatial-cap-content .ps-stage { padding: var(--cap-top) var(--page-list) var(--space-6); }
 .spatial-cap-content .stage-content { padding-top: var(--cap-top); gap: var(--space-4); }
 .spatial-cap-content .ps-workspace:has(.pcal-board) .ps-workspace-shell { flex: 1 1 auto; }
@@ -176,19 +182,6 @@
   .spatial-cap-content .ps-workspace:has(.pcal-board) { min-height: 100%; height: auto; }
   .spatial-cap-content .pcal-board { flex: 1 0 auto; height: 560px; }
   .spatial-cap-content .pcal-rail { overflow-y: auto; }
-}
-.spatial-cap-content .tm-workspace-hero {
-  flex: none; padding: 0; align-items: center; flex-wrap: wrap; gap: 14px;
-}
-.spatial-cap-content .tm-workspace-title-row h1 {
-  font: var(--font-title);
-  letter-spacing: -.02em;
-}
-.spatial-cap-content .tm-workspace-sub {
-  color: var(--muted); font-size: var(--spatial-label); line-height: 1.6;
-}
-.spatial-cap-content .tm-workspace-actions {
-  gap: 8px; flex-wrap: wrap;
 }
 .spatial-cap-content :is(.primary-button, .settings-add-button, .secondary-button, .settings-outline) {
   min-height: var(--control);
@@ -200,34 +193,13 @@
   flex-direction: column;
   flex: 1;
 }
-.spatial-cap-content :is(.tm-char-card,.rh-notch-card,.plans-metric-card,.plan-ticket-card,.plg-surface,.settings-card,.rh-surface) {
+.spatial-cap-content :is(.rh-notch-card,.plans-metric-card,.plan-ticket-card,.plg-surface,.rh-surface) {
   background: var(--spatial-card);
   border-radius: var(--radius-card);
   border: 1px solid var(--border);
   box-shadow: none;
   backdrop-filter: none;
 }
-.spatial-cap-content .tm-char-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
-  gap: 16px;
-}
-.spatial-cap-content .tm-char-card:hover { transform: none; border-color: var(--border-strong); }
-.spatial-cap-content .tm-char-stage { background: none; border: 0; height: 45px; padding: 0; }
-.spatial-cap-content .tm-char-stage-top { inset: 12px 14px auto; }
-.spatial-cap-content :is(.tm-char-actions,.tm-char-role-pill) { box-shadow: none; border: 0; padding: 0; background: none; color: var(--muted); }
-.spatial-cap-content :is(.tm-char-halo,.tm-char-watermark) { display: none; }
-.spatial-cap-content .tm-char-card .tm-char-portrait {
-  position: absolute; top: 53px; left: 16px; margin: 0; padding: 0; transform: none; box-shadow: none;
-}
-.spatial-cap-content .tm-char-portrait .team-bot-avatar { --team-bot-avatar-size: 44px; border-radius: var(--radius-control); }
-.spatial-cap-content .tm-char-body { align-items: stretch; text-align: left; padding: 8px 16px 14px; gap: 12px; }
-.spatial-cap-content .tm-char-identity { padding-left: 56px; min-height: 44px; align-items: start; justify-content: center; }
-.spatial-cap-content .tm-char-title { color: var(--muted); font-size: var(--text-label); }
-.spatial-cap-content .tm-char-bio { font-size: var(--spatial-label); line-height: 1.6; }
-.spatial-cap-content .tm-char-footer { flex-wrap: nowrap; gap: 8px; }
-.spatial-cap-content .tm-char-spec { flex: none; white-space: nowrap; }
-.spatial-cap-content .tm-char-footer .tm-engine-pill { min-width: 0; overflow: hidden; }
-.spatial-cap-content .tm-char-footer .tm-engine-pill small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spatial-cap-content .tm-template-toolbar { flex: none; }
 @media (max-width: 910px) {
   .spatial-shell { --nav-width: 186px; }

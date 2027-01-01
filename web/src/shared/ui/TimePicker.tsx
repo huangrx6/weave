@@ -2,6 +2,7 @@
  * Shared 24-hour time picker matching Weave's design language instead of
  * Chromium's native `<input type="time">` popup.
  */
+import { readPopoverSpacing } from './spacing';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Clock3 } from 'lucide-react';
@@ -92,22 +93,23 @@ export function TimePicker({
     const update = () => {
       const rect = triggerRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const width = Math.min(Math.max(POPOVER_WIDTH, rect.width), window.innerWidth - 16);
-      const roomBelow = window.innerHeight - rect.bottom - 10;
-      const roomAbove = rect.top - 10;
+      const { menuGap, edge } = readPopoverSpacing();
+      const width = Math.min(Math.max(POPOVER_WIDTH, rect.width), window.innerWidth - 2 * edge);
+      const roomBelow = window.innerHeight - rect.bottom - menuGap - edge;
+      const roomAbove = rect.top - menuGap - edge;
       const showAbove = roomBelow < POPOVER_HEIGHT && roomAbove > roomBelow;
-      const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+      const left = Math.max(edge, Math.min(rect.left, window.innerWidth - width - edge));
       if (showAbove) {
         setPlacement({
           left,
-          bottom: window.innerHeight - rect.top + 6,
+          bottom: window.innerHeight - rect.top + menuGap,
           width,
           maxHeight: Math.max(180, Math.min(POPOVER_HEIGHT, roomAbove)),
         });
       } else {
         setPlacement({
           left,
-          top: rect.bottom + 6,
+          top: rect.bottom + menuGap,
           width,
           maxHeight: Math.max(180, Math.min(POPOVER_HEIGHT, roomBelow)),
         });
@@ -193,7 +195,7 @@ export function TimePicker({
             maxHeight: placement.maxHeight,
           }}
         >
-          <div className="pi-time-input-row">
+          <div className="field-frame pi-time-input-row">
             <Clock3 aria-hidden="true" />
             <input
               aria-label="输入 24 小时制时间"

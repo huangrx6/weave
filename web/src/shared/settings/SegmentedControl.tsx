@@ -9,6 +9,8 @@ export type SegmentedOption<T extends string> = {
 };
 
 type ThumbRect = {
+  value: string;
+  slide: boolean;
   x: number;
   y: number;
   width: number;
@@ -37,14 +39,13 @@ export function SegmentedControl<T extends string>({
   const groupRef = useRef<HTMLDivElement>(null);
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [thumb, setThumb] = useState<ThumbRect | null>(null);
-  const [animated, setAnimated] = useState(false);
 
   const selectedIndex = value === null ? -1 : options.findIndex((item) => item.value === value);
 
   const measure = useCallback(() => {
     const group = groupRef.current;
     const active = selectedIndex >= 0 ? buttonRefs.current[selectedIndex] : null;
-    if (!group || !active) {
+    if (!group || !active || value === null) {
       setThumb(null);
       return;
     }
@@ -54,32 +55,20 @@ export function SegmentedControl<T extends string>({
       setThumb(null);
       return;
     }
-    const next: ThumbRect = {
-      x: active.offsetLeft,
-      y: active.offsetTop,
-      width,
-      height,
-    };
-    setThumb((prev) => (
-      prev && prev.x === next.x && prev.y === next.y && prev.width === next.width && prev.height === next.height
-        ? prev
-        : next
-    ));
-  }, [selectedIndex]);
+    const x = active.offsetLeft, y = active.offsetTop;
+    setThumb(prev => {
+      if (prev && prev.value === value && prev.x === x && prev.y === y &&
+          prev.width === width && prev.height === height) return prev;
+      // Slide between options on one line. A resize or reflow must immediately
+      // keep the indicator behind the label, even during an earlier slide.
+      const slide = !!prev && prev.value !== value && prev.y === y;
+      return { value, slide, x, y, width, height };
+    });
+  }, [selectedIndex, value]);
 
   useLayoutEffect(() => {
     measure();
   }, [measure, options]);
-
-  useEffect(() => {
-    if (!thumb) {
-      setAnimated(false);
-      return;
-    }
-    if (animated) return;
-    const frame = requestAnimationFrame(() => setAnimated(true));
-    return () => cancelAnimationFrame(frame);
-  }, [thumb, animated]);
 
   useEffect(() => {
     const group = groupRef.current;
@@ -92,7 +81,7 @@ export function SegmentedControl<T extends string>({
   const classes = [
     'settings-segments',
     thumb ? 'is-sliding' : '',
-    animated ? 'is-animated' : '',
+    thumb?.slide ? 'is-animated' : '',
     className,
   ].filter(Boolean).join(' ');
 

@@ -6,10 +6,6 @@
   height: var(--settings-control-height);
   align-items: stretch;
   overflow: hidden;
-  border: var(--field-border-width) solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--field-bg);
-  transition: border-color var(--transition-fast);
 }
 .settings-stepper.is-compact {
   height: var(--control-sm);
@@ -48,43 +44,23 @@
   cursor: not-allowed;
 }
 
-.settings-stepper-value,
-.settings-stepper-input {
+.settings-stepper > :is(.settings-stepper-value, .settings-stepper-input) {
   min-width: 64px;
-  padding: 0 10px;
-  border: 0;
-  background: var(--transparent);
+  padding-inline: var(--space-2-5);
   color: var(--text);
   font: var(--font-label);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
-.settings-stepper-value {
-  height: 100%;
-  cursor: text;
-}
-
-.settings-stepper > input.settings-stepper-input {
-  height: 100%;
-  background: var(--transparent);
-  border: 0;
-  border-inline-start: 1px solid var(--border);
-  border-radius: 0;
-  outline: none;
-}
-
-.settings-stepper:has(.settings-stepper-input:focus) { border-color: var(--focus-color); }
+.settings-stepper-value { cursor: text; }
+.settings-stepper > input { width: 0; }
 
 .settings-stepper-step + .settings-stepper-value,
 .settings-stepper-step + .settings-stepper-input,
 .settings-stepper-value + .settings-stepper-step,
 .settings-stepper-input + .settings-stepper-step {
   border-left: 1px solid var(--border);
-}
-
-.settings-stepper.is-disabled {
-  border-color: var(--divider);
 }
 
 .settings-stepper > button:focus-visible {

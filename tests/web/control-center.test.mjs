@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { awakeSummary, awakeActions } from '../../web/src/shell/spatial/control-state.ts';
+import { resolveWorkbenchTab, WORKBENCH_START } from '../../web/src/shell/spatial/workbench-tabs.ts';
 
 const now = 1_800_000_000_000;
 const timed = { mode: 'duration', active: true, startedAt: now - 15 * 60000, endsAt: now + 30 * 60000 };
@@ -71,4 +72,25 @@ test('new tab separates tool searches from web addresses', () => {
   for (const input of ['PPT 工坊', 'javascript:alert(1)', 'file:///tmp', 'https://u:p@test', 'x:422', '']) {
     assert.equal(workbenchUrl(input), undefined);
   }
+});
+
+test('closing the final visible workbench tab collapses the panel and manual reopen shows the picker', () => {
+  const closing = { toolsAllowed: true, hadTabs: true };
+  // React panels unregister to null, while removed native tools and apps can leave a stale id.
+  for (const activeId of [null, 'tool:browser-group', 'tool:terminal', 'app:notes']) {
+    assert.equal(resolveWorkbenchTab([], activeId, closing), null);
+    assert.equal(resolveWorkbenchTab([], activeId, { ...closing, hadTabs: false }), WORKBENCH_START);
+  }
+  assert.equal(resolveWorkbenchTab([], WORKBENCH_START, closing), WORKBENCH_START);
+  assert.equal(resolveWorkbenchTab([], null, { toolsAllowed: false, hadTabs: false }), null);
+});
+
+test('workbench keeps the selected tab or falls back to the last visible tab', () => {
+  const open = { toolsAllowed: true, hadTabs: true };
+  const files = { id: 'files' };
+  const terminal = { id: 'tool:terminal' };
+  assert.equal(resolveWorkbenchTab([files, terminal], 'files', open), files);
+  assert.equal(resolveWorkbenchTab([files, terminal], 'todos', open), terminal);
+  assert.equal(resolveWorkbenchTab([files], null, open), files);
+  assert.equal(resolveWorkbenchTab([files], WORKBENCH_START, open), WORKBENCH_START);
 });

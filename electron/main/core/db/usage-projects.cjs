@@ -1,4 +1,5 @@
 const path = require('node:path');
+const { worktreesDirectory } = require('../studio-paths.cjs');
 
 const addDailyUsage = `
   INSERT INTO weave_usage_daily(workspace, day, provider_id, model_id, input_tokens, output_tokens,
@@ -13,9 +14,6 @@ const addDailyUsage = `
     requests = requests + 1,
     updated_at = MAX(updated_at, excluded.updated_at)
 `;
-
-// A hidden worktree still appears in the workspace list while it has conversations.
-const activeProjectIds = 'SELECT cwd FROM weave_workspaces WHERE hidden = 0 UNION SELECT workspace FROM weave_conversations';
 
 function usageWorkspace(db, conversationId) {
   if (!conversationId) return '';
@@ -34,20 +32,109 @@ function usageWorkspace(db, conversationId) {
   `).get(id)?.workspace || '';
 }
 
-function listUsageProjects(db) {
-  return db.prepare(`
-    WITH active(cwd) AS (${activeProjectIds}),
-    projects(cwd) AS (SELECT cwd FROM active UNION SELECT workspace FROM weave_usage_daily)
-    SELECT p.cwd AS workspace, COALESCE(w.name, n.name) AS name,
-      (a.cwd IS NULL AND p.cwd <> '') AS removed
-    FROM projects p LEFT JOIN active a ON a.cwd = p.cwd
-    LEFT JOIN weave_workspaces w ON w.cwd = p.cwd LEFT JOIN weave_usage_project_names n ON n.workspace = p.cwd
-    ORDER BY (p.cwd = ''), removed, name COLLATE NOCASE, p.cwd
-  `).all().map(row => ({
-    workspace: row.workspace,
-    name: row.workspace ? row.name || path.basename(row.workspace) || row.workspace : '未归属用量',
-    removed: Boolean(row.removed),
-  }));
+// A reclaimed team worktree can outlive its registration in daily totals.
+// Only trust the managed location or an exact registration, never a basename,
+// branch name, Git worktree flag or a project with a similar name.
+const historicTeamTree = /(?:^|[\\/])(?:\.weave(?:-dev)?[\\/]data[\\/]worktrees|Pi-Studio-worktrees)[\\/][a-f0-9]{12}[\\/][a-z0-9]{7,12}-t\d+-[\w-]+-[a-f0-9]{6}$/;
+
+function managedProjectOwners(db, sources, root) {
+  const trees = new Map(db.prepare('SELECT id, path, workspace FROM weave_managed_worktrees').all()
+    .map(tree => [tree.path, tree]));
+  const owners = new Map();
+  for (const cwd of sources) {
+    if (trees.has(cwd) || (root && path.normalize(cwd).startsWith(root + path.sep)) || historicTeamTree.test(cwd)) {
+      owners.set(cwd, new Set());
+    }
+  }
+  if (!owners.size) return owners;
+  const sessions = new Map();
+  const registrations = new Map();
+  function remember(map, id, workspace) {
+    if (!id || !workspace) return;
+    if (!map.has(id)) map.set(id, new Set());
+    map.get(id).add(workspace);
+  }
+  for (const thread of db.prepare('SELECT id, workspace, worktree_id, durable_conversation_id FROM weave_team_threads').all()) {
+    remember(registrations, thread.worktree_id, thread.workspace);
+    remember(registrations, 'team-thread-' + thread.id, thread.workspace);
+    remember(sessions, thread.durable_conversation_id, thread.workspace);
+    remember(sessions, 'team-task-' + thread.id, thread.workspace);
+  }
+  for (const [cwd, candidates] of owners) {
+    const tree = trees.get(cwd);
+    if (!tree) continue;
+    for (const owner of registrations.get(tree.id) || []) candidates.add(owner);
+  }
+  function linkSession({ workspace, session }) {
+    const candidates = owners.get(workspace);
+    if (!candidates || !session) return;
+    const base = session.replace(/-(?:(?:branch|ctx)-.+|[a-f0-9]{16})$/, '');
+    for (const owner of sessions.get(session) || sessions.get(base) || []) candidates.add(owner);
+  }
+  const paths = JSON.stringify([...owners.keys()]);
+  for (const row of db.prepare(`
+    SELECT workspace, public_id AS session FROM weave_conversations
+    WHERE workspace IN (SELECT value FROM json_each(?))
+  `).all(paths)) linkSession(row);
+  const orphaned = [...owners.keys()].filter(cwd => !owners.get(cwd).size && !trees.has(cwd));
+  if (orphaned.length && sessions.size) {
+    for (const row of db.prepare(`
+      SELECT DISTINCT workspace, conversation_public_id AS session FROM weave_request_events
+      WHERE workspace IN (SELECT value FROM json_each(?)) AND conversation_public_id GLOB 'team-task-*'
+    `).all(JSON.stringify(orphaned))) linkSession(row);
+  }
+  for (const [cwd, candidates] of owners) {
+    if (!candidates.size && trees.has(cwd)) candidates.add(trees.get(cwd).workspace);
+    owners.set(cwd, candidates.size === 1 ? candidates.values().next().value : '');
+  }
+  return owners;
+}
+
+// Read-only projection. The raw workspace is still the daily billing key.
+function usageProjectIndex(studio) {
+  const db = studio.db;
+  const profile = process.env.PI_STUDIO_USER_DATA || (studio.filename && path.dirname(studio.filename));
+  const root = profile && worktreesDirectory(path.resolve(profile));
+  const active = new Set(db.prepare(`
+    SELECT cwd FROM weave_workspaces WHERE hidden = 0
+    UNION SELECT workspace FROM weave_conversations
+      WHERE public_id NOT GLOB 'team-task-*' AND public_id NOT GLOB 'team-chat-*'
+  `).all().map(row => row.cwd));
+  const used = db.prepare(`
+    SELECT workspace FROM weave_usage_daily UNION SELECT workspace FROM weave_external_usage
+    UNION SELECT DISTINCT workspace FROM weave_request_events
+  `).all().map(row => row.workspace);
+  const names = new Map(db.prepare(`
+    SELECT workspace AS cwd, name FROM weave_usage_project_names UNION ALL SELECT cwd, name FROM weave_workspaces
+  `).all().map(row => [row.cwd, row.name]));
+  const owners = managedProjectOwners(db, new Set([...active, ...used]), root);
+  function resolve(cwd) {
+    const seen = new Set();
+    while (owners.has(cwd)) {
+      if (seen.has(cwd)) return '';
+      seen.add(cwd);
+      cwd = owners.get(cwd);
+    }
+    return cwd;
+  }
+  const history = new Set(used.map(resolve));
+  const visible = new Set([...active].filter(cwd => !owners.has(cwd)));
+  const removed = cwd => cwd !== '' && !visible.has(cwd);
+  const name = cwd => cwd ? names.get(cwd) || path.basename(cwd) || cwd : '未归属用量';
+  const projects = [...new Set([...visible, ...history])].map(workspace => ({
+    workspace, name: name(workspace), removed: removed(workspace),
+  })).sort((a, b) => Number(!a.workspace) - Number(!b.workspace) || Number(a.removed) - Number(b.removed)
+    || a.name.localeCompare(b.name, 'zh-CN') || a.workspace.localeCompare(b.workspace));
+  // Select the original storage keys so pagination and totals use exactly
+  // the same scope, including removed projects and unresolved internal trees.
+  function workspaces(workspace, includeRemoved) {
+    const project = workspace === undefined ? undefined : resolve(workspace);
+    const keys = project === undefined ? new Set([...visible, '']) : new Set([project]);
+    if (project !== undefined && includeRemoved === false && removed(project)) return [];
+    for (const cwd of owners.keys()) if (keys.has(resolve(cwd))) keys.add(cwd);
+    return [...keys];
+  }
+  return { projects, history, resolve, name, workspaces };
 }
 
 function migrateUsageProjects(db) {
@@ -101,4 +188,37 @@ function migrateUsageProjects(db) {
   db.exec("DELETE FROM weave_usage_daily WHERE workspace = '' AND requests = 0");
 }
 
-module.exports = { activeProjectIds, addDailyUsage, listUsageProjects, migrateUsageProjects, usageWorkspace };
+// Run inside the migration or repricing transaction. Request events are pruned
+// independently of both daily totals and the much shorter replay ledger.
+function repairUsageDailyCosts(db, { providerId, modelId, deltas } = {}) {
+  const scoped = providerId && modelId;
+  const groups = db.prepare(`
+    SELECT workspace, day, provider_id, model_id, COUNT(*) AS requests,
+      SUM(input_tokens) AS input, SUM(output_tokens) AS output,
+      SUM(cache_read_tokens) AS read, SUM(cache_write_tokens) AS write,
+      SUM(cost_usd) AS cost, MAX(started_at) AS latest
+    FROM weave_request_events
+    ${scoped ? 'WHERE provider_id = ? AND model_id = ?' : ''}
+    GROUP BY workspace, day, provider_id, model_id
+  `).all(...(scoped ? [providerId, modelId] : []));
+  // Only a complete match can replace the whole amount. For a partial day,
+  // preserve the cost of missing events and apply only this run's known delta.
+  const update = db.prepare(`
+    UPDATE weave_usage_daily
+    SET cost = CASE WHEN requests = $requests THEN $cost ELSE MAX($cost, cost + $delta) END
+    WHERE workspace = $workspace AND day = $day AND provider_id = $provider_id AND model_id = $model_id
+      AND updated_at >= $latest AND (
+        (requests = $requests AND input_tokens = $input AND output_tokens = $output
+          AND cache_read_tokens = $read AND cache_write_tokens = $write AND cost <> $cost)
+        OR (requests > $requests AND input_tokens >= $input AND output_tokens >= $output
+          AND cache_read_tokens >= $read AND cache_write_tokens >= $write
+          AND $delta <> 0 AND cost + $delta + 1e-12 >= $cost)
+      )
+  `);
+  for (const group of groups) {
+    const delta = deltas?.get(JSON.stringify([group.workspace, group.day])) ?? 0;
+    update.run({ ...group, delta });
+  }
+}
+
+module.exports = { addDailyUsage, usageProjectIndex, migrateUsageProjects, repairUsageDailyCosts, usageWorkspace };

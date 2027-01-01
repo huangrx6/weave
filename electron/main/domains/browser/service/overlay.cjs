@@ -13,8 +13,8 @@
  *   out and clears the overlay.
  */
 
-const { scopedTypography } = require('../../appearance/index.cjs');
-const overlayTypography = scopedTypography('.pi-layer');
+const { scopedTypography, scopedSpacing } = require('../../appearance/index.cjs');
+const overlayStyles = scopedTypography('.pi-layer') + scopedSpacing('.pi-layer');
 
 function overlayBootstrapSnippet() {
   return `
@@ -90,7 +90,7 @@ function overlayBootstrapSnippet() {
       host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;overflow:hidden;';
       const shadow = host.attachShadow({ mode: 'open' });
       const style = document.createElement('style');
-      style.textContent = ${JSON.stringify(overlayTypography)} + \`
+      style.textContent = ${JSON.stringify(overlayStyles)} + \`
         :host { all: initial; }
         .pi-layer {
           position: fixed;
@@ -105,14 +105,14 @@ function overlayBootstrapSnippet() {
           left: 0;
           display: inline-flex;
           align-items: center;
-          gap: 6px;
-          transform: translate3d(var(--pi-x, 50vw), var(--pi-y, 45vh), 0) translateY(-50%);
-          transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+          gap: var(--space-1-5);
+          transform: translate3d(var(--pi-x, 50vw), var(--pi-y, 45vh), 0) translate(-50%, -50%);
+          transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1), opacity 100ms ease;
           opacity: 0;
           will-change: transform, opacity;
         }
         .pi-cursor-group.is-visible { opacity: 1; }
-        .pi-cursor-group.is-left { flex-direction: row-reverse; }
+        .pi-cursor-group.is-left .pi-pill { left: auto; right: calc(100% + 6px); }
         .pi-pointer {
           position: relative;
           display: inline-flex;
@@ -134,16 +134,18 @@ function overlayBootstrapSnippet() {
           height: 13px;
           color: #93c5fd;
           filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
-          animation: pi-pointer-breathe 1.8s ease-in-out infinite;
         }
         .pi-pill {
+          position: absolute;
+          left: calc(100% + 6px);
+          width: max-content;
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          gap: 6px;
+          gap: var(--space-1-5);
           height: 26px;
-          max-width: min(320px, 68vw);
-          padding: 0 11px;
+          max-width: min(320px, 35vw);
+          padding: 0 var(--space-3);
           border-radius: 999px;
           background: rgba(24, 26, 31, 0.88);
           color: #eef2f6;
@@ -175,17 +177,13 @@ function overlayBootstrapSnippet() {
         .pi-ripple.is-animating {
           animation: pi-ripple-burst 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
         }
-        @keyframes pi-pointer-breathe {
-          0%, 100% { opacity: 0.86; transform: scale(0.96); }
-          50% { opacity: 1; transform: scale(1.04); }
-        }
         @keyframes pi-ripple-burst {
           0% { transform: translate3d(var(--rx, 0px), var(--ry, 0px), 0) scale(0.35); opacity: 0.95; }
           100% { transform: translate3d(var(--rx, 0px), var(--ry, 0px), 0) scale(2.15); opacity: 0; }
         }
         @media (prefers-reduced-motion: reduce) {
           .pi-cursor-group { transition: opacity 120ms ease; }
-          .pi-pointer svg { animation: none; }
+          .pi-ripple.is-animating { animation: none; }
         }
       \`;
       const layer = document.createElement('div');
@@ -261,7 +259,7 @@ function buildAgentCursorScript({ ref = '', label = '', kind = 'move', x = null,
     if (targetRef) {
       const el = findPiRef(targetRef);
       if (el) {
-        try { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' }); } catch {}
+        // Drawing feedback must never move the target after hit testing.
         const rect = el.getBoundingClientRect();
         if (rect.width > 0 || rect.height > 0) {
           tx = Math.round(rect.left + Math.min(rect.width / 2, Math.max(6, rect.width - 6)));
@@ -269,7 +267,7 @@ function buildAgentCursorScript({ ref = '', label = '', kind = 'move', x = null,
         }
         elementMeta = {
           tag: el.tagName.toLowerCase(),
-          name: String(el.getAttribute('aria-label') || el.innerText || el.value || el.getAttribute('placeholder') || '').replace(/\\s+/g, ' ').trim().slice(0, 48),
+          name: String(el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || '').replace(/\\s+/g, ' ').trim().slice(0, 48),
         };
       }
     }
@@ -316,8 +314,8 @@ function buildAgentCursorScript({ ref = '', label = '', kind = 'move', x = null,
 }
 
 /**
- * Gently update the already-visible live cursor pill while the Agent thinks
- * between browser tool calls so the user feels continuous live control.
+ * Keep the last pointer position between actions. The activity card and
+ * browser controls already carry the status; leave the page readable.
  */
 function buildAgentCursorStatusScript(label = 'AI 思考下一步…') {
   return `(() => {
@@ -329,7 +327,7 @@ function buildAgentCursorStatusScript(label = 'AI 思考下一步…') {
     host.style.visibility = 'visible';
     group.classList.add('is-visible');
     pill.textContent = ${JSON.stringify(String(label || 'AI 思考下一步…').slice(0, 80))};
-    pill.style.display = 'inline-flex';
+    pill.style.display = 'none';
     return { ok: true };
   })()`;
 }

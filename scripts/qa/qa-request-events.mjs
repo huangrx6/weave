@@ -45,13 +45,17 @@ const earlier = [3400, 1500, 5900, 5300, 7200, 3100, 2500, 8600, 4700, 6700, 320
     ...plan, requestId: 'earlier-' + index, startedAt: plan.startedAt - (index + 3) * 71000,
     durationMs, ttftMs: Math.round(durationMs / 4), tps: Math.round(96000 / (durationMs * .75)), hasTrace: false,
   }));
+const selector = { sourceKind: 'temporary', conversationPublicId: 'temp:room', conversationTitle: '周报选人', durableTaskId: '' };
+Object.assign(earlier[0], selector, { requestId: 'discussion:current', hasTrace: true });
+Object.assign(earlier[1], selector, { requestId: 'discussion:legacy' });
 
 let app;
 try {
   const desktop = await launchTestDesktop(workspace, profile, 1396, 872);
   app = desktop.app;
   const { page } = desktop;
-  await app.evaluate(({ ipcMain }, items) => {
+  await app.evaluate(({ ipcMain, BrowserWindow }, items) => {
+    BrowserWindow.getAllWindows()[0].setIgnoreMouseEvents(true);
     const set = (channel, handler) => {
       ipcMain.removeHandler(channel);
       ipcMain.handle(channel, (_, payload) => handler(payload));
@@ -86,6 +90,10 @@ try {
     set('pi:usage-request-event-detail', ({ requestId }) => {
       if (requestId === items[0].requestId) return { trace };
       if (requestId === items[1].requestId) return { trace: conversation };
+      if (requestId === 'discussion:current') return { trace: { ...trace, tools: [], messages: [
+        { index: 0, role: 'system', content: [{ type: 'text', text: '只为房间选择下一位发言人。' }] },
+        { index: 1, role: 'user', content: [{ type: 'text', text: '{"question":"核对周报数字"}' }] },
+      ] } };
       return { traceUnavailableReason: 'not_captured' };
     });
     set('pi:provider-models', () => ({ billingMode: 'auto', pricingMultiplier: 1, models: [] }));
@@ -101,10 +109,12 @@ async function checkRequests(page, headingOnly) {
   const drawer = page.locator('.req-detail-drawer');
   const pageTitle = page.locator('.request-events-toolbar-top h1');
   const barTitle = page.locator('.spatial-header .studio-panel-source-title');
+  const titlebar = page.locator('.rw-tabbar');
+  const panelAction = name => titlebar.getByRole('button', { name, exact: true });
   const capture = async (name, target = drawer) => {
     await page.mouse.move(0, 0);
     await target.screenshot({ path: path.join(output, name + '.png'), scale: 'css', animations: 'disabled' });
-    const overflow = await drawer.evaluate(el => [...el.querySelectorAll('.req-detail-scroll, .req-cost-table, .request-inspector-top, .request-inspector-list, .studio-panel-heading, .req-pricing-editor')]
+    const overflow = await drawer.evaluate(el => [...el.querySelectorAll('.req-detail-scroll, .req-cost-table, .request-inspector-top, .request-inspector-list, .req-pricing-editor')]
       .filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.className));
     assert.deepEqual(overflow, [], name + ' should fit without horizontal scrolling');
   };
@@ -117,6 +127,7 @@ async function checkRequests(page, headingOnly) {
       return [style.backgroundColor, style.opacity];
     });
     const idle = await feedback();
+    await target.hover();
     await page.mouse.down();
     await page.waitForTimeout(60);
     assert.deepEqual(await target.boundingBox(), before);
@@ -138,7 +149,11 @@ async function checkRequests(page, headingOnly) {
       await page.waitForTimeout(220);
       const a = await trigger.boundingBox();
       const b = await menu.boundingBox();
-      assert.ok(Math.abs(a.x - b.x) < 0.5 && Math.abs(a.width - b.width) < 0.5, label + ' aligns with its trigger');
+      // Shared selects size to their options and flip to the end edge near the window boundary.
+      const edgeOffset = Math.min(Math.abs(a.x - b.x), Math.abs(a.x + a.width - b.x - b.width));
+      assert.ok(edgeOffset < 1, label + ' aligns with a trigger edge');
+      assert.ok(b.width >= Math.min(224, Math.max(a.width, 144)) - 1 && b.width <= 360, label + ' shared menu width');
+      assert.ok(b.x >= 8 && b.x + b.width <= await page.evaluate(() => innerWidth - 8), label + ' fits viewport');
       assert.ok(await menu.evaluate(el => el.scrollWidth <= el.clientWidth));
       if (label === '按会话筛选') {
         const options = menu.getByRole('option');
@@ -205,7 +220,7 @@ async function checkRequests(page, headingOnly) {
       el.closest('.settings-content').scrollTop = 0;
     });
     await checkPanelEdges(drawer, false);
-    const title = await drawer.locator('.studio-panel-heading strong').boundingBox();
+    const title = await titlebar.locator('.rw-detail-title').boundingBox();
     const card = await drawer.locator('.req-metrics-grid').boundingBox();
     const tabs = await drawer.locator('.req-detail-tabs').boundingBox();
     const pager = await drawer.locator('.req-detail-nav').boundingBox();
@@ -226,9 +241,17 @@ async function checkRequests(page, headingOnly) {
       const row = tech.locator('dd').filter({ hasText: value });
       assert.equal(await row.textContent(), value);
       assert.ok(await row.evaluate(el => el.firstElementChild.scrollWidth > el.firstElementChild.clientWidth));
-      await row.hover();
-      const tip = page.locator('.title-hint');
-      await tip.waitFor();
+      const target = row.locator(':scope > :first-child');
+      await target.scrollIntoViewIfNeeded();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await target.hover();
+      const tip = page.locator('.title-hint:popover-open');
+      await tip.waitFor({ timeout: 1600 }).catch(async error => {
+        // Native pointer changes can interrupt a synthetic hover in Electron.
+        if (await target.evaluate(node => node.matches(':hover'))) throw error;
+        await target.hover();
+        await tip.waitFor();
+      });
       assert.equal(await tip.textContent(), value);
       await row.click();
       assert.equal(await page.evaluate(() => window.getSelection().toString()), value);
@@ -275,7 +298,7 @@ async function checkRequests(page, headingOnly) {
   await checkTechnicalInfo('dark');
   await tab('发送载荷').click();
   const scope = async name => {
-    await button('载荷范围').click();
+    await drawer.getByRole('button', { name: /^载荷范围，/ }).click();
     await page.getByRole('option', { name }).click();
   };
   await drawer.locator('.request-block.is-text').waitFor();
@@ -291,7 +314,7 @@ async function checkRequests(page, headingOnly) {
   await scope(/系统提示词/);
   await drawer.getByText('你是一名项目助手。请使用简体中文回复。', { exact: true }).waitFor();
   await scope(/上下文/);
-  await press(button('放大面板'));
+  await press(panelAction('铺满主区'));
   await page.waitForTimeout(400);
   await capture('payload');
   const search = drawer.getByLabel('搜索请求内容');
@@ -308,7 +331,7 @@ async function checkRequests(page, headingOnly) {
   await button('下一页').click();
   await drawer.getByText('demo_17', { exact: true }).waitFor();
   await tab('发送载荷').press('ArrowLeft');
-  await drawer.locator('.studio-panel-heading strong').click();
+  await titlebar.locator('.rw-detail-title').click();
   const timing = drawer.locator('.req-timing-legend');
   await timing.waitFor();
   assert.ok(await drawer.locator('.req-detail-tech').evaluate(el => el.open));
@@ -317,11 +340,11 @@ async function checkRequests(page, headingOnly) {
   await capture('overview');
   await capture('expanded', page);
   await checkPanelEdges(drawer, true);
-  const heading = await measure('.studio-panel-heading');
+  const heading = await titlebar.boundingBox();
   const meta = await measure('.req-detail-meta');
   assert.equal(heading.height, (await page.locator('.spatial-header').evaluate(el => el.offsetHeight)));
   assert.ok(meta.y >= heading.y + heading.height);
-  const source = drawer.locator('.studio-panel-tab.is-source');
+  const source = titlebar.locator('.studio-panel-tab.is-source');
   assert.equal(await source.innerText(), '调用记录');
   await source.click();
   assert.ok(await pageTitle.isHidden());
@@ -331,7 +354,11 @@ async function checkRequests(page, headingOnly) {
   await sourceAction.click({ trial: true });
   assert.ok((await sourceAction.boundingBox()).x > (await page.locator('.request-events-list').boundingBox()).x + 860);
   await capture('collapsed', page);
-  await drawer.locator('.studio-panel-tab:not(.is-source)').click();
+  // Re-selecting the highlighted row closes its detail in the right workbench.
+  await page.locator('.req-event-row').nth(1).click();
+  await titlebar.locator('.rw-detail-title').filter({ hasText: 'long name' }).waitFor();
+  await button('上一条').click();
+  await titlebar.locator('.rw-detail-title').filter({ hasText: 'DeepSeek' }).waitFor();
   await page.locator('.studio-sidebar-toggle').click();
   await page.waitForTimeout(420);
   await checkPanelEdges(drawer, true);
@@ -341,7 +368,7 @@ async function checkRequests(page, headingOnly) {
   assert.equal(await drawer.locator('.req-detail-note').count(), 0);
   const bounds = await timing.boundingBox();
   await button('调整计费').click();
-  await button('模型计费方式').waitFor();
+  await drawer.getByRole('button', { name: /^模型计费方式，/ }).waitFor();
   await capture('pricing');
   assert.deepEqual(await timing.boundingBox(), bounds);
   await button('取消').click();
@@ -367,7 +394,7 @@ async function checkRequests(page, headingOnly) {
   await capture('cost-share');
   await cache.click();
   await button('用量占比').click();
-  await button('退出全屏视图').click();
+  await panelAction('退出全屏视图').click();
   await page.waitForTimeout(400);
   await capture('compact-metered');
   await tab('发送载荷').click();
@@ -378,9 +405,9 @@ async function checkRequests(page, headingOnly) {
   assert.match(await selected.innerText(), /long name/);
   assert.equal(await page.locator('.req-event-row').first().evaluate(el => getComputedStyle(el).boxShadow), 'none');
   await button('调整计费').click();
-  await button('模型计费方式').waitFor();
+  await drawer.getByRole('button', { name: /^模型计费方式，/ }).waitFor();
   await page.waitForTimeout(420);
-  await button('模型计费方式').click();
+  await drawer.getByRole('button', { name: /^模型计费方式，/ }).click();
   await page.getByText('手填最终单价', { exact: true }).last().click();
   await drawer.locator('.req-pricing-grid input').last().scrollIntoViewIfNeeded();
   await capture('compact-editor');
@@ -390,37 +417,48 @@ async function checkRequests(page, headingOnly) {
   await tab('发送载荷').click();
   await drawer.locator('.req-detail-payload-empty').waitFor();
   assert.equal(await drawer.locator('.request-entry').count(), 0);
+  await button('下一条').click();
+  await tab('发送载荷').click();
+  await drawer.locator('.req-detail-payload').filter({ hasText: '核对周报数字' }).waitFor();
+  await button('下一条').click();
+  await drawer.getByRole('region', { name: '请求概览' }).waitFor();
+  assert.equal(await tab('发送载荷').count(), 0);
+  assert.equal(await drawer.locator('.req-detail-payload').count(), 0);
+  await button('上一条').click();
+  await tab('发送载荷').waitFor();
   const rows = page.locator('.req-event-row');
   await rows.nth(1).focus();
   await page.keyboard.press('Enter');
+  await selected.filter({ hasText: 'long name' }).waitFor();
   await drawer.locator('.token-wheel').waitFor();
   assert.match(await selected.innerText(), /long name/);
-  const divider = page.getByRole('separator', { name: '调整详情宽度' });
+  const divider = page.getByRole('separator', { name: '调整右侧面板宽度' });
   await divider.dblclick();
   await checkSplit();
   await capture('split', page);
   const box = await divider.boundingBox();
   const defaultWidth = Math.round(await page.locator('.spatial-stage').evaluate(el => el.clientWidth) * .46);
-  assert.equal((await drawer.boundingBox()).width, defaultWidth);
+  // The shared frame includes the one-pixel separator. The detail body does not.
+  assert.equal((await page.locator('.rw-frame:has(.req-detail-drawer)').boundingBox()).width, defaultWidth);
   await page.mouse.move(box.x + box.width / 2, box.y + 150);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 - 40, box.y + 150, { steps: 5 });
   await page.mouse.up();
   await page.waitForFunction(width => localStorage.getItem('studio.detail.md') === String(width), defaultWidth + 40);
-  await button('关闭请求详情').click();
+  await panelAction('关闭详情').click();
   await drawer.waitFor({ state: 'detached' });
   assert.ok(await barTitle.isHidden() && await pageTitle.isVisible());
   await pageTitle.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
   assert.equal(await pageTitle.evaluate(el => getComputedStyle(el).opacity), '1');
   await rows.first().click();
   await drawer.waitFor();
-  await page.waitForFunction(width => document.querySelector('.req-detail-drawer').getBoundingClientRect().width === width, defaultWidth + 40);
+  await page.waitForFunction(width => document.querySelector('.rw-frame:has(.req-detail-drawer)')?.getBoundingClientRect().width === width, defaultWidth + 40);
   assert.match(await selected.innerText(), /DeepSeek/);
   await rows.nth(1).click({ position: { x: 60, y: 18 } });
-  await drawer.locator('.studio-panel-heading strong').filter({ hasText: 'long name' }).waitFor();
+  await titlebar.locator('.rw-detail-title').filter({ hasText: 'long name' }).waitFor();
   await page.locator('.request-events-search input').click();
   assert.ok(await drawer.isVisible());
-  await button('关闭请求详情').click();
+  await panelAction('关闭详情').click();
   await drawer.waitFor({ state: 'detached' });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open('light');
@@ -432,7 +470,7 @@ async function checkRequests(page, headingOnly) {
   await capture('payload-light');
   await tab('概览').click();
   assert.equal(await drawer.evaluate(el => getComputedStyle(el).getPropertyValue('--motion-press').trim()), '0ms');
-  await button('放大面板').click();
+  await panelAction('铺满主区').click();
   await page.waitForTimeout(400);
   await capture('light-overview');
   console.log('Request list, press geometry, detail sizes, pricing, payload, pagination and navigation passed.');

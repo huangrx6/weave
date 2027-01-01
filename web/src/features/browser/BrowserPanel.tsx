@@ -1,3 +1,6 @@
+import { ActivityControls, type ControlAction } from '../../shared/ui/ActivityControls';
+import type { AgentTabStateProjection } from '../../types/tool-window';
+import { isComposingKey } from '../../shared/lib/keyboard-navigation';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -14,7 +17,6 @@ import {
   Minus,
   Monitor,
   MoreHorizontal,
-  Play,
   Plus,
   RotateCcw,
   RotateCw,
@@ -22,7 +24,6 @@ import {
   Shield,
   ShieldCheck,
   Smartphone,
-  Square,
   SquareTerminal,
   Tablet,
   Trash2,
@@ -391,7 +392,7 @@ export function BrowserPanel({
   const [nav, setNav] = useState({ back: false, forward: false });
   const [menu, setMenu] = useState<'viewport' | 'history' | 'downloads' | 'more' | 'autofill' | 'environment' | null>(null);
   const [viewportZoomMode, setViewportZoomMode] = useState<ViewportZoomMode>('fit');
-  const [viewportDragging, setViewportDragging] = useState(false);
+  const [viewportDragging, setViewportDragging] = useState<'x' | 'y' | null>(null);
   const [customViewportW, setCustomViewportW] = useState('1280');
   const [customViewportH, setCustomViewportH] = useState('800');
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -582,7 +583,8 @@ export function BrowserPanel({
   const globalAgentPaused = agentControl.paused;
   const agentPaused = globalAgentPaused || agentControl.pausedTabs.includes(id);
   const [agentActivity, setAgentActivity] = useState<BrowserAgentActivity>({ active: false });
-  const [tabAgentState, setTabAgentState] = useState<string>('idle');
+  const [tabStatus, setTabStatus] = useState<AgentTabStateProjection>();
+  const [pendingControl, setPendingControl] = useState<ControlAction>();
   const [isAgentTab, setIsAgentTab] = useState(false);
   const [tabMuted, setTabMuted] = useState(false);
   const [viewportOverride, setViewportOverride] = useState<BrowserViewportOverride | null>(null);
@@ -727,8 +729,7 @@ export function BrowserPanel({
     void window.piApi.browserControlState?.().then((state) => {
       if (!cancelled && state) {
         setAgentControl(readAgentControl(state));
-        const perTab = (state as { tabStates?: Record<string, { state?: string }> }).tabStates?.[id];
-        setTabAgentState(perTab?.state || 'idle');
+        setTabStatus(state.tabStates?.[id]);
         if (state.activity) {
           setAgentActivity({
             active: Boolean(state.activity.active),
@@ -744,8 +745,7 @@ export function BrowserPanel({
     }).catch(() => {});
     const stop = window.piApi.onBrowserEvent((event) => {
       if (event?.type === 'activity') {
-        const perTab = (event as { tabStates?: Record<string, { state?: string }> }).tabStates?.[id];
-        setTabAgentState(perTab?.state || 'idle');
+        setTabStatus(event.tabStates?.[id]);
         setAgentActivity({
           active: Boolean(event.active),
           tabId: event.tabId,
@@ -755,9 +755,8 @@ export function BrowserPanel({
         return;
       }
       if (event?.type === 'control') {
-        setAgentControl(readAgentControl(event as { paused?: boolean; pausedTabs?: string[] }));
-        const perTab = (event as { tabStates?: Record<string, { state?: string }> }).tabStates?.[id];
-        setTabAgentState(perTab?.state || 'idle');
+        setAgentControl(readAgentControl(event));
+        setTabStatus(event.tabStates?.[id]);
         if (event.activity) {
           setAgentActivity({
             active: Boolean(event.activity.active),
@@ -784,7 +783,7 @@ export function BrowserPanel({
   useEffect(() => {
     if (!menu) return () => {};
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenu(null);
+      if (event.key === 'Escape' && !isComposingKey(event)) setMenu(null);
     };
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
@@ -927,15 +926,19 @@ export function BrowserPanel({
     }
   }
 
-  async function toggleAgentPause() {
+  async function changeControl(action: ControlAction) {
     setActionError('');
+    setPendingControl(action);
     try {
-      // A global pause can only be lifted as a whole; otherwise hand control back for this tab only.
-      const request = agentPaused && globalAgentPaused ? { paused: false } : { paused: !agentPaused, tabId: id };
+      const request = globalAgentPaused && action === 'resume'
+        ? { paused: false } : { tabId: id, paused: action !== 'resume', stop: action === 'stop' };
       const next = await window.piApi.browserControlPause(request);
       setAgentControl(readAgentControl(next));
+      setTabStatus(next.tabStates?.[id]);
     } catch (error) {
       setActionError(errorText(error));
+    } finally {
+      setPendingControl(current => current === action ? undefined : current);
     }
   }
 
@@ -1030,7 +1033,14 @@ export function BrowserPanel({
     : [];
 
   const activeFailed = active?.failed || actionError;
-  const agentOnThisTab = !agentPaused && (tabAgentState === 'running' || (agentActivity.active && agentActivity.tabId === id));
+  const agentOnThisTab = tabStatus?.state === 'running' || (agentActivity.active && agentActivity.tabId === id);
+  const control = tabStatus?.takingOver ? 'taking' : tabStatus?.stopped ? 'stopped'
+    : tabStatus?.state === 'needs_you' ? 'needs_you' : agentPaused || tabStatus?.state === 'paused' ? 'manual' : 'running';
+  const controlVisible = visible && (isAgentTab || agentOnThisTab || control !== 'running');
+  const controlLabel = control === 'taking' ? pendingControl === 'stop' ? '正在停止' : '正在接管'
+    : control === 'stopped' ? '本轮操作已停止' : globalAgentPaused ? '所有网页操作已暂停'
+    : control === 'manual' ? '由你操作' : control === 'needs_you' ? tabStatus?.needsYou || '需要你处理'
+    : agentOnThisTab ? tabStatus?.label || 'AI 正在操作' : 'AI 网页';
   const ViewportIcon = !viewportOverride
     ? Monitor
     : viewportOverride.width <= 480
@@ -1087,7 +1097,7 @@ export function BrowserPanel({
   }
 
   function startFrameResize(axis: 'x' | 'y', event: React.PointerEvent<HTMLDivElement>) {
-    if (!viewportOverride || event.button !== 0) return;
+    if (!viewportOverride || event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     frameDragRef.current = {
@@ -1098,7 +1108,7 @@ export function BrowserPanel({
       startH: viewportOverride.height,
       scale: Math.max(0.2, emulatedScale),
     };
-    setViewportDragging(true);
+    setViewportDragging(axis);
   }
 
   function moveFrameResize(event: React.PointerEvent<HTMLDivElement>) {
@@ -1121,7 +1131,7 @@ export function BrowserPanel({
   function endFrameResize() {
     if (!frameDragRef.current) return;
     frameDragRef.current = null;
-    setViewportDragging(false);
+    setViewportDragging(null);
   }
 
   return <div className="browser-panel">
@@ -1147,7 +1157,7 @@ export function BrowserPanel({
           onClick={() => active && navigate(active.id, defaultHomepage)}
         ><House /></button>
       )}
-      <form className="browser-address" onSubmit={(event) => { event.preventDefault(); submitAddress(); }}>
+      <form className="search-field browser-address" onSubmit={(event) => { event.preventDefault(); submitAddress(); }}>
         <Globe aria-hidden="true" />
         <input
           ref={addressInput}
@@ -1239,13 +1249,6 @@ export function BrowserPanel({
           >{tabMuted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}</button>
         )}
         <button
-          type="button"
-          className={`icon-button ${agentPaused ? 'is-active' : ''}`}
-          aria-label={agentPaused ? '继续此标签的 AI 操作' : '接管此标签（暂停 AI 操作）'}
-          title={agentPaused ? '继续此标签的 AI 操作' : '接管此标签（暂停 AI 操作）'}
-          onClick={() => void toggleAgentPause()}
-        ><Hand /></button>
-        <button
           ref={timelineButton}
           type="button"
           className={`icon-button browser-timeline-button${timelineOpen ? ' is-active' : ''}`}
@@ -1270,12 +1273,6 @@ export function BrowserPanel({
         <button type="button" className={`icon-button ${menu === 'more' ? 'is-active' : ''}`} aria-label="更多" title="更多" aria-expanded={menu === 'more'} onClick={() => setMenu((current) => current === 'more' ? null : 'more')}><MoreHorizontal /></button>
       </div>
     </div>
-
-    {agentPaused && <div className="browser-agent-banner" role="status">
-      <Hand aria-hidden="true" />
-      <span>{globalAgentPaused ? '已暂停所有 AI 浏览器操作' : '已接管此标签：AI 不会继续操作'}</span>
-      <button type="button" className="text-button" onClick={() => void toggleAgentPause()}>继续</button>
-    </div>}
 
     {externalSessions.length > 0 && <div className="browser-external-banner" role="status">
       <Unplug aria-hidden="true" />
@@ -1470,9 +1467,9 @@ export function BrowserPanel({
           }}><ExternalLink />在系统浏览器打开</button>
         </div>
         <button type="button" onClick={() => openGuestTab()}><Plus aria-hidden="true" />新建标签页</button>
-        <button type="button" onClick={() => void toggleAgentPause()}>
-          <Hand aria-hidden="true" />{agentPaused ? '继续此标签的 AI 操作' : '接管此标签（暂停 AI 操作）'}
-        </button>
+        {!controlVisible && <button type="button" onClick={() => { setMenu(null); void changeControl('take'); }}>
+          <Hand aria-hidden="true" />接管此标签（暂停 AI 操作）
+        </button>}
         <button type="button" onClick={() => void allowCurrentSiteAct()}>
           <Shield aria-hidden="true" />允许当前站点的页面操作
         </button>
@@ -1515,7 +1512,7 @@ export function BrowserPanel({
 
     <div
       ref={stageRef}
-      className={`browser-stage ${agentOnThisTab && !agentPaused ? 'is-agent-active' : ''} ${viewportOverride ? 'is-viewport-emulated' : ''} ${viewportDragging ? 'is-viewport-dragging' : ''}`}
+      className={`browser-stage ${viewportOverride ? 'is-viewport-emulated' : ''} ${viewportDragging ? 'is-viewport-dragging' : ''}`}
     >
       {/* Keep wrapper depth invariant so toggling viewport presets never remounts live <webview> guests. */}
       <div className={`browser-viewport-scroll ${viewportOverride ? 'is-emulated' : 'is-fluid'}`}>
@@ -1557,14 +1554,14 @@ export function BrowserPanel({
           </div>
           <button
             type="button"
-            className="browser-canvas-dock-icon"
+            className="icon-button is-compact"
             aria-label="切换横屏或竖屏"
             title="横屏 / 竖屏切换"
             onClick={rotateViewport}
           ><RotateCcw aria-hidden="true" /></button>
           <button
             type="button"
-            className="browser-canvas-dock-icon"
+            className="icon-button is-compact"
             aria-label="恢复自适应窗口"
             title="恢复自适应窗口"
             onClick={() => selectViewportPreset(null)}
@@ -1607,26 +1604,32 @@ export function BrowserPanel({
           </div>
           {viewportOverride && <>
             <div
-              className="browser-viewport-handle is-right"
+              className="browser-viewport-handle is-right resize-handle"
+              data-dragging={viewportDragging === 'x'}
               role="separator"
               aria-orientation="vertical"
               aria-label="拖拽调整模拟视口宽度"
+              aria-valuenow={viewportOverride.width} aria-valuemin={320} aria-valuemax={2560}
               title="拖拽调整宽度"
               onPointerDown={(event) => startFrameResize('x', event)}
               onPointerMove={moveFrameResize}
               onPointerUp={endFrameResize}
               onPointerCancel={endFrameResize}
+              onLostPointerCapture={endFrameResize}
             />
             <div
-              className="browser-viewport-handle is-bottom"
+              className="browser-viewport-handle is-bottom resize-handle"
+              data-dragging={viewportDragging === 'y'}
               role="separator"
               aria-orientation="horizontal"
               aria-label="拖拽调整模拟视口高度"
+              aria-valuenow={viewportOverride.height} aria-valuemin={320} aria-valuemax={1800}
               title="拖拽调整高度"
               onPointerDown={(event) => startFrameResize('y', event)}
               onPointerMove={moveFrameResize}
               onPointerUp={endFrameResize}
               onPointerCancel={endFrameResize}
+              onLostPointerCapture={endFrameResize}
             />
           </>}
         </div>
@@ -1639,25 +1642,13 @@ export function BrowserPanel({
         loading={Boolean(contentsId && !timeline?.batches)}
         onClose={() => { setTimelineOpen(false); timelineButton.current?.focus(); }}
       />}
-      {(agentOnThisTab || agentPaused) && <div className="browser-live-controls" role="region" aria-label="AI 浏览器操控状态">
-        {agentPaused ? (
-          <button type="button" className="browser-live-resume" onClick={() => void toggleAgentPause()}>
-            <Play aria-hidden="true" />
-            <span>已接管 · 继续 AI 操作</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="browser-live-stop danger-button"
-            title={agentActivity.label ? `正在执行：${agentActivity.label}（点击立即停止并接管此标签）` : '点击立即停止并接管此标签'}
-            onClick={() => void toggleAgentPause()}
-          >
-            <Square aria-hidden="true" />
-            <span>Stop</span>
-          </button>
-        )}
-      </div>}
     </div>
+    {controlVisible && <div className="browser-live-controls" role="region" aria-label="AI 浏览器操控状态" data-overflow-hint="fields">
+      <span role="status" data-hint-text="">{controlLabel}</span>
+      {globalAgentPaused ? <button type="button" className="text-button" disabled={!!pendingControl || control === 'taking'}
+        onClick={() => void changeControl('resume')}>解除全局暂停</button>
+        : <ActivityControls mode={control} onAction={changeControl} pending={pendingControl} browser />}
+    </div>}
   </div>;
 }
 

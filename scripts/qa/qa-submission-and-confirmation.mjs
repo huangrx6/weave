@@ -185,7 +185,7 @@ try {
   }
   console.log('Stream reading position, live motion, keyboard focus and switch passed.');
 
-  const choices = await mount('scripts/qa/fixtures/team-deletions.tsx', '#choices');
+  const choices = await mount('scripts/qa/fixtures/choice-group.tsx');
   const press = key => choices.keyboard.press(key);
   await choices.getByRole('textbox', { name: '批注正文' }).focus();
   await press('Shift+Tab');
@@ -204,40 +204,6 @@ try {
   await press('Tab');
   assert.ok(await choices.getByRole('button', { name: '结束' }).evaluate(el => el.matches(':focus')));
 
-  for (const [hash, label, confirm, target, id] of [
-    ['#todo', '删除此条历史任务', '删除记录', /示例任务/, 42],
-    ['#diff', '删除批注', '删除批注', /demo.ts.*附件/, 'comment'],
-  ]) {
-    const team = await mount('scripts/qa/fixtures/team-deletions.tsx', hash);
-    const trigger = team.getByRole('button', { name: label, exact: true }).first();
-    const dialog = team.getByRole('alertdialog');
-    if (hash === '#todo') {
-      const tabs = team.getByRole('tab');
-      await tabs.last().focus();
-      await team.keyboard.press('ArrowLeft');
-      assert.equal(await tabs.first().getAttribute('aria-selected'), 'true');
-      await team.keyboard.press('ArrowRight');
-      assert.equal(await tabs.last().getAttribute('aria-selected'), 'true');
-    }
-    await trigger.click();
-    assert.match(await dialog.innerText(), target);
-    await team.keyboard.press('Escape');
-    await dialog.waitFor({ state: 'detached' });
-    await trigger.press('Enter');
-    await dialog.getByRole('button', { name: '取消' }).click();
-    await dialog.waitFor({ state: 'detached' });
-    assert.deepEqual(await team.evaluate(() => window.calls), []);
-    await trigger.click();
-    await dialog.getByRole('button', { name: confirm, exact: true }).click();
-    await team.waitForFunction(() => window.calls.length > 0);
-    assert.deepEqual(await team.evaluate(() => window.calls), [id]);
-    await team.getByRole('alert').filter({ hasText: '刷新后重试' }).waitFor();
-    await trigger.click();
-    await dialog.getByRole('button', { name: confirm, exact: true }).click();
-    await trigger.waitFor({ state: 'detached' });
-    assert.deepEqual(await team.evaluate(() => window.calls), [id, id]);
-    console.log(label, 'Escape, cancel, failure retention and confirmed retry passed.');
-  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

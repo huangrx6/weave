@@ -197,7 +197,7 @@ export function BrowserLibraryDialog({
       {(close) => <>
 
         <div className="browser-library-toolbar">
-          <label className="browser-library-search">
+          <label className="search-field browser-library-search">
             <Search aria-hidden="true" />
             <input
               ref={searchRef}
@@ -232,7 +232,7 @@ export function BrowserLibraryDialog({
           {view === 'downloads' && loading ? (
             <LoadingState variant="section">正在读取下载记录…</LoadingState>
           ) : matchedCount === 0 ? (
-            <SettingsEmptyState variant="panel" role="status" scene={totalCount ? 'search' : view}
+            <SettingsEmptyState variant="panel" role="status"
               title={totalCount ? '没有匹配的记录' : view === 'history' ? '还没有浏览记录' : '还没有下载记录'}
               actions={totalCount > 0 && (
                 <button type="button" className="settings-outline" onClick={() => {
@@ -244,7 +244,7 @@ export function BrowserLibraryDialog({
             />
           ) : view === 'history' ? (
             <>
-              <ul className="browser-library-list" aria-label="浏览历史列表">
+              <ul className="browser-library-list panel-block is-flush" aria-label="浏览历史列表">
                 {filteredHistory.slice(0, visibleCount).map((entry) => (
                   <li key={`${entry.url}:${entry.visitedAt}`} className="browser-library-row">
                     <Globe2 className="browser-library-icon" aria-hidden="true" />
@@ -291,7 +291,7 @@ export function BrowserLibraryDialog({
             </>
           ) : (
             <>
-              <ul className="browser-library-list" aria-label="下载记录列表">
+              <ul className="browser-library-list panel-block is-flush" aria-label="下载记录列表">
                 {filteredDownloads.slice(0, visibleCount).map((item) => (
                   <li key={item.id} className="browser-library-row">
                     <FileKindIcon path={item.filename} className="browser-library-icon" />

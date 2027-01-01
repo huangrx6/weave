@@ -1,0 +1,91 @@
+.t2-chat-empty.room-welcome {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding-block: var(--space-4);
+  text-align: center;
+  container: room-welcome / inline-size;
+}
+.room-welcome-faces {
+  --face-size: clamp(58px, min(28cqi, 11vh), 88px);
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+  padding-bottom: var(--space-2);
+}
+.room-welcome-lead {
+  --subagent-avatar-size: var(--face-size);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius-round);
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+.room-welcome-lead:hover { background: var(--control-hover-bg); }
+.room-welcome-lead .subagent-avatar { border-radius: var(--radius-round); }
+.room-welcome-lead:focus-visible { outline: 2px solid var(--focus-color); }
+.room-welcome-faces .room-companion {
+  --team-bot-avatar-size: calc(var(--face-size) * .6);
+  margin-bottom: var(--space-1);
+  border-radius: var(--radius-round);
+}
+.room-welcome-faces .room-companion.is-outer { --team-bot-avatar-size: calc(var(--face-size) * .43); }
+.room-welcome h2 {
+  margin: 0;
+  font: var(--font-title);
+  font-size: var(--text-display);
+  color: var(--text);
+  text-wrap: balance;
+}
+.room-picker-trigger {
+  --subagent-avatar-size: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--button-icon-gap);
+  min-width: 0;
+  min-height: var(--control);
+  max-width: 100%;
+  border: 0;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-control);
+  font: var(--font-label);
+  font-size: var(--text-item);
+  color: var(--text-2);
+  background: transparent;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.room-picker-trigger > span:not(.tm-engine-icon-glyph) {
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.room-picker-trigger > svg { flex: none; }
+@container room-welcome (width < 360px) {
+  .room-welcome-faces .room-companion.is-outer { display: none; }
+}
+.room-picker-trigger:is(:hover, [aria-expanded=true]) {
+  color: var(--text);
+  background: var(--control-hover-bg);
+}
+.room-picker-trigger:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 1px;
+}
+.room-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  width: min(var(--page-content-width), 100% - 2 * var(--page-padding));
+  margin: var(--space-2) auto var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--divider);
+  color: var(--muted);
+  font: var(--font-label);
+  font-variant-numeric: tabular-nums;
+}
+.room-progress button { margin-inline-start: auto; }

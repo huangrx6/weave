@@ -3,10 +3,18 @@
 async function joinBackgroundReports(api, context, token, receipts) {
   const { withAbortSignal } = await import('@earendil-works/chord/context');
   const rows = new Map(receipts.map(item => [String(item.reporterTaskId), item]));
-  const children = new Set(receipts.map(item => Number(item.conversationId)));
-  const turns = new Set(receipts.map(item => item.turnId));
-  const questions = registry => Object.values(registry.supervisorRequests || {}).filter(item =>
-    children.has(item.childConversationId) && (!item.turnId || turns.has(item.turnId)));
+  // A cross-turn reply joins earlier siblings and the new reply, not those
+  // siblings' independent work from the new turn.
+  const turnsByChild = new Map();
+  for (const receipt of receipts) {
+    const id = Number(receipt.conversationId);
+    if (!turnsByChild.has(id)) turnsByChild.set(id, new Set());
+    turnsByChild.get(id).add(receipt.turnId);
+  }
+  const questions = registry => Object.values(registry.supervisorRequests || {}).filter(item => {
+    const turns = turnsByChild.get(item.childConversationId);
+    return turns && (!item.turnId || turns.has(item.turnId));
+  });
 
   while (true) {
     const watch = await api.watchDoc(token, api.conversationId, context);
@@ -41,18 +49,19 @@ async function joinBackgroundReports(api, context, token, receipts) {
       if (!state) throw new Error('子智能体登记已不存在');
       const related = questions(state);
       const pending = related.filter(item => item.status === 'pending');
+      const byId = new Map(Object.values(state.reporters).map(row => [String(row.taskId), row]));
       // A reply from the inspector may have won the race with the parent model.
-      // Include the resulting reporter in the original wait as well.
+      // Keep it on replay, but never redeliver it on a later tool call in the same turn.
       for (const question of related) {
         const id = String(question.reporterTaskId);
-        if (question.status === 'replied' && question.reporterTaskId && !rows.has(id)) {
-          rows.set(id, { name: question.childName, conversationId: String(question.childConversationId),
-            reporterTaskId: id, turnId: question.turnId, status: 'queued' });
-        }
+        if (question.status !== 'replied' || !question.reporterTaskId || rows.has(id)) continue;
+        const reply = byId.get(id);
+        if (!reply || (reply.deliveredByTaskId && reply.deliveredByTaskId !== api.taskId)) continue;
+        rows.set(id, { name: question.childName, conversationId: String(question.childConversationId),
+          reporterTaskId: id, turnId: question.turnId, status: 'queued' });
       }
       if (!pending.length && (!settled || rows.size !== batch.length)) continue;
 
-      const byId = new Map(Object.values(state.reporters).map(row => [String(row.taskId), row]));
       const reports = await Promise.all(batch.map(async (item, index) => {
         const record = byId.get(item.reporterTaskId);
         const task = settled ? settled[index] : await api.getTask(Number(item.reporterTaskId), context);

@@ -1,8 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { PreferenceGroup, PreferenceRow } from '../../shared/settings/PreferenceGroup';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
-import { Select, type SelectOption } from '../../shared/ui/Select';
+import { ModelField } from '../models/ModelField';
 import { useSettingsDraftGuard } from '../../shared/settings/SettingsDraftGuard';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import { errorText } from '../../shared/lib/error-text';
@@ -63,26 +63,6 @@ export function ConversationTitleSettings({ models = [] }: Props) {
     return () => { ++generation.current; };
   }, []);
 
-  const modelOptions = useMemo<SelectOption[]>(() => {
-    const list: SelectOption[] = [
-      { value: '', label: '跟随当前会话模型', description: '使用该会话当前所选模型生成名称' },
-      ...models.map((item) => ({
-        value: item.id,
-        label: item.name,
-        description: item.providerName,
-      })),
-    ];
-    if (saved.modelRef && !models.some((item) => item.id === saved.modelRef)) {
-      list.push({
-        value: saved.modelRef,
-        label: `${saved.modelRef}（不可用）`,
-        description: '该模型已停用或移除，实际将回退到当前会话模型',
-        disabled: true,
-      });
-    }
-    return list;
-  }, [models, saved.modelRef]);
-
   const activeModelLabel = saved.modelRef
     ? (models.find((item) => item.id === saved.modelRef)?.name || '已指定模型（不可用）')
     : '跟随当前会话模型';
@@ -93,6 +73,7 @@ export function ConversationTitleSettings({ models = [] }: Props) {
   async function savePatch(patch: Partial<TitleSettings>, notice: string) {
     if (busy === 'test' || typeof window.piApi?.saveConversationTitleSettings !== 'function') return;
     const id = ++generation.current;
+    setBusy('save');
     const previous = saved;
     const optimistic = { ...saved, ...patch };
     cachedSettings = optimistic;
@@ -112,7 +93,10 @@ export function ConversationTitleSettings({ models = [] }: Props) {
       cachedSettings = previous;
       setSaved(previous);
       if (patch.customPrompt !== undefined) setPromptDraft(previous.customPrompt);
+      if (patch.modelRef !== undefined) throw error;
       showToast(`保存失败：${errorText(error)}`, 'error');
+    } finally {
+      if (id === generation.current) setBusy('');
     }
   }
 
@@ -152,7 +136,7 @@ export function ConversationTitleSettings({ models = [] }: Props) {
     <PreferenceGroup title="对话命名" summary={groupSummary} defaultOpen>
       <PreferenceRow
         title="AI 自动命名"
-        description="发送首条消息后生成标题。"
+        description="发送首条消息后生成对话标题。工作空间名称由你手动设置。"
         className="general-setting-row"
         copyClassName="general-setting-label"
         descriptionClassName="general-setting-description"
@@ -178,15 +162,12 @@ export function ConversationTitleSettings({ models = [] }: Props) {
             className="general-setting-row"
             copyClassName="general-setting-label"
             descriptionClassName="general-setting-description"
-            controlClassName="general-setting-control general-title-model-control"
+            controlClassName="general-setting-control preference-field-control"
             control={
-              <Select
-                label="会话命名模型"
-                value={saved.modelRef}
-                options={modelOptions}
-                disabled={busy !== ''}
-                onChange={(value) => void savePatch({ modelRef: value }, '命名模型已保存')}
-              />
+              <ModelField label="会话命名模型" value={saved.modelRef} disabled={busy !== ''}
+                caption={models.find(item => item.id === saved.modelRef)?.name}
+                alternatives={[{ value: '', label: '跟随当前会话模型', description: '使用每条会话当前的模型生成名称。' }]}
+                onChange={modelRef => savePatch({ modelRef }, '命名模型已保存')} />
             }
           />
           <div className="general-title-prompt-block">

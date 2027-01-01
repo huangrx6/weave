@@ -12,6 +12,8 @@ const KEYS = Object.freeze({
   permissionPolicy: 'studio.permissions.policy',
   permissionProfiles: 'studio.permissions.profiles.v1',
   subagents: 'studio.subagents',
+  subagentProfiles: 'studio.subagentProfiles.v1',
+  chatBots: 'studio.chatBots.v1',
   harness: 'studio.harness',
   runtimePolicy: 'studio.runtime.policy',
   extensionRegistryUrl: 'studio.extensions.registryUrl',
@@ -79,9 +81,27 @@ function assertWorkspaceScope(cwd) {
   return path.resolve(cwd);
 }
 
+// Explicit Bot bindings, including dormant Weave bindings on CLI roles,
+// must be removed by editing the Bot. Deleting a default can fall back.
+function assertBotProfileUnused(db, id, field, label) {
+  const roles = db.getSetting(KEYS.subagentProfiles, []);
+  const chat = db.getSetting(KEYS.chatBots, {});
+  const usesChat = role => field === 'harnessId' ? chat[role.id]?.harnessProfileId === id : chat[role.id]?.resources?.[field] === id;
+  const owners = roles.filter(role => role[field] === id || usesChat(role));
+  if (!owners.length) return;
+  const names = owners.slice(0, 3).map(role => `「${role.name}」`).join('、');
+  const count = owners.length > 3 ? `等 ${owners.length} 个 Bot` : '';
+  const steps = [
+    owners.some(usesChat) && '在「设置 → Bot → 聊天」中更换方案或选择「跟随所在空间」',
+    owners.some(role => role[field] === id) && '在「设置 → Bot → 项目权限」中更换方案或选择「跟随当前工作区」',
+  ].filter(Boolean).join('，并');
+  throw new Error(`${names}${count}仍在使用此${label}。请先${steps}。`);
+}
+
 module.exports = {
   KEYS,
   RESERVED_OBJECT_KEYS,
+  assertBotProfileUnused,
   absoluteScopedEntries,
   assertWorkspaceScope,
   canonicalWorkspaceKey,

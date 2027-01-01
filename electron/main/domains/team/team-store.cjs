@@ -7,19 +7,22 @@ const {
   findSubagentProfile, listSubagentProfiles, roleResources, removeSubagentProfile, saveSubagentProfile,
 } = require('../subagents/index.cjs');
 const { composeUnifiedAgent } = require('./agent-resolver.cjs');
+const { dropChatSettings } = require('./chat-bot-scope.cjs');
 const { migrateUnifiedAgents } = require('./agent-migration.cjs');
-const { rolePortraits: AVATAR_CATALOG, portraitId, defaultPortrait } = require('../../core/role-portraits.cjs');
+const { portraitId, defaultPortrait } = require('../../core/role-portraits.cjs');
 const {
   CAPABILITY_MODES,
   ENGINE_LAUNCH_MODES,
   ENGINE_PERMISSION_MODES,
   ENGINE_REASONING_LEVELS,
+  getEngineSpec,
   isValidEngineId,
+  splitCliArgs,
+  validateCliOptions,
 } = require('./engines/catalog.cjs');
 const { discoverLocalEngines, listExecutionHosts } = require('./engines/discovery.cjs');
 
-const AVATAR_IDS = Object.keys(AVATAR_CATALOG);
-
+const { normalizeConnection } = require('./engines/setup-policy.cjs');
 const TEAM_SETTINGS_KEY = 'studio.teamSettings.v1';
 
 const ROLE_KINDS = new Set(['lead', 'worker', 'reviewer', 'researcher']);
@@ -102,9 +105,10 @@ function cleanCustomEngine(value) {
   return next;
 }
 
-function sanitizeEnginePreference(raw) {
+function sanitizeEnginePreference(raw, engineId) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   return {
+    connection: normalizeConnection(engineId, raw.connection),
     enabled: raw.enabled === undefined ? true : Boolean(raw.enabled),
     defaultModel: typeof raw.defaultModel === 'string' ? raw.defaultModel.trim().slice(0, 200) : '',
     defaultReasoning: ENGINE_REASONING_SET.has(raw.defaultReasoning) ? raw.defaultReasoning : 'default',
@@ -120,24 +124,10 @@ function sanitizeEnginesMap(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   for (const [engineId, pref] of Object.entries(raw)) {
     if (!isValidEngineId(engineId)) continue;
-    const clean = sanitizeEnginePreference(pref);
+    const clean = sanitizeEnginePreference(pref, engineId);
     if (clean) out[engineId] = clean;
   }
   return out;
-}
-
-function pickDefaultAvatar(existingBots, roleKind) {
-  const preferredByRole = {
-    lead: 'weave-02',
-    worker: 'weave-06',
-    reviewer: 'weave-08',
-    researcher: 'weave-27',
-  };
-  const used = new Set((existingBots || []).map((bot) => bot.avatarId).filter(Boolean));
-  const preferred = preferredByRole[roleKind];
-  if (preferred && AVATAR_CATALOG[preferred] && !used.has(preferred)) return preferred;
-  const unused = AVATAR_IDS.find((id) => !used.has(id));
-  return unused || defaultPortrait;
 }
 
 function mapBotBinding(row) {
@@ -154,7 +144,8 @@ function mapBotBinding(row) {
     executionHostId: row.execution_host_id,
     capabilityMode: row.capability_mode,
     enableTeamMcp: row.enable_team_mcp !== 0,
-    customEngine: parseJson(row.custom_engine_json, {}),
+    // Keep the retired binding's identity for repair, never its launch command.
+    customEngine: isValidEngineId(row.engine_id) ? parseJson(row.custom_engine_json, {}) : {},
     defaultIsolation: row.default_isolation,
     autoAcceptTasks: row.auto_accept_tasks !== 0,
     createdAt: Number(row.created_at),
@@ -224,7 +215,8 @@ function getTeamSettings() {
       ? DEFAULT_TEAM_SETTINGS.autoCleanupWorktreeOnDelivery
       : Boolean(raw.autoCleanupWorktreeOnDelivery),
     defaultIsolation: ISOLATION_MODES.has(raw?.defaultIsolation) ? raw.defaultIsolation : DEFAULT_TEAM_SETTINGS.defaultIsolation,
-    defaultEngineId: typeof raw?.defaultEngineId === 'string' && isValidEngineId(raw.defaultEngineId)
+    // An unavailable explicit default must not silently become automatic selection.
+    defaultEngineId: typeof raw?.defaultEngineId === 'string' && /^[a-z0-9-]{1,100}$/.test(raw.defaultEngineId)
       ? raw.defaultEngineId
       : DEFAULT_TEAM_SETTINGS.defaultEngineId,
     visualTheme: raw?.visualTheme === 'sculpture' ? 'sculpture' : 'anime',
@@ -248,6 +240,10 @@ function saveTeamSettings(patch = {}) {
   const studio = getStudioDatabase();
   return studio.transaction(() => {
     const current = getTeamSettings();
+    const requested = patch.defaultEngineId;
+    if (requested !== undefined && requested !== '' && (!isValidEngineId(requested) || requested === 'custom-cli')) {
+      throw new Error('默认执行引擎不可用，请重新选择本机引擎。');
+    }
     const nextEngines = { ...current.engines };
     if (patch.engines && typeof patch.engines === 'object') {
       for (const [engineId, enginePatch] of Object.entries(patch.engines)) {
@@ -260,8 +256,20 @@ function saveTeamSettings(patch = {}) {
           const merged = sanitizeEnginePreference({
             ...(current.engines[engineId] || {}),
             ...enginePatch,
-          });
-          if (merged) nextEngines[engineId] = merged;
+          }, engineId);
+          if (merged) {
+            validateCliOptions(getEngineSpec(engineId), {
+              binaryPath: merged.binaryOverride,
+              args: splitCliArgs(merged.extraArgs),
+            });
+            if (merged.connection) {
+              if (merged.binaryOverride || merged.extraArgs) throw new Error('使用密钥时请清空自定义程序路径和启动参数');
+              if (!studio.listSecretNames().some(item => item.name === merged.connection.secretName)) {
+                throw new Error('选择的密钥不存在，请重新选择');
+              }
+            }
+            nextEngines[engineId] = merged;
+          }
         }
       }
     }
@@ -288,9 +296,7 @@ function saveTeamSettings(patch = {}) {
       defaultIsolation: patch.defaultIsolation !== undefined && ISOLATION_MODES.has(patch.defaultIsolation)
         ? patch.defaultIsolation
         : current.defaultIsolation,
-      defaultEngineId: patch.defaultEngineId !== undefined
-        ? (typeof patch.defaultEngineId === 'string' && isValidEngineId(patch.defaultEngineId) ? patch.defaultEngineId : '')
-        : current.defaultEngineId,
+      defaultEngineId: requested ?? current.defaultEngineId,
       visualTheme: patch.visualTheme === 'anime' || patch.visualTheme === 'sculpture'
         ? patch.visualTheme
         : current.visualTheme,
@@ -330,6 +336,13 @@ function agentDatabase() {
   return studio;
 }
 
+function externalRoleIds() {
+  const rows = agentDatabase().db.prepare(
+    "SELECT id FROM weave_team_bots WHERE binding_configured=1 AND engine_id <> 'pi-studio'",
+  ).all();
+  return new Set(rows.map(row => row.id));
+}
+
 function listTeamBots() {
   const studio = agentDatabase();
   const rows = studio.db.prepare('SELECT * FROM weave_team_bots WHERE binding_configured=1').all();
@@ -350,21 +363,22 @@ function getTeamBot(id) {
 function ensureTeamBotBindingRow(id) {
   const studio = agentDatabase();
   const role = findSubagentProfile(id);
-  if (!role) throw new Error('该智能体已不存在，请重新选择');
+  if (!role) throw new Error('该 Bot 已不存在，请重新选择');
   studio.db.prepare(`INSERT INTO weave_team_bots(id, name, binding_configured)
     VALUES (?, '', 0) ON CONFLICT(id) DO NOTHING`).run(role.id);
 }
 
 function saveBinding(studio, role, input, existing) {
   const engineId = input.engineId ?? existing?.engineId ?? 'pi-studio';
-  if (!isValidEngineId(engineId)) throw new Error('无效的执行引擎');
+  if (!isValidEngineId(engineId)) throw new Error('无效的执行引擎，请重新绑定可用的引擎。');
   const roleKind = input.roleKind ?? existing?.roleKind ?? 'worker';
-  if (!ROLE_KINDS.has(roleKind)) throw new Error('无效的岗位角色');
+  if (!ROLE_KINDS.has(roleKind)) throw new Error('无效的岗位类型');
   const sameEngine = existing?.engineId === engineId;
   const engineModel = engineId === 'pi-studio' ? ''
     : cleanSingleLine(input.engineModel ?? (sameEngine ? existing.engineModel : ''), '引擎模型', 256, false);
   const title = cleanSingleLine(input.title ?? existing?.title, '岗位头衔', 60, false);
   const customEngine = cleanCustomEngine(input.customEngine ?? (sameEngine ? existing.customEngine : {}));
+  validateCliOptions(getEngineSpec(engineId), customEngine);
   const pick = (key, choices, fallback) => {
     const value = input[key] ?? (sameEngine || key === 'defaultIsolation' ? existing?.[key] : undefined) ?? fallback;
     if (!choices.has(value)) throw new Error(`无效的执行配置 ${key}`);
@@ -373,7 +387,11 @@ function saveBinding(studio, role, input, existing) {
   const engineReasoning = engineId === 'pi-studio'
     ? 'default'
     : pick('engineReasoning', ENGINE_REASONING_SET, 'default');
-  const host = cleanSingleLine(input.executionHostId ?? (sameEngine ? existing.executionHostId : 'local'), '执行主机', 128);
+  const host = cleanSingleLine(input.executionHostId ?? existing?.executionHostId ?? 'local', '执行主机', 128);
+  if (host !== 'local' && (engineId === 'pi-studio' || getEngineSpec(engineId).protocol !== 'stream-json'
+      || !getEngineSpec(engineId).locationSupport.includes('remote_ssh') || pick('engineLaunchMode', ENGINE_LAUNCH_SET, 'chat') !== 'chat')) {
+    throw new Error('远程主机仅支持对话模式的流式 CLI，请选择可用引擎或明确切换到本机。');
+  }
   const now = Date.now();
   studio.db.prepare(`
     INSERT INTO weave_team_bots(id, name, binding_configured, title, role_kind, default_isolation, auto_accept_tasks,
@@ -390,8 +408,10 @@ function saveBinding(studio, role, input, existing) {
   `).run(role.id, title, roleKind, pick('defaultIsolation', ISOLATION_MODES, getTeamSettings().defaultIsolation),
     (input.autoAcceptTasks ?? existing?.autoAcceptTasks ?? true) ? 1 : 0,
     engineId, engineModel, engineReasoning,
-    pick('enginePermissionMode', ENGINE_PERMISSION_SET, 'cli_default'), pick('engineLaunchMode', ENGINE_LAUNCH_SET, 'chat'),
-    host, pick('capabilityMode', CAPABILITY_MODE_SET, 'cli_native'), (input.enableTeamMcp ?? existing?.enableTeamMcp ?? true) ? 1 : 0,
+    engineId === 'pi-studio' ? pick('enginePermissionMode', ENGINE_PERMISSION_SET, 'cli_default') : 'cli_default',
+    pick('engineLaunchMode', ENGINE_LAUNCH_SET, 'chat'), host,
+    engineId === 'pi-studio' ? pick('capabilityMode', CAPABILITY_MODE_SET, 'cli_native') : 'cli_native',
+    engineId === 'pi-studio' && (input.enableTeamMcp ?? (sameEngine ? existing.enableTeamMcp : true)) ? 1 : 0,
     JSON.stringify(customEngine), existing?.createdAt || now, now);
 }
 
@@ -399,7 +419,7 @@ function saveTeamBot(input = {}) {
   const studio = agentDatabase();
   const write = () => {
     const prior = input.id ? findSubagentProfile(input.id) : null;
-    if (input.id && !prior) throw new Error('该智能体已不存在，请重新选择');
+    if (input.id && !prior) throw new Error('该 Bot 已不存在，请重新选择');
     const binding = prior && mapBotBinding(studio.db.prepare('SELECT * FROM weave_team_bots WHERE id=?').get(prior.id));
     const engineId = input.engineId ?? binding?.engineId ?? 'pi-studio';
     const name = input.name ?? prior?.name ?? '';
@@ -407,9 +427,11 @@ function saveTeamBot(input = {}) {
     const model = input.model ?? (engineId === 'pi-studio' && input.engineModel || prior?.model || '');
     const rows = saveSubagentProfile({
       id: prior?.id, revision: input.revision ?? prior?.revision,
-      name, model, avatarId: input.avatarId || prior?.avatarId || pickDefaultAvatar(listSubagentProfiles(), input.roleKind),
+      name, model, avatarId: input.avatarId || prior?.avatarId || defaultPortrait,
       description: input.description?.trim() || prior?.description || input.title?.trim() || name,
       instructions: input.instructions ?? prior?.instructions ?? '',
+      personality: input.personality,
+      memory: input.memory,
       mcpServers: input.mcpServers === undefined ? (prior?.mcpServers ?? null) : input.mcpServers,
       skills: input.skills === undefined ? (prior?.skills ?? null) : input.skills,
       harnessId: input.harnessId ?? prior?.harnessId ?? '',
@@ -418,14 +440,16 @@ function saveTeamBot(input = {}) {
       runtimeOverrides: input.runtimeOverrides,
     });
     const role = prior ? rows.find(row => row.id === prior.id) : rows.at(-1);
+    if (input.chat) require('./chat-bots.cjs').saveChatDefaults(role, input.chat, !prior);
     if (input.hasExecutionBinding === false) {
       // Retain the FK anchor if it is already referenced. Reset all overrides.
       studio.db.prepare(`UPDATE weave_team_bots SET binding_configured=0, title='', role_kind='worker', engine_id='pi-studio',
         engine_model='', engine_reasoning='default', engine_permission_mode='cli_default', execution_host_id='local',
         default_isolation='worktree', engine_launch_mode='chat', capability_mode='cli_native', enable_team_mcp=1,
         custom_engine_json='{}', auto_accept_tasks=1 WHERE id=?`).run(role.id);
-    } else if (binding || input.hasExecutionBinding || input.engineId || input.roleKind || input.executionHostId
-      || input.engineReasoning || input.enginePermissionMode || input.defaultIsolation || input.title) {
+    } else if (input.hasExecutionBinding || ['engineId', 'roleKind', 'executionHostId', 'engineReasoning',
+      'enginePermissionMode', 'defaultIsolation', 'title', 'autoAcceptTasks', 'engineModel', 'engineLaunchMode',
+      'capabilityMode', 'enableTeamMcp', 'customEngine'].some(key => input[key] !== undefined)) {
       saveBinding(studio, role, input, binding);
     }
     return getTeamBot(role.id);
@@ -433,11 +457,17 @@ function saveTeamBot(input = {}) {
   return studio.db.isTransaction ? write() : studio.transaction(write);
 }
 
-function deleteTeamBot(id, revision) {
+function deleteTeamBot(id, revision, { deleteChats = false } = {}) {
   const studio = agentDatabase();
   const write = () => {
     const role = findSubagentProfile(id);
-    if (!role) throw new Error('该智能体已不存在');
+    if (!role) throw new Error('该 Bot 已不存在');
+    const chats = require('../temporary-chat/index.cjs');
+    if (require('./team-role-spaces.cjs').listRoleSpaces(id).length) {
+      throw new Error('请先从使用此 Bot 的项目中移除成员或结束对应工作空间。');
+    }
+    chats.detachChatBot(id, { deleteChats });
+    dropChatSettings(id);
     removeSubagentProfile({ id, revision: revision ?? role.revision });
     studio.db.prepare('DELETE FROM weave_team_bots WHERE id=?').run(id);
     return { ok: true, id };
@@ -478,7 +508,8 @@ function saveTeamBotTemplate(input = {}) {
     ? input.roleKind
     : (existing && ROLE_KINDS.has(existing.role_kind) ? existing.role_kind : 'worker');
   const rawEngineId = typeof input.engineId === 'string' ? input.engineId.trim() : (existing?.engine_id || '');
-  const engineId = rawEngineId && isValidEngineId(rawEngineId) ? rawEngineId : '';
+  if (rawEngineId && !isValidEngineId(rawEngineId)) throw new Error('模板的执行引擎已不可用，请重新选择。');
+  const engineId = rawEngineId;
   const engineModel = typeof input.engineModel === 'string' ? input.engineModel.trim().slice(0, 160) : (existing?.engine_model || '');
   const engineReasoning = ENGINE_REASONING_SET.has(input.engineReasoning)
     ? input.engineReasoning
@@ -571,8 +602,6 @@ async function teamBotResources(cwd) {
 }
 
 module.exports = {
-  AVATAR_CATALOG,
-  AVATAR_IDS,
   DEFAULT_TEAM_SETTINGS,
   DELIVERY_MODES,
   ISOLATION_MODES,
@@ -581,6 +610,7 @@ module.exports = {
   deleteTeamBot,
   deleteTeamBotTemplate,
   ensureTeamBotBindingRow,
+  externalRoleIds,
   initializeAgentLibrary: agentDatabase,
   getEngineBinaryOverrides,
   getTeamBot,

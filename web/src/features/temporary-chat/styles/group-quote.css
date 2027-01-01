@@ -1,0 +1,61 @@
+.chat-group-quote {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--radius-button);
+  background: var(--tint-neutral);
+  font: var(--font-label);
+  color: var(--muted);
+}
+.chat-group-quote:has(button.chat-group-quote-source:is(:hover, :focus-visible)) {
+  color: var(--text);
+  background: var(--nav-hover-bg);
+}
+.temporary-messages .chat-group-quote {
+  width: fit-content;
+  max-width: min(88%, 56ch);
+  margin-inline-start: auto;
+  margin-block-end: var(--space-1-5);
+}
+.temporary-composer .chat-group-quote {
+  margin: var(--space-2) var(--space-2) 0;
+  padding-inline-end: var(--space-1);
+}
+.chat-group-quote-source {
+  display: flex;
+  align-items: flex-start;
+  flex: 1;
+  min-width: 0;
+  gap: var(--button-icon-gap);
+  padding: var(--space-1) var(--space-2);
+  text-align: start;
+  border-radius: inherit;
+}
+.chat-group-quote-source > svg {
+  flex: none;
+  width: var(--icon-xs);
+  height: var(--icon-xs);
+  margin-block-start: var(--space-1);
+}
+.chat-group-quote-body {
+  min-width: 0;
+  padding-inline-start: var(--space-2);
+  border-inline-start: 2px solid var(--border-strong);
+}
+.chat-group-quote-name {
+  display: block;
+  color: var(--text);
+  font-weight: var(--weight-medium);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chat-group-quote-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-weight: var(--weight-regular);
+}
+.temporary-composer .chat-group-quote-text { -webkit-line-clamp: 1; }

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { launchTestDesktop } from './fixtures/isolated-desktop.mjs';
+import { launchProjectDesktop, runPaletteCommand } from './fixtures/isolated-desktop.mjs';
 
 const output = fileURLToPath(new URL('../../.qa/weave-desktop/', import.meta.url));
 await mkdir(output, { recursive: true });
@@ -14,7 +14,7 @@ workspaces.push({ name: 'AgentOS', cwd: path.join(profile, 'examples', 'AgentOS'
 await Promise.all(workspaces.map(({ cwd }) => mkdir(cwd, { recursive: true })));
 let app, page;
 try {
-  ({ app, page } = await launchTestDesktop(workspaces[0].cwd, profile, 1396, 874));
+  ({ app, page } = await launchProjectDesktop(workspaces[0].cwd, profile, 1396, 874));
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.locator('.spatial-shell').waitFor({ timeout: 25000 });
@@ -23,7 +23,13 @@ try {
     const studio = require('./electron/main/core/studio-db.cjs').getStudioDatabase();
     for (const ws of entries) studio.upsertWorkspace(ws);
   }, entries);
+  const art = (await readdir(new URL('../../web/src/shell/spatial/assets/covers/', import.meta.url)))
+    .filter(file => file.endsWith('.webp')).map(file => path.basename(file, '.webp'));
+  const seedCovers = entries => page.evaluate(({ entries, art }) => {
+    entries.forEach(({ cwd }, i) => localStorage.setItem('studio.gallery.cover:' + cwd, art[i % art.length]));
+  }, { entries, art });
   await seed([workspaces[0], workspaces[1], workspaces[6]]);
+  await seedCovers(workspaces);
   await page.evaluate(() => localStorage.setItem('pi-studio:spatial-nav:v2', JSON.stringify({ level: 'desktop' })));
   const db = new DatabaseSync(path.join(profile, 'studio.sqlite'));
   const board = db.prepare(`INSERT INTO weave_team_threads(id,workspace,seq_no,title,description,display_state,internal_substate,kind,created_at,updated_at)
@@ -31,10 +37,16 @@ try {
   const now = Date.now();
   board.run('initial', workspaces[0].cwd, 1, '整理项目学习路线', '', 'settled', 'archived', now - 90000000, now - 86400000);
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.locator('.project-recent button').waitFor();
+  const initialProject = page.locator('.spatial-folder-open').filter({ hasText: workspaces[0].name });
+  await initialProject.getByText('1 个对话', { exact: true }).waitFor();
+  assert.doesNotMatch(await initialProject.textContent(), /整理项目学习路线/);
+  assert.equal(await page.locator('.project-recent').count(), 0);
   const rail = page.locator('.studio-sidebar[data-rail=projects]');
-  const filter = name => rail.getByRole('button', { name, exact: true }).click();
-  const covers = () => page.locator('.project-cover img').evaluateAll(async images => {
+  const filter = async name => {
+    await rail.getByRole('button', { name, exact: true }).click();
+    await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
+  };
+  const covers = () => page.locator('.spatial-folder-title img').evaluateAll(async images => {
     await Promise.all(images.map(img => img.decode()));
     return images.map(img => img.src);
   });
@@ -50,9 +62,11 @@ try {
   await page.getByText('暂无运行中的项目').waitFor();
   await shot('empty-running', 'light');
   await filter('全部项目');
-  await page.locator('.project-recent button').click();
+  await initialProject.click();
+  await page.getByRole('button', { name: '打开对话 整理项目学习路线' }).click();
   await page.locator('.spatial-workspace[data-page=board]').waitFor();
   await page.getByRole('button', { name: '后退', exact: true }).first().click();
+  await page.getByRole('button', { name: '返回项目空间' }).click();
   await page.locator('.project-desk').waitFor();
   board.run('review', workspaces[1].cwd, 1, '优化服务监控告警', '', 'needs_you', 'awaiting_answer', now, now - 3600000);
   board.run('task', workspaces[6].cwd, 2, '整理工作区', '', 'running', 'working', now, now - 120000);
@@ -72,18 +86,22 @@ try {
     await page.screenshot({ path: path.join(output, name + '.png'), scale: 'css' });
   }
   if (!await page.locator('.spatial-folder-open').count()) await menu('项目空间');
-  const pending = page.locator('.spatial-folder-footer [data-state=needs_you]');
+  const pending = page.locator('.spatial-folder-title [data-state=needs_you]');
   await pending.waitFor();
   const rows = page.locator('.spatial-folder-card');
   assert.equal(await rows.count(), 3);
+  assert.equal(await rows.filter({ hasText: /优化服务监控告警|整理工作区/ }).count(), 0);
   await page.mouse.move(600, 20);
   await shot('projects-three-light', 'light');
   await shot('projects-three');
   assert.deepEqual(await covers(), initial);
-  assert.equal(await page.locator('.project-recent-title').first().innerText(), '整理工作区');
+  assert.equal(await page.locator('.project-recent').count(), 0);
+  await filter('待处理');
+  assert.deepEqual(await page.locator('.project-recent-title').allTextContents(), ['优化服务监控告警']);
   await filter('运行中');
   assert.deepEqual(await page.locator('.project-recent-title').allTextContents(), ['整理工作区']);
   await filter('全部项目');
+  assert.equal(await page.locator('.project-recent').count(), 0);
   await seed(workspaces);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('.launch-screen').waitFor({ state: 'hidden' });
@@ -93,7 +111,7 @@ try {
   assert.equal(await page.locator('.project-desk h1').innerText(), '项目空间');
   await rail.getByRole('button', { name: '添加项目' }).waitFor();
   await shot('projects');
-  for (const selector of ['.project-nav small', '.spatial-folder-title small']) {
+  for (const selector of ['.project-nav small', '.spatial-folder-path']) {
     assert.deepEqual((await page.locator(selector).allTextContents()).sort(), ['examples', 'workspace']);
   }
   const allCovers = await covers();
@@ -103,8 +121,10 @@ try {
   await trigger.click();
   await page.locator('.studio-sidebar-space-menu[role=menu]').waitFor();
   await shot('projects-menu');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await page.locator(':focus').innerText(), '聊天空间');
   await page.keyboard.press('ArrowDown');
-  assert.equal(await page.locator(':focus').innerText(), '临时对话');
+  assert.equal(await page.locator(':focus').innerText(), '项目空间');
   await page.keyboard.press('ArrowDown');
   assert.equal(await page.locator(':focus').innerText(), '能力中心');
   await page.keyboard.press('Escape');
@@ -129,16 +149,20 @@ try {
   await page.locator('.gallery-project-chip h1').filter({ hasText: projects[0] }).waitFor();
   assert.equal(await rail.locator('.project-nav button[aria-current]').innerText(), projects[0]);
   await shot('project-direct');
-  await page.getByRole('button', { name: '项目文件', exact: true }).click();
+  assert.equal(await page.locator('.spatial-header-right :is([aria-label="打开开发"], .spatial-file-trigger)').count(), 0);
+  await runPaletteCommand(page, '打开项目文件面板');
   await page.locator('#spatial-files').waitFor();
   await shot('project-files', 'light');
   await rail.getByRole('button', { name: /^智能运维大赛.*待处理/ }).click();
+  await page.locator('#spatial-files').waitFor({ state: 'detached' });
+  await runPaletteCommand(page, '打开项目文件面板');
   await page.locator(`#spatial-files strong[title="${workspaces[1].cwd}"]`).waitFor();
-  await page.getByRole('button', { name: '放大面板', exact: true }).click();
-  await page.locator('.spatial-files-preview-empty img').waitFor();
+  await page.getByRole('button', { name: '铺满主区', exact: true }).click();
+  await page.locator('.spatial-files-preview-empty').waitFor();
   await shot('project-files-expanded', 'light');
   await page.getByRole('button', { name: '退出全屏视图', exact: true }).click();
-  await page.getByRole('button', { name: '项目文件', exact: true }).click();
+  await runPaletteCommand(page, '收起项目文件面板');
+  await page.locator('#spatial-files').waitFor({ state: 'detached' });
   await filter('全部项目');
   await page.locator('.spatial-folder-open').first().waitFor();
   await filter('搜索项目');
@@ -172,9 +196,9 @@ try {
   }
   await page.mouse.move(600, 20);
   await shot('projects-light', 'light');
-  // TitleHints moves a hovered card's path into its accessible description.
+  // The card exposes its path to assistive technology without repeating the whole card on hover.
   assert.deepEqual((await page.locator('.spatial-folder-open').evaluateAll(buttons =>
-    buttons.map(button => button.title || button.getAttribute('aria-description')))).sort(), workspaces.map(ws => ws.cwd).sort());
+    buttons.map(button => button.getAttribute('aria-description')))).sort(), workspaces.map(ws => ws.cwd).sort());
   assert.ok(await rows.evaluateAll(titles =>
     titles.every(el => el.scrollWidth <= el.clientWidth + 1)));
   const list = page.locator('.spatial-folder-list');
@@ -188,20 +212,19 @@ try {
   assert.equal(await rows.count(), workspaces.length);
 
   // Exercise a full cover cycle, including the first project that has to reuse art.
-  const art = await readdir(new URL('../../web/src/shell/spatial/assets/covers/', import.meta.url));
-  const count = art.filter(file => file.endsWith('.webp')).length;
+  const count = art.length;
   const extra = Array.from({ length: count + 1 - workspaces.length }, (_, i) => {
     const name = 'Project-' + i;
     return { name, cwd: path.join(profile, 'workspace', name) };
   });
   await Promise.all(extra.map(ws => mkdir(ws.cwd)));
   await seed(extra);
+  await seedCovers([...workspaces, ...extra]);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await rows.nth(count).waitFor({ state: 'attached' });
   const cycle = await covers();
   assert.equal(cycle.length, count + 1);
-  assert.equal(new Set(cycle.slice(0, count)).size, count);
-  assert.equal(new Set(cycle.slice(1)).size, count);
+  assert.equal(new Set(cycle).size, count);
   assert.deepEqual(errors, []);
 } finally {
   await app?.close();

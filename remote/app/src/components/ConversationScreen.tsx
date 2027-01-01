@@ -1,3 +1,4 @@
+import { effortLabels, effortOptions, type PickerMode } from '../../../client-ui/model-picker';
 import { useReducedMotion } from '../useReducedMotion';
 import type { Submission } from '../../../client-ui/submissions';
 import React, { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
@@ -84,21 +85,10 @@ interface ConversationScreenProps {
   onSend: (text: string) => Promise<boolean>;
   onInterrupt: () => Promise<void>;
   onContinue: () => Promise<void>;
-  onOpenModelPicker: () => void;
-  onOpenThinkingPicker: () => void;
+  onOpenPicker: (mode: PickerMode) => void;
   onOpenApprovals: () => void;
   onOpenWorkSheet: () => void;
 }
-
-const THINKING_SHORT: Record<string, string> = {
-  auto: '思考 · 自动',
-  off: '思考 · 关',
-  minimal: '思考 · 极简',
-  low: '思考 · 低',
-  medium: '思考 · 中',
-  high: '思考 · 高',
-  xhigh: '思考 · 极高',
-};
 
 const EMPTY_MESSAGES: ConversationMessage[] = [];
 const EMPTY_STREAM_TOOLS: Array<{ id: string; name: string }> = [];
@@ -263,9 +253,6 @@ function ThinkingBlock({
   const [expanded, toggle] = useDisclosure(disclosure);
   const innerScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
 
-  const showCompactLive = active && !expanded && Boolean(text.trim());
-  const showFull = expanded && Boolean(text.trim());
-
   return (
     <View
       style={[
@@ -302,7 +289,7 @@ function ThinkingBlock({
         )}
       </Pressable>
 
-      {showCompactLive && (
+      {active && !expanded && (
         <View style={[styles.thinkingLiveViewport, { borderTopColor: theme.divider }]}>
           <ScrollView
             ref={innerScrollRef}
@@ -313,12 +300,12 @@ function ThinkingBlock({
               innerScrollRef.current?.scrollToEnd({ animated: false });
             }}
           >
-            <MarkdownText text={text} theme={theme} compact streaming={active} />
+            <MarkdownText text={text} theme={theme} compact streaming />
           </ScrollView>
         </View>
       )}
 
-      {showFull && (
+      {expanded && (
         <View style={[styles.thinkingBody, { borderTopColor: theme.divider }]}>
           <MarkdownText text={text} theme={theme} compact />
         </View>
@@ -349,7 +336,7 @@ function ToolExecutionRow({
   const [open, toggle] = useDisclosure(disclosure);
   const { badge, title } = formatToolLabel(name);
   const isError = Boolean(result?.isError);
-  const output = result ? extractPlainText(result.content) : '';
+  const output = useMemo(() => result ? extractPlainText(result.content) : '', [result]);
   const expandable = Boolean(output || argSummary);
 
   return (
@@ -566,6 +553,7 @@ const AssistantTurnCard = React.memo(function AssistantTurnCard({
   }, [messages]);
 
   const seenCallIds = useMemo(() => {
+    if (!isLive) return;
     const ids = new Set<string>();
     for (const msg of messages) {
       if (!Array.isArray(msg.content)) continue;
@@ -576,26 +564,24 @@ const AssistantTurnCard = React.memo(function AssistantTurnCard({
       }
     }
     return ids;
-  }, [messages]);
+  }, [messages, isLive]);
 
   const copyableAnswer = useMemo(() => {
-    // Prefer the final non-empty text block in the turn, falling back to all text blocks joined.
-    const texts: string[] = [];
-    for (const msg of messages) {
-      const t = extractPlainText(msg.content);
-      if (t) texts.push(t);
+    if (isLive) return '';
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const text = extractPlainText(messages[i].content);
+      if (text) return text;
     }
-    if (streamingText.trim()) texts.push(streamingText.trim());
-    return texts.length > 0 ? texts[texts.length - 1] : '';
-  }, [messages, streamingText]);
+    return '';
+  }, [messages, isLive]);
 
   const activeLiveTools = useMemo(
-    () => streamingTools.filter((t) => !t.id || !seenCallIds.has(t.id)),
+    () => seenCallIds ? streamingTools.filter((t) => !t.id || !seenCallIds.has(t.id)) : EMPTY_STREAM_TOOLS,
     [streamingTools, seenCallIds]
   );
 
-  const hasLiveContent =
-    Boolean(streamingThinking.trim()) || Boolean(streamingText.trim()) || activeLiveTools.length > 0;
+  const hasLiveText = Boolean(streamingText.trim());
+  const waitingForOutput = !hasLiveText && activeLiveTools.length === 0;
 
   async function handleCopy() {
     if (!copyableAnswer) return;
@@ -695,9 +681,9 @@ const AssistantTurnCard = React.memo(function AssistantTurnCard({
               <ThinkingBlock
                 text={streamingThinking}
                 theme={theme}
-                active={!streamingText.trim() && activeLiveTools.length === 0}
+                active={waitingForOutput}
               />
-            ) : !hasLiveContent && messages.length === 0 ? (
+            ) : waitingForOutput && messages.length === 0 ? (
               <View
                 style={[
                   styles.thinkingPlaceholder,
@@ -725,12 +711,12 @@ const AssistantTurnCard = React.memo(function AssistantTurnCard({
               />
             ))}
 
-            {streamingText.trim() ? <MarkdownText text={streamingText} theme={theme} streaming /> : null}
+            {hasLiveText ? <MarkdownText text={streamingText} theme={theme} streaming /> : null}
           </>
         )}
       </View>
 
-      {!isLive && copyableAnswer ? (
+      {copyableAnswer ? (
         <View style={styles.msgActionBar}>
           <Pressable accessibilityRole="button" accessibilityLabel={copied ? '已复制回复' : '复制回复'} style={styles.msgActionBtn} onPress={() => void handleCopy()} hitSlop={8}>
             {copied ? <Check size={13} color={theme.ok} /> : <Copy size={13} color={theme.text3} />}
@@ -772,8 +758,7 @@ export function ConversationScreen({
   onSend,
   onInterrupt,
   onContinue,
-  onOpenModelPicker,
-  onOpenThinkingPicker,
+  onOpenPicker,
   onOpenApprovals,
   onOpenWorkSheet,
 }: ConversationScreenProps) {
@@ -782,8 +767,9 @@ export function ConversationScreen({
   const scrollRef = useRef<FlatList<TranscriptTurn>>(null);
   const expanded = useMemo(() => new Set<string>(), [conversation.id]);
   const [draft, setDraft] = useState('');
+  const draftText = draft.trim();
   const sending = submission?.status === 'sending';
-  const blocked = sending || Boolean(submission && draft.trim() !== submission.text);
+  const blocked = sending || Boolean(submission && draftText !== submission.text);
   // A failed request can outlive the screen if the user returns to the list.
   useEffect(() => {
     if (submission && !sending) setDraft(current => current || submission.text);
@@ -791,7 +777,9 @@ export function ConversationScreen({
   const [showScrollDown, setShowScrollDown] = useState(false);
 
   const canWrite = scopes.includes('write');
-  const activeModel = models.find((m) => m.ref === selectedModelRef);
+  const activeModel = useMemo(() => models.find(m => m.ref === selectedModelRef), [models, selectedModelRef]);
+  const modelTitle = activeModel?.name || selectedModelRef || '切换模型';
+  const effortTitle = selectedThinking ? '思考 · ' + (effortLabels[selectedThinking] || selectedThinking) : '思考强度';
   const workBadge = todoCount + diffFileCount;
   const shadow = useMemo(() => cardShadowStyle(theme), [theme]);
 
@@ -824,12 +812,12 @@ export function ConversationScreen({
     if (!text || !canWrite || sending || phase !== 'online') return;
     Keyboard.dismiss();
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (draft.trim() === text) setDraft('');
+    if (draftText === text) setDraft('');
     scrollToBottom();
     if (!await onSend(text)) setDraft(current => current || raw);
   }
 
-  const hasDraft = Boolean(draft.trim());
+  const hasDraft = Boolean(draftText);
   const showStopAction = running && !hasDraft && canWrite && phase === 'online';
   const sendDisabled = !hasDraft || blocked || phase !== 'online';
 
@@ -1024,7 +1012,7 @@ export function ConversationScreen({
             {!sending && (
               <View style={styles.submissionActions}>
                 <Pressable accessibilityRole="button" hitSlop={6} onPress={onDismissSubmission}>
-                  <Text style={{ color: theme.text2 }}>{draft && draft.trim() !== submission.text ? '放弃原消息' : '关闭提示'}</Text>
+                  <Text style={{ color: theme.text2 }}>{draft && draftText !== submission.text ? '放弃原消息' : '关闭提示'}</Text>
                 </Pressable>
                 {canWrite && (
                   <Pressable accessibilityRole="button" hitSlop={6} disabled={phase !== 'online'}
@@ -1076,35 +1064,24 @@ export function ConversationScreen({
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.pillRow}
             >
-              {models.length > 0 && (
-                <Pressable
-                  style={[styles.ctrlPill, { backgroundColor: theme.canvas, borderColor: theme.border }]}
+              {(['model', 'thinking'] as const).map(mode => {
+                const model = mode === 'model';
+                if (model ? !models.length : !effortOptions(activeModel).length) return null;
+                const Icon = model ? Cpu : Brain;
+                const label = model ? modelTitle : effortTitle;
+                return <Pressable key={mode} accessibilityRole="button" disabled={phase !== 'online'}
+                  accessibilityLabel={model ? '切换模型' : '切换思考强度'} accessibilityValue={{ text: label }}
+                  accessibilityState={{ disabled: phase !== 'online' }}
+                  style={[styles.ctrlPill, { backgroundColor: theme.canvas, borderColor: theme.border, opacity: phase === 'online' ? 1 : 0.5 }]}
                   onPress={() => {
                     void Haptics.selectionAsync();
-                    onOpenModelPicker();
-                  }}
-                >
-                  <Cpu size={12} color={theme.text2} />
-                  <Text numberOfLines={1} style={[styles.ctrlPillText, { color: theme.text2 }]}>
-                    {activeModel?.name || '默认模型'}
-                  </Text>
+                    onOpenPicker(mode);
+                  }}>
+                  <Icon size={12} color={theme.text2} />
+                  <Text numberOfLines={1} style={[styles.ctrlPillText, { color: theme.text2 }]}>{label}</Text>
                   <ChevronDown size={12} color={theme.text3} />
-                </Pressable>
-              )}
-
-              <Pressable
-                style={[styles.ctrlPill, { backgroundColor: theme.canvas, borderColor: theme.border }]}
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  onOpenThinkingPicker();
-                }}
-              >
-                <Brain size={12} color={theme.text2} />
-                <Text style={[styles.ctrlPillText, { color: theme.text2 }]}>
-                  {THINKING_SHORT[selectedThinking] || `思考 · ${selectedThinking}`}
-                </Text>
-                <ChevronDown size={12} color={theme.text3} />
-              </Pressable>
+                </Pressable>;
+              })}
 
               <Pressable
                 style={[

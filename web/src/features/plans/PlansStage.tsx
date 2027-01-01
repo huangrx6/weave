@@ -56,7 +56,7 @@ export function PlanFilters<T extends string>({
       </div>
       <div className="plan-filter-tools">
         {children}
-        <div className="plan-search">
+        <div className="search-field plan-search">
           <Search aria-hidden="true" />
           <input type="search" value={query} onChange={event => onQuery(event.target.value)}
             placeholder={placeholder} aria-label={`搜索${label}`} />

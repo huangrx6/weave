@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { StudioArtwork, type ArtworkSubject } from '../ui/StudioArtwork';
 import '../styles/settings-empty-state.css';
 
 /** Settings use a standalone prompt or a compact row inside a preference group. */
@@ -9,10 +8,8 @@ export function SettingsEmptyState({
   titleId,
   title,
   description,
-  scene,
   actions,
   bare = false,
-  hideIcon = false,
   role,
   className = '',
 }: {
@@ -21,16 +18,12 @@ export function SettingsEmptyState({
   titleId?: string;
   title: string;
   description?: ReactNode;
-  scene: ArtworkSubject;
   actions?: ReactNode;
   /** When variant="inline", sit cleanly beneath a group divider without an inset box. */
   bare?: boolean;
-  /** Omit the illustration when the page header already provides the subject icon. */
-  hideIcon?: boolean;
   role?: 'status';
   className?: string;
 }) {
-  const visual = hideIcon ? null : <StudioArtwork scene={scene} size={variant === 'inline' ? 'glyph' : 'small'} />;
   if (variant === 'inline') {
     const singleLine = !description;
     return (
@@ -38,7 +31,6 @@ export function SettingsEmptyState({
         className={`empty-state empty-state-inline${bare ? ' is-bare' : ''}${singleLine ? ' is-single-line' : ''} ${className}`.trim()}
         role={role}
       >
-        {visual}
         <div className="empty-state-inline-copy">
           <strong id={titleId}>{title}</strong>
           {description && <p>{description}</p>}
@@ -55,7 +47,6 @@ export function SettingsEmptyState({
         aria-labelledby={titleId}
         role={role}
       >
-        {visual}
         <div className="empty-state-panel-copy">
           <Heading id={titleId}>{title}</Heading>
           {description && <p>{description}</p>}
@@ -76,7 +67,6 @@ export function SettingsEmptyState({
         {description && <p>{description}</p>}
         {actions && <div className="empty-state-actions">{actions}</div>}
       </div>
-      {visual}
     </div>
   );
 }

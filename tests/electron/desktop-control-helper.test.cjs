@@ -208,6 +208,28 @@ test('a lost, malformed or timed-out execution acknowledgement never repeats a d
   assert.equal(dispatches, 5); // One connection was lost before a command could be dispatched.
 });
 
+test('cancellation half-closes only the native batch socket and waits for its response', async t => {
+  const dir = fs.mkdtempSync(path.join(process.platform === 'darwin' ? '/tmp' : os.tmpdir(), 'pi-cu-cancel-'));
+  const address = process.platform === 'win32' ? '\\\\.\\pipe\\' + path.basename(dir) : path.join(dir, 'helper.sock');
+  const controller = new AbortController();
+  let endReceived = false;
+  const server = net.createServer({ allowHalfOpen: true }, socket => {
+    socket.on('data', () => controller.abort());
+    socket.on('end', () => {
+      endReceived = true;
+      socket.end('{"ok":false,"code":"desktop_interrupted"}\n');
+    });
+  });
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  await new Promise((resolve, reject) => server.once('error', reject).listen(address, resolve));
+  const result = await sendSocketRequest(address, { op: 'stage_act' }, 3000, controller.signal);
+  assert.equal(endReceived, true);
+  assert.equal(result.code, 'desktop_interrupted');
+});
+
 test('a search action with a closed helper socket reports the transport cause without sending input again', async t => {
   const runtimeDir = fs.mkdtempSync(path.join(process.platform === 'darwin' ? '/tmp' : os.tmpdir(), 'pi-cu-search-'));
   const servers = [];

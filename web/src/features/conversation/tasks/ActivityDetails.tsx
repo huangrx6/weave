@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, PanelRightOpen } from 'lucide-react';
+import { Check, Copy, PanelRight } from 'lucide-react';
 import { Markdown } from '../../../shared/markdown/Markdown';
 import { DiffView } from '../../../shared/ui/DiffView';
 import { JsonViewer, tryParseJsonStructured } from '../../../shared/ui/JsonViewer';
@@ -211,7 +211,7 @@ function ToolDetails({ entry, result, onOpenFile }: {
   return <div className="activity-tool-body activity-disclosure-body">
     {result?.isError && resultView}
     {typeof file === 'string' && onOpenFile && <button type="button" className="activity-open-file" onClick={() => onOpenFile(file)}>
-      <PanelRightOpen />打开文件</button>}
+      <PanelRight aria-hidden="true" />打开文件</button>}
     {command !== undefined && <ExpandableCode title="命令" text={command} />}
     {diffFile && <ToolDiffPreview file={diffFile} />}
     {parameterText && <ExpandableCode title="参数" text={parameterText} jsonValue={parameterObject} />}

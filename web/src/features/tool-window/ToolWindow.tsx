@@ -2,13 +2,15 @@ import { LoadingState } from '../../shared/ui/LoadingState';
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { Plus } from 'lucide-react';
 import { ActionMenu, type MenuAction } from '../../shared/ui/ActionMenu';
+import { readPopoverSpacing } from '../../shared/ui/spacing';
 import { tabCloseActions } from '../../shared/lib/tab-close-actions';
 import { formatShortcut, matchesShortcut, normalizeShortcuts } from '../../shared/lib/shortcuts';
-import { trackDismissFocus } from '../../shared/lib/keyboard-navigation';
+import { isComposingKey, trackDismissFocus } from '../../shared/lib/keyboard-navigation';
+import { installTextareaResize } from '../../shared/lib/textarea-resize';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import { errorText } from '../../shared/lib/error-text';
 import { SurfaceActiveContext } from '../../shared/lib/surface-visibility';
-import { applyWindowAppearance, loadPreferences, resolveTheme, savePreferences, setActivePreferences, type Preferences } from '../../shared/lib/preferences';
+import { applyWindowAppearance, loadPreferences, PREFERENCES_STORAGE_KEY, resolveTheme, savePreferences, setActivePreferences, type Preferences } from '../../shared/lib/preferences';
 import { resolveEffectiveTerminalThemeId } from '../terminal/terminal-themes';
 import { isLocalBrowserUrl } from '../browser/browser-target';
 import type { AgentTabStateProjection, ToolTab, ToolWindowCommand, ToolWindowGroup, ToolWindowHostMode, ToolWindowNativeMenuItem, ToolWindowState } from '../../types/tool-window';
@@ -54,6 +56,7 @@ export function ToolWindow() {
   const [preferences, setPreferences] = useState(loadPreferences);
   const toast = useSettingsToast();
   useEffect(trackDismissFocus, []);
+  useEffect(installTextareaResize, []);
   useLayoutEffect(() => {
     document.documentElement.dataset.windowFullscreen = String(state?.detachedTitleBar === 'fullscreen');
   }, [state?.detachedTitleBar]);
@@ -62,7 +65,15 @@ export function ToolWindow() {
     let received = false;
     let visible = false;
     const { receive, cancel } = createToolStateReceiver(setState);
-    const refresh = () => setPreferences(loadPreferences());
+    // Focus, visibility and panel state often change together. Preserve the
+    // current theme objects when reopening without a settings change.
+    const refresh = () => {
+      const next = loadPreferences();
+      setPreferences(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === PREFERENCES_STORAGE_KEY) refresh();
+    };
     const onVisibility = () => { if (!document.hidden) refresh(); };
     const off = window.toolWindowApi.onState(next => {
       received = true;
@@ -76,14 +87,14 @@ export function ToolWindow() {
       receive(next);
     })
       .catch(error => { if (live) toast(errorText(error), 'error'); });
-    window.addEventListener('storage', refresh);
+    window.addEventListener('storage', onStorage);
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       live = false;
       cancel();
       off();
-      window.removeEventListener('storage', refresh);
+      window.removeEventListener('storage', onStorage);
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', onVisibility);
     };
@@ -271,7 +282,7 @@ function ToolGroup({ group, selected, visible, globalPaused, agentTabStates, ...
   useEffect(() => {
     if (!selected || !visible) return;
     const handle = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || editingTabId || document.querySelector('dialog[open]')) return;
+      if (event.defaultPrevented || isComposingKey(event) || editingTabId || document.querySelector('dialog[open]')) return;
       if (matchesShortcut(event, shortcuts.toggleToolWindow)) {
         event.preventDefault();
         command({ kind: 'action', action: { kind: 'toggle-workbench' } });
@@ -306,7 +317,7 @@ function ToolGroup({ group, selected, visible, globalPaused, agentTabStates, ...
   const requestCloseTab = useCallback((tabId: string) => {
     const target = tabs.find(item => item.id === tabId);
     const status = target?.agentOwnerKey ? agentTabStates?.[tabId] : undefined;
-    if (target?.agentOwnerKey && status?.state === 'running') {
+    if (target?.agentOwnerKey && (status?.state === 'running' || status?.takingOver)) {
       setPendingCloseTabId(tabId);
       return;
     }
@@ -318,9 +329,9 @@ function ToolGroup({ group, selected, visible, globalPaused, agentTabStates, ...
     if (!pendingCloseTabId) return;
     const id = pendingCloseTabId;
     setPendingCloseTabId(null);
-    void window.piApi.browserControlPause?.({ paused: true, tabId: id }).catch(() => {});
-    command({ kind: 'close', id });
-  }, [command, pendingCloseTabId]);
+    void window.piApi.browserControlPause({ paused: true, tabId: id })
+      .then(() => command({ kind: 'close', id })).catch(error => toast(errorText(error), 'error'));
+  }, [command, pendingCloseTabId, toast]);
 
   useEffect(() => {
     if (pendingCloseTabId && !tabs.some(item => item.id === pendingCloseTabId)) {
@@ -365,17 +376,20 @@ function ToolGroup({ group, selected, visible, globalPaused, agentTabStates, ...
           requestCloseTab(ids[0]);
           return;
         }
+        const pauses = [];
         for (const closeId of ids) {
           if (closeId === keepId) continue;
           const candidate = tabs.find(item => item.id === closeId);
-          if (candidate?.agentOwnerKey && agentTabStates?.[closeId]?.state === 'running') {
-            void window.piApi.browserControlPause?.({ paused: true, tabId: closeId }).catch(() => {});
+          const status = agentTabStates?.[closeId];
+          if (candidate?.agentOwnerKey && (status?.state === 'running' || status?.takingOver)) {
+            pauses.push(window.piApi.browserControlPause({ paused: true, tabId: closeId }));
           }
         }
-        command({ kind: 'close-tabs', ids, keepId });
+        void Promise.all(pauses).then(() => command({ kind: 'close-tabs', ids, keepId }))
+          .catch(error => toast(errorText(error), 'error'));
       }),
     ];
-  }, [agentTabStates, command, context.cwd, currentWorkspaceName, requestCloseTab, tabs]);
+  }, [agentTabStates, command, context.cwd, currentWorkspaceName, requestCloseTab, tabs, toast]);
 
   const tabActions: MenuAction[] = menu ? buildTabActionsFor(menu.tabId) : [];
 
@@ -412,7 +426,7 @@ function ToolGroup({ group, selected, visible, globalPaused, agentTabStates, ...
         dividerBefore: item.dividerBefore,
         disabled: item.disabled,
       }));
-      void popup({ x: rect.left, y: rect.bottom + 2, items: nativeItems }).then((res) => {
+      void popup({ x: rect.left, y: rect.bottom + readPopoverSpacing().menuGap, items: nativeItems }).then((res) => {
         if (!res?.clickedId) return;
         actionItems.find(item => item.id === res.clickedId)?.run();
       }).catch(() => {});

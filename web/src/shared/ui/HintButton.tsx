@@ -3,7 +3,7 @@ import { HintText } from './HintText';
 
 type HintButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> & {
   hint?: string;
-  placement?: 'left' | 'right' | 'below' | 'above' | 'above-end';
+  placement?: 'below' | 'above' | 'above-end';
 };
 
 /** Chromium's interest invoker handles hover, keyboard focus, Escape and top-layer positioning. */

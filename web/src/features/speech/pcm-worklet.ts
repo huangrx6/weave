@@ -1,6 +1,6 @@
 /**
  * 同源 AudioWorklet 处理器：
- *  - 运行在独立音频渲染线程，将系统采样率（通常 44.1kHz / 48kHz）重采样为 16kHz 单声道 Int16 PCM
+ *  - 运行在独立音频渲染线程，将系统采样率（通常 44.1kHz / 48kHz）重采样为 16 或 24 kHz 单声道 Int16 PCM
  *  - 每 ~250ms 发送一块 PCM，每 ~50ms 发送一次 RMS 音量电平，零主线程卡顿
  *  - 支持 stop 前显式 `flush` 冲出最后不足 250ms 的尾音，绝不吞掉最后一个字
  *  - 通过 Vite 静态资源 URL 加载，严格遵守 script-src 'self' CSP
@@ -14,23 +14,23 @@ declare abstract class AudioWorkletProcessor {
 declare function registerProcessor(name: string, processorCtor: new () => AudioWorkletProcessor): void;
 declare const sampleRate: number;
 
-const TARGET_SAMPLE_RATE = 16_000;
-const CHUNK_SAMPLES = 4_000; // 250ms @ 16kHz
-const LEVEL_INTERVAL_SAMPLES = 800; // 50ms @ 16kHz
-
 class PiSpeechPcmProcessor extends AudioWorkletProcessor {
   private readonly ratio: number;
   private phase = 0;
-  private chunk = new Int16Array(CHUNK_SAMPLES);
+  private chunk: Int16Array;
+  private readonly levelInterval: number;
   private chunkIndex = 0;
   private levelSumSq = 0;
   private levelCount = 0;
   private stopped = false;
 
-  constructor() {
+  constructor(options?: { processorOptions?: { targetRate?: number } }) {
     super();
+    const rate = options?.processorOptions?.targetRate === 24_000 ? 24_000 : 16_000;
+    this.chunk = new Int16Array(rate / 4);
+    this.levelInterval = rate / 20;
     // 允许 < 1 的比率（如蓝牙 HFP 8kHz 麦克风需升采样到 16kHz），防止 2 倍速变调
-    this.ratio = Math.min(16, Math.max(0.125, sampleRate / TARGET_SAMPLE_RATE));
+    this.ratio = Math.min(16, Math.max(0.125, sampleRate / rate));
     this.port.onmessage = (event: MessageEvent) => {
       if (event.data?.type === 'flush') {
         this.flushRemaining();
@@ -63,7 +63,7 @@ class PiSpeechPcmProcessor extends AudioWorkletProcessor {
 
       this.levelSumSq += sample * sample;
       this.levelCount += 1;
-      if (this.levelCount >= LEVEL_INTERVAL_SAMPLES) {
+      if (this.levelCount >= this.levelInterval) {
         const rms = Math.sqrt(this.levelSumSq / this.levelCount);
         this.port.postMessage({ type: 'level', rms });
         this.levelSumSq = 0;
@@ -71,9 +71,9 @@ class PiSpeechPcmProcessor extends AudioWorkletProcessor {
       }
 
       this.chunk[this.chunkIndex++] = sample < 0 ? Math.round(sample * 0x8000) : Math.round(sample * 0x7fff);
-      if (this.chunkIndex >= CHUNK_SAMPLES) {
+      if (this.chunkIndex >= this.chunk.length) {
         const payload = this.chunk;
-        this.chunk = new Int16Array(CHUNK_SAMPLES);
+        this.chunk = new Int16Array(payload.length);
         this.chunkIndex = 0;
         this.port.postMessage({ type: 'pcm', buffer: payload.buffer }, [payload.buffer]);
       }

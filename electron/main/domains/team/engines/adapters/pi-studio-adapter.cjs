@@ -2,8 +2,10 @@
 
 const { getStudioDatabase } = require('../../../../core/studio-db.cjs');
 const { bindThreadExecution } = require('../../../../core/conversation-owner.cjs');
+const { compactionStatus } = require('../../../../runtime/compaction-status.cjs');
+const { bindRoleMemory } = require('../../../../runtime/role-memory.cjs');
 const { createStreamUpdates } = require('../../team-stream-updates.cjs');
-const { executionThinking } = require('../../../subagents/index.cjs');
+const { executionThinking, subagentTraceReports } = require('../../../subagents/index.cjs');
 const { updateThread } = require('../../team-thread-store.cjs');
 
 /** Map<botId, Set<{ sessionId: string, cwd: string }>> for live mid-turn permission updates. */
@@ -76,11 +78,51 @@ function normalizeAssistantBlocks(content) {
   return blocks;
 }
 
+// A compaction belongs at its start, between the two model calls it separated.
+// Keep Durable ids private and mutate only this answer's own presentation block.
+function createCompactionTrace(runtime, conversationId, append, changed) {
+  const tasks = new Map();
+  let closed = false;
+  function start({ taskId, trigger, reason }) {
+    if (closed || !Number.isSafeInteger(taskId) || tasks.has(taskId)) return;
+    const block = {
+      type: 'compaction', id: 'compaction:' + tasks.size,
+      status: 'running', manual: (trigger ?? reason) === 'manual',
+    };
+    tasks.set(taskId, block);
+    append(block);
+    changed();
+  }
+  async function complete({ taskId, error }) {
+    const block = tasks.get(taskId);
+    // The watcher may have joined while a previous round was compacting.
+    if (closed || !block || block.status !== 'running') return;
+    // A background compaction may have submitted a write which is not yet
+    // visible in context. Observe its receipt without holding up the watch.
+    const status = error != null ? 'failed' : await compactionStatus(runtime, conversationId, taskId, 120_000);
+    if (closed) return;
+    block.status = status;
+    changed();
+  }
+  async function finish() {
+    closed = true;
+    // The watch can lag behind the receipt, and a summary write that was
+    // queued earlier may now have been admitted at the final run boundary.
+    for (const [taskId, block] of tasks) {
+      if (block.status !== 'running' && block.status !== 'pending') continue;
+      block.status = await compactionStatus(runtime, conversationId, taskId);
+      changed();
+    }
+  }
+  return { start, complete, finish };
+}
+
 /**
  * Native Weave (Pi Durable) engine adapter.
  * Reuses Studio's Durable Harness, live event watch streaming, conversation persistence, and provider cleanup.
  */
-async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, mentions, userImages, signal, onTranscriptUpdate, onSteerReady }) {
+async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, mentions, userImages, signal, onTranscriptUpdate, onSteerReady, readRoleMemory, cliBinding }) {
+  const displayText = typeof task.displayText === 'string' ? task.displayText : prompt;
   const {
     configureConversation,
     createConversation,
@@ -100,12 +142,13 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
   const waiting = withAbortSignal(signal, context);
   const studio = getStudioDatabase();
 
-  const modelRef = String(bot.engineModel || bot.model || '').trim();
+  const modelRef = cliBinding?.selection.modelRef || String(bot.engineModel || bot.model || '').trim();
   const requestedReasoning = executionThinking(bot.engineReasoning, bot.runtimeOverrides);
   const isEphemeral = Boolean(task.ephemeral || run?.ephemeral);
   let sessionPublicId = task.resetSession && !task.branchSource
     ? `team-task-${task.id}-ctx-${run?.id || Date.now()}`
     : (task.conversationId || (isEphemeral ? `team-chat-${task.id}` : `team-task-${task.id}`));
+  if (cliBinding && !task.conversationId) sessionPublicId = `team-task-${task.id}-cli-${run.id}`;
   let row = studio.getConversation(sessionPublicId);
   const source = task.branchSource;
   if (source && (source.fork || source.sessionId !== sessionPublicId || row?.workspace !== worktreeInfo.cwd)) {
@@ -131,23 +174,23 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
         title: isEphemeral ? `[协作] ${task.title}` : `[团队 #${task.seqNo}] ${task.title}`,
         ...(modelRef ? { modelRef } : {}),
       },
-      { managedSessionId: sessionPublicId },
+      { managedSessionId: sessionPublicId, cliBinding },
     );
     row = studio.getConversation(sessionPublicId);
   }
   if (!row) throw new Error('无法创建团队任务执行会话');
 
-  applyPiStudioBotPermissionMode(sessionPublicId, worktreeInfo.cwd, bot.enginePermissionMode || 'cli_default');
+  if (!cliBinding) applyPiStudioBotPermissionMode(sessionPublicId, worktreeInfo.cwd, bot.enginePermissionMode || 'cli_default');
 
   // Apply the chosen model and thinking policy together. A failed change
   // must not silently reuse the previous role's settings.
-  if (!createdNew || requestedReasoning !== 'default') {
+  if (!cliBinding && (!createdNew || requestedReasoning !== 'default')) {
     const targetModelRef = modelRef || (await modelInfo(worktreeInfo.cwd)).modelRef;
     await configureConversation({ id: sessionPublicId, modelRef: targetModelRef, thinkingLevel: requestedReasoning });
   }
 
   if (!isEphemeral && task.conversationId !== sessionPublicId) {
-    updateThread(task.id, { durableConversationId: sessionPublicId, engineSessionId: sessionPublicId });
+    updateThread(task.id, { durableConversationId: sessionPublicId, engineSessionId: cliBinding ? '' : sessionPublicId });
   }
 
   const conversation = await harness.conversation(Number(row.id), context);
@@ -182,7 +225,7 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
     const blocks = [...committedBlocks, ...liveTail];
     const content = pendingSteers ? blocks.filter(b => b.type !== 'text') : blocks;
     onTranscriptUpdate?.([
-      { role: 'user', content: [{ type: 'text', text: prompt }] },
+      { role: 'user', content: [{ type: 'text', text: displayText }] },
       { role: 'assistant', content },
       ...(latestTodoResult ? [latestTodoResult] : []),
     ]);
@@ -215,10 +258,25 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
     updates.schedule();
   };
 
+  const previous = await storage.submissionByRequest(conversation.id, run.id, context);
+  const compactions = createCompactionTrace(runtime, conversation.id, block => {
+    committedBlocks.push(block);
+    committedTurns.push([block]);
+  }, () => updates.schedule());
+  let accepting = previous?.status === 'placed';
   if (typeof onTranscriptUpdate === 'function' && typeof subscribeConversation === 'function') {
     try {
       await subscribeConversation(sessionPublicId, watchOwner, (event) => {
         if (!event || signal?.aborted) return;
+        if (event.type === 'snapshot' && accepting && event.payload?.run?.inputs?.includes(previous?.id)) {
+          for (const status of event.payload.compactions || []) compactions.start(status);
+          return;
+        }
+        if (event.type === 'compaction.started' && accepting) return compactions.start(event.payload);
+        if (event.type === 'compaction.completed') {
+          void compactions.complete(event.payload);
+          return;
+        }
         if (event.type === 'assistant.completed') {
           if (event.payload?.message?.role === 'assistant') {
             commitAssistantMessage(event.payload.message);
@@ -253,6 +311,8 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
               const text = normalizeAssistantBlocks(result.content).filter((block) => block.type === 'text').at(-1)?.text;
               tool.status = result.isError ? 'failed' : 'completed';
               if (text) tool.output = text.slice(-2000);
+              const subagents = subagentTraceReports(result);
+              if (subagents) tool.subagents = subagents;
               const patch = extractToolResultPatch(result);
               if (patch) tool.patch = patch;
             }
@@ -290,7 +350,7 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
     }
   }
 
-  const botSessionEntry = bot?.id ? { sessionId: sessionPublicId, cwd: worktreeInfo.cwd } : null;
+  const botSessionEntry = !cliBinding && bot?.id ? { sessionId: sessionPublicId, cwd: worktreeInfo.cwd } : null;
   if (botSessionEntry) {
     let set = activeBotSessions.get(bot.id);
     if (!set) {
@@ -300,10 +360,37 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
     set.add(botSessionEntry);
   }
 
-  const unbind = isEphemeral ? undefined : bindThreadExecution(sessionPublicId, task.id, run.id);
+  const unbind = isEphemeral ? undefined : bindThreadExecution(sessionPublicId, task.id, run.id,
+    task.allowBackground === true && task.fileAccess !== 'read-only'
+      ? { cwd: worktreeInfo.cwd, roomId: task.roomId, signal }
+      : undefined);
+  // A steer reconfigures the same Durable conversation. Use the exact same
+  // authority as the original turn, never flags from the incoming message.
+  const execution = {
+    signal, cliBinding, executionRoleId: bot.roleId || '', fileAccess: task.fileAccess,
+    canProposeRoomPlan: !isEphemeral && task.canProposeRoomPlan === true,
+    readOnlyRoomTask: !isEphemeral && task.readOnlyRoomTask === true,
+    roomSummary: !isEphemeral && task.roomSummary === true,
+    ...(!isEphemeral && task.approvedMissingHarnessId && { approvedMissingHarnessId: task.approvedMissingHarnessId }),
+  };
+  let memory, cliSession;
   try {
-    const previous = await storage.submissionByRequest(conversation.id, run.id, context);
+    if (cliBinding) {
+      const provider = await harness.snapshot(runtime.durable.ProviderDoc, conversation.id, context);
+      if (!provider?.sessionId || runtime.cliSessions.has(provider.sessionId)) throw new Error('CLI 会话正在使用或不可用。');
+      cliBinding.assertCurrent();
+      cliSession = provider.sessionId;
+      runtime.cliSessions.set(cliSession, cliBinding);
+      await conversation.configure({
+        model: { provider: cliBinding.model.provider, modelId: cliBinding.model.id },
+        thinkingLevel: cliBinding.selection.effectiveThinkingLevel, compaction: { enabled: false },
+      }, context);
+    }
     if (!previous || !['done', 'unanswered'].includes(previous.status)) signal.throwIfAborted();
+    accepting = !previous || previous.status === 'placed' || previous.status === 'queued';
+    if (accepting && !isEphemeral && readRoleMemory) {
+      memory = await bindRoleMemory(runtime, conversation.id, run.id, readRoleMemory, signal);
+    }
 
     const submissionId = previous?.id ?? Number((await submitConversation({
       id: sessionPublicId,
@@ -312,19 +399,24 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
       ...(Array.isArray(userImages) && userImages.length ? { images: userImages } : {}),
       requestId: run.id,
       whenBusy: 'reject',
-    }, { signal, executionRoleId: bot.roleId || '', fileAccess: task.fileAccess })).submissionId);
+    }, {
+      ...execution,
+      teamDisplayText: task.displayText,
+    })).submissionId);
 
     let settled = previous;
     if (!settled || !['done', 'unanswered'].includes(settled.status)) {
       const submission = await harness.submission(submissionId, context);
       if (!submission) throw new Error('找不到本次任务的 Durable 执行记录');
-      if (!isEphemeral) onSteerReady?.(({ text, requestId, images, mentions }) => {
+      if (!isEphemeral) onSteerReady?.(({ text, displayText: steerText, requestId, images, mentions, skipProjectMemory }) => {
         pendingSteers++;
+        // The live reader only serves explicitly admitted submission IDs.
+        if (!skipProjectMemory) memory?.includeSteer(requestId);
         const admission = submitConversation({
           id: sessionPublicId, text, requestId, images, mentions, whenBusy: 'steer',
         }, {
-          signal, executionRoleId: bot.roleId || '', fileAccess: task.fileAccess,
-          requireRunning: true,
+          ...execution,
+          requireRunning: true, teamDisplayText: steerText,
         });
         admissions.push(admission.catch(() => {
           pendingSteers = Math.max(0, pendingSteers - 1);
@@ -351,7 +443,7 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
 
     if (settled.status !== 'done') {
       if (settled.reason === 'aborted') {
-        return { status: 'stopped', summary: '任务已手动停止', conversationId: sessionPublicId, engineSessionId: sessionPublicId };
+        return { status: 'stopped', summary: '任务已手动停止', conversationId: sessionPublicId, engineSessionId: cliBinding ? '' : sessionPublicId };
       }
       throw new Error(submissionFailure(settled.detail, `执行未完成（${settled.reason}）`));
     }
@@ -373,15 +465,18 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
       if (entry.toolCallId) {
         const text = normalizeAssistantBlocks(entry.content).filter((block) => block.type === 'text').at(-1)?.text;
         const patch = extractToolResultPatch(entry);
+        const subagents = subagentTraceReports(entry);
         const existing = toolProgress.get(entry.toolCallId);
         if (existing) {
           existing.status = entry.isError ? 'failed' : 'completed';
           if (text && !existing.output) existing.output = text.slice(-2000);
+          if (subagents) existing.subagents = subagents;
           if (patch && !existing.patch) existing.patch = patch;
         } else {
           toolProgress.set(entry.toolCallId, {
             status: entry.isError ? 'failed' : 'completed',
             ...(text ? { output: text.slice(-2000) } : {}),
+            ...(subagents ? { subagents } : {}),
             ...(patch ? { patch } : {}),
           });
         }
@@ -392,16 +487,35 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
       throw new Error(submissionFailure(answer.errorMessage, '模型请求失败'));
     }
     if (answer?.stopReason === 'aborted') {
-      return { status: 'stopped', summary: '任务已手动停止', conversationId: sessionPublicId, engineSessionId: sessionPublicId };
+      return { status: 'stopped', summary: '任务已手动停止', conversationId: sessionPublicId, engineSessionId: cliBinding ? '' : sessionPublicId };
     }
 
     // Collect full thinking, toolCall, and text blocks across all assistant turns in this submission.
     const messages = assistantMessages.map(msg => normalizeAssistantBlocks(msg.content));
+    // Durable can settle a truncated generation or toolUse without a call
+    // as done. Require a complete final reply for both the worker's handoff
+    // and the manager's review, never for a proposal waiting for approval.
+    const review = !isEphemeral && task.roomSummary === true;
+    if (review || (execution.readOnlyRoomTask && execution.fileAccess === 'read-only')) {
+      if (answer?.stopReason === 'length') {
+        if (review) throw new Error('项目经理的复核回复已截断，请重试汇总。成员无需重新执行。');
+        throw new Error('只读查证的回复达到输出上限，结论已截断，请缩小任务范围后重试。');
+      }
+      const last = messages.at(-1);
+      if (answer?.stopReason !== 'stop' || modelEntries.at(-1) !== answer ||
+          last.some(block => block.type === 'toolCall') ||
+          !last.some(block => block.type === 'text' && block.text.trim())) {
+        if (review) throw new Error('项目经理未返回完整的复核结论，请重试汇总。成员无需重新执行。');
+        throw new Error('只读查证未返回最终结论，请重试该任务。');
+      }
+    }
     const combinedBlocks = messages.flat();
     const finalBlocks = assembleFinalTranscriptBlocks({
       // Only the latest receipt answers the amended question. The full
       // transcript remains in Durable and earlier tool evidence stays visible.
-      committedTurns: finalSteerRequestId ? [] : committedTurns,
+      committedTurns: finalSteerRequestId
+        ? committedTurns.map(turn => turn.filter(b => b.type === 'toolCall' || b.type === 'compaction')).filter(turn => turn.length)
+        : committedTurns,
       combinedBlocks,
       latestLiveBlocks,
       toolProgress,
@@ -432,14 +546,16 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
       tokens,
       costUsd,
       conversationId: sessionPublicId,
-      engineSessionId: sessionPublicId,
+      engineSessionId: cliBinding ? '' : sessionPublicId,
       transcript: [
-        { role: 'user', content: [{ type: 'text', text: prompt }] },
+        { role: 'user', content: [{ type: 'text', text: displayText }] },
         ...assistantTurns.map(content => ({ role: 'assistant', content })),
         ...(latestTodoResult ? [latestTodoResult] : []),
       ],
     };
   } finally {
+    if (cliSession) runtime.cliSessions.delete(cliSession);
+    memory?.close();
     unbind?.();
     if (botSessionEntry && bot?.id) {
       const set = activeBotSessions.get(bot.id);
@@ -451,10 +567,11 @@ async function executePiStudioAdapter({ task, bot, run, worktreeInfo, prompt, me
     if (watching && typeof stopConversationWatch === 'function') {
       await stopConversationWatch(sessionPublicId, watchOwner).catch(() => {});
     }
-    updates.flush();
     try {
       await conversation.abort(context, { background: true });
     } finally {
+      await compactions.finish();
+      updates.flush();
       for (const id of studio.ownedConversationIds([conversation.id])) {
         endBrowserSession(id);
         await releaseProviderSession(runtime, id);
@@ -498,11 +615,11 @@ function assembleFinalTranscriptBlocks({ committedTurns = [], combinedBlocks = [
   if (committedTurns.length > 0) {
     const turns = committedTurns.slice();
     if (combinedBlocks.length > 0) {
-      if (turnsMatchTail(turns[turns.length - 1], combinedBlocks)) {
-        turns[turns.length - 1] = combinedBlocks;
-      } else {
-        turns.push(combinedBlocks);
-      }
+      // A late manual summary may arrive after the final text. Never
+      // duplicate that answer or let a status replace the reply boundary.
+      const tail = turns.findLastIndex(turn => turn[0]?.type !== 'compaction');
+      if (turnsMatchTail(turns[tail], combinedBlocks)) turns.splice(tail, 1);
+      turns.push(combinedBlocks);
     }
     ordered = turns.flat().map((block) => enrichToolBlock(block, toolProgress));
   } else {
@@ -520,6 +637,7 @@ function assembleFinalTranscriptBlocks({ committedTurns = [], combinedBlocks = [
 }
 
 module.exports = {
+  createCompactionTrace,
   applyPiStudioBotPermissionMode,
   assembleFinalTranscriptBlocks,
   submissionFailure,

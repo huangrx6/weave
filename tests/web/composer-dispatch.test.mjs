@@ -57,19 +57,16 @@ function harness({ submit, page = async () => ({ messages: [] }) }) {
   let compaction = { active: false };
   const calls = {
     submitted: [],
-    outlines: [],
+    pages: [],
   };
   const context = {
     compaction,
     sessionLoadRef: { current: 1 },
-    transcriptPageRef: { current: null },
     sessionRef: { current: { id: 'A' } },
     sendBlockedRef: { current: false },
     requestRef: { current: '' },
     latestPromptBySessionRef: { current: new Map() },
     pendingLocalSubmissionRef: { current: new Map() },
-    outlineItems: [],
-    resumeTranscriptFollow() {},
     setMessages(update) {
       messages = typeof update === 'function' ? update(messages) : update;
     },
@@ -86,25 +83,20 @@ function harness({ submit, page = async () => ({ messages: [] }) }) {
       context.compaction = compaction;
     },
     setSession() {},
-    setRequestTraces() {},
-    applyOutline() {},
     errorText(value) {
       return value instanceof Error ? value.message : String(value);
     },
     async loadState() {},
     // dispatchSubmission 里的 loadTranscriptWindow 是自由变量，从上下文取。
     loadTranscriptWindow: (loadPage, id) => loadTranscriptWindow(loadPage, id),
-    async refreshOutline(id) {
-      calls.outlines.push(id);
-      return undefined;
-    },
     window: {
       piApi: {
         async conversationSubmit(payload) {
           calls.submitted.push(payload);
           return submit(payload);
         },
-        async conversationPage() {
+        async conversationPage({ id }) {
+          calls.pages.push(id);
           return page();
         },
       },
@@ -156,7 +148,6 @@ function sendHarness({
     composerDeliveryRetriesRef: { current: retries },
     latestComposerAttemptByKeyRef: { current: new Map() },
     sessionLoadRef: { current: 1 },
-    transcriptPageRef: { current: null },
     sessionRef: { current: { id: 'A', cwd: '/workspace-a' } },
     turnActiveRef: { current: turnActive },
     queuedEditContextsRef: { current: {} },
@@ -227,12 +218,10 @@ function sendHarness({
     },
     setPreparingDraftKeys() {},
     setComposerMenu() {},
-    openTodoHistory() {},
     setError() {},
     setModelPickerRequest() {},
     setSession() {},
     setMessages() {},
-    setRequestTraces() {},
     setPrompt(value) {
       prompt = value;
       context.prompt = value;
@@ -357,7 +346,7 @@ test('a submission that finishes after navigation is admitted but does not read 
   resolve();
   const outcome = await pending;
   assert.deepEqual(structuredClone(outcome), { state: 'admitted', current: false });
-  assert.deepEqual(h.calls.outlines, []);
+  assert.deepEqual(h.calls.pages, []);
 });
 
 test('a post-commit warning stays visible after the user switches conversations', async () => {
@@ -377,7 +366,7 @@ test('a post-commit warning stays visible after the user switches conversations'
   const outcome = await pending;
   assert.equal(outcome.state, 'admitted-but-postcommit-read-failed');
   assert.equal(outcome.current, false);
-  assert.deepEqual(h.calls.outlines, []);
+  assert.deepEqual(h.calls.pages, []);
 });
 
 test('returning to the same conversation lets its admitted result refresh the current transcript', async () => {
@@ -403,7 +392,7 @@ test('returning to the same conversation lets its admitted result refresh the cu
   resolve();
   const outcome = await pending;
   assert.deepEqual(structuredClone(outcome), { state: 'admitted', current: true });
-  assert.deepEqual(h.calls.outlines, ['A']);
+  assert.deepEqual(h.calls.pages, ['A']);
   assert.deepEqual(structuredClone([...h.getMessages()]), [
     { role: 'user', content: [{ type: 'text', text: 'persisted reply' }] },
   ]);
@@ -427,6 +416,14 @@ test('an A to B to A rejection is applied to A while remaining isolated from B',
   assert.equal(outcome.current, true);
   assert.deepEqual([...h.getMessages()], []);
   assert.equal(h.getError(), 'rejected after returning');
+});
+
+test('/todos stays local and points to the workspace summary without submitting a prompt', async () => {
+  const h = sendHarness({ initialDraft: draft('/todos') });
+  await h.send();
+  assert.equal(h.visiblePrompt(), '');
+  assert.deepEqual(h.calls.dispatched, []);
+  assert.deepEqual(h.calls.feedback, [['请在工作空间的摘要中查看任务清单', 'info']]);
 });
 
 test('queued retries clear the exact session draft key and never reuse an admitted request id', async () => {

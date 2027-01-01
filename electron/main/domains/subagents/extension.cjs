@@ -27,8 +27,8 @@ const {
   isGitRepository,
 } = require('./worktrees.cjs');
 const { subagentUsage } = require('./usage.cjs');
-const { assignAvatar } = require('./avatars.cjs');
-const { findSubagentProfile, requestedProfile, roleHarness } = require('./profiles.cjs');
+const { assignChildAvatar } = require('./avatars.cjs');
+const { delegationProfile, findSubagentProfile, roleHarness, roleInstructions } = require('./profiles.cjs');
 const { roleModelSettings, childToolsFor, childExtensionsFor, childInstructions, runDefaults, assertBudgetAvailable, assertSpawnAvailable } = require('./role-runtime.cjs');
 const { resolveWorkspacePath } = require('../coding/filesystem/index.cjs');
 
@@ -246,7 +246,7 @@ async function reportBackground(durable, api, context, protocol, receipts, batch
 
 async function resolveChildSettings(args, action, api, context, childSupervisorTool, piAi) {
   const agent = await api.agent(context);
-  const profile = args.profileId ? requestedProfile(args.profileId) : null;
+  const profile = delegationProfile(args.profileId, { required: true });
   const defaults = runDefaults(agent.cwd, profile);
   const background = action === 'spawn' || args.mode === 'background' || (!args.mode && defaults.defaultMode === 'background');
   const { requestedModel, requestedThinking } = roleModelSettings(args, profile, defaults, api.models, piAi, agent);
@@ -309,7 +309,7 @@ async function configureChildConversation({
     ...(settings.childCwd && settings.childCwd !== settings.agent.cwd
       ? { cwd: settings.childCwd }
       : {}),
-    instructions: childInstructions(name, parentConversationId, supervisorEnabled, settings.profile?.instructions, instructions),
+    instructions: childInstructions(name, parentConversationId, supervisorEnabled, roleInstructions(settings.profile), instructions),
   });
   const childContext = await tx.doc(protocol.ChildContext, childId);
   await bindProviderOwner(durable, tx, childId, parentConversationId, settings.agent.cwd);
@@ -334,7 +334,7 @@ async function configureChildConversation({
   registry.agents[name] = {
     name,
     conversationId: childId,
-    avatarId: settings.profile?.avatarId || assignAvatar(registry.agents, childId),
+    avatarId: settings.profile?.avatarId || assignChildAvatar(registry.agents, childId),
     ...(settings.profile ? { profileId: settings.profile.id, profileRevision: settings.profile.revision, displayName: settings.profile.name } : {}),
     anchorTaskId: anchorTaskId || 0,
     ownerTaskId: ownerTaskId || 0,
@@ -350,7 +350,7 @@ async function configureChildConversation({
 }
 
 
-function createSubagentChannelExtension(durable, piAi) {
+function createSubagentChannelExtension(durable) {
   const { defineExtension, defineTool } = durable;
   const Type = toolSchema;
   const protocol = createProtocol(durable);
@@ -469,7 +469,7 @@ function createSubagentExtension(durable, piAi) {
   const { defineExtension, defineTool } = durable;
   const Type = toolSchema;
   const protocol = createProtocol(durable);
-  const channel = createSubagentChannelExtension(durable, piAi);
+  const channel = createSubagentChannelExtension(durable);
   const childSupervisorTool = channel.tools.find((tool) => tool.name === 'contact_supervisor');
 
   const childParameters = {
@@ -595,7 +595,7 @@ function createSubagentExtension(durable, piAi) {
             let warning;
             if (!receipt) {
               const { cwd } = await api.agent(context);
-              const profile = findSubagentProfile(agent.profileId);
+              const profile = delegationProfile(agent.profileId);
               const defaults = runDefaults(cwd, profile);
               if (!defaults.backgroundEnabled) throw new Error('当前运行设置已关闭后台运行');
               warning = assertBudgetAvailable(parentConversationId, defaults, state, profile, runDefaults(cwd)).warning;
@@ -782,8 +782,10 @@ function createSubagentExtension(durable, piAi) {
           }
           const { stopped, running, worktreeId } = await api.commit(async tx => {
             const registry = await tx.doc(protocol.Subagents, parentConversationId);
+            const current = registryAgent(registry, name);
+            if (current?.conversationId !== agent.conversationId) throw new Error('子智能体已失效，请重新查看成员列表');
             const result = stopBackgroundRequests(registry, name, api.now());
-            return { ...result, worktreeId: registryAgent(registry, name)?.worktreeId || '' };
+            return { ...result, worktreeId: current.worktreeId || '' };
           }, context);
           if (running) {
             const conversation = await api.conversation(agent.conversationId, context);

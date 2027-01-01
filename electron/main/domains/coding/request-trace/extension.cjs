@@ -2,7 +2,7 @@
  * Bounded, redacted snapshots of the exact messages Durable sends to a model.
  *
  * This module owns no execution state. A no-output prompt section records the
- * request resolution (model, thinking level, and tools), then the official
+ * request resolution (model and thinking level), then the official
  * GenerationTask.beforeRequest hook publishes the final request after all
  * request hooks have run. The conversation service persists the resulting
  * JSON-safe DTO as a Studio-owned UI projection.
@@ -486,7 +486,6 @@ function capturePromptInput(input) {
     capturedAt: now,
     model,
     thinkingLevel: String(input.agent?.thinkingLevel || ''),
-    tools: normalizeTools(input.agent?.tools),
   });
   for (const [preparedKey, prepared] of preparedRequests) {
     if (now - prepared.capturedAt > PREPARED_REQUEST_TTL_MS) preparedRequests.delete(preparedKey);
@@ -496,6 +495,23 @@ function capturePromptInput(input) {
   }
   // This section is a passive observer. Returning undefined adds no prompt text.
   return undefined;
+}
+
+// Shared projection for Durable and tool-free calls made outside Durable.
+// Accept logical messages only, never a provider transport or response.
+function createRequestTrace({ conversationId, requestId, taskId = '', attempt = 1, createdAt = Date.now(),
+  model, thinkingLevel, messages, tools = [] }) {
+  const normalized = Array.isArray(messages) ? messages.map(normalizeMessage) : [];
+  const bounded = boundMessages(normalized);
+  return {
+    id: requestId, requestId, conversationId, taskId, attempt, createdAt,
+    ...(model?.provider && model?.modelId ? { model: { provider: model.provider, modelId: model.modelId } } : {}),
+    ...(thinkingLevel ? { thinkingLevel } : {}),
+    messages: bounded.messages,
+    tools,
+    stats: requestStats(normalized, tools),
+    truncated: bounded.truncated,
+  };
 }
 
 async function publishRequestTrace(durable, request, api, context) {
@@ -515,26 +531,16 @@ async function publishRequestTrace(durable, request, api, context) {
     }
     const resolved = prepared && Date.now() - prepared.capturedAt <= PREPARED_REQUEST_TTL_MS
       ? prepared
-      : { model: undefined, thinkingLevel: '', tools: [] };
-    const normalizedMessages = Array.isArray(request?.messages)
-      ? request.messages.map(normalizeMessage)
-      : [];
-    const bounded = boundMessages(normalizedMessages);
+      : { model: undefined, thinkingLevel: '' };
+    // Earlier hooks can narrow the tools for this request alone. Replay the
+    // final system declarations using the provider's own transcript helper.
+    const { getCurrentTools } = await import('@earendil-works/pi-ai/utils/transcript');
+    const tools = normalizeTools(getCurrentTools(request?.messages || []));
     const taskId = String(api.taskId);
-    const trace = {
-      id: `${taskId}:${attempt}`,
-      requestId: `${taskId}:${attempt}`,
-      conversationId: key,
-      taskId,
-      attempt,
-      createdAt: Date.now(),
-      ...(resolved.model?.provider && resolved.model?.modelId ? { model: resolved.model } : {}),
-      ...(resolved.thinkingLevel ? { thinkingLevel: resolved.thinkingLevel } : {}),
-      messages: bounded.messages,
-      tools: resolved.tools,
-      stats: requestStats(normalizedMessages, resolved.tools),
-      truncated: bounded.truncated,
-    };
+    const trace = createRequestTrace({
+      conversationId: key, requestId: `${taskId}:${attempt}`, taskId, attempt,
+      model: resolved.model, thinkingLevel: resolved.thinkingLevel, messages: request?.messages, tools,
+    });
     for (const listener of listeners) {
       try {
         const pending = listener(trace);
@@ -585,6 +591,7 @@ function onRequestTrace(listener) {
 module.exports = {
   MAX_TRACE_CHARS,
   boundMessages,
+  createRequestTrace,
   createStudioRequestTraceExtension,
   normalizeRequestMessages: (messages) => (Array.isArray(messages) ? messages.map(normalizeMessage) : []),
   onRequestTrace,

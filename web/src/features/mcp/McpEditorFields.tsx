@@ -57,16 +57,16 @@ export function McpEditorFields({ draft, setDraft, editing, mcpTesting, settings
     requestAnimationFrame(() => field.setSelectionRange(result.caret, result.caret));
   }
   const showOAuth = Boolean(editing && !stdio && oauth);
-  return <div className="plugin-flat-form mcp-editor-fields">
-    <section className="plugin-flat-section" aria-label="基本信息">
-      <div className="mcp-editor-identity">
-        <label>名称<input autoFocus required value={draft.name} onChange={event => update('name', event.target.value)} placeholder="例如 filesystem" /></label>
+  return <div className="studio-form-sections mcp-editor-fields">
+    <section className="studio-form-section" aria-label="基本信息">
+      <div className="profile-identity-grid">
+        <label className="profile-identity-field"><span>名称</span><input autoFocus required value={draft.name} onChange={event => update('name', event.target.value)} placeholder="例如 filesystem" /></label>
         <div className="settings-field"><span>连接方式</span><Select label="连接方式" disabled={settingsBusy} value={draft.transport} onChange={value => update('transport', value)} options={[{ value: 'stdio', label: '运行本机命令 (stdio)' }, { value: 'http', label: '连接服务地址 (Streamable HTTP)' }]} /></div>
       </div>
       <p className="mcp-editor-note">这项连接和登录信息适用于所有工作区。</p>
     </section>
 
-    <section className="plugin-flat-section" aria-label="连接与凭据">
+    <section className="studio-form-section" aria-label="连接与凭据">
       <h3>连接与凭据</h3>
       <div className="settings-form-grid">
         {stdio ? <>
@@ -104,7 +104,7 @@ export function McpEditorFields({ draft, setDraft, editing, mcpTesting, settings
       </div>
     </section>
 
-    <section className="plugin-flat-section" aria-label="工具与运行">
+    <section className="studio-form-section" aria-label="工具与运行">
       <div className="mcp-editor-exposure-row">
         <div className="mcp-editor-exposure-copy">
           <h3>AI 如何使用工具</h3>
@@ -112,10 +112,10 @@ export function McpEditorFields({ draft, setDraft, editing, mcpTesting, settings
         <Select label="AI 如何使用工具" disabled={settingsBusy} value={draft.exposure} onChange={value => update('exposure', value)}
           options={[{ value: 'deferred', label: '需要时查找' }, { value: 'direct', label: '始终可用' }, { value: 'hidden', label: '不提供给 AI' }]} />
       </div>
-      <Accordion className="plugin-flat-disclosure mcp-editor-advanced" open={advancedOpen} onToggle={event => setAdvancedOpen(event.currentTarget.open)}
+      <Accordion className="mcp-editor-advanced" open={advancedOpen} onToggle={event => setAdvancedOpen(event.currentTarget.open)}
         onInvalidCapture={event => { event.currentTarget.open = true; setAdvancedOpen(true); }}
         summary="高级选项" badge={configured ? '已配置' : undefined}>
-        <div className="plugin-flat-disclosure-body">
+        <div className="mcp-editor-advanced-body">
           <div className="settings-form-grid">
             {stdio && <div className="settings-field field-wide">
               <span className="settings-field-heading"><label htmlFor="mcp-cwd">工作目录</label><InfoHint label="MCP 连接由所有工作区共享，这里只接受绝对路径或 ~/ 路径，避免不同会话隐式复用错误目录。" /></span>
@@ -123,7 +123,10 @@ export function McpEditorFields({ draft, setDraft, editing, mcpTesting, settings
             </div>}
             <div className="settings-field">
               <span className="settings-field-heading"><label htmlFor="mcp-timeout">请求超时</label><InfoHint label="单位为秒，默认 60；收到进度通知会重新计时。" /></span>
-              <input id="mcp-timeout" type="number" min="1" max="3600" step="1" value={draft.timeoutSeconds} onChange={event => update('timeoutSeconds', event.target.value)} />
+              <div className="mcp-editor-timeout">
+                <input id="mcp-timeout" type="number" min="1" max="3600" step="1" value={draft.timeoutSeconds} onChange={event => update('timeoutSeconds', event.target.value)} />
+                <span>秒</span>
+              </div>
             </div>
             <label>描述<input value={draft.description} onChange={event => update('description', event.target.value)} placeholder="简要说明用途，可选" /></label>
             <div className="settings-field field-wide">
@@ -135,7 +138,7 @@ export function McpEditorFields({ draft, setDraft, editing, mcpTesting, settings
       </Accordion>
     </section>
 
-    <section className="plugin-flat-section mcp-editor-test" aria-label="MCP 草稿连接测试">
+    <section className="studio-form-section mcp-editor-test" aria-label="MCP 草稿连接测试">
       <div className="mcp-editor-test-actions">
         <button type="button" className="settings-outline" disabled={mcpTesting || settingsBusy || oauthLocked} onClick={event => {
           if (mcpTesting || settingsBusy || oauthLocked) return;

@@ -132,3 +132,32 @@ test('applyProxyToSession syncs external sessions like electron-updater and upda
   await service.save(direct);
   assert.deepEqual(updaterCalls.at(-1), { mode: 'direct' });
 });
+
+test('WebSocket clients can opt into SOCKS5 without changing HTTP child routes or falling back to direct', async () => {
+  const { service, sessions } = fixture();
+  await service.initialize();
+  const url = 'wss://provider.test/v1/realtime?intent=transcription';
+  const options = { allowSocks5: true };
+  sessions[0].resolveProxy = async target => target === url ? 'SOCKS5 127.0.0.1:7897; DIRECT' : 'PROXY other:80';
+  assert.equal(await service.proxyFor(url, options), 'socks5://127.0.0.1:7897');
+  await assert.rejects(service.proxyFor(url), { code: 'UNSUPPORTED_PROXY_ROUTE' });
+  assert.equal(await service.proxyFor('https://provider.test', options), 'http://other:80');
+  for (const route of ['SOCKS localhost:1080', 'SOCKS5 user:secret@proxy:1080', 'SOCKS5 bad:0; DIRECT']) {
+    sessions[0].resolveProxy = async () => route;
+    await assert.rejects(service.proxyFor(url, options), { code: 'UNSUPPORTED_PROXY_ROUTE' });
+  }
+  sessions[0].resolveProxy = async () => 'DIRECT';
+  assert.equal(await service.proxyFor(url, options), '');
+});
+
+test('child HTTP routes honor the destination, bypass rules, direct mode and credentials boundary', async () => {
+  const { service, sessions } = fixture();
+  const url = 'https://context7.com/api/v2/libs/search';
+  assert.equal(await service.proxyFor(url), manual.proxyUrl);
+  sessions[0].resolveProxy = async target => target === url ? 'DIRECT' : 'PROXY other:80';
+  assert.equal(await service.proxyFor(url), '');
+  sessions[0].resolveProxy = async () => 'PROXY user:password@proxy:1234';
+  await assert.rejects(service.proxyFor(url), /仅支持/);
+  await service.save(direct);
+  assert.equal(await service.proxyFor(url), '');
+});

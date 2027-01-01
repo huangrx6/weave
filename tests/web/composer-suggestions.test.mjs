@@ -4,8 +4,10 @@ import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
 import { errorText } from '../../web/src/shared/lib/error-text.ts';
+import { workspaceFilePath } from '../../web/src/shell/session/session-layout.ts';
 import { composerKeyAction } from '../../web/src/features/conversation/composer/composer-submit.ts';
 import { composerMenuAt } from '../../web/src/features/conversation/composer/composer-menu.ts';
+import { isCliRole } from '../../web/src/features/team/engine-selection.ts';
 
 function harness(api, profiles = []) {
   const states = []; let cursor = 0, previousDeps, effect, cleanup, timer;
@@ -21,6 +23,7 @@ function harness(api, profiles = []) {
     setTimeout(fn) { timer = fn; return 1; }, clearTimeout() { timer = undefined; },
     require(name) {
       if (name === 'react') return react;
+      if (name === '../../../shell/session/session-layout') return { workspaceFilePath };
       if (name === '../../subagents/useSubagentProfiles') return {
         useSubagentProfiles: () => ({ rows: profiles, ready: true, error: '' }), refreshSubagentProfiles: async () => {},
       };
@@ -65,9 +68,9 @@ test('dollar suggestions wait for a category and filter resources within that ca
     { type: 'mcp', id: 'c', name: 'echo', description: '', server: 'api', serverId: 'user-api', source: '个人配置' },
     { type: 'plugin', id: 'studio.shared', name: '同源', description: '', source: 'Studio' }];
   const h = harness({ composerResources: async () => { calls++; return { commands: [], skills: [], capabilities: caps }; },
-    searchFiles: async () => ({ files: [{ name: 'README', path: 'README', type: 'file' }] }) }, [
+    files: async () => ({ entries: [{ name: 'README', path: 'README', type: 'file' }] }) }, [
     { id: 'role', name: '审阅', description: '', avatarId: 'weave-01' }]);
-  h.render(file('')); h.commit(); h.debounce(); await flush();
+  h.render(file('')); h.commit(); await flush();
   assert.deepEqual(Array.from(h.render(file('')).mentions, x => x.type), ['file']);
   assert.deepEqual(Array.from(h.render({ ...file(''), kind: 'agent' }).mentions, x => x.type), ['agent']);
   const menu = { ...file('同源'), kind: 'capability' };
@@ -87,6 +90,69 @@ test('dollar suggestions wait for a category and filter resources within that ca
   assert.deepEqual(Array.from(h.render({ ...menu, query: 'studio.shared', capabilityType: 'plugin' }).mentions, x => x.id), ['studio.shared']);
   assert.equal(calls, 1);
   assert.equal(h.render(menu).mentions.length, 0);
+});
+
+test('empty @ browses one directory immediately while typing searches the project after debounce', async () => {
+  const listings = [], searches = [];
+  const root = file(''), child = { ...root, directory: '资料 @ v2' };
+  const h = harness({
+    files: async (cwd, directory) => {
+      listings.push([cwd, directory]);
+      return { entries: directory
+        ? [{ name: '例子.md', path: '资料 @ v2/例子.md', type: 'file' }]
+        : [{ name: child.directory, path: child.directory, type: 'directory' }, { name: '.env', path: '.env', type: 'file' }] };
+    },
+    searchFiles: async ({ cwd, query }) => {
+      searches.push([cwd, query]);
+      return { files: [{ name: 'app.js', path: 'src/app.js', type: 'file' }] };
+    },
+  });
+  h.render(root); h.commit(); await flush();
+  assert.deepEqual(Array.from(h.render(root).mentions, item => item.path), ['资料 @ v2', '.env']);
+  assert.equal(h.render(child).mentions.length, 0);
+  h.commit(); await flush();
+  assert.equal(h.render(child).mentions[0].path, '资料 @ v2/例子.md');
+  assert.deepEqual(listings, [['/a', ''], ['/a', child.directory]]);
+  const search = { ...file('app'), directory: child.directory };
+  h.render(search); h.commit(); await flush();
+  assert.equal(h.render(search).loading, true);
+  assert.equal(searches.length, 0);
+  h.debounce(); await flush();
+  assert.equal(h.render(file('app')).mentions[0].path, 'src/app.js');
+  assert.deepEqual(searches, [['/a', 'app']]);
+});
+
+test('leaving a directory ignores late responses, and unreadable directories can be retried', async () => {
+  const slow = deferred(), calls = [];
+  const h = harness({ files: async (cwd, directory) => {
+    calls.push(directory);
+    if (directory === 'slow') return slow.promise;
+    if (calls.length === 2) throw new Error('permission denied');
+    return { entries: [] };
+  } });
+  const root = file('');
+  assert.equal(h.render(root, '').loading, false);
+  h.commit(); await flush();
+  assert.equal(calls.length, 0);
+  h.render({ ...root, directory: 'slow' }); h.commit();
+  h.render(root); h.commit(); await flush();
+  slow.resolve({ entries: [{ name: 'old', path: 'slow/old', type: 'file' }] }); await flush();
+  const failed = h.render(root);
+  assert.equal(failed.mentions.length, 0);
+  assert.match(failed.error, /permission denied/);
+  failed.retry(); h.render(root); h.commit(); await flush();
+  assert.deepEqual(calls, ['slow', '', '']);
+  assert.equal(h.render(root).loading, false);
+  assert.equal(h.render(root).error, '');
+  assert.equal(h.render(root).mentions.length, 0);
+});
+
+test('directory entries use slash-separated Windows paths without rewriting POSIX filenames', async () => {
+  const h = harness({ files: async () => ({ entries: [{ name: 'a.txt', type: 'file', path: 'docs\\a.txt' }] }) });
+  for (const [cwd, expected] of [['C:\\repo', 'docs/a.txt'], ['\\\\host\\share', 'docs/a.txt'], ['/repo', 'docs\\a.txt']]) {
+    h.render(file(''), cwd); h.commit(); await flush();
+    assert.equal(h.render(file(''), cwd).mentions[0].path, expected);
+  }
 });
 
 test('changed file query hides old options before effects and ignores late completion', async () => {
@@ -136,13 +202,29 @@ test('menu keys preserve IME, multiline and reverse tab; explicit modifier send 
   assert.equal(composerKeyAction({ ...key, optionCount: 0, pending: true }), 'wait');
 });
 
+test('CLI role composers keep project files available without capturing CLI commands or Weave shortcuts', () => {
+  assert.ok(isCliRole({ engineId: 'custom-cli', botPresetId: 'role' }));
+  assert.ok(isCliRole({ engineId: 'codex', botPresetId: 'role', executionHostId: 'remote' }));
+  for (const engineId of ['codex', 'claude-code', 'gemini-cli', 'antigravity-cli']) {
+    assert.equal(isCliRole({ engineId, botPresetId: 'role' }), false);
+  }
+  assert.equal(isCliRole({ engineId: 'pi-studio', botPresetId: 'role' }), false);
+  assert.equal(isCliRole({ engineId: 'codex' }), false);
+  assert.equal(isCliRole(), false);
+  const onlyFiles = { kinds: ['file'] };
+  assert.equal(composerMenuAt('@README.md', 10, null, onlyFiles)?.kind, 'file');
+  for (const text of ['/model', '/skill:guide', '$skill', '#review', '{{SECRET']) {
+    assert.equal(composerMenuAt(text, text.length, null, onlyFiles), null, text);
+  }
+});
+
 test('temporary mode restricts menu sigils to $ and reads capabilities from temporaryComposerResources', async () => {
   const onlyCap = { kinds: ['capability'] };
   assert.equal(composerMenuAt('$知识库', 4, null, onlyCap)?.kind, 'capability');
   for (const text of ['@README.md', '#审阅', '/model']) {
     assert.equal(composerMenuAt(text, text.length, null, onlyCap), null, text);
   }
-  let tempCalls = 0;
+  let tempCalls = 0, activeBot;
   let mainCalls = 0;
   const tempCaps = [
     { type: 'plugin', id: 'studio.notes', name: '知识库', description: '本地笔记', source: 'Pi Studio' },
@@ -152,7 +234,7 @@ test('temporary mode restricts menu sigils to $ and reads capabilities from temp
   ];
   const h = harness({
     composerResources: async () => { mainCalls++; return { commands: [], skills: [], capabilities: [] }; },
-    temporaryComposerResources: async () => { tempCalls++; return { capabilities: tempCaps }; },
+    temporaryComposerResources: async id => { tempCalls++; activeBot = id; return { capabilities: id ? [] : tempCaps }; },
   });
   const base = { kind: 'capability', query: '', start: 0, end: 1 };
   h.render(base, '', undefined, { temporary: true });
@@ -169,6 +251,47 @@ test('temporary mode restricts menu sigils to $ and reads capabilities from temp
   assert.deepEqual(Array.from(h.render({ ...base, capabilityType: 'skill' }, '', undefined, { temporary: true }).mentions, item => item.id), ['notes-guide#1']);
   assert.deepEqual(Array.from(h.render({ ...base, capabilityType: 'mcp' }, '', undefined, { temporary: true }).mentions, item => item.id), ['s1']);
   assert.deepEqual(Array.from(h.render({ ...base, capabilityType: 'mcp', query: 'search' }, '', undefined, { temporary: true }).mentions, item => item.id), ['m1']);
+  const bot = { temporary: true, botId: 'private-writer' };
+  assert.deepEqual(Array.from(h.render(pluginMenu, '', undefined, bot).mentions), []);
+  h.commit();
+  await flush();
+  assert.equal(activeBot, bot.botId);
+  assert.deepEqual(Array.from(h.render(pluginMenu, '', undefined, bot).mentions), []);
+  assert.equal(mainCalls, 0);
+  h.unmount();
+});
+
+test('a chat previews actual categories, invalidates stale audiences and keeps text skills with one-turn tools off', async () => {
+  const old = deferred();
+  const requests = [];
+  const skill = { type: 'skill', id: 'text', name: 'text', description: '', source: 'user' };
+  const h = harness({
+    temporaryComposerResources: request => {
+      requests.push(request);
+      if (!request.recipientIds) return old.promise;
+      return Promise.resolve(request.noTools ? { capabilities: [skill] } : { capabilities: [], reason: '不可用' });
+    },
+  });
+  const menu = { kind: 'capability', query: '', start: 0, end: 1 };
+  const chat = { chatId: 'room', settings: { roomReadOnly: true } };
+  const render = (patch, kind = menu) => h.render(kind, '', undefined, { chat: { ...chat, ...patch } });
+  render({ discussion: true });
+  h.commit();
+  const toOne = { recipientIds: ['editor'], noTools: true };
+  render(toOne);
+  h.commit();
+  await flush();
+  old.resolve({ capabilities: [{ ...skill, id: 'stale' }] });
+  await flush();
+  assert.deepEqual(Array.from(render(toOne).capabilities, x => x.id), ['text']);
+  assert.deepEqual(Array.from(render(toOne, { ...menu, capabilityType: 'skill' }).mentions, x => x.id), ['text']);
+  h.commit();
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1], { ...chat, ...toOne });
+  assert.equal(render({ recipientIds: ['editor'] }).capabilities.length, 0);
+  h.commit();
+  await flush();
+  assert.equal(render({ recipientIds: ['editor'] }).reason, '不可用');
   h.unmount();
 });
 

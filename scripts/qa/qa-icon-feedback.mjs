@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { launchTestDesktop } from './fixtures/isolated-desktop.mjs';
+import { launchProjectDesktop, openThreadFiles } from './fixtures/isolated-desktop.mjs';
+import { checkTabHover } from './fixtures/tab-hover.mjs';
 import { seedSpatialPages } from './fixtures/spatial-pages.mjs';
 
 // Check the cascade in the desktop renderer, including menus portaled out of the toolbar.
@@ -12,16 +13,15 @@ const other = path.join(profile, 'other');
 let app;
 try {
   await Promise.all([mkdir(demo), mkdir(other)]);
-  const desktop = await launchTestDesktop(demo, profile, 1360, 844);
+  const desktop = await launchProjectDesktop(demo, profile, 1360, 844);
   app = desktop.app;
   const { page } = desktop;
   await page.locator('.spatial-shell').waitFor();
   await seedSpatialPages(page, path.join(profile, 'studio.sqlite'), demo, other);
+  await page.evaluate(cwd => localStorage.setItem('pi-studio:spatial-nav:v2',
+    JSON.stringify({ level: 'board', cwd, threadId: 'c', tab: 'chat' })), demo);
   await page.reload();
-  await page.locator('.spatial-folder-card').first().waitFor();
-  await page.keyboard.press('ControlOrMeta+k');
-  await page.getByRole('combobox', { name: '搜索项目或对话' }).fill('键盘');
-  await page.keyboard.press('Enter');
+  await page.locator('.launch-screen').waitFor({ state: 'hidden' });
   await page.locator('.t2-chat-feed').waitFor();
 
   const style = locator => locator.evaluate(async el => {
@@ -35,12 +35,20 @@ try {
   };
   const inbox = page.locator('.spatial-inbox-btn');
   const more = page.locator('[aria-label="更多线程操作"]');
-  const toggle = page.locator('.spatial-workbench-btn');
+  const toggle = page.getByRole('button', { name: '摘要', exact: true });
   const transparent = 'rgba(0, 0, 0, 0)';
   for (const theme of ['dark', 'light']) {
     await page.evaluate(mode => { document.documentElement.dataset.theme = mode; }, theme);
-    const menuFill = theme === 'dark' ? 'rgb(34, 34, 34)' : 'rgb(255, 255, 255)';
-    const dialogFill = theme === 'dark' ? 'rgb(24, 24, 24)' : 'rgb(255, 255, 255)';
+    const expected = await page.evaluate(() => {
+      const probe = document.createElement('span');
+      probe.style.cssText = 'position:fixed;background:var(--dialog-surface);box-shadow:var(--shadow-popover);color:var(--error)';
+      document.body.append(probe);
+      const css = getComputedStyle(probe);
+      const values = { fill: css.backgroundColor, shadow: css.boxShadow, danger: css.color };
+      probe.remove();
+      return values;
+    });
+    assert.notEqual(expected.fill, transparent);
     const buttons = page.locator('.spatial-header-right button:visible, .studio-sidebar-header button:visible');
     for (const button of await buttons.all()) {
       const { width, height } = await button.boundingBox();
@@ -73,52 +81,77 @@ try {
     assert.ok(pressed.opacity < hover.opacity);
     const dialog = page.locator('.needs-you-dialog[open]');
     await dialog.waitFor();
-    assert.equal((await style(dialog)).bg, dialogFill);
+    assert.equal((await style(dialog)).bg, expected.fill);
     await checkHover(dialog.getByRole('button', { name: '关闭收件箱' }));
     await escape(dialog);
 
     const moreIdle = await style(more);
     await more.click();
-    const menu = page.locator('.t2-overflow-popover');
+    const menu = page.getByRole('menu', { name: '对话操作', exact: true });
     const surface = await style(menu);
-    assert.equal(surface.bg, menuFill);
-    assert.ok(surface.shadow.includes(theme === 'dark' ? '0.26)' : '0.07)'));
+    assert.equal(surface.bg, expected.fill);
+    assert.equal(surface.shadow, expected.shadow);
     await inbox.hover();
     const active = await style(more);
     assert.equal(active.bg, transparent);
     assert.equal(active.color, moreIdle.color);
     const danger = menu.locator('.is-danger');
-    const rename = menu.locator('.t2-pop-item').first();
+    const rename = menu.getByRole('menuitem', { name: '重命名对话', exact: true });
     await rename.hover();
     const normal = await style(rename);
+    assert.notEqual((await style(danger)).color, expected.danger);
     await danger.hover();
     const red = await style(danger);
+    assert.equal(red.color, expected.danger);
     assert.notEqual(red.bg, transparent);
     assert.notEqual(red.bg, normal.bg);
     assert.notEqual(red.color, normal.color);
     await escape(menu);
 
+    assert.ok(await page.locator('.studio-sidebar-toggle .lucide-panel-left').isVisible());
+    assert.ok(await toggle.locator('.lucide-list-tree').isVisible());
     const toggleIdle = await style(toggle);
     await toggle.click();
-    const picker = page.locator('.rw-start');
-    await picker.waitFor();
+    const summary = page.getByRole('tab', { name: '摘要', selected: true, exact: true });
+    await summary.waitFor();
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+    await checkTabHover(page.locator('.rw-tab').filter({ has: summary }), true);
+    assert.ok(await page.locator('.rw-actions [aria-label="收起右侧面板"] .lucide-panel-right').isVisible());
     assert.equal(await page.locator('dialog[open]').count(), 0);
-    assert.ok(await picker.locator('input').isVisible());
     await page.mouse.move(490, 200);
     const expanded = await style(toggle);
-    assert.equal(expanded.bg, transparent);
-    assert.equal(expanded.color, toggleIdle.color);
+    assert.notEqual(expanded.bg, transparent);
+    await page.getByRole('button', { name: '添加工具', exact: true }).click();
+    const picker = page.locator('.rw-start');
+    await picker.waitFor();
+    assert.ok(await picker.locator('input').isVisible());
+    await checkTabHover(page.locator('.rw-tab.is-active'), true);
     await escape(picker);
+    await summary.waitFor();
+    await toggle.click();
+    await page.locator('.rw-frame').waitFor({ state: 'hidden' });
     await page.mouse.move(490, 200);
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
     assert.equal((await style(toggle)).bg, transparent);
     assert.equal((await style(toggle)).color, toggleIdle.color);
+    await openThreadFiles(page);
+    await page.locator('#spatial-files').waitFor();
+    await page.getByRole('button', { name: '添加工具', exact: true }).click();
+    await picker.waitFor();
+    const files = page.locator('.rw-tab').filter({ has: page.getByRole('tab', { name: '项目文件', exact: true }) });
+    await checkTabHover(files, false);
+    await files.locator('.tab-close').click();
+    await page.getByRole('button', { name: '关闭新标签页' }).click();
+    await picker.waitFor({ state: 'hidden' });
+    await summary.waitFor();
+    await toggle.click();
+    await page.locator('.rw-frame').waitFor({ state: 'hidden' });
     console.log(theme, 'icon feedback, menu and dialog surfaces passed');
   }
 
   await page.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
-  await page.getByRole('menuitemradio', { name: '临时对话', exact: true }).click();
-  const attach = page.getByRole('button', { name: '临时聊天添加图片' });
+  await page.getByRole('menuitemradio', { name: '聊天空间', exact: true }).click();
+  const attach = page.getByRole('button', { name: '添加附件' });
   const mic = page.locator('.temporary-chat .composer-mic-button');
   for (const theme of ['dark', 'light']) {
     await page.evaluate(mode => { document.documentElement.dataset.theme = mode; }, theme);

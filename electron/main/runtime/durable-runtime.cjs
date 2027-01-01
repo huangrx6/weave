@@ -198,6 +198,7 @@ async function createRuntime() {
     observeDesktopRun: (conversationId, observer) => harness.observeDoc(durable.LiveDoc, conversationId, observer, context),
     piAi,
     codingTools: durableTools.CodingTools,
+    backgroundShellEnv: sanitizedShellEnv,
     toolSearch: durableToolSearch.createToolSearchExtension(),
     chordContext,
   });
@@ -218,13 +219,15 @@ async function createRuntime() {
     }
   }
   const { createGovernedModels, indexExistingChildren } = require('../domains/subagents/index.cjs');
+  const cliSessions = new Map();
+  const { sessionModels } = require('./cli-model.cjs');
   const governedModels = createGovernedModels(durable, () => harness, context, piAi);
   const reports = [];
   const harness = await durable.Harness.open(storage, {
     models: () => {
       const runtime = getStudioModelsRuntimeSync();
       if (!runtime) throw new Error('模型运行时尚未初始化');
-      return governedModels(runtime.models);
+      return governedModels(cliSessions.size ? sessionModels(runtime.models, cliSessions) : runtime.models);
     },
     registry,
     identity: {
@@ -256,6 +259,7 @@ async function createRuntime() {
     } catch { /* best effort */ }
   }
   const runtime = {
+    cliSessions,
     durable,
     cleanupSessionResources: piAi.cleanupSessionResources,
     stopAssetArchive,
@@ -272,10 +276,11 @@ async function createRuntime() {
     reports,
   };
   try {
-    await require('../domains/team/index.cjs').pauseInterruptedTeamRuns(runtime);
-    harness.resume();
-    await installRuntimeResources(runtime, db);
+    // Even aborting a stale team turn wakes the Durable scheduler. Restore
+    // child ownership and budgets before any recovered generation can start.
     await indexExistingChildren(durable, harness, storage, context);
+    await require('../domains/team/index.cjs').pauseInterruptedTeamRuns(runtime);
+    await installRuntimeResources(runtime, db);
     harness.resume();
     return runtime;
   } catch (error) {
@@ -349,6 +354,7 @@ async function initializeDurableRuntime() {
     // can be starting external processes or waiting on remote handshakes.
     const runtime = state;
     const mcpStart = performance.now();
+    runtime.onMcpChange = broadcastExtensionsChanged;
     void reloadMcpServers(runtime, { startup: true }).then(snapshot => {
       if (state === runtime && (snapshot.servers.length || snapshot.errors.length)) {
         broadcastExtensionsChanged();
@@ -464,6 +470,7 @@ module.exports = {
   createDurableReportHandler,
   durableHarnessSettings,
   getDurableRuntime,
+  liveCliSession: id => state?.cliSessions.get(id),
   initializeDurableRuntime,
   latestEntry,
   reconcileRuntimeForWorkspace,

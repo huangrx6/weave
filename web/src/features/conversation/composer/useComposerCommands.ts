@@ -13,7 +13,7 @@ import type {
   ExtensionCommandResult,
   ExtensionUiAction,
 } from '../../../types/extension-types';
-import type { ModelPickerRequest } from '../../models/ModelPicker';
+import type { ModelPickerRequest } from '../../models/model-picker-requests';
 import type { ComposerMenuState } from './useComposerSuggestions';
 import { composerCapabilityCategories, composerMenuAt } from './composer-menu';
 import type { ComposerCommand, ComposerMentionOption } from '../../../types/chat-types';
@@ -33,7 +33,6 @@ import {
   formatFileReference,
   insertComposerToken,
 } from './references';
-import { textOfBlocks } from '../outline/outline-model';
 import {
   normalizeThinkingLevelArgument,
   parseGoalCommandArgument,
@@ -449,9 +448,13 @@ export function useComposerCommands({
       return true;
     }
     if (command.route === 'assistant.copy') {
-      const last = [...messages].reverse().find((message) => message.role === 'assistant');
-      const text = last ? textOfBlocks(last.content) : '';
-      if (text) await navigator.clipboard.writeText(text);
+      for (let i = messages.length - 1; i >= 0; i--) {
+        const message = messages[i];
+        if (message.role !== 'assistant') continue;
+        const text = message.content.filter(block => block.type === 'text').map(block => block.text).join('\n');
+        if (text) await navigator.clipboard.writeText(text);
+        break;
+      }
       return true;
     }
     return false;

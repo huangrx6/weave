@@ -170,14 +170,14 @@ export function ExtensionDetailDialog({
   const versionHash = installation?.sha256?.trim();
 
   return <DetailDialog side layout="list" closeLabel="关闭扩展详情" itemKey={item.id} label="扩展详情" className="extension-detail-dialog" onClose={onClose}>
-    {(close, expanded) => <>
+    {(_close, expanded) => <>
     {refreshError && <SettingsToast tone="error" message={refreshError}>
       <button type="button" className="settings-outline" disabled={refreshing} onClick={onRefresh}>
         {refreshing ? '正在刷新…' : '刷新扩展状态'}
       </button>
     </SettingsToast>}
     <div className="detail-body extension-detail-body">
-      <div className="extension-detail-hero">
+      <div className="extension-detail-hero panel-block">
         <div className="extension-enable-row">
           <div className="extension-detail-heading-row">
             <span className="detail-icon" aria-hidden="true"><ExtensionIdentityIcon item={item} /></span>
@@ -204,7 +204,7 @@ export function ExtensionDetailDialog({
         {settingsPanel}
       </section>}
       {displaySettings}
-      <div className="extension-detail-disclosures" key={item.id}>
+      <div className="extension-detail-disclosures panel-block is-flush" key={item.id}>
         {hasCapabilities && <CapabilityDisclosure expanded={expanded} summary={capabilitySummaryParts.join(' · ')}>
           <dl className="extension-detail-facts extension-capability-list">
             {contributedPanels.map(panel => <div key={panel.id}>

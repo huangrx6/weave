@@ -1,9 +1,14 @@
 'use strict';
 
 const { spawn } = require('node:child_process');
+const { conversationConnection } = require('../connection.cjs');
 const readline = require('node:readline');
 const { probeModels } = require('../model-options.cjs');
-const { resolveEngineBinary } = require('../discovery.cjs');
+const { cliSessionId } = require('../catalog.cjs');
+const { cliMemoryInput } = require('../cli-memory-input.cjs');
+const { cliEnvironment, resolveEngineBinary } = require('../discovery.cjs');
+const { createCliUsage } = require('../engine-usage.cjs');
+const { redactString } = require('../../../logs/index.cjs');
 const { createStreamUpdates } = require('../../team-stream-updates.cjs');
 const {
   DETACHED_SPAWN,
@@ -21,12 +26,37 @@ const MAX_THINKING_CHARS = 65_536;
 const MAX_STDERR_CHARS = 32_768;
 const MAX_RAW_LINES = 200;
 const MAX_TOOL_CALLS = 80;
+const USER_EVENTS = new Set(['user', 'user_message', 'user_input']);
 const STREAM_EMIT_INTERVAL_MS = 120;
 const AGY_DEFAULT_FALLBACK_MODEL = 'gemini-4-carbon-medium';
 const AGY_MODEL_CACHE_TTL_MS = 10 * 60_000;
 
 let cachedAgyDefaultModel = '';
 let cachedAgyDefaultModelAt = 0;
+
+// Keep only the public action. Collaboration frames may also carry prompts,
+// responses from other agents and private thread IDs.
+function codexAction(item) {
+  switch (item.type) {
+    case 'command_execution':
+      return { name: item.type, args: item.command ? { command: item.command } : {} };
+    case 'mcp_tool_call':
+      return { name: item.tool || item.type, args: {} };
+    case 'file_change': {
+      const changes = Array.isArray(item.changes) ? item.changes : [];
+      const first = changes[0]?.path;
+      const file = typeof first === 'string' ? first.split(/[\\/]/).pop() : '';
+      const message = changes.length > 1 ? `${file ? file + ' 等 ' : ''}${changes.length} 个文件` : file;
+      return { name: item.type, args: message ? { message } : {} };
+    }
+    case 'web_search':
+      return { name: item.type, args: typeof item.query === 'string' && item.query ? { query: redactString(item.query).slice(0, 140) } : {} };
+    case 'collab_tool_call': {
+      const labels = { spawn_agent: '启动子智能体', send_input: '发送消息', wait: '等待结果', close_agent: '结束子智能体' };
+      return { name: item.type, args: Object.hasOwn(labels, item.tool) ? { message: labels[item.tool] } : {} };
+    }
+  }
+}
 
 function stripShellCommandWrapper(command) {
   const raw = String(command || '').trim();
@@ -49,7 +79,7 @@ function formatCliErrorSummary(rawMessage) {
     try {
       const parsed = JSON.parse(jsonPart);
       if (parsed && typeof parsed.short_error === 'string' && parsed.short_error.trim()) {
-        return parsed.short_error.trim();
+        return redactString(parsed.short_error.trim()).slice(-500);
       }
     } catch {
       // Fall through to trimmed prefix.
@@ -57,7 +87,7 @@ function formatCliErrorSummary(rawMessage) {
     const prefix = text.slice(0, agyIdx).trim();
     if (prefix) text = prefix;
   }
-  return text.replace(/^error:\s*/i, '').slice(-500);
+  return redactString(text.replace(/^error:\s*/i, '')).slice(-500);
 }
 
 async function resolveDefaultAgyModel(binaryPath, env) {
@@ -103,20 +133,26 @@ async function resolveDefaultAgyModel(binaryPath, env) {
  * - Antigravity / Kimi / CodeBuddy / Copilot / Droid / Pi CLI
  */
 
-function buildStreamCliInvocation(spec, { bot, prompt, sessionId = '', overlay, isolated = true }) {
+function buildStreamCliInvocation(spec, { bot, prompt, sessionId = '', overlay, isolated = true, readOnly = false, piped = false }) {
+  if (readOnly && spec.id !== 'claude-code' && spec.id !== 'codex') {
+    throw new Error('该 CLI 不支持受限只读执行。');
+  }
   const model = String(bot?.engineModel || '').trim();
   const reasoning = String(bot?.engineReasoning || 'default').trim();
-  const perm = String(bot?.enginePermissionMode || 'cli_default').trim();
+  const perm = readOnly ? 'cli_default' : String(bot?.enginePermissionMode || 'cli_default').trim();
   const extraOverlayArgs = Array.isArray(overlay?.extraArgs) ? overlay.extraArgs : [];
-  const customArgs = Array.isArray(bot?.customEngine?.args) ? bot.customEngine.args : [];
+  // A role's free-form arguments can override --sandbox/--permission-mode.
+  // Keep binary and environment configuration, but no extra flags on a read-only request.
+  const customArgs = !readOnly && Array.isArray(bot?.customEngine?.args) ? bot.customEngine.args : [];
 
   switch (spec.id) {
     case 'claude-code': {
-      const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
+      const args = ['-p', ...(piped ? [] : [prompt]), '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
       if (model) args.push('--model', model);
       if (reasoning !== 'default' && spec.reasoningLevels?.includes(reasoning)) args.push('--effort', reasoning);
       if (sessionId) args.push('--resume', sessionId);
-      if (perm === 'workspace_auto') args.push('--permission-mode', 'acceptEdits');
+      if (readOnly) args.push('--permission-mode', 'plan');
+      else if (perm === 'workspace_auto') args.push('--permission-mode', 'acceptEdits');
       else if (perm === 'full_auto') args.push('--dangerously-skip-permissions');
       args.push(...extraOverlayArgs, ...customArgs);
       return { args };
@@ -129,15 +165,18 @@ function buildStreamCliInvocation(spec, { bot, prompt, sessionId = '', overlay, 
       if (reasoning && reasoning !== 'default' && reasoning !== 'off') {
         args.push('-c', `model_reasoning_effort=${JSON.stringify(reasoning)}`);
       }
-      if (perm === 'workspace_auto') {
+      if (readOnly) {
+        if (resuming) args.push('-c', 'sandbox_mode="read-only"');
+        else args.push('--sandbox', 'read-only');
+      } else if (perm === 'workspace_auto') {
         if (resuming) args.push('-c', 'sandbox_mode="workspace-write"');
         else args.push('--sandbox', 'workspace-write');
       } else if (perm === 'full_auto') {
         args.push('--dangerously-bypass-approvals-and-sandbox');
       }
       args.push(...extraOverlayArgs, ...customArgs, '--');
-      if (resuming) args.push(sessionId, prompt);
-      else args.push(prompt);
+      if (resuming) args.push(sessionId);
+      args.push(piped ? '-' : prompt);
       return { args };
     }
     case 'opencode': {
@@ -149,19 +188,22 @@ function buildStreamCliInvocation(spec, { bot, prompt, sessionId = '', overlay, 
         args.push('--variant', reasoning === 'off' ? 'none' : reasoning);
       }
       if (perm === 'full_auto') args.push('--auto');
-      args.push(...extraOverlayArgs, ...customArgs, '--', prompt);
+      args.push(...extraOverlayArgs, ...customArgs);
+      if (!piped) args.push('--', prompt);
       return { args };
     }
     case 'gemini-cli': {
-      const args = ['-p', prompt, '-o', 'stream-json'];
+      const args = [...(piped ? [] : ['-p', prompt]), '-o', 'stream-json'];
       if (model) args.push('-m', model);
+      if (sessionId) args.push('--resume', sessionId);
       if (perm === 'full_auto') args.push('--yolo');
       args.push(...extraOverlayArgs, ...customArgs);
       return { args };
     }
     case 'qwen-code': {
-      const args = ['-p', prompt, '--output-format', 'stream-json'];
+      const args = [...(piped ? [] : ['-p', prompt]), '--output-format', 'stream-json'];
       if (model) args.push('-m', model);
+      if (sessionId) args.push('--resume', sessionId);
       if (perm === 'full_auto') args.push('--yolo');
       args.push(...extraOverlayArgs, ...customArgs);
       return { args };
@@ -190,8 +232,9 @@ function buildStreamCliInvocation(spec, { bot, prompt, sessionId = '', overlay, 
     }
     case 'antigravity-cli': {
       const effectiveModel = model || AGY_DEFAULT_FALLBACK_MODEL;
-      const args = ['-p', prompt, '--output-format', 'stream-json', '--model', effectiveModel];
-      if (sessionId) args.push('--resume', sessionId);
+      const args = [...(piped ? ['--input-format', 'stream-json'] : ['-p', prompt]),
+        '--output-format', 'stream-json', '--model', effectiveModel];
+      if (sessionId) args.push(piped ? '--conversation' : '--resume', sessionId);
       if (reasoning && reasoning !== 'default' && reasoning !== 'off') {
         args.push('--effort', reasoning);
       }
@@ -201,7 +244,7 @@ function buildStreamCliInvocation(spec, { bot, prompt, sessionId = '', overlay, 
       return { args };
     }
     case 'copilot-cli': {
-      const args = ['-p', prompt];
+      const args = piped ? [] : ['-p', prompt];
       if (model) args.push('--model', model);
       if (reasoning !== 'default' && spec.reasoningLevels?.includes(reasoning)) args.push('--effort', reasoning);
       if (perm === 'full_auto') args.push('--allow-all-tools');
@@ -236,30 +279,37 @@ function buildStreamCliInvocation(spec, { bot, prompt, sessionId = '', overlay, 
   }
 }
 
-function createStreamAccumulator(prompt) {
+function createStreamAccumulator(prompt, engineId = '', task) {
   const startedAt = Date.now();
+  // An empty display text is deliberate. Never replace it with execution instructions.
+  const userText = (typeof task?.displayText === 'string' ? task.displayText : String(prompt || '')).slice(0, 8_000);
+  const claude = engineId === 'claude-code';
   const textBuf = createTailBuffer(MAX_TEXT_CHARS, '\n');
   const thinkingBuf = createTailBuffer(MAX_THINKING_CHARS, '\n');
   const liveTextBuf = createTailBuffer(MAX_TEXT_CHARS, '');
   const liveThinkingBuf = createTailBuffer(MAX_THINKING_CHARS, '');
+  const meter = createCliUsage(engineId, task);
   const state = {
     sessionId: '',
     toolCalls: [],
     errors: [],
     rawLines: [],
-    tokens: 0,
-    costUsd: 0,
+    get tokens() { return meter.read()?.totalTokens ?? 0; },
+    get costUsd() { return meter.read()?.costUsd ?? 0; },
     finalResultText: '',
+    claudeCompleted: false,
     terminalError: false,
   };
 
-  const itemTextMap = new Map();
+  const pendingMessages = new Map();
   const itemReasoningMap = new Map();
   const MAX_TIMELINE_ITEMS = 400;
   const MAX_TEXT_SEGMENT_CHARS = 16_000;
   const timeline = [];
   const timelineToolById = new Map();
   let thoughtSeq = 0;
+  let compactionSeq = 0;
+  let compacting;
   let plan;
   let textSeq = 0;
 
@@ -267,24 +317,45 @@ function createStreamAccumulator(prompt) {
     if (timeline.length >= MAX_TIMELINE_ITEMS) {
       const removed = timeline.shift();
       if (removed?.type === 'toolCall' && removed.id) timelineToolById.delete(removed.id);
+      if (removed?.type === 'text' && pendingMessages.get(removed.itemId) === removed) pendingMessages.delete(removed.itemId);
     }
     timeline.push(entry);
   }
 
-  function pushAssistantText(text, { live = false, replaceLive = false } = {}) {
+  // Codex sends snapshots of individual messages. Only replace a snapshot of
+  // the same item, keeping the final reply separate from progress and tools.
+  function pushCodexMessage(itemId, text, completed, phase) {
+    let entry = pendingMessages.get(itemId);
+    if (!entry && text) {
+      entry = { type: 'text', id: `cli-text-${++textSeq}`, itemId };
+      pushTimelineEntry(entry);
+    }
+    if (entry) {
+      entry.text = text.slice(-MAX_TEXT_SEGMENT_CHARS);
+      entry.completed = completed;
+      if (phase) entry.phase = phase;
+    }
+    if (completed) {
+      pendingMessages.delete(itemId);
+      textBuf.push(text);
+    } else if (entry) {
+      pendingMessages.set(itemId, entry);
+    }
+    liveTextBuf.clear();
+    if (pendingMessages.size) liveTextBuf.push(Array.from(pendingMessages.values(), item => item.text).join('\n'));
+  }
+
+  function pushAssistantText(text, { live = false, separate = false } = {}) {
     const raw = String(text || '');
     if (!raw) return;
     if (live) {
-      if (replaceLive) liveTextBuf.clear();
       liveTextBuf.push(raw);
     } else {
       textBuf.push(raw);
     }
     const tail = timeline[timeline.length - 1];
-    if (tail && tail.type === 'text') {
-      if (live && replaceLive) {
-        tail.text = raw.slice(-MAX_TEXT_SEGMENT_CHARS);
-      } else if (!live && tail.live) {
+    if (!separate && tail && tail.type === 'text') {
+      if (!live && tail.live) {
         tail.text = raw.slice(-MAX_TEXT_SEGMENT_CHARS);
       } else {
         const sep = live ? '' : (tail.text && !tail.text.endsWith('\n') ? '\n' : '');
@@ -338,7 +409,7 @@ function createStreamAccumulator(prompt) {
         if (status) existing.status = status;
         if (resultText) existing.output = resultText;
         if (patch) existing.patch = patch;
-        return;
+        return existing;
       }
     }
     if (state.toolCalls.length >= MAX_TOOL_CALLS) {
@@ -354,16 +425,49 @@ function createStreamAccumulator(prompt) {
     };
     state.toolCalls.push(item);
     const tail = timeline[timeline.length - 1];
-    if (tail && (tail.type === 'thinking' || tail.type === 'text')) tail.live = false;
+    if (tail && !tail.claudeDelta && (tail.type === 'thinking' || tail.type === 'text')) tail.live = false;
     timelineToolById.set(item.id, item);
     pushTimelineEntry({ type: 'toolCall', id: item.id, ref: item });
+    return item;
+  }
+
+  // Streamed tools already occupy their chronological position. Reconcile
+  // each stretch of prose on its own side of the tool, even for identical
+  // text on both sides. A tool-only update does not retract earlier prose.
+  function commitClaudeBlocks(content) {
+    let start = 0;
+    for (let i = 0; i <= content.length; i++) {
+      const tool = content[i];
+      const existing = tool?.type === 'tool_use' && timelineToolById.get(tool.id);
+      if (i < content.length && !existing) continue;
+      if (i > start) {
+        const anchor = existing ? timeline.findIndex(item => item.ref === existing) : -1;
+        const suffix = anchor < 0 ? [] : timeline.splice(anchor);
+        const blocks = content.slice(start, i);
+        const types = new Set(blocks.map(block => block?.type));
+        for (let j = timeline.length - 1; j >= 0 && timeline[j].type !== 'toolCall'; j--) {
+          const item = timeline[j];
+          if (item.live && types.has(item.type)) timeline.splice(j, 1);
+        }
+        for (const block of blocks) {
+          if (block?.type === 'text' && typeof block.text === 'string') {
+            pushAssistantText(block.text, { separate: true });
+          } else if (block?.type === 'thinking' && !block.redacted && typeof block.thinking === 'string') {
+            pushThinkingText(block.thinking);
+          } else if (block?.type === 'tool_use') {
+            pushToolCall(block.id, block.name, block.input, 'running');
+          }
+        }
+        suffix.forEach(pushTimelineEntry);
+      }
+      if (existing) pushToolCall(tool.id, tool.name, tool.input, existing.status);
+      start = i + 1;
+    }
   }
 
   function ingestLine(line) {
     const trimmed = String(line || '').trim();
     if (!trimmed) return;
-    if (state.rawLines.length >= MAX_RAW_LINES) state.rawLines.shift();
-    state.rawLines.push(trimmed.slice(0, 1_000));
 
     let obj = null;
     if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
@@ -373,33 +477,36 @@ function createStreamAccumulator(prompt) {
         obj = null;
       }
     }
-    if (!obj || typeof obj !== 'object') {
+    if (obj) {
+      const sid = obj.session_id || obj.sessionID || obj.thread_id || obj.conversation_id
+        || obj.part?.sessionID || obj.session?.id || obj.step_update?.conversation_id;
+      if (!state.sessionId && !obj.parent_tool_use_id && typeof sid === 'string' && sid.trim()) {
+        state.sessionId = sid.trim();
+      }
+      meter.observe(obj);
+
+      // A user echo may include a one-use memory reference. Keep it out of
+      // both assistant output and diagnostics, including partial updates.
+      if (obj.role === 'user' || obj.message?.role === 'user' || obj.part?.role === 'user'
+          || USER_EVENTS.has(obj.type) || USER_EVENTS.has(obj.event) || USER_EVENTS.has(obj.item?.type)
+          || USER_EVENTS.has(String(obj.step_update?.step_type || '').trim())) {
+        // Claude also wraps tool results in user messages.
+        if (obj.type === 'user' && Array.isArray(obj.message?.content)) {
+          for (const block of obj.message.content) {
+            if (block?.type !== 'tool_result' || !block.tool_use_id) continue;
+            const output = typeof block.content === 'string' ? block.content
+              : Array.isArray(block.content) ? block.content.filter((part) => part?.type === 'text').at(-1)?.text : '';
+            pushToolCall(block.tool_use_id, '', {}, block.is_error ? 'failed' : 'completed', output);
+          }
+        }
+        return;
+      }
+    }
+    if (state.rawLines.length >= MAX_RAW_LINES) state.rawLines.shift();
+    state.rawLines.push(trimmed.slice(0, 1_000));
+    if (!obj) {
       textBuf.push(trimmed);
       return;
-    }
-
-    // Session ID extraction across Claude, Codex, OpenCode, Gemini, Qwen, Pi CLI.
-    const sid = obj.session_id || obj.sessionID || obj.thread_id || obj.conversation_id
-      || obj.part?.sessionID || obj.session?.id;
-    if (typeof sid === 'string' && sid.trim()) state.sessionId = sid.trim();
-
-    // Cost & token usage extraction.
-    if (typeof obj.total_cost_usd === 'number') state.costUsd = obj.total_cost_usd;
-    else if (typeof obj.cost_usd === 'number') state.costUsd = obj.cost_usd;
-    else if (typeof obj.part?.cost === 'number') state.costUsd += obj.part.cost;
-    else if (typeof obj.message?.usage?.cost?.total === 'number') state.costUsd = Math.max(state.costUsd, obj.message.usage.cost.total);
-
-    const usage = obj.usage || obj.stats || obj.part?.tokens || obj.message?.usage;
-    if (usage && typeof usage === 'object') {
-      const total = Number(
-        usage.total_tokens
-        || usage.totalTokens
-        || usage.total
-        || ((Number(usage.input_tokens || usage.input || 0) + Number(usage.output_tokens || usage.output || 0))),
-      );
-      if (Number.isFinite(total) && total > 0) {
-        state.tokens = Math.max(state.tokens, total);
-      }
     }
 
     // Structured error events (Codex `error` / `turn.failed`, OpenCode `error`, etc.).
@@ -470,47 +577,60 @@ function createStreamAccumulator(prompt) {
       return;
     }
 
+    // Claude can announce the boundary without a prior status. A null
+    // status on its own does not prove a summary was written.
+    if (claude && obj.type === 'system' && obj.subtype === 'status') {
+      if (obj.status === 'compacting' && !compacting) {
+        compacting = { type: 'compaction', id: 'compaction:' + compactionSeq++, status: 'running', manual: false };
+        pushTimelineEntry(compacting);
+      }
+      return;
+    }
+    if (claude && obj.type === 'system' && obj.subtype === 'compact_boundary') {
+      const block = compacting || { type: 'compaction', id: 'compaction:' + compactionSeq++ };
+      block.status = 'completed';
+      block.manual = obj.compact_metadata?.trigger === 'manual';
+      if (!compacting) pushTimelineEntry(block);
+      compacting = undefined;
+      return;
+    }
+
     // Claude sends both deltas and an authoritative assistant block.
     if (obj.type === 'stream_event') {
       const event = obj.event;
-      if (event?.type === 'content_block_delta') {
-        if (event.delta?.type === 'text_delta') pushAssistantText(event.delta.text, { live: true });
-        if (event.delta?.type === 'thinking_delta') pushThinkingText(event.delta.thinking, { live: true });
+      if (event?.type === 'message_start') {
+        for (const item of timeline) if (item.claudeDelta) item.live = false;
+      } else if (event?.type === 'content_block_delta') {
+        if (event.delta?.type === 'text_delta' && event.delta.text) {
+          const tail = timeline.at(-1);
+          pushAssistantText(event.delta.text, { live: true, separate: !tail?.live || tail.index !== event.index });
+          Object.assign(timeline.at(-1), { claudeDelta: true, index: event.index });
+        } else if (event.delta?.type === 'thinking_delta' && event.delta.thinking) {
+          pushThinkingText(event.delta.thinking, { live: true });
+          timeline.at(-1).claudeDelta = true;
+        }
       } else if (event?.type === 'content_block_start' && event.content_block?.type === 'tool_use') {
         const block = event.content_block;
         pushToolCall(block.id, block.name, block.input, 'running');
       }
       return;
     }
-    if (obj.type === 'user' && Array.isArray(obj.message?.content)) {
-      for (const block of obj.message.content) {
-        if (block?.type !== 'tool_result' || !block.tool_use_id) continue;
-        const output = typeof block.content === 'string' ? block.content
-          : Array.isArray(block.content) ? block.content.filter((part) => part?.type === 'text').at(-1)?.text : '';
-        pushToolCall(block.tool_use_id, '', {}, block.is_error ? 'failed' : 'completed', output);
-      }
-      return;
-    }
     if (obj.type === 'assistant' && Array.isArray(obj.message?.content)) {
       liveTextBuf.clear();
       liveThinkingBuf.clear();
-      clearLiveTimelineEntries();
-      for (const block of obj.message.content) {
-        if (block?.type === 'text' && typeof block.text === 'string') {
-          pushAssistantText(block.text);
-        } else if (block?.type === 'thinking' && !block.redacted && typeof block.thinking === 'string') {
-          pushThinkingText(block.thinking);
-        } else if (block?.type === 'tool_use') {
-          pushToolCall(block.id, block.name, block.input, 'running');
-        }
-      }
+      commitClaudeBlocks(obj.message.content);
       return;
     }
-    if (obj.type === 'result' && obj.is_error === true) {
+    if (obj.type === 'result' && (obj.is_error === true || (claude && /^error(?:_|$)/.test(obj.subtype)))) {
       state.terminalError = true;
       if (state.errors.length >= 16) state.errors.shift();
-      state.errors.push(formatCliErrorSummary(obj.result || obj.errors?.at?.(-1) || '引擎报告执行失败'));
+      state.errors.push(formatCliErrorSummary(obj.result || obj.errors?.at?.(-1) || (claude && obj.subtype) || '引擎报告执行失败'));
       return;
+    }
+    if (claude && obj.type === 'result') {
+      // A successful tool-only turn can legitimately have no result text.
+      state.claudeCompleted = obj.subtype === 'success'
+        || (!obj.subtype && (obj.is_error === false || typeof obj.result === 'string'));
     }
     if (obj.type === 'result' && typeof obj.result === 'string' && obj.result.trim()) {
       state.finalResultText = obj.result.trim().slice(0, MAX_TEXT_CHARS);
@@ -521,18 +641,11 @@ function createStreamAccumulator(prompt) {
     if (typeof obj.event === 'string') {
       if (obj.event === 'init') {
         const convId = obj.conversation_id || obj.init?.conversation_id;
-        if (typeof convId === 'string' && convId.trim()) state.sessionId = convId.trim();
+        if (!state.sessionId && typeof convId === 'string' && convId.trim()) state.sessionId = convId.trim();
         return;
       }
       if (obj.event === 'step_update' && obj.step_update && typeof obj.step_update === 'object') {
         const su = obj.step_update;
-        if (typeof su.conversation_id === 'string' && su.conversation_id.trim()) {
-          state.sessionId = su.conversation_id.trim();
-        }
-        if (su.usage && typeof su.usage === 'object') {
-          const total = Number(su.usage.total_tokens || ((Number(su.usage.input_tokens || 0) + Number(su.usage.output_tokens || 0))));
-          if (Number.isFinite(total) && total > 0) state.tokens = Math.max(state.tokens, total);
-        }
         if (typeof su.text_delta === 'string' && su.text_delta) {
           pushAssistantText(su.text_delta, { live: true });
         }
@@ -544,7 +657,6 @@ function createStreamAccumulator(prompt) {
         const stepType = String(su.step_type || '').trim();
         if (
           stepType
-          && stepType !== 'user_input'
           && stepType !== 'agent_response'
           && stepType !== 'planner_response'
         ) {
@@ -562,12 +674,8 @@ function createStreamAccumulator(prompt) {
       }
       if (obj.event === 'result' && obj.result && typeof obj.result === 'object') {
         const res = obj.result;
-        if (typeof res.conversation_id === 'string' && res.conversation_id.trim()) {
+        if (!state.sessionId && typeof res.conversation_id === 'string' && res.conversation_id.trim()) {
           state.sessionId = res.conversation_id.trim();
-        }
-        if (res.usage && typeof res.usage === 'object') {
-          const total = Number(res.usage.total_tokens || ((Number(res.usage.input_tokens || 0) + Number(res.usage.output_tokens || 0))));
-          if (Number.isFinite(total) && total > 0) state.tokens = Math.max(state.tokens, total);
         }
         if (typeof res.response === 'string' && res.response.trim()) {
           state.finalResultText = res.response.trim().slice(0, MAX_TEXT_CHARS);
@@ -588,16 +696,7 @@ function createStreamAccumulator(prompt) {
       const isCompleted = obj.type === 'item.completed';
       const isStarted = obj.type === 'item.started';
       if (obj.item.type === 'agent_message' && typeof obj.item.text === 'string') {
-        if (isCompleted) {
-          if (itemId) itemTextMap.delete(itemId);
-          liveTextBuf.clear();
-          pushAssistantText(obj.item.text);
-        } else if (itemId) {
-          itemTextMap.set(itemId, obj.item.text);
-          pushAssistantText([...itemTextMap.values()].join('\n'), { live: true, replaceLive: true });
-        } else {
-          pushAssistantText(obj.item.text, { live: true, replaceLive: true });
-        }
+        pushCodexMessage(itemId, obj.item.text, isCompleted, obj.item.phase);
         return;
       }
       if (obj.item.type === 'reasoning' && typeof obj.item.text === 'string') {
@@ -619,29 +718,35 @@ function createStreamAccumulator(prompt) {
         }
         return;
       }
-      if (obj.item.type === 'command_execution' || obj.item.type === 'mcp_tool_call') {
-        const status = isCompleted
-          ? (Number(obj.item.exit_code || 0) !== 0 ? 'failed' : 'completed')
-          : isStarted
-            ? 'running'
-            : (obj.item.status === 'in_progress' ? 'running' : 'completed');
-        pushToolCall(
+      const action = codexAction(obj.item);
+      if (action) {
+        const failed = obj.item.status === 'failed' || obj.item.status === 'declined'
+          || (Number.isInteger(obj.item.exit_code) && obj.item.exit_code !== 0);
+        const status = failed ? 'failed' : isCompleted ? 'completed' : 'running';
+        const call = pushToolCall(
           itemId || `codex-${state.toolCalls.length + 1}`,
-          obj.item.tool || obj.item.type,
-          { command: obj.item.command || '' },
+          action.name,
+          action.args,
           status,
-          typeof obj.item.aggregated_output === 'string' ? obj.item.aggregated_output : '',
+          obj.item.type === 'command_execution' && typeof obj.item.aggregated_output === 'string' ? obj.item.aggregated_output : '',
         );
+        // Only measure paired item events. This is elapsed tool time observed
+        // locally, not model generation time or an estimate of HTTP latency.
+        if (isStarted) call.observedAt ??= Date.now();
+        if (isCompleted) {
+          if (call.observedAt != null) call.durationMs ??= Math.max(0, Date.now() - call.observedAt);
+          if (Number.isSafeInteger(obj.item.exit_code)) call.exitCode = obj.item.exit_code;
+        }
         return;
       }
     }
 
     // Generic text delta / message content fallback (Gemini CLI, Pi CLI, etc.).
-    if (typeof obj.content === 'string' && obj.role !== 'user') {
+    if (typeof obj.content === 'string') {
       textBuf.push(obj.content);
     } else if (typeof obj.delta === 'string') {
       textBuf.push(obj.delta);
-    } else if (typeof obj.text === 'string' && obj.type !== 'user') {
+    } else if (typeof obj.text === 'string') {
       textBuf.push(obj.text);
     }
   }
@@ -651,7 +756,9 @@ function createStreamAccumulator(prompt) {
     let hasTimelineText = false;
     if (timeline.length > 0) {
       for (const entry of transcriptTimeline(timeline)) {
-        if (entry.type === 'thinking') {
+        if (entry.type === 'compaction') {
+          assistantBlocks.push({ ...entry });
+        } else if (entry.type === 'thinking') {
           const clean = String(entry.thinking || '').trim();
           if (clean) assistantBlocks.push({ type: 'thinking', id: entry.id, thinking: clean });
         } else if (entry.type === 'toolCall' && entry.ref) {
@@ -662,6 +769,8 @@ function createStreamAccumulator(prompt) {
             name: tc.name,
             arguments: tc.arguments,
             status: tc.status || 'completed',
+            ...(tc.durationMs != null ? { durationMs: tc.durationMs } : {}),
+            ...(tc.exitCode != null ? { exitCode: tc.exitCode } : {}),
             ...(tc.patch ? { patch: tc.patch } : {}),
             ...(tc.output ? { output: tc.output } : {}),
           });
@@ -689,6 +798,8 @@ function createStreamAccumulator(prompt) {
           name: tc.name,
           arguments: tc.arguments,
           status: tc.status || 'completed',
+          ...(tc.durationMs != null ? { durationMs: tc.durationMs } : {}),
+          ...(tc.exitCode != null ? { exitCode: tc.exitCode } : {}),
           ...(tc.patch ? { patch: tc.patch } : {}),
           ...(tc.output ? { output: tc.output } : {}),
         });
@@ -699,19 +810,45 @@ function createStreamAccumulator(prompt) {
       if (body) assistantBlocks.push({ type: 'text', text: body });
     }
 
+    // Claude normally repeats the last assistant text in result, but some
+    // turns deliver the final answer (including plan JSON) only there.
+    // Reconcile the rendered copy, never mutate the timeline during a read.
+    if (claude && hasTimelineText && state.finalResultText && !state.terminalError) {
+      const final = state.finalResultText.slice(-MAX_TEXT_SEGMENT_CHARS);
+      const lastText = assistantBlocks.findLast(block => block.type === 'text');
+      if (lastText.text !== final) {
+        if (lastText === assistantBlocks.at(-1) && final.startsWith(lastText.text)) {
+          lastText.text = final;
+        } else if (!lastText.text.endsWith('\n' + final)) {
+          assistantBlocks.push({ type: 'text', id: 'cli-result', text: final });
+        } else if (lastText === assistantBlocks.at(-1)) {
+          // Adjacent messages may have been coalesced. Keep the final JSON
+          // separate so a caller can parse it without guessing from prose.
+          lastText.text = lastText.text.slice(0, -final.length).trimEnd();
+          assistantBlocks.push({ type: 'text', id: 'cli-result', text: final });
+        }
+      }
+    }
+
     const messages = [
       {
         role: 'user',
-        content: [{ type: 'text', text: String(prompt || '').slice(0, 8_000) }],
+        content: [{ type: 'text', text: userText }],
         timestamp: startedAt,
       },
     ];
     if (assistantBlocks.length) {
-      messages.push({
-        role: 'assistant',
-        content: assistantBlocks,
-        timestamp: Date.now(),
-      });
+      // Codex may send progress immediately followed by an independent reply.
+      // Keep one ordered transcript. Never split snapshots or multiline bodies.
+      const message = { role: 'assistant', content: assistantBlocks, timestamp: Date.now() };
+      const last = timeline.at(-1);
+      if (engineId === 'codex' && last?.type === 'text' && last.completed && last.id === assistantBlocks.at(-1).id) {
+        const previous = timeline.at(-2);
+        const adjacent = previous?.type === 'text' && previous.completed && (!last.itemId || previous.itemId !== last.itemId);
+        if (last.phase === 'commentary') message.progressOnly = true;
+        else if (last.phase === 'final_answer' || (!last.phase && adjacent)) message.finalMessageId = last.id;
+      }
+      messages.push(message);
     }
     if (plan) messages.push(plan);
     return messages;
@@ -720,14 +857,17 @@ function createStreamAccumulator(prompt) {
   function summary() {
     const mergedText = textBuf.toString(liveTextBuf.toString()).trim();
     const text = (state.finalResultText || mergedText).trim();
-    return (text || '已完成本轮执行').slice(0, 600);
+    // The thread supplies its own completion notice when no reply was produced.
+    return text.slice(0, 600);
   }
 
-  return { state, ingestLine, buildTranscript, summary };
+  return { state, ingestLine, buildTranscript, summary, readUsage: meter.read, usageSnapshot: meter.snapshot };
 }
 
 async function executeStreamCliAdapter({
+  takeCliReference,
   task,
+  reportUsage,
   bot,
   worktreeInfo,
   prompt,
@@ -744,10 +884,16 @@ async function executeStreamCliAdapter({
     ? { ...bot, engineModel: await resolveDefaultAgyModel(probe.binaryPath, env) }
     : bot;
 
+  const sessionId = cliSessionId(spec, task.resetSession ? '' : task.engineSessionId);
+  signal?.throwIfAborted();
+  const reference = takeCliReference?.(spec.id);
+  const stdin = reference && cliMemoryInput(spec.id, prompt, reference.text);
   const invocation = buildStreamCliInvocation(spec, {
     bot: effectiveBot,
-    prompt,
-    sessionId: task.resetSession ? '' : (spec.supportsResume ? (task.engineSessionId || '') : ''),
+    readOnly: task.fileAccess === 'read-only',
+    prompt: stdin ? '' : prompt,
+    piped: Boolean(stdin),
+    sessionId,
     overlay,
     isolated: Boolean(worktreeInfo?.isolated),
   });
@@ -759,14 +905,16 @@ async function executeStreamCliAdapter({
     ...(overlay?.extraEnv || {}),
   };
 
-  const acc = createStreamAccumulator(prompt);
+  const connection = await conversationConnection(spec, bot, childEnv, probe);
+  const acc = createStreamAccumulator(prompt, spec.id, task);
   const stderrBuf = createTailBuffer(MAX_STDERR_CHARS, '');
 
   return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const child = spawn(probe.binaryPath, invocation.args, {
       cwd: worktreeInfo.cwd,
-      env: childEnv,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      env: cliEnvironment(probe, connection.env),
+      stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       detached: DETACHED_SPAWN,
       windowsHide: true,
     });
@@ -805,13 +953,29 @@ async function executeStreamCliAdapter({
       }
     }
 
+    let inputFailed = false;
+    if (stdin) {
+      const failInput = () => {
+        if (settled || inputFailed || signal?.aborted) return;
+        inputFailed = true;
+        onAbort();
+      };
+      child.stdin.on('error', failInput);
+      child.stdin.end(stdin, error => {
+        if (error) failInput();
+        else if (!settled && !inputFailed) reference.sent();
+      });
+    }
+
     rl.on('line', (line) => {
-      acc.ingestLine(line);
+      acc.ingestLine(connection.redactor?.redact(line) ?? line);
       if (onTranscriptUpdate) updates.schedule();
     });
 
-    child.stderr.on('data', (chunk) => {
-      stderrBuf.push(chunk.toString('utf8'));
+    child.stderr.setEncoding('utf8').on('data', chunk => {
+      stderrBuf.push(connection.redactor?.push(chunk) ?? chunk);
+    }).on('end', () => {
+      if (connection.redactor) stderrBuf.push(connection.redactor.push('', true));
     });
 
     child.on('error', (err) => {
@@ -820,10 +984,15 @@ async function executeStreamCliAdapter({
 
     child.on('close', (code) => {
       const transcript = acc.buildTranscript();
+      const incomplete = spec.id === 'claude-code' && !acc.state.claudeCompleted;
+      const failed = inputFailed || code !== 0 || acc.state.terminalError || incomplete;
+      const usage = acc.readUsage();
+      if (usage || acc.usageSnapshot) reportUsage?.(usage && { ...usage, modelId: usage.modelId || effectiveBot.engineModel },
+        signal?.aborted ? 'stopped' : failed ? 'failed' : 'done', 'stream-json', acc.usageSnapshot?.());
       if (signal?.aborted) {
         finish(resolve, {
           conversationId: '',
-          engineSessionId: acc.state.sessionId || task.engineSessionId || '',
+          engineSessionId: !stdin && spec.supportsResume ? acc.state.sessionId || sessionId : '',
           status: 'stopped',
           summary: '任务已手动停止',
           tokens: acc.state.tokens,
@@ -832,16 +1001,28 @@ async function executeStreamCliAdapter({
         });
         return;
       }
+      if (inputFailed) {
+        finish(reject, new Error('未能将本次输入交给 CLI，请检查当前版本是否支持标准输入。'));
+        return;
+      }
       if (code !== 0 || acc.state.terminalError) {
+        if (stdin) {
+          finish(reject, new Error(spec.name + ' 执行失败，已隐藏可能包含本次记忆的错误详情。'));
+          return;
+        }
         const structuredError = acc.state.errors.at(-1) || '';
         const stderrText = structuredError || stderrBuf.toString().trim()
           || acc.state.rawLines.filter((line) => !line.startsWith('{') && !line.startsWith('[')).slice(-5).join('\n');
         finish(reject, new Error(`${spec.name} 执行失败${code ? `（退出码 ${code}）` : ''}：${formatCliErrorSummary(stderrText)}`));
         return;
       }
+      if (incomplete) {
+        finish(reject, new Error('Claude Code 未返回完整的执行结果，请检查本轮输出后重试。'));
+        return;
+      }
       finish(resolve, {
         conversationId: '',
-        engineSessionId: acc.state.sessionId || task.engineSessionId || '',
+        engineSessionId: !stdin && spec.supportsResume ? acc.state.sessionId || sessionId : '',
         status: 'completed',
         summary: acc.summary(),
         tokens: acc.state.tokens,

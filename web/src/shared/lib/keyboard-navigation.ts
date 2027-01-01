@@ -64,12 +64,14 @@ function suppressHint(target: HTMLElement | null) {
 }
 
 /** A sandboxed view, dialog, drawer or menu can restore focus without flashing focus rings or tooltips. */
-export function restoreDismissedFocus(target: HTMLElement | null) {
+export function restoreDismissedFocus(target: HTMLElement | null, keyboardOpener = false) {
   if (!target || !target.isConnected) return;
-  focusSource = 'restore';
-  setFocusModality('pointer');
-  suppressHint(target);
+  const showRing = keyboardOpener && focusSource !== 'pointer';
+  focusSource = showRing ? 'keyboard' : 'restore';
+  setFocusModality(showRing ? 'keyboard' : 'pointer');
+  if (showRing) target.removeAttribute('data-pointer-dismiss');
   target.focus({ preventScroll: true });
+  suppressHint(target);
   queueMicrotask(() => {
     if (target.isConnected && !target.matches(':hover')) {
       hideAssociatedHintPopover(target);
@@ -79,7 +81,6 @@ export function restoreDismissedFocus(target: HTMLElement | null) {
 
 /** Track pointer vs keyboard focus so closing modals/panels never flashes stray focus rings or tooltips. */
 export function trackDismissFocus() {
-  const pointerTargets = new WeakSet<HTMLElement>();
   let marked: HTMLElement | null = null;
   const forcedColors = window.matchMedia('(forced-colors: active)');
   setFocusModality('pointer');
@@ -89,10 +90,8 @@ export function trackDismissFocus() {
     marked = null;
     if (!(target instanceof HTMLElement)) return;
     if (focusSource === 'pointer') {
-      pointerTargets.add(target);
       suppressHint(target);
     } else if (focusSource === 'keyboard') {
-      pointerTargets.delete(target);
       target.removeAttribute('data-suppress-hint');
     } else {
       suppressHint(target);
@@ -132,13 +131,11 @@ export function trackDismissFocus() {
   window.addEventListener('pointerdown', event => {
     focusSource = 'pointer';
     setFocusModality('pointer');
-    // Even if a click synchronously moves focus into a menu or dialog before the
-    // trigger receives focusin, remember that this trigger was activated by pointer.
+    // A click may move focus into a menu before its trigger receives focusin.
     const clickedControl = event.target instanceof Element
       ? event.target.closest<HTMLElement>('button, summary, a, [role="button"], [tabindex]')
       : null;
     if (clickedControl && !clickedControl.matches(':read-write')) {
-      pointerTargets.add(clickedControl);
       suppressHint(clickedControl);
     }
     // Clicking the already-focused button does not dispatch another focusin.

@@ -20,7 +20,7 @@
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
-.project-nav small, .spatial-folder-title small {
+.project-nav small {
   flex: none;
   max-width: 42%;
   overflow: hidden;
@@ -31,12 +31,21 @@
 }
 
 .spatial-desk-canvas {
-  padding: calc(var(--studio-titlebar-height) + var(--space-4)) var(--page-padding) var(--space-10);
+  padding: calc(var(--studio-scroll-overlap) + var(--space-4)) var(--page-padding) var(--space-10);
+}
+/* At the top only the canvas padding sits behind the title bar. Avoid a
+   full-width backdrop pass on each native resize until the list scrolls. */
+.spatial-stage:has(> .spatial-workspace[data-page="desktop"] .spatial-desk-canvas:not([data-scrolled])) > .spatial-header {
+  backdrop-filter: none;
 }
 .project-desk {
   max-width: var(--page-list-width);
   margin-inline: auto;
   container: project-desk / inline-size;
+}
+/* Reuse the card and text raster as the centered column moves during zoom. */
+:root[data-platform="darwin"] .project-desk {
+  will-change: transform;
 }
 .project-desk .spatial-page-hero { margin-bottom: var(--space-5); }
 
@@ -46,95 +55,78 @@
   gap: var(--space-4);
 }
 .spatial-folder-card {
+  --folder-action-area: calc(2 * var(--icon-button) + var(--space-half) - var(--space-1));
   position: relative;
   display: flex;
   min-width: 0;
-  background: var(--spatial-paper);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  transition: border-color var(--transition-fast);
 }
-.spatial-folder-card:is(:hover, :focus-within) { border-color: var(--border-hover); }
 .spatial-folder-card[aria-busy=true] { opacity: .6; }
 .spatial-folder-open {
-  --inset: var(--space-4);
   display: flex;
   flex-direction: column;
   width: 100%;
   min-width: 0;
-  padding: 0 0 var(--space-4);
+  min-height: 112px;
+  padding: var(--space-5) var(--space-5) var(--space-4);
+  gap: var(--space-2);
   overflow: hidden;
   color: var(--muted);
   border-radius: inherit;
   text-align: start;
 }
-.project-cover {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: clamp(100px, 13cqi, 128px);
-  background: var(--project-cover-bg);
-  border-bottom: 1px solid var(--divider);
-}
-.project-cover::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: linear-gradient(var(--project-cover-grid) 1px, var(--transparent) 1px),
-    linear-gradient(90deg, var(--project-cover-grid) 1px, var(--transparent) 1px);
-  background-size: 16px 16px;
-  background-position: center;
-  mask-image: radial-gradient(ellipse, var(--mask-opaque), var(--transparent) 80%);
-}
-.project-cover img {
-  position: absolute;
-  width: 70%;
-  height: 76%;
-  object-fit: contain;
-}
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduced-motion=true]) .project-cover img { transition: transform var(--motion-expand); }
-  :root:not([data-reduced-motion=true]) .spatial-folder-open:is(:hover, :focus-visible) img { transform: translateY(-3px); }
-}
 .spatial-folder-title, .spatial-folder-footer {
-  width: calc(100% - 2 * var(--inset));
-  margin-inline: var(--inset);
-}
-.spatial-folder-title {
-  margin-top: var(--space-3);
-  color: var(--text);
-  font: var(--font-subtitle);
   display: flex;
-  gap: var(--space-2);
-  align-items: baseline;
-}
-.spatial-folder-title > span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.spatial-folder-footer {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
-  margin-top: var(--space-1);
-  font: var(--font-description);
+  gap: var(--space-2);
+  width: 100%;
+  font: var(--font-label);
+  font-variant-numeric: tabular-nums;
 }
-.spatial-folder-footer > span { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
-.spatial-folder-footer time { margin-inline-start: auto; }
-.spatial-folder-card .spatial-folder-delete {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  color: var(--muted);
+.spatial-folder-title { min-height: var(--space-8); }
+.spatial-folder-title img { flex: none; object-fit: contain; }
+.spatial-folder-title strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  font: var(--font-heading);
+  color: var(--text);
+  text-wrap: balance;
 }
-.spatial-folder-edit {
+.spatial-folder-title [data-state], .spatial-folder-footer [data-state] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+.spatial-folder-title [data-state] { margin-inline-start: auto; }
+.spatial-folder-title [data-state=needs_you]::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-round);
+  background: currentColor;
+}
+.spatial-folder-path {
+  font: var(--font-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  margin-top: calc(-1 * var(--space-1));
+}
+.spatial-folder-footer { flex-wrap: wrap; margin-top: auto; padding-top: var(--space-2); }
+.spatial-folder-footer time { margin-inline-start: auto; white-space: nowrap; }
+.spatial-folder-card :is(.spatial-folder-edit,.spatial-folder-delete) {
   position: absolute;
   z-index: 2;
-  top: var(--space-2);
-  left: var(--space-2);
+  bottom: var(--space-3);
+  right: var(--space-3);
+}
+.spatial-folder-card:has(.spatial-folder-delete) .spatial-folder-edit { right: calc(var(--space-3) + var(--icon-button) + var(--space-half)); }
+.spatial-folder-edit {
   width: 28px;
   height: 28px;
   display: grid;
@@ -144,57 +136,73 @@
   border: 0;
   padding: 0;
   color: var(--muted);
-  transition: background-color var(--transition-fast), opacity var(--transition-fast);
 }
 @media (hover: hover) {
-  .spatial-folder-card:not(:hover, :focus-within) :is(.spatial-folder-delete, .spatial-folder-edit) { opacity: 0; pointer-events: none; }
+  /* Reserve the action area so switching from timestamp to actions cannot reflow a row. */
+  .spatial-folder-footer time { min-width: var(--folder-action-area); text-align: end; }
+  .spatial-folder-card:is(:hover, :focus-within) time { visibility: hidden; }
+  .spatial-folder-footer:not(:has(time)) { padding-inline-end: var(--folder-action-area); }
+  .spatial-folder-card:not(:hover, :focus-within) :is(.spatial-folder-delete, .spatial-folder-edit) {
+    opacity: 0;
+    pointer-events: none;
+    transition: none;
+  }
 }
-
-.project-recent { margin-top: var(--space-8); }
+@media (hover: none) {
+  .spatial-folder-footer { padding-inline-end: var(--folder-action-area); }
+  .spatial-folder-footer time { margin-inline-start: 0; }
+}
+.project-recent { margin-top: var(--space-6); }
 .project-recent h2 {
   margin: 0 0 var(--space-2);
   font: var(--font-subtitle);
   color: var(--text);
 }
-.project-recent-list {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  overflow: hidden;
-  background: var(--spatial-paper);
-}
 .project-recent button {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) 8em 6em auto;
+  grid-template-columns: minmax(0, 1fr) 7em 6em auto;
   gap: var(--space-3);
   align-items: center;
   width: 100%;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--list-row-padding-x);
+  border-radius: var(--radius-control);
   text-align: start;
   color: var(--muted);
   font: var(--font-label);
   transition: background-color var(--transition-fast);
 }
-.project-recent button + button { border-top: 1px solid var(--divider); }
+.project-recent button + button { position: relative; }
+.project-recent button + button::before {
+  content: '';
+  position: absolute;
+  inset: 0 var(--list-row-padding-x) auto;
+  height: 1px;
+  background: var(--divider);
+}
+.project-recent button:is(:hover, :focus-visible)::before,
+.project-recent button:is(:hover, :focus-visible) + button::before { opacity: 0; }
 .project-recent button:is(:hover, :focus-visible) { background: var(--nav-hover-bg); }
 .project-recent button:focus-visible { outline-offset: -2px; }
-.project-recent button > img { width: 40px; height: 36px; object-fit: contain; }
 .project-recent button > svg { width: var(--icon-sm); color: var(--faint); }
 .project-recent button:is(:hover, :focus-visible) > svg { color: var(--accent); }
-.project-recent-copy { display: grid; gap: 2px; min-width: 0; }
+.project-recent-copy { display: grid; gap: var(--space-half); min-width: 0; }
 .project-recent-copy > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .project-recent-title { color: var(--text); font: var(--font-item); }
-.project-recent-source, .project-recent time { font: var(--font-description); }
+.project-recent-source, .project-recent time { font: var(--font-label); font-variant-numeric: tabular-nums; }
 .project-recent time { text-align: end; }
 @container project-desk (width < 830px) {
   .spatial-folder-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@container project-desk (max-width: 720px) {
+  .project-recent { --list-row-padding-x: var(--space-3); }
+}
 @container project-desk (width < 620px) {
-  .project-recent button { grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); }
-  .project-recent button > img, .project-recent-copy { grid-row: 1 / 3; }
+  .project-recent button { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); }
+  .project-recent-copy { grid-row: 1 / 3; }
   .project-recent button > svg { display: none; }
   .project-recent .spatial-board-status { justify-self: end; }
 }

@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
+import { SegmentedControl } from '../../shared/settings/SegmentedControl';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Ellipsis,
@@ -14,17 +16,18 @@ import { LoadingIndicator, LoadingState } from '../../shared/ui/LoadingState';
 import { SettingsPageHeader } from '../../shared/settings/SettingsPageHeader';
 import { SettingsEmptyState } from '../../shared/settings/SettingsEmptyState';
 import { SettingsTabs } from '../../shared/settings/SettingsTabs';
-import { ModelPicker } from './ModelPicker';
-import { tokenLabel } from '../../shared/lib/token-units';
+import { ModelField } from './ModelField';
+import { capabilityLabel, matchesCapability } from './model-capabilities.ts';
 import { ProviderIcon } from './ProviderIcon';
 import { ModelPricingPanel } from './ModelPricingPanel';
 import { ProviderInlineSettings } from './ProviderInlineSettings';
 import { formatCompactRateGlance, reasoningLevelPills } from './model-pricing-presentation';
 import { apiSpecShortLabel, isLocalProviderBaseUrl } from './provider-presets';
-import type { ModelOption } from '../../types/model-types';
+import type { ModelOption, ThinkingLevel } from '../../types/model-types';
 import type { UsageCurrency } from '../../types/usage-types';
 import { discoverySelection, MODEL_CATALOG_PAGE_SIZE, modelCatalogPage } from './model-settings-catalog.ts';
 import type {
+  CustomModelConfig,
   ModelProvider,
   ModelSettingsActions,
   ModelSettingsProps,
@@ -77,7 +80,7 @@ function modelDetails(name: string, id: string, item?: Pick<ModelOption,
     item?.contextWindow && item.contextWindow.toLocaleString() + ' tokens 上下文',
     item?.maxTokens && item.maxTokens.toLocaleString() + ' tokens 最大输出',
     levels.length > 0 && '思考强度 ' + levels.join(' / '),
-    item?.supportsImages && '支持图片',
+    item?.supportsImages && '支持图片输入',
   ].filter(Boolean).join('\n');
 }
 
@@ -94,23 +97,26 @@ function ProviderDiscovery({ provider, catalog, discovery, busy, recoveryPending
     () => discoverySelection(discovery.models || [], catalog, discovery.selected || []),
     [discovery.models, discovery.selected, catalog],
   );
+  if (discovery.loading) {
+    return <div className="model-stage-loading"><LoadingState variant="row">正在读取模型列表…</LoadingState></div>;
+  }
   const existing = new Map(catalog.map(row => [row.model, row]));
   const updates = (discovery.models || []).filter(item => {
     const row = existing.get(item.id);
-    return row && row.thinkingSource && row.thinkingSource !== 'manual'
+    return row?.capabilities?.chat && row.thinkingSource && row.thinkingSource !== 'manual'
       && (item.thinkingSource === 'provider' || item.thinkingSource === 'catalog')
       && (row.thinkingSource !== item.thinkingSource || row.thinkingLevels?.join() !== item.thinkingLevels.join());
   });
   return <div className={`provider-discovery-panel ${discovery.error ? 'is-error' : ''}`}>
     <div className="provider-discovery-head">
-      <div>{discovery.loading ? <LoadingState>正在读取模型列表…</LoadingState>
-        : <strong role="status">{discovery.error ? '模型发现失败' : `发现 ${discovery.models?.length || 0} 个模型`}</strong>}
+      <div>
+        <strong role="status">{discovery.error ? '模型发现失败' : `发现 ${discovery.models?.length || 0} 个模型`}</strong>
         {discovery.endpoint && <code title={discovery.endpoint}>{discovery.endpoint}</code>}
         {discovery.error && <p role="alert">{discovery.error}</p>}
       </div>
       <button type="button" className="icon-button" aria-label="关闭模型发现结果" title="关闭" disabled={discovery.importing} onClick={() => actions.onDismissDiscovery(provider.id)}><X /></button>
     </div>
-    {!discovery.loading && !discovery.error && (discovery.models?.length ? <>
+    {!discovery.error && (discovery.models?.length ? <>
       <div className="provider-discovery-toolbar">
         <span>已选 {selection.selectedMissing.length} 个未添加模型</span>
         {updates.length > 0 && <button type="button" className="settings-text-button" disabled={selectionDisabled}
@@ -131,7 +137,7 @@ function ProviderDiscovery({ provider, catalog, discovery, busy, recoveryPending
             <input type="checkbox" checked={checked} disabled={added || selectionDisabled} aria-label={`${added ? '已添加模型' : '选择模型'} ${item.name}`}
               onChange={(event) => actions.onDiscoverySelection(provider.id, event.target.checked ? [...new Set([...(discovery.selected || []), item.id])] : (discovery.selected || []).filter((id) => id !== item.id))} />
             <span><strong>{item.name}</strong>{item.id.toLowerCase() !== item.name.toLowerCase() && <code>{item.id}</code>}</span>
-            {added && <small>{updates.includes(item) ? '档位有更新' : '已添加'}</small>}
+            <small>{added ? (updates.includes(item) ? '档位有更新' : '已添加') : capabilityLabel(item.capabilities)}</small>
           </label>;
         })}
       </div>
@@ -160,7 +166,7 @@ function EnabledModelsPanel({
   onOpenPricing,
 }: {
   enabledModels: string[];
-  modelById: Map<string, ModelOption>;
+  modelById: Map<string, CustomModelConfig>;
   providersById: Map<string, ModelProvider>;
   defaultModelRef: string;
   view: 'all' | 'provider';
@@ -176,17 +182,19 @@ function EnabledModelsPanel({
   const matches = useMemo(() => {
     const list = enabledModels.map((id) => {
       const model = modelById.get(id);
-      const providerId = model?.provider || id.split('/')[0] || '';
+      const providerId = model?.providerId || id.split('/')[0] || '';
       const provider = providersById.get(providerId);
       return {
         id,
         model,
         name: model?.name || id,
+        capabilities: capabilityLabel(model?.capabilities),
         providerId,
-        providerName: provider?.name || model?.providerName || providerId,
+        providerName: provider?.name || providerId,
         providerIcon: provider?.icon,
       };
-    }).filter((item) => !needle || `${item.name} ${item.id} ${item.providerName}`.toLocaleLowerCase().includes(needle));
+    }).filter((item) => !needle || `${item.name} ${item.id} ${item.providerName}`.toLocaleLowerCase().includes(needle)
+      || matchesCapability(item.model?.capabilities, needle));
     return list.sort((a, b) => (
       view === 'provider'
         ? a.providerName.localeCompare(b.providerName) || a.providerId.localeCompare(b.providerId)
@@ -198,7 +206,7 @@ function EnabledModelsPanel({
   const distinctProviders = useMemo(() => {
     const ids = new Set<string>();
     for (const id of enabledModels) {
-      const pid = modelById.get(id)?.provider || id.split('/')[0];
+      const pid = modelById.get(id)?.providerId || id.split('/')[0];
       if (pid) ids.add(pid);
     }
     return ids.size;
@@ -211,21 +219,22 @@ function EnabledModelsPanel({
         {showToolbar && (
           <div className="model-stage-toolbar">
             {showSearch && (
-              <label className="model-list-search model-stage-search">
+              <label className="search-field model-stage-search">
                 <Search aria-hidden="true" />
                 <input
                   type="search"
                   aria-label="搜索已启用模型"
-                  placeholder="搜索模型名称、ID 或来源…"
+                  placeholder="搜索名称、ID、来源或能力…"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
               </label>
             )}
-            <div className="settings-segments model-stage-filter" role="group" aria-label="查看方式">
-              <button type="button" aria-pressed={view === 'all'} onClick={() => actions.onModelViewChange('all')}>全部</button>
-              <button type="button" aria-pressed={view === 'provider'} onClick={() => actions.onModelViewChange('provider')}>按来源分组</button>
-            </div>
+            <SegmentedControl className="model-stage-filter" label="查看方式" value={view}
+              onChange={actions.onModelViewChange} options={[
+                { value: 'all', label: '全部' },
+                { value: 'provider', label: '按来源分组' },
+              ]} />
           </div>
         )}
 
@@ -254,10 +263,12 @@ function EnabledModelsPanel({
                         <ProviderIcon provider={item.providerId} name={item.providerName} icon={item.providerIcon} size={18} />
                       )}
                       <strong title={modelDetails(item.name, item.id, item.model)}>{item.name}</strong>
-                      {view === 'all' && <span className="model-row-source" title={item.providerName}>{item.providerName}</span>}
                       {isDefault && <span className="model-default-badge"><Check aria-hidden="true" />默认</span>}
+                      {view === 'all' && item.providerName !== item.name && (
+                        <span className="model-row-source" title={item.providerName}>{item.providerName}</span>
+                      )}
                     </div>
-                    {item.model?.contextWindow && <span className="model-capability-meta">{tokenLabel(item.model.contextWindow)} 上下文</span>}
+                    <span className="model-capability-meta">{item.capabilities}</span>
                   </div>
                   <div className="model-stage-row-actions">
                     <div className="model-row-hover-actions">
@@ -269,7 +280,12 @@ function EnabledModelsPanel({
                       >
                         单价
                       </button>
-                      {!isDefault && (
+                      <button type="button" className="icon-button" disabled={busy}
+                        aria-label={`编辑模型 ${item.name}`}
+                        onClick={() => actions.onOpenModelEditor(item.providerId, item.model?.modelId)}>
+                        <Pencil aria-hidden="true" />
+                      </button>
+                      {item.model?.capabilities?.chat && !isDefault && (
                         <button
                           type="button"
                           className="settings-text-button model-set-default-btn"
@@ -344,10 +360,11 @@ function ProviderWorkbenchStage({
   actions: ModelSettingsActions;
   onOpenPricingForModel: (modelRef: string) => void;
 }) {
+  const panelId = useId();
   const [subTab, setSubTab] = useState<ProviderSubTab>(initialSubTab || 'models');
   const [filter, setFilter] = useState<CatalogFilter>('all');
   const [pagination, setPagination] = useState({ providerId: provider.id, query, filter, limit: MODEL_CATALOG_PAGE_SIZE });
-  const [menu, setMenu] = useState<{ anchor: HTMLButtonElement; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<HTMLButtonElement | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const focusNewItem = useRef<number | null>(null);
 
@@ -387,6 +404,7 @@ function ProviderWorkbenchStage({
   const modelTotalCount = catalog ? catalog.length : provider.models;
   const showCatalogToolbar = Boolean((catalog && catalog.length > 5) || query || filter !== 'all');
 
+  const panelProps = { id: panelId, role: 'tabpanel', tabIndex: 0, 'aria-labelledby': panelId + '-' + subTab };
   const tabs = useMemo(() => {
     const list: Array<{ value: ProviderSubTab; label: string; count?: number; dot?: 'ready' | 'warn' }> = [
       { value: 'models', label: '模型', count: modelTotalCount || undefined },
@@ -395,11 +413,6 @@ function ProviderWorkbenchStage({
     ];
     return list;
   }, [modelTotalCount, provider.quotaEnabled, needsAuth]);
-
-  const mediaCandidates = useMemo(
-    () => (catalog || []).map((item) => ({ id: item.model, name: item.name })),
-    [catalog],
-  );
 
   const overflowItems: MenuAction[] = [
     {
@@ -415,10 +428,6 @@ function ProviderWorkbenchStage({
     },
   ];
 
-  function openMenu(anchor: HTMLButtonElement) {
-    const bounds = anchor.getBoundingClientRect();
-    setMenu({ anchor, x: bounds.right, y: bounds.bottom + 4 });
-  }
 
   return (
     <section className="settings-preference-card model-stage" aria-label={`管理来源 ${provider.name}`}>
@@ -428,10 +437,8 @@ function ProviderWorkbenchStage({
           <div className="model-stage-title-row">
             <h2 title={[provider.name, protocolBadge, provider.baseUrl].filter(Boolean).join('\n')}>{provider.name}</h2>
             <span className="model-source-status" data-tone={statusTone}>{status}</span>
-            {billingBadge && <span className="model-stage-media-note">{billingBadge}</span>}
-            {Boolean(provider.mediaModelCount) && (
-              <span className="model-stage-media-note">{provider.mediaModelCount} 媒体</span>
-            )}
+            {billingBadge && <span className="model-stage-billing-note">{billingBadge}</span>}
+
           </div>
         </div>
 
@@ -445,7 +452,7 @@ function ProviderWorkbenchStage({
                 disabled={discovery?.loading || discovery?.importing || busy}
                 onClick={() => actions.onDiscoverProvider(provider.id)}
               >
-                {discovery?.loading ? <LoadingIndicator /> : <RefreshCw aria-hidden="true" />}获取模型
+                <RefreshCw aria-hidden="true" />获取模型
               </button>
               <button
                 type="button"
@@ -464,15 +471,15 @@ function ProviderWorkbenchStage({
             title="更多操作"
             aria-haspopup="menu"
             aria-expanded={Boolean(menu)}
-            onKeyDown={(event) => { if (event.key === 'ArrowDown') { event.preventDefault(); openMenu(event.currentTarget); } }}
-            onClick={(event) => { if (menu) setMenu(null); else openMenu(event.currentTarget); }}
+            onKeyDown={(event) => { if (event.key === 'ArrowDown') { event.preventDefault(); setMenu(event.currentTarget); } }}
+            onClick={(event) => { if (menu) setMenu(null); else setMenu(event.currentTarget); }}
           >
             <Ellipsis aria-hidden="true" />
           </button>
         </div>
       </header>
 
-      <div className="model-stage-underline-tabs" role="tablist" aria-label={`${provider.name} 配置分区`}>
+      <ChoiceGroup className="model-stage-underline-tabs" role="tablist" aria-label={`${provider.name} 配置分区`}>
         {tabs.map((tab) => {
           const active = tab.value === subTab;
           return (
@@ -480,6 +487,8 @@ function ProviderWorkbenchStage({
               key={tab.value}
               type="button"
               role="tab"
+              id={panelId + '-' + tab.value}
+              aria-controls={panelId}
               aria-selected={active}
               className={`model-stage-tab${active ? ' is-active' : ''}`}
               onClick={() => setSubTab(tab.value)}
@@ -490,16 +499,15 @@ function ProviderWorkbenchStage({
             </button>
           );
         })}
-      </div>
+      </ChoiceGroup>
 
       {subTab === 'connection' ? (
-        <div className="model-stage-body">
+        <div className="model-stage-body" {...panelProps}>
           {actions.onSaveProviderInline ? (
             <ProviderInlineSettings
               key={`${provider.id}:connection`}
               provider={provider}
               mode="connection"
-              mediaCandidates={mediaCandidates}
               busy={busy || recoveryPending}
               onSaved={actions.onSaveProviderInline}
             />
@@ -513,13 +521,12 @@ function ProviderWorkbenchStage({
           )}
         </div>
       ) : subTab === 'quota' ? (
-        <div className="model-stage-body">
+        <div className="model-stage-body" {...panelProps}>
           {actions.onSaveProviderInline ? (
             <ProviderInlineSettings
               key={`${provider.id}:quota`}
               provider={provider}
               mode="quota"
-              mediaCandidates={mediaCandidates}
               busy={busy || recoveryPending}
               onSaved={actions.onSaveProviderInline}
             />
@@ -528,7 +535,7 @@ function ProviderWorkbenchStage({
           )}
         </div>
       ) : !enabled ? (
-        <div className="model-stage-disabled">
+        <div className="model-stage-disabled" {...panelProps}>
           <p>此模型来源已停用，停用期间不会出现在对话模型选择器中。</p>
           <button
             type="button"
@@ -540,10 +547,10 @@ function ProviderWorkbenchStage({
           </button>
         </div>
       ) : (
-        <div className="model-stage-body">
+        <div className="model-stage-body" {...panelProps}>
           {showCatalogToolbar && (
             <div className="model-stage-toolbar">
-              <label className="model-list-search model-stage-search">
+              <label className="search-field model-stage-search">
                 <Search aria-hidden="true" />
                 <input
                   className="model-search"
@@ -551,15 +558,14 @@ function ProviderWorkbenchStage({
                   aria-label={`搜索 ${provider.name} 的模型`}
                   value={query}
                   onChange={(event) => actions.onModelQueryChange(event.target.value)}
-                  placeholder="搜索模型名称或 ID…"
+                  placeholder="搜索名称、ID 或能力…"
                 />
               </label>
-              <div className="settings-segments model-stage-filter" role="group" aria-label="模型筛选">
-                <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>全部</button>
-                <button type="button" aria-pressed={filter === 'enabled'} onClick={() => setFilter('enabled')}>
-                  已启用{catalog ? ` ${enabledCountInCatalog}` : ''}
-                </button>
-              </div>
+              <SegmentedControl<CatalogFilter> className="model-stage-filter" label="模型筛选" value={filter}
+                onChange={setFilter} options={[
+                  { value: 'all', label: '全部' },
+                  { value: 'enabled', label: catalog ? `已启用 ${enabledCountInCatalog}` : '已启用' },
+                ]} />
             </div>
           )}
 
@@ -574,7 +580,7 @@ function ProviderWorkbenchStage({
             />
           )}
 
-          {(state?.loading || (catalog === undefined && !state?.error)) && (
+          {!discovery?.loading && (state?.loading || (catalog === undefined && !state?.error)) && (
             <div className="model-stage-loading"><LoadingState variant="section">正在加载模型目录…</LoadingState></div>
           )}
 
@@ -608,12 +614,12 @@ function ProviderWorkbenchStage({
                         {isDefault && <span className="model-default-badge"><Check aria-hidden="true" />默认</span>}
                         {item.origin === 'override' && <span className="model-override-badge">已覆盖</span>}
                       </div>
-                      {item.contextWindow && <span className="model-capability-meta">{tokenLabel(item.contextWindow)} 上下文</span>}
+                      <span className="model-capability-meta">{capabilityLabel(item.capabilities)}</span>
                     </div>
 
                     <div className="model-stage-row-actions">
                       <div className="model-row-hover-actions">
-                        {isEnabled && !isDefault && (
+                        {isEnabled && item.capabilities?.chat && !isDefault && (
                           <button
                             type="button"
                             className="settings-text-button model-set-default-btn"
@@ -630,7 +636,7 @@ function ProviderWorkbenchStage({
                           aria-label={`编辑模型 ${item.name}`}
                           title={item.origin === 'builtin' ? '覆盖内置模型参数' : '编辑模型参数'}
                           disabled={busy}
-                          onClick={() => actions.onOpenModelEditor(provider.id, item)}
+                          onClick={() => actions.onOpenModelEditor(provider.id, item.model)}
                         >
                           <Pencil aria-hidden="true" />
                         </button>
@@ -663,7 +669,7 @@ function ProviderWorkbenchStage({
                         aria-checked={isEnabled}
                         className={`switch model-row-switch${isEnabled ? ' is-on' : ''}`}
                         aria-label={`${isEnabled ? '停用' : '启用'}模型 ${item.name}`}
-                        disabled={busy || recoveryPending}
+                        disabled={!enabled || busy || recoveryPending}
                         onClick={() => actions.onSetEnabled(
                           isEnabled ? enabledModels.filter((id) => id !== item.id) : [...new Set([...enabledModels, item.id])],
                         )}
@@ -676,7 +682,7 @@ function ProviderWorkbenchStage({
               })}
             </div>
 
-            {!page.total && (
+            {!page.total && !discovery?.loading && (
               <div className="model-stage-empty-box">
                 <p className="model-stage-empty">
                   {filter === 'enabled'
@@ -690,10 +696,10 @@ function ProviderWorkbenchStage({
                     <button
                       type="button"
                       className="settings-save"
-                      disabled={discovery?.loading || discovery?.importing || busy}
+                      disabled={discovery?.importing || busy}
                       onClick={() => actions.onDiscoverProvider(provider.id)}
                     >
-                      {discovery?.loading ? <LoadingIndicator /> : <RefreshCw aria-hidden="true" />}从接口获取模型
+                      <RefreshCw aria-hidden="true" />从接口获取模型
                     </button>
                     <button
                       type="button"
@@ -727,15 +733,53 @@ function ProviderWorkbenchStage({
         </div>
       )}
 
-      {menu && <ActionMenu {...menu} className="model-source-menu" align="end" items={overflowItems} onClose={() => setMenu(null)} />}
+      {menu && <ActionMenu anchor={menu} placement="below" className="model-source-menu" align="end" items={overflowItems} onClose={() => setMenu(null)} />}
     </section>
   );
 }
 
 /** Same-screen master-detail workbench for providers, enabled models, and pricing overview. */
+function ChatDefaultModel({ disabled }: { disabled: boolean }) {
+  const [choice, setChoice] = useState<{ modelRef: string; thinkingLevel?: ThinkingLevel }>();
+  const [saving, setSaving] = useState(false);
+  const [issue, setIssue] = useState('');
+  useEffect(() => {
+    if (typeof window.piApi.chatDefaultModel !== 'function' || typeof window.piApi.setChatDefaultModel !== 'function') {
+      setIssue('请重启 Weave 以设置聊天空间默认模型。');
+      return;
+    }
+    let active = true;
+    window.piApi.chatDefaultModel().then(value => {
+      if (active) setChoice(value);
+    }).catch(() => { if (active) setIssue('无法读取聊天空间默认模型，请重新打开设置。'); });
+    return () => { active = false; };
+  }, []);
+  return <>
+    <div className="model-default-grid">
+      <span className="model-default-label">聊天空间默认模型{saving && <LoadingIndicator />}</span>
+      <ModelField label="聊天空间默认模型" value={choice?.modelRef ?? ''}
+        placeholder={issue ? '暂不可用' : '读取中…'} thinking={choice?.thinkingLevel}
+        disabled={!choice || disabled || saving}
+        alternatives={choice && [{ value: '', label: '跟随新对话默认模型', description: '应用于普通聊天和未指定模型的 Bot' }]}
+        onChange={async (modelRef, thinkingLevel) => {
+          setSaving(true);
+          setIssue('');
+          try {
+            setChoice(await window.piApi.setChatDefaultModel({ modelRef, thinkingLevel }));
+            window.dispatchEvent(new Event('weave:chat-default-model-changed'));
+          } catch (error) {
+            setIssue(error instanceof Error ? error.message : '无法保存聊天空间默认模型。');
+          } finally { setSaving(false); }
+        }} />
+    </div>
+    {issue && <p className="model-settings-unavailable" role="alert">{issue}</p>}
+  </>;
+}
+
 export function ModelSettings({
   providers,
   models,
+  configuredModels,
   enabledModels,
   defaultModelSelection,
   defaultModelBusy,
@@ -750,7 +794,7 @@ export function ModelSettings({
   modelQuery,
   actions,
 }: ModelSettingsProps) {
-  const modelById = useMemo(() => new Map(models.map((item) => [item.id, item])), [models]);
+  const modelById = useMemo(() => new Map(configuredModels.map(item => [item.providerId + '/' + item.modelId, item])), [configuredModels]);
   const providersById = useMemo(() => new Map(providers.map((provider) => [provider.id, provider])), [providers]);
 
   const [sourceQuery, setSourceQuery] = useState('');
@@ -824,7 +868,7 @@ export function ModelSettings({
   const enabledCountByProvider = useMemo(() => {
     const counts = new Map<string, number>();
     for (const id of enabledModels) {
-      const providerId = modelById.get(id)?.provider || id.split('/')[0];
+      const providerId = modelById.get(id)?.providerId || id.split('/')[0];
       if (providerId) counts.set(providerId, (counts.get(providerId) || 0) + 1);
     }
     return counts;
@@ -904,7 +948,6 @@ export function ModelSettings({
             titleId="model-first-run-heading"
             title="连接一个模型来源"
             description="添加模型来源后，即可启用模型并选择新对话的默认模型。"
-            scene="models"
             actions={
               <button type="button" className="settings-save model-add-source" disabled={settingsBusy} onClick={actions.onAddProvider}>
                 <Plus aria-hidden="true" />添加模型来源
@@ -915,23 +958,20 @@ export function ModelSettings({
       ) : (
         <>
           <section className="settings-preference-card model-default-bar" aria-label="新对话默认配置">
-            {defaultModelSelection.modelRef || enabledModels.length > 0 ? (
+            {defaultModelSelection.modelRef || models.length > 0 ? (
               <div className="model-default-grid">
                 <span className="model-default-label">
                   新对话默认模型
                   {defaultModelBusy && <LoadingIndicator />}
                 </span>
-                <ModelPicker selection={defaultModelSelection} scope="default" hidden={false}
-                  disabled={!enabledModels.length || settingsBusy || recoveryPending}
-                  loadCatalog={async () => ({ models, enabled: enabledModels, current: defaultModelSelection.modelRef,
-                    selection: defaultModelSelection, defaultSelection: defaultModelSelection })}
-                  quotaProviders={providers.filter(p => p.enabled && p.quotaEnabled).map(({ id, name }) => ({ id, name }))}
-                  onSelectModel={actions.onSelectDefaultModel}
-                  onSelectThinking={actions.onSelectDefaultThinking} />
+                <ModelField editsDefaultThinking label="新对话默认模型" value={defaultModelSelection.modelRef}
+                  caption={defaultModelSelection.label} thinking={defaultModelSelection.thinkingLevel}
+                  disabled={!models.length || settingsBusy || recoveryPending || defaultModelBusy}
+                  onChange={actions.onApplyDefault} />
               </div>
             ) : (
               <div className="model-default-empty-row">
-                <span className="model-default-empty">在下方来源启用模型后，可在此设置新对话默认模型。</span>
+                <span className="model-default-empty">在下方来源启用聊天模型后，可在此设置新对话默认模型。</span>
               </div>
             )}
             {defaultModelSelection.unavailable && (
@@ -939,6 +979,7 @@ export function ModelSettings({
                 {defaultModelSelection.unavailableReason || '默认模型暂不可用，请选择其他已启用模型。'}
               </p>
             )}
+            <ChatDefaultModel disabled={settingsBusy || recoveryPending || defaultModelBusy} />
           </section>
 
           <div className="model-workbench">
@@ -981,7 +1022,7 @@ export function ModelSettings({
                     })}
                   </div>
                   {(providers.length > 8 || sourceQuery) && (
-                    <label className="model-list-search model-strip-search">
+                    <label className="search-field model-strip-search">
                       <Search aria-hidden="true" />
                       <input
                         type="search"

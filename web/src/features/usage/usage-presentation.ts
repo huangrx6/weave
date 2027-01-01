@@ -1,4 +1,4 @@
-import type { UsageAnalyticsSnapshot, UsageTotals } from '../../types/usage-types';
+import type { UsageAnalyticsSnapshot, UsageCounters, UsageDashboard, UsageTotals } from '../../types/usage-types';
 
 export const ALL_MODELS = '__all__';
 export type ModelRange = 'all' | 'today' | '7' | '30' | '90' | '365' | 'custom';
@@ -63,8 +63,72 @@ export function tokenParts(totals: Pick<UsageTotals, 'input' | 'output' | 'cache
     { label: '缓存', value: totals.cacheRead + totals.cacheWrite, className: 'is-cache' },
   ].map(part => ({ ...part, share: shareOf(part.value, totals.totalTokens) }));
 }
+/** Null means the engine did not report this field. A reported zero is meaningful. */
+export function usageComposition(row: UsageCounters) {
+  const fields = [
+    ['cacheRead', '缓存读取'], ['input', '未命中输入'], ['output', '输出'], ['cacheWrite', '缓存写入'],
+  ] as const;
+  const parts: { key: string; label: string; value: number }[] = [];
+  for (const [key, label] of fields) {
+    const value = row[key];
+    if (value != null) parts.push({ key, label, value });
+  }
+  // Partial external entries can contribute counts without contributing a total.
+  // In that case we can't infer a remainder or meaningful shares across requests.
+  const remainder = row.totalTokens - parts.reduce((sum, part) => sum + part.value, 0);
+  const comparable = row.totalTokens > 0 && remainder >= 0 && (!row.missingTokens || row.internalRequests === row.requests);
+  if (comparable && remainder > 0) parts.push({ key: 'other', label: '未分类', value: remainder });
+  return { parts, comparable };
+}
+
 export function shareLabel(share: number): string {
   return share > 0 && share < .001 ? '<0.1%' : `${Math.round(share * 1000) / 10}%`;
+}
+
+export function reportedAverage(row: UsageCounters) {
+  const reported = row.requests - row.missingTokens;
+  return reported > 0 ? row.totalTokens / reported : null;
+}
+
+/** Use identical intervals across models. Trim empty calendar margins, keeping
+ * inactive days inside the interval. Treat ISO day keys as dates, not instants. */
+export function modelIntervals({ sinceDay, untilDay, daily }: UsageDashboard) {
+  const ms = 86_400_000;
+  const from = Date.parse(daily.length > 1 ? daily[0].day : sinceDay);
+  const to = Date.parse(daily.length > 1 ? daily[daily.length - 1].day : untilDay);
+  const days = (to - from) / ms + 1;
+  if (!Number.isFinite(days) || days < 2) return [];
+  const step = Math.ceil(days / 31);
+  const date = (offset: number) => new Date(from + offset * ms).toISOString().slice(0, 10);
+  return Array.from({ length: Math.ceil(days / step) }, (_, i) => ({
+    start: date(i * step), end: date(Math.min(days, (i + 1) * step) - 1),
+  }));
+}
+
+/** Model days can arrive out of order. Sum the reported counters first so
+ * cache hit rates stay weighted by eligible input, even across long ranges. */
+export function modelSeries(intervals: ReturnType<typeof modelIntervals>, daily: UsageDashboard['daily']) {
+  if (!intervals.length) return [];
+  const bins = intervals.map(({ start, end }) => ({
+    start, end, requests: 0, missingTokens: 0, totalTokens: 0, eligibleRead: 0, eligibleInput: 0,
+    pricedRequests: 0, cost: 0, nativeUsd: 0, nativeCny: 0,
+  }));
+  const first = Date.parse(intervals[0].start);
+  const step = Date.parse(intervals[0].end) - first + 86_400_000;
+  for (const day of daily) {
+    const bin = bins[Math.floor((Date.parse(day.day) - first) / step)];
+    if (!bin || day.day > bin.end) continue;
+    bin.requests += day.requests;
+    bin.missingTokens += day.missingTokens;
+    bin.totalTokens += day.totalTokens;
+    bin.eligibleRead += day.eligibleRead;
+    bin.eligibleInput += day.eligibleInput;
+    bin.pricedRequests += day.pricedRequests;
+    bin.cost += day.cost;
+    bin.nativeUsd += day.nativeUsd;
+    bin.nativeCny += day.nativeCny;
+  }
+  return bins;
 }
 /** Column-major calendar: vertical keys move a day, horizontal keys move a week. */
 export function heatmapNavigation(dates: string[], current: string, key: string): string | null {

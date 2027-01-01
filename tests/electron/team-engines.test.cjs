@@ -11,7 +11,6 @@ const {
   createAndStartThread,
   discoverLocalEngines,
   dispatchThread,
-  executeAcpAdapter,
   getTeamBot,
   getThread,
   inspectThreadDiff,
@@ -92,15 +91,16 @@ test('official engine catalog excludes community wrappers, separates gemini-cli 
     }
   }
   assert.equal(specs.find((s) => s.id === 'antigravity-cli')?.installCommand, '');
-  assert.equal(specs.find((s) => s.id === 'antigravity-cli')?.acpNative, true);
-  assert.deepEqual(specs.find((s) => s.id === 'antigravity-cli')?.acpArgs, ['acp']);
-  assert.equal(specs.find((s) => s.id === 'antigravity-cli')?.mcpInjection, 'acp_session');
-  assert.deepEqual(specs.find((s) => s.id === 'pi-cli')?.acpBinaries, ['pi-acp']);
+  assert.equal(ids.has('custom-acp'), false);
+  for (const spec of specs) {
+    assert.ok(['stream-json', 'pty', 'durable'].includes(spec.protocol));
+    assert.doesNotMatch(JSON.stringify(spec), /acp/i);
+  }
   assert.equal(specs.find((s) => s.id === 'kiro-cli')?.installCommand, '');
   assert.equal(specs.find((s) => s.id === 'opencode')?.installCommand, 'curl -fsSL https://opencode.ai/install | bash');
   assert.equal(specs.find((s) => s.id === 'claude-code')?.installCommand, 'npm install -g @anthropic-ai/claude-code');
 
-  // Two distinct bots can share the exact same official CLI with independent model, reasoning, permission & instructions.
+  // Roles can share a CLI with different models, reasoning and instructions.
   const architect = saveTeamBot({
     name: '架构师-Claude',
     roleKind: 'lead',
@@ -124,12 +124,118 @@ test('official engine catalog excludes community wrappers, separates gemini-cli 
   assert.equal(getTeamBot(architect.id).engineId, 'claude-code');
   assert.equal(getTeamBot(architect.id).engineModel, 'claude-opus-4-6');
   assert.equal(getTeamBot(reviewer.id).engineModel, 'claude-sonnet-4-5');
-  assert.equal(getTeamBot(reviewer.id).capabilityMode, 'overlay_studio');
+  assert.equal(getTeamBot(architect.id).enginePermissionMode, 'cli_default');
+  assert.equal(getTeamBot(reviewer.id).capabilityMode, 'cli_native');
+  assert.equal(getTeamBot(reviewer.id).enableTeamMcp, false);
 
   const discovered = await discoverLocalEngines({ forceRefresh: true });
   assert.equal(discovered.find((e) => e.id === 'pi-studio')?.available, true);
   const hosts = listExecutionHosts();
   assert.equal(hosts[0].id, 'local');
+});
+
+test('legacy bridge settings and unknown engines cannot launch or fall back to a different binary', async t => {
+  const { dir, repo } = createFixture(t, { withGit: false });
+  const { executeWithEngineAdapter, getEngineSpec, probeSingleEngine, probeLocalEngineHealth } = require('../../electron/main/domains/team/engines/index.cjs');
+  const marker = path.join(dir, 'ran');
+  const binaryPath = path.join(dir, 'codex-acp');
+  fs.writeFileSync(binaryPath, `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran');\n`, { mode: 0o755 });
+  assert.throws(() => getEngineSpec('custom-acp'), /重新绑定/);
+  assert.equal((await probeLocalEngineHealth('custom-acp')).available, false);
+  const spec = getEngineSpec('codex');
+  assert.equal((await probeSingleEngine(spec, { customBinary: binaryPath })).available, false);
+  assert.equal((await probeSingleEngine(spec, { customBinary: path.join(dir, 'missing') })).available, false);
+  const execute = bot => executeWithEngineAdapter({
+    task: { id: 'task', workspace: repo }, worktreeInfo: { cwd: repo }, prompt: 'check', bot,
+  });
+  await assert.rejects(execute({ engineId: 'custom-acp', customEngine: { binaryPath } }), /重新绑定/);
+  await assert.rejects(execute({ engineId: 'codex', customEngine: { binaryPath } }), /原生 CLI/);
+  await assert.rejects(execute({ engineId: 'opencode', customEngine: { args: ['acp'] } }), /原生 CLI/);
+  await assert.rejects(execute({ engineId: 'gemini-cli', executionHostId: 'remote', customEngine: { args: ['--experimental-acp'] } }), /原生 CLI/);
+  assert.equal(fs.existsSync(marker), false);
+});
+
+test('native CLI conversation turns only resume an explicit member session', () => {
+  const { getEngineSpec, buildInteractiveCliInvocation } = require('../../electron/main/domains/team/engines/catalog.cjs');
+  const { buildStreamCliInvocation, createStreamAccumulator } = require('../../electron/main/domains/team/engines/adapters/stream-cli-adapter.cjs');
+  const { buildTerminalCliArgs } = require('../../electron/main/domains/team/engines/adapters/pty-adapter.cjs');
+  for (const spec of listEngineSpecs().filter(s => s.protocol === 'stream-json' && s.supportsResume)) {
+    const { args } = buildStreamCliInvocation(spec, { bot: {}, prompt: 'go', sessionId: 'member-session' });
+    assert.ok(args.includes('member-session'), spec.id);
+    assert.ok(!args.includes('--continue'), spec.id);
+  }
+  const kiro = getEngineSpec('kiro-cli');
+  const command = enginePermissionMode => buildTerminalCliArgs(kiro, {
+    bot: { engineModel: 'model', engineReasoning: 'high', enginePermissionMode }, prompt: '--new-task',
+  });
+  assert.deepEqual(command('workspace_auto'), ['chat', '--no-interactive', '--model', 'model', '--effort', 'high', '--', '--new-task']);
+  assert.ok(command('full_auto').includes('--trust-all-tools'));
+  for (const id of ['latest', 'last', '1', '--yolo', 'a\nb']) {
+    assert.throws(() => buildInteractiveCliInvocation('gemini-cli', { sessionId: id }), /会话标识/);
+  }
+  const acc = createStreamAccumulator('inspect', 'opencode');
+  acc.ingestLine(JSON.stringify({ type: 'step_start', sessionID: 'room-member' }));
+  acc.ingestLine(JSON.stringify({ type: 'tool_use', part: { sessionID: 'subagent', tool: 'read' } }));
+  assert.equal(acc.state.sessionId, 'room-member');
+});
+
+test('room-specific CLI arguments cannot override the member session, directory or permissions', async t => {
+  const { repo } = createFixture(t, { withGit: false });
+  const { executeWithEngineAdapter } = require('../../electron/main/domains/team/engines/index.cjs');
+  for (const arg of ['--session=sibling', '-c', '--continue', '--auto', '--dir', '--attach']) {
+    await assert.rejects(executeWithEngineAdapter({
+      task: { id: 'task', workspace: repo }, worktreeInfo: { cwd: repo, roomId: 'room' },
+      bot: { engineId: 'opencode', customEngine: { args: [arg] } }, prompt: 'work',
+    }), /自动管理/);
+  }
+});
+
+test('two room members sharing the native CLI never resume each other or a reset session', { skip: process.platform === 'win32' }, async t => {
+  const { dir, repo } = createFixture(t, { withGit: false });
+  const { executeWithEngineAdapter } = require('../../electron/main/domains/team/engines/index.cjs');
+  const binaryPath = path.join(dir, 'mock-opencode');
+  fs.writeFileSync(binaryPath, `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args.includes('--version')) { console.log('1.0.0'); process.exit(0); }
+if (args[0] !== 'run' || args.includes('--continue') || args.includes('acp')) process.exit(1);
+const previous = args.includes('--session') ? args[args.indexOf('--session') + 1] : '';
+const sessionID = previous || 'member-' + args.at(-1);
+console.log(JSON.stringify({ type: 'text', sessionID, part: { text: previous || 'new' } }));
+`, { mode: 0o755 });
+  const run = (member, engineSessionId, resetSession) => executeWithEngineAdapter({
+    task: { id: member, workspace: repo, engineSessionId, resetSession }, thread: { id: member, roomId: 'room' },
+    worktreeInfo: { cwd: repo, isolated: true, shared: true, roomId: 'room' }, prompt: member,
+    bot: { id: member, engineId: 'opencode', enableTeamMcp: false, customEngine: { binaryPath } },
+  });
+  const [a, b] = await Promise.all([run('design'), run('build')]);
+  assert.equal(a.engineSessionId, 'member-design');
+  assert.equal(b.engineSessionId, 'member-build');
+  assert.equal((await run('design', a.engineSessionId)).summary, 'member-design');
+  assert.equal((await run('build', b.engineSessionId, true)).summary, 'new');
+  assert.deepEqual(fs.readdirSync(repo), []);
+});
+
+test('read-only CLI rejects unsupported engines and remote execution before discovery', async t => {
+  const { repo } = createFixture(t, { withGit: false });
+  const { executeWithEngineAdapter } = require('../../electron/main/domains/team/engines/index.cjs');
+  for (const engineId of ['opencode', 'kiro-cli', 'custom-cli', 'gemini-cli', 'codex']) {
+    await assert.rejects(executeWithEngineAdapter({
+      task: { id: 'task', workspace: repo, fileAccess: 'read-only' }, worktreeInfo: { cwd: repo },
+      bot: { engineId, enginePermissionMode: 'full_auto', executionHostId: engineId === 'codex' ? 'remote' : 'local' },
+      prompt: 'inspect',
+    }), /只读/);
+  }
+});
+
+test('Pi CLI process configuration always uses the Weave-owned profile', t => {
+  const { userData } = createFixture(t, { withGit: false });
+  const { cliEnvironment } = require('../../electron/main/domains/team/engines/discovery.cjs');
+  const env = { PI_CODING_AGENT_DIR: '/should-not-use', HOME: '/should-not-use', USERPROFILE: '/should-not-use' };
+  const home = path.join(fs.realpathSync(userData), 'data', 'pi-cli');
+  assert.deepEqual(cliEnvironment({ id: 'pi-cli' }, env), {
+    HOME: home, USERPROFILE: home, PI_CODING_AGENT_DIR: path.join(home, 'agent'),
+  });
+  assert.equal(cliEnvironment({ id: 'codex' }, env), env);
 });
 
 test('capability overlay projects Worktree skill symlinks invisibly via .git/info/exclude and cleans up completely', async (t) => {
@@ -153,23 +259,33 @@ test('capability overlay projects Worktree skill symlinks invisibly via .git/inf
     enabled: true,
   });
 
-  const claudeBot = saveTeamBot({
+  const claudeBot = {
     name: 'Claude 叠加测试',
     engineId: 'claude-code',
     capabilityMode: 'overlay_studio',
     skills: null,
     mcpServers: ['local-docs'],
     enableTeamMcp: true,
+  };
+  const openCodeBot = { ...claudeBot, name: 'OpenCode 叠加测试', engineId: 'opencode' };
+  const task = createThread(repo, { title: '测试能力投影', engineId: 'claude-code' });
+
+  // An old role must not activate even an explicit overlay. Direct CLI runs
+  // without a role can still opt into the existing capability bridge.
+  const native = await prepareCapabilityOverlay({
+    task, bot: { ...claudeBot, roleId: 'old-role' }, executionCwd: repo, isolated: true,
   });
-  const openCodeBot = saveTeamBot({
-    name: 'OpenCode 叠加测试',
-    engineId: 'opencode',
-    capabilityMode: 'overlay_studio',
-    skills: null,
-    mcpServers: ['local-docs'],
-    enableTeamMcp: true,
-  });
-  const task = createThread(repo, { title: '测试能力投影', botPresetId: claudeBot.id });
+  t.after(native.cleanup);
+  assert.deepEqual(native.injectedSkills, []);
+  assert.deepEqual(native.injectedMcps, []);
+  assert.deepEqual(native.extraArgs, []);
+  assert.deepEqual(native.extraEnv, {});
+  assert.equal(native.skillPromptBlock, '');
+  assert.equal(fs.existsSync(path.join(repo, '.agents')), false);
+  const { turnNote } = require('../../electron/main/domains/team/team-turn-context.cjs');
+  const note = '/skill:clean-code-guide 检查';
+  assert.equal(turnNote({ ...task, botPresetId: 'old-role' }, {}, note, []), note);
+  assert.match(turnNote(task, {}, note, null), /保持函数短小清晰/);
 
   // 1. Claude Code overlay: worktree skill symlinks (.agents/skills + .claude/skills) + temp --mcp-config.
   const claudeOverlay = await prepareCapabilityOverlay({
@@ -178,6 +294,7 @@ test('capability overlay projects Worktree skill symlinks invisibly via .git/inf
     executionCwd: repo,
     isolated: true,
   });
+  t.after(claudeOverlay.cleanup);
   assert.ok(claudeOverlay.injectedSkills.some((s) => s.name === 'clean-code-guide'));
   assert.ok(fs.lstatSync(path.join(repo, '.agents', 'skills', 'clean-code-guide')).isSymbolicLink());
   assert.ok(fs.lstatSync(path.join(repo, '.claude', 'skills', 'clean-code-guide')).isSymbolicLink());
@@ -201,16 +318,45 @@ test('capability overlay projects Worktree skill symlinks invisibly via .git/inf
   // 2. OpenCode overlay injects MCP via OPENCODE_CONFIG_CONTENT in memory without writing worktree files.
   const ocOverlay = await prepareCapabilityOverlay({
     task,
-    bot: openCodeBot,
+    bot: { ...openCodeBot, enginePermissionMode: 'workspace_auto' },
     executionCwd: repo,
     isolated: true,
   });
+  t.after(ocOverlay.cleanup);
   assert.ok(ocOverlay.extraEnv.OPENCODE_CONFIG_CONTENT);
   const ocCfg = JSON.parse(ocOverlay.extraEnv.OPENCODE_CONFIG_CONTENT);
   assert.ok(ocCfg.mcp['local-docs']);
   assert.ok(ocCfg.mcp['pi-studio-team']);
+  assert.equal(ocCfg.permission.external_directory, undefined);
   assert.equal(fs.existsSync(path.join(repo, 'opencode.json')), false);
   ocOverlay.cleanup();
+
+  // A shared worktree must never expose another member's auth or skill links.
+  for (const engineId of ['gemini-cli', 'opencode', 'claude-code', 'codex']) {
+    const shared = await prepareCapabilityOverlay({
+      task, bot: { ...claudeBot, engineId }, executionCwd: repo, isolated: true, shared: true,
+    });
+    t.after(shared.cleanup);
+    assert.match(shared.skillPromptBlock, /clean-code-guide/);
+    assert.deepEqual(shared.injectedSkills, []);
+    assert.equal(fs.existsSync(path.join(repo, '.agents')), false);
+    assert.equal(fs.existsSync(path.join(repo, '.gemini')), false);
+    assert.equal(shared.injectedMcps.includes('pi-studio-team'), engineId !== 'gemini-cli');
+    if (engineId === 'codex') {
+      const token = shared.extraEnv.PI_TEAM_BRIDGE_TOKEN;
+      assert.ok(token);
+      assert.ok(!shared.extraArgs.join(' ').includes(token));
+      assert.ok(shared.extraArgs.includes('mcp_servers.pi-studio-team.env_vars=["PI_TEAM_BRIDGE_TOKEN"]'));
+    }
+    shared.cleanup();
+  }
+  const readOnly = await prepareCapabilityOverlay({
+    task: { ...task, fileAccess: 'read-only' }, bot: claudeBot, executionCwd: repo, isolated: true,
+  });
+  t.after(readOnly.cleanup);
+  assert.deepEqual(readOnly.injectedSkills, []);
+  assert.deepEqual(readOnly.injectedMcps, []);
+  assert.deepEqual(readOnly.extraArgs, []);
   assert.ok(dir);
 });
 
@@ -299,11 +445,13 @@ console.log(JSON.stringify({ type: 'step_finish', part: { sessionID: 'ses_mock_0
     { mode: 0o755 },
   );
 
-  const advisor = saveTeamBot({ name: '测试顾问', instructions: '核对边界情况' });
+  const advisor = saveTeamBot({ name: '测试顾问', instructions: '核对边界情况', memory: '顾问专属记忆' });
   const bot = saveTeamBot({
     name: 'OpenCode 执行员',
     description: '维护常量定义',
     instructions: '只改目标文件',
+    personality: '简短明确',
+    memory: '长期遵循团队的命名约定',
     engineId: 'opencode',
     engineModel: 'opencode-go/deepseek-v4.1-flash',
     defaultIsolation: 'worktree',
@@ -319,8 +467,10 @@ console.log(JSON.stringify({ type: 'step_finish', part: { sessionID: 'ses_mock_0
   assert.equal(argv[argv.indexOf('--model') + 1], bot.engineModel);
   assert.match(argv.at(-1), /OpenCode 执行员\n维护常量定义/);
   assert.match(argv.at(-1), /只改目标文件/);
+  assert.match(argv.at(-1), /简短明确/);
+  assert.match(argv.at(-1), /长期遵循团队的命名约定/);
   assert.match(argv.at(-1), /核对边界情况/);
-  assert.doesNotMatch(argv.at(-1), /#\[agent:/);
+  assert.doesNotMatch(argv.at(-1), /#\[agent:|顾问专属记忆/);
 
   const finished = getThread(thread.id);
   assert.equal(finished.displayState, 'ready');
@@ -341,65 +491,131 @@ console.log(JSON.stringify({ type: 'step_finish', part: { sessionID: 'ses_mock_0
   assert.ok(Array.isArray(turn.payload?.toolCalls) && turn.payload.toolCalls.some((tc) => tc.name === 'edit'));
 });
 
-test('ACP adapter performs JSON-RPC initialize, session/new with mcpServers, permission handling, and streams updates', async (t) => {
-  const { dir, repo } = createFixture(t, { withGit: false });
-
-  const mockAcp = path.join(dir, 'mock-acp');
-  fs.writeFileSync(
-    mockAcp,
-    `#!${process.execPath}
-const readline = require('node:readline');
-if (process.argv.includes('--version')) {
-  console.log('acp-mock 0.1.0');
-  process.exit(0);
-}
-const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-let receivedMcpCount = 0;
-rl.on('line', (line) => {
-  const msg = JSON.parse(line);
-  if (msg.method === 'initialize') {
-    console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }));
-  } else if (msg.method === 'session/new') {
-    receivedMcpCount = Array.isArray(msg.params?.mcpServers) ? msg.params.mcpServers.length : 0;
-    console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'acp_ses_99' } }));
-  } else if (msg.method === 'session/prompt') {
-    const update = (payload) => console.log(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { update: payload } }));
-    update({ sessionUpdate: 'tool_call', toolCallId: 'read-1', title: 'Read', status: 'in_progress' });
-    update({ sessionUpdate: 'tool_call_update', toolCallId: 'read-1', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'sample output' } }] });
-    console.log(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'agent_thought_chunk', content: { text: 'ACP thinking...' } } } }));
-    console.log(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'agent_message_chunk', content: { text: 'ACP done with mcp=' + receivedMcpCount } } } }));
-    console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } }));
+test('real CLI dispatch selects structured planning for Claude and Codex even when a role prefers its terminal', async t => {
+  const { dir, repo } = createFixture(t);
+  const { executeWithEngineAdapter } = require('../../electron/main/domains/team/engines/index.cjs');
+  for (const engineId of ['claude-code', 'codex']) {
+    const cmd = path.join(dir, engineId);
+    const capture = cmd + '.json';
+    const text = JSON.stringify({ nodes: [{ key: 'one', title: '梳理配置' }] });
+    const events = engineId === 'codex' ? [{ type: 'item.completed', item: { type: 'agent_message', text } }] : [
+      { type: 'assistant', message: { content: [{ type: 'text', text }] } },
+      { type: 'result', subtype: 'success', is_error: false, result: text },
+    ];
+    fs.writeFileSync(cmd, `#!${process.execPath}
+if (process.argv.includes('--version')) { console.log('1.0.0'); process.exit(0); }
+require('node:fs').writeFileSync(${JSON.stringify(capture)}, JSON.stringify(process.argv.slice(2)));
+for (const event of ${JSON.stringify(events)}) console.log(JSON.stringify(event));
+`, { mode: 0o755 });
+    const task = createThread(repo, { title: 'plan', kind: 'orchestrator', engineId });
+    const result = await executeWithEngineAdapter({
+      task: { ...task, manualLead: true, fileAccess: 'read-only' },
+      bot: { engineId, enginePermissionMode: 'full_auto', engineLaunchMode: 'terminal',
+        customEngine: { binaryPath: cmd, args: ['--unsafe-override'] } },
+      worktreeInfo: { cwd: repo, isolated: false }, prompt: 'plan', run: { id: task.id },
+    });
+    assert.equal(result.status, 'completed');
+    assert.match(result.summary, /梳理配置/);
+    const argv = JSON.parse(fs.readFileSync(capture, 'utf8'));
+    assert.equal(argv.includes('--unsafe-override'), false);
+    if (engineId === 'codex') assert.equal(argv[argv.indexOf('--sandbox') + 1], 'read-only');
+    else assert.equal(argv[argv.indexOf('--permission-mode') + 1], 'plan');
   }
 });
-`,
-    { mode: 0o755 },
-  );
 
-  const bot = saveTeamBot({
-    name: 'Kiro ACP 代理',
-    engineId: 'custom-acp',
-    enginePermissionMode: 'workspace_auto',
-    customEngine: { binaryPath: mockAcp, args: ['acp'] },
-  });
-  const task = createThread(repo, { title: '测试 ACP 执行', botPresetId: bot.id });
+test('CLI execution receives the full prompt while live and final transcripts use only the display text', async t => {
+  const { repo } = createFixture(t, { withGit: false });
+  const { createStreamAccumulator, executeStreamCliAdapter } = require('../../electron/main/domains/team/engines/adapters/stream-cli-adapter.cjs');
+  const { executePtyAdapter } = require('../../electron/main/domains/team/engines/adapters/pty-adapter.cjs');
+  const prompt = '内部角色说明\n\n核对导航\n\n交接与输出格式';
+  assert.equal(createStreamAccumulator(prompt).buildTranscript()[0].content[0].text, prompt);
+  assert.equal(createStreamAccumulator(prompt, 'codex', { displayText: '' }).buildTranscript()[0].content[0].text, '');
+  for (const [execute, displayText] of [[executeStreamCliAdapter, '核对导航'], [executePtyAdapter, '']]) {
+    const snapshots = [];
+    const script = `if (process.argv[1] !== ${JSON.stringify(prompt)}) process.exit(1); console.log('OK')`;
+    const result = await execute({
+      task: { displayText }, prompt, worktreeInfo: { cwd: repo },
+      bot: { engineId: 'custom-cli', customEngine: { binaryPath: process.execPath, args: ['-e', script, '--', '{{prompt}}'] } },
+      onTranscriptUpdate: transcript => snapshots.push(transcript),
+    });
+    assert.ok(snapshots.length);
+    for (const transcript of [...snapshots, result.transcript]) {
+      assert.deepEqual(transcript.filter(message => message.role === 'user').map(message => message.content),
+        [[{ type: 'text', text: displayText }]]);
+    }
+  }
+});
 
-  const outcome = await executeAcpAdapter({
-    task,
-    bot,
-    worktreeInfo: { cwd: repo, isolated: false },
-    prompt: 'Hello ACP',
-    overlay: { acpMcpServers: [{ name: 'pi-studio-team', command: 'node', args: [], env: [] }] },
-  });
+test('Claude and Codex planning does not inherit automatic edit permissions', () => {
+  const { buildStreamCliInvocation } = require('../../electron/main/domains/team/engines/adapters/stream-cli-adapter.cjs');
+  const input = { bot: { enginePermissionMode: 'full_auto', customEngine: {
+    args: ['--dangerously-skip-permissions', '--dangerously-bypass-approvals-and-sandbox'],
+  } }, readOnly: true, prompt: 'plan' };
+  for (const sessionId of ['', 'prev']) {
+    const args = id => buildStreamCliInvocation({ id }, { ...input, sessionId }).args;
+    const claude = args('claude-code');
+    assert.equal(claude[claude.indexOf('--permission-mode') + 1], 'plan');
+    assert.ok(!claude.includes('--dangerously-skip-permissions'));
+    const codex = args('codex');
+    assert.ok(codex.includes(sessionId ? 'sandbox_mode="read-only"' : 'read-only'));
+    assert.ok(!codex.includes('--dangerously-bypass-approvals-and-sandbox'));
+  }
+});
 
-  assert.equal(outcome.status, 'completed');
-  assert.equal(outcome.engineSessionId, 'acp_ses_99');
-  assert.match(outcome.summary, /ACP done with mcp=1/);
-  const tools = outcome.transcript[1].content.filter((block) => block.type === 'toolCall');
-  assert.equal(tools.length, 1);
-  assert.equal(tools[0].name, 'Read');
-  assert.equal(tools[0].status, 'completed');
-  assert.equal(tools[0].output, 'sample output');
-  assert.equal(outcome.transcript.length, 2);
+test('Codex keeps a strict review verdict separate from adjacent progress and preserves the summary', async t => {
+  const { createStreamAccumulator } = require('../../electron/main/domains/team/engines/adapters/stream-cli-adapter.cjs');
+  const { reviewGroupPatch, setThreadExecutorForTest } = require('../../electron/main/domains/team/team-thread-orchestrator.cjs');
+  const { repo } = createFixture(t, { withGit: false });
+  const parent = createThread(repo, { title: '验收', kind: 'orchestrator', engineId: 'codex' });
+  const review = () => reviewGroupPatch(parent, { cwd: repo, branch: 'main', diff: { patch: 'diff' } }, new AbortController().signal);
+  t.after(() => setThreadExecutorForTest(null));
+  const verdict = { verdict: 'approved', summary: '验证通过', notes: [] };
+  const json = JSON.stringify(verdict);
+  for (const withId of [true, false]) {
+    const acc = createStreamAccumulator('review', 'codex');
+    const complete = (id, text) => acc.ingestLine(JSON.stringify({
+      type: 'item.completed', item: { type: 'agent_message', ...(withId ? { id } : {}), text },
+    }));
+    complete('progress', '正在核对 {配置}');
+    complete('final', json);
+    acc.ingestLine(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 8, output_tokens: 12 } }));
+    const blocks = acc.buildTranscript()[1].content;
+    assert.deepEqual(blocks.map(b => b.text), ['正在核对 {配置}', json]);
+    assert.deepEqual(JSON.parse(blocks.at(-1).text), verdict);
+    assert.notEqual(blocks[0].id, blocks[1].id);
+    assert.equal(acc.summary(), '正在核对 {配置}\n' + json);
+    assert.equal(acc.state.tokens, 20);
+    setThreadExecutorForTest(async () => ({ status: 'completed', summary: acc.summary(), transcript: acc.buildTranscript() }));
+    assert.equal((await review()).verdict, 'approved');
+    complete('extra', '解释和 JSON 混在同一消息中 ' + json);
+    await assert.rejects(review(), /未返回完整结论/);
+  }
+});
+
+test('Codex updates only its own message snapshot and keeps ordinary text and tools in order', () => {
+  const { createStreamAccumulator } = require('../../electron/main/domains/team/engines/adapters/stream-cli-adapter.cjs');
+  const acc = createStreamAccumulator('inspect', 'codex');
+  const emit = (type, item) => acc.ingestLine(JSON.stringify({ type, item }));
+  const message = (id, text) => ({ type: 'agent_message', id, text });
+  const blocks = () => acc.buildTranscript()[1].content;
+  emit('item.completed', message('first', '开始检查'));
+  emit('item.started', message('second', '读取'));
+  emit('item.updated', message('second', '读取文件'));
+  assert.deepEqual(blocks().map(b => b.text), ['开始检查', '读取文件']);
+  const id = blocks()[1].id;
+  const command = { type: 'command_execution', id: 'cmd', command: 'cat config' };
+  emit('item.started', command);
+  emit('item.completed', message('second', '读取配置'));
+  emit('item.completed', { ...command, exit_code: 0, aggregated_output: 'ok' });
+  emit('item.updated', message('final', '检查'));
+  emit('item.completed', message('final', '检查完成'));
+  const content = blocks();
+  assert.deepEqual(content.map(b => b.type), ['text', 'text', 'toolCall', 'text']);
+  assert.equal(content[1].id, id);
+  assert.equal(content[2].output, 'ok');
+  assert.equal(content[2].status, 'completed');
+  assert.deepEqual(content.filter(b => b.type === 'text').map(b => b.text), ['开始检查', '读取配置', '检查完成']);
+  assert.equal(acc.summary(), '开始检查\n读取配置\n检查完成');
 });
 
 test('Claude streams public deltas before final blocks and preserves tool results across a failed turn', () => {
@@ -568,7 +784,7 @@ test('teamSettings persists orchestration policies and per-engine preferences, a
   assert.equal(ocHealth.available, true);
   assert.equal(ocHealth.version, '1.25.0');
   assert.equal(ocHealth.binaryPath, fakeOc);
-  assert.equal(ocHealth.authStatus, 'ready');
+  assert.equal(ocHealth.authStatus, 'configured');
   assert.equal(ocHealth.authDetail.includes('super-secret-value-never-returned'), false);
   assert.equal(ocHealth.mcpSupported, true);
 
@@ -891,286 +1107,35 @@ test('antigravity stream-json parsing and codex tool-call deduplication', async 
   }));
   assert.equal(codexAcc.state.toolCalls.length, 1, 'Completed item must update in-place instead of duplicating');
   assert.equal(codexAcc.state.toolCalls[0].status, 'completed');
-});
+  codexAcc.ingestLine(JSON.stringify({ type: 'item.completed', item: {
+    id: 'cmd_2', type: 'command_execution', command: 'false', exit_code: 1,
+  } }));
+  codexAcc.ingestLine(JSON.stringify({ type: 'item.completed', item: {
+    id: 'mcp_1', type: 'mcp_tool_call', tool: 'inspect', status: 'failed',
+  } }));
+  const tools = codexAcc.buildTranscript()[1].content;
+  assert.equal(tools[0].exitCode, 0);
+  assert.ok(tools[0].durationMs >= 0);
+  assert.equal(tools[0].observedAt, undefined);
+  assert.equal(tools[1].exitCode, 1);
+  assert.equal(tools[1].durationMs, undefined);
+  assert.equal(tools[2].status, 'failed');
 
-test('ACP session pool reuses warm subprocess across turns and bridges live human permission approvals in-place', async (t) => {
-  const { dir, repo } = createFixture(t, { withGit: false });
-  const {
-    getAcpPoolStats,
-    shutdownAcpSessions,
-  } = require('../../electron/main/domains/team/index.cjs');
-  t.after(() => shutdownAcpSessions());
-
-  const mockAcp = path.join(dir, 'mock-acp-pool');
-  fs.writeFileSync(
-    mockAcp,
-    `#!${process.execPath}
-const readline = require('node:readline');
-if (process.argv.includes('--version')) {
-  console.log('acp-pool-mock 1.0.0');
-  process.exit(0);
-}
-const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-let initCount = 0;
-let turn = 0;
-let pendingPromptId = null;
-rl.on('line', (line) => {
-  const msg = JSON.parse(line);
-  if (msg.method === 'initialize') {
-    initCount += 1;
-    console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }));
-  } else if (msg.method === 'session/new') {
-    console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'acp_pool_ses_1' } }));
-  } else if (msg.method === 'session/prompt') {
-    turn += 1;
-    if (turn === 1) {
-      pendingPromptId = msg.id;
-      console.log(JSON.stringify({
-        jsonrpc: '2.0',
-        id: 9001,
-        method: 'session/request_permission',
-        params: {
-          toolCall: { title: '写入 src/app.ts' },
-          options: [
-            { optionId: 'opt_allow_once', name: '允许一次', kind: 'allow_once' },
-            { optionId: 'opt_reject_once', name: '拒绝', kind: 'reject_once' },
-          ],
-        },
-      }));
-    } else {
-      console.log(JSON.stringify({
-        jsonrpc: '2.0',
-        method: 'session/update',
-        params: { update: { sessionUpdate: 'agent_message_chunk', content: { text: 'turn=' + turn + ' init=' + initCount + ' pid=' + process.pid } } },
-      }));
-      console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } }));
-    }
-  } else if (msg.id === 9001 && pendingPromptId !== null) {
-    const chosen = msg.result?.outcome?.optionId || 'cancelled';
-    console.log(JSON.stringify({
-      jsonrpc: '2.0',
-      method: 'session/update',
-      params: { update: { sessionUpdate: 'agent_message_chunk', content: { text: 'approved=' + chosen + ' init=' + initCount + ' pid=' + process.pid } } },
-    }));
-    console.log(JSON.stringify({ jsonrpc: '2.0', id: pendingPromptId, result: { stopReason: 'end_turn' } }));
-    pendingPromptId = null;
+  for (const item of [
+    { id: 'edit', type: 'file_change', changes: [{ path: '/private/README.md' }, { path: 'index.ts' }] },
+    { id: 'web', type: 'web_search', query: 'usage examples', results: ['PRIVATE'] },
+    { id: 'worker', type: 'collab_tool_call', tool: 'spawn_agent', prompt: 'PRIVATE', agents_states: { one: { message: 'PRIVATE' } } },
+  ]) {
+    codexAcc.ingestLine(JSON.stringify({ type: 'item.started', item }));
+    codexAcc.ingestLine(JSON.stringify({ type: 'item.completed', item }));
   }
-});
-`,
-    { mode: 0o755 },
-  );
-
-  const bot = saveTeamBot({
-    name: 'ACP 持久化代理',
-    engineId: 'custom-acp',
-    enginePermissionMode: 'cli_default',
-    customEngine: { binaryPath: mockAcp, args: ['acp'] },
-  });
-  const task = createThread(repo, { title: '验证 ACP 长连接与审批', botPresetId: bot.id });
-
-  const {
-    appendThreadEvent,
-    registerPendingAcpPermission,
-    resolveThreadPermission,
-  } = require('../../electron/main/domains/team/index.cjs');
-
-  let permEventId = '';
-  const firstTurnPromise = executeAcpAdapter({
-    task,
-    bot,
-    worktreeInfo: { cwd: repo, isolated: false },
-    prompt: 'First turn needing permission',
-    sessionPoolKey: `test:${task.id}:${bot.id}`,
-    keepAlive: true,
-    onPermissionRequest: ({ toolCall, options }) => {
-      const ev = appendThreadEvent(task.id, {
-        kind: 'permission_request',
-        content: `请求权限确认：${toolCall?.title || ''}`,
-        payload: { kind: 'acp_permission', acpOptions: options, options: options.map((o) => o.name) },
-        resolved: false,
-      });
-      permEventId = ev.id;
-      return new Promise((resolve) => {
-        registerPendingAcpPermission(ev.id, { options, resolve });
-      });
-    },
-  });
-
-  // Wait until the ACP subprocess emits session/request_permission.
-  for (let i = 0; i < 60 && !permEventId; i += 1) {
-    await new Promise((r) => setTimeout(r, 25));
-  }
-  assert.ok(permEventId, 'ACP permission request must post a permission_request event');
-  assert.equal(getAcpPoolStats().pendingPermissions, 1);
-
-  const permRes = resolveThreadPermission(task.id, permEventId, 'allow_once');
-  assert.equal(permRes.event.resolved, true);
-
-  const first = await firstTurnPromise;
-  assert.equal(first.status, 'completed');
-  assert.equal(first.reusedSession, false);
-  assert.match(first.summary, /approved=opt_allow_once init=1/);
-  const firstPid = first.summary.match(/pid=(\d+)/)?.[1];
-  assert.ok(firstPid);
-  assert.equal(getAcpPoolStats().activeSessions, 1);
-
-  // Second turn on the same pool key reuses the warm process & sessionId without re-initializing.
-  const second = await executeAcpAdapter({
-    task,
-    bot,
-    worktreeInfo: { cwd: repo, isolated: false },
-    prompt: 'Second turn reusing session',
-    sessionPoolKey: `test:${task.id}:${bot.id}`,
-    keepAlive: true,
-  });
-  assert.equal(second.status, 'completed');
-  assert.equal(second.reusedSession, true);
-  assert.match(second.summary, new RegExp(`turn=2 init=1 pid=${firstPid}`));
-
-  shutdownAcpSessions();
-  assert.equal(getAcpPoolStats().activeSessions, 0);
-});
-
-test('ACP adapter applies engineModel (resolving bare IDs against provider/model configOptions) and engineReasoning', async (t) => {
-  const { dir, repo } = createFixture(t);
-  const { resolveAcpModelValue, shutdownAcpSessions } = require('../../electron/main/domains/team/engines/adapters/acp-adapter.cjs');
-  t.after(() => shutdownAcpSessions());
-
-  const sampleOptions = [
-    {
-      id: 'model',
-      category: 'model',
-      currentValue: 'opencode/big-pickle',
-      options: [
-        { value: 'opencode/big-pickle', name: 'OpenCode/Big Pickle' },
-        { value: 'opencode/deepseek-v4.1-flash', name: 'OpenCode/DeepSeek V4.1 Flash' },
-        { value: 'opencode-go/deepseek-v4.1-flash', name: 'OpenCode Go/DeepSeek V4.1 Flash' },
-        { value: 'deepseek/deepseek-flash', name: 'DeepSeek/Flash' },
-      ],
-    },
-  ];
-  assert.equal(resolveAcpModelValue('deepseek-v4.1-flash', { configOptions: sampleOptions }), 'opencode/deepseek-v4.1-flash');
-  assert.equal(resolveAcpModelValue('opencode-go/deepseek-v4.1-flash', { configOptions: sampleOptions }), 'opencode-go/deepseek-v4.1-flash');
-  assert.equal(resolveAcpModelValue('deepseek-flash', { configOptions: sampleOptions }), 'deepseek/deepseek-flash');
-
-  const mockAcp = path.join(dir, 'mock-acp-model.cjs');
-  fs.writeFileSync(
-    mockAcp,
-    `#!${process.execPath}
-const readline = require('node:readline');
-if (process.argv.includes('--version')) {
-  console.log('acp-model-mock 1.0.0');
-  process.exit(0);
-}
-let currentModel = 'opencode/big-pickle';
-let currentEffort = 'low';
-function configOptions() {
-  return [
-    {
-      id: 'model',
-      category: 'model',
-      currentValue: currentModel,
-      options: [
-        { value: 'opencode/big-pickle' },
-        { value: 'opencode/deepseek-v4.1-flash' },
-        { value: 'opencode-go/deepseek-v4.1-flash' },
-      ],
-    },
-    ...(currentModel !== 'opencode/big-pickle' ? [{
-      id: 'effort',
-      category: 'thought_level',
-      currentValue: currentEffort,
-      options: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }],
-    }] : []),
-  ];
-}
-const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-rl.on('line', (line) => {
-  const msg = JSON.parse(line);
-  if (msg.method === 'initialize') {
-    console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }));
-  } else if (msg.method === 'session/new') {
-    console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'acp_ses_model', configOptions: configOptions() } }));
-  } else if (msg.method === 'session/set_config_option') {
-    if (msg.params?.configId === 'model') currentModel = msg.params.value;
-    if (msg.params?.configId === 'effort') currentEffort = msg.params.value;
-    console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { configOptions: configOptions() } }));
-  } else if (msg.method === 'session/prompt') {
-    console.log(JSON.stringify({
-      jsonrpc: '2.0',
-      method: 'session/update',
-      params: { update: { sessionUpdate: 'agent_message_chunk', content: { text: 'model=' + currentModel + ' effort=' + currentEffort } } },
-    }));
-    console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } }));
-  }
-});
-`,
-    { mode: 0o755 },
-  );
-
-  const bot = saveTeamBot({
-    name: 'OpenCode 模型测试',
-    engineId: 'custom-acp',
-    engineModel: 'deepseek-v4.1-flash',
-    engineReasoning: 'high',
-    customEngine: { binaryPath: mockAcp, args: ['acp'] },
-  });
-  const task = createThread(repo, { title: '验证 ACP 模型切换', botPresetId: bot.id });
-  const poolKey = `test:model:${task.id}:${bot.id}`;
-
-  const first = await executeAcpAdapter({
-    task,
-    bot,
-    worktreeInfo: { cwd: repo, isolated: false },
-    prompt: 'First prompt',
-    sessionPoolKey: poolKey,
-    keepAlive: true,
-  });
-  assert.equal(first.status, 'completed');
-  assert.match(first.summary, /model=opencode\/deepseek-v4\.1-flash effort=high/);
-
-  // Reusing the warm session after editing the bot's model switches the active model in-place.
-  const second = await executeAcpAdapter({
-    task,
-    bot: { ...bot, engineModel: 'opencode-go/deepseek-v4.1-flash', engineReasoning: 'medium' },
-    worktreeInfo: { cwd: repo, isolated: false },
-    prompt: 'Second prompt',
-    sessionPoolKey: poolKey,
-    keepAlive: true,
-  });
-  assert.equal(second.status, 'completed');
-  assert.equal(second.reusedSession, true);
-  assert.match(second.summary, /model=opencode-go\/deepseek-v4\.1-flash effort=medium/);
-
-  shutdownAcpSessions();
-});
-
-test('resolveAcpPermissionRequest never approves negated replies and prioritizes exact option names', () => {
-  const {
-    registerPendingAcpPermission,
-    resolveAcpPermissionRequest,
-  } = require('../../electron/main/domains/team/engines/adapters/acp-adapter.cjs');
-
-  const options = [
-    { optionId: 'allow-1', name: '允许一次', kind: 'allow_once' },
-    { optionId: 'reject-1', name: '拒绝', kind: 'reject_once' },
-  ];
-
-  const runCase = (id, reply) => {
-    let outcome = null;
-    registerPendingAcpPermission(id, {
-      options,
-      resolve(res) { outcome = res; },
-    });
-    assert.equal(resolveAcpPermissionRequest(id, { reply }), true);
-    return outcome;
-  };
-
-  assert.deepEqual(runCase('perm-neg-zh', '不允许'), { outcome: { outcome: 'selected', optionId: 'reject-1' } });
-  assert.deepEqual(runCase('perm-neg-en', "don't allow"), { outcome: { outcome: 'selected', optionId: 'reject-1' } });
-  assert.deepEqual(runCase('perm-neg-ok', 'not ok'), { outcome: { outcome: 'selected', optionId: 'reject-1' } });
-  assert.deepEqual(runCase('perm-pos-zh', '允许'), { outcome: { outcome: 'selected', optionId: 'allow-1' } });
-  assert.deepEqual(runCase('perm-exact', '拒绝'), { outcome: { outcome: 'selected', optionId: 'reject-1' } });
+  const more = codexAcc.buildTranscript()[1].content.slice(3);
+  assert.deepEqual(more.map(tool => [tool.name, tool.arguments]), [
+    ['file_change', { message: 'README.md 等 2 个文件' }],
+    ['web_search', { query: 'usage examples' }],
+    ['collab_tool_call', { message: '启动子智能体' }],
+  ]);
+  assert.doesNotMatch(JSON.stringify(more), /PRIVATE|\/private/);
 });
 
 test('parseMacScutilProxy and applyStudioProxyEnv inject OS system proxy for external CLIs while preserving loopback NO_PROXY', () => {
@@ -1213,51 +1178,8 @@ test('parseMacScutilProxy and applyStudioProxyEnv inject OS system proxy for ext
   assert.equal(direct.HTTP_PROXY, undefined);
 });
 
-test('ACP permission allowAllTurn & updateActiveAcpTurnPermissionMode upgrade active turns without posting duplicate chat bubbles', () => {
-  const {
-    registerPendingAcpPermission,
-    resolveAcpPermissionRequest,
-    updateActiveAcpTurnPermissionMode,
-  } = require('../../electron/main/domains/team/engines/adapters/acp-adapter.cjs');
-
-  let escalatedTurn = false;
-  let resolvedOutcome = null;
-  registerPendingAcpPermission('perm-turn-upgrade', {
-    botId: 'bot-live-1',
-    options: [
-      { optionId: 'allow-1', name: 'Allow', kind: 'allow_once' },
-      { optionId: 'deny-1', name: 'Deny', kind: 'reject_once' },
-    ],
-    onAllowAllTurn() { escalatedTurn = true; },
-    resolve(res) { resolvedOutcome = res; },
-  });
-  assert.equal(resolveAcpPermissionRequest('perm-turn-upgrade', { optionId: 'allow-1', reply: 'Allow', allowAllTurn: true }), true);
-  assert.equal(escalatedTurn, true);
-  assert.deepEqual(resolvedOutcome, { outcome: { outcome: 'selected', optionId: 'allow-1' } });
-
-  let autoApprovedLabel = '';
-  let autoOutcome = null;
-  registerPendingAcpPermission('perm-bot-auto', {
-    botId: 'bot-live-2',
-    options: [
-      { optionId: 'allow-once', name: 'Allow', kind: 'allow_once' },
-      { optionId: 'deny-once', name: 'Deny', kind: 'reject_once' },
-    ],
-    onAutoApproved(label) { autoApprovedLabel = label; },
-    resolve(res) { autoOutcome = res; },
-  });
-  assert.equal(updateActiveAcpTurnPermissionMode('bot-live-2', 'workspace_auto'), 0);
-  assert.equal(autoOutcome, null);
-  assert.equal(updateActiveAcpTurnPermissionMode('bot-live-2', 'full_auto'), 1);
-  assert.equal(autoApprovedLabel, 'Allow');
-  assert.deepEqual(autoOutcome, { outcome: { outcome: 'selected', optionId: 'allow-once' } });
-});
-
-test('stream-cli and ACP adapters preserve chronological thinking -> tool -> thinking step order', async (t) => {
+test('stream CLI preserves chronological thinking -> tool -> thinking step order', () => {
   const { createStreamAccumulator } = require('../../electron/main/domains/team/engines/adapters/stream-cli-adapter.cjs');
-  const { executeAcpAdapter, shutdownAcpSessions } = require('../../electron/main/domains/team/engines/adapters/acp-adapter.cjs');
-
-  // 1. Stream-CLI accumulator preserves interleaved thinking, toolCall, and intermediate text chronologically.
   const acc = createStreamAccumulator('inspect');
   const firstPlan = 'First plan ' + '长段落 '.repeat(17_000) + 'end';
   acc.ingestLine(JSON.stringify({ type: 'reasoning', part: { text: firstPlan } }));
@@ -1279,55 +1201,6 @@ test('stream-cli and ACP adapters preserve chronological thinking -> tool -> thi
   assert.equal(streamBlocks[2].text, 'Intermediate progress note');
   assert.equal(streamBlocks[3].thinking, 'Latest thought after reading');
   assert.equal(streamBlocks[4].text, 'Done.');
-
-  // 2. ACP adapter preserves interleaved thought chunks, tool calls (with kind & locations), and narration text.
-  const { dir, repo } = createFixture(t, { withGit: false });
-  const fakeAcp = path.join(dir, 'fake-acp-chronology.cjs');
-  fs.writeFileSync(fakeAcp, `#!/usr/bin/env node
-const readline = require('node:readline');
-const rl = readline.createInterface({ input: process.stdin });
-function send(obj) { process.stdout.write(JSON.stringify(obj) + '\\n'); }
-rl.on('line', (line) => {
-  const msg = JSON.parse(line);
-  if (msg.method === 'initialize') {
-    send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } });
-  } else if (msg.method === 'session/new') {
-    send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'acp-chron-1' } });
-  } else if (msg.method === 'session/prompt') {
-    send({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Initial thought' + 'long '.repeat(15_000) + 'end' } } } });
-    send({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'tool_call', toolCallId: 'tc-1', kind: 'read', title: 'File src/App.swift', locations: [{ path: 'src/App.swift' }], status: 'in_progress' } } });
-    send({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-1', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'struct App {}' } }] } } });
-    send({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Progress update 1' } } } });
-    send({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Second thought at bottom' } } } });
-    send({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'All checked.' } } } });
-    send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
-  }
-});
-`, { mode: 0o755 });
-  t.after(() => shutdownAcpSessions());
-
-  const result = await executeAcpAdapter({
-    task: { id: 't-chron', workspace: repo },
-    bot: {
-      id: 'b-chron',
-      engineId: 'custom-acp',
-      enginePermissionMode: 'full_auto',
-      customEngine: { binaryPath: fakeAcp, args: [] },
-    },
-    worktreeInfo: { cwd: repo, isolated: false },
-    prompt: 'check',
-  });
-  const acpBlocks = result.transcript[1].content;
-  assert.deepEqual(
-    acpBlocks.map((b) => b.type),
-    ['thinking', 'toolCall', 'text', 'thinking', 'text'],
-  );
-  assert.equal(acpBlocks[0].thinking, 'Initial thought' + 'long '.repeat(15_000) + 'end');
-  assert.equal(acpBlocks[1].kind, 'read');
-  assert.equal(acpBlocks[1].arguments.path, 'src/App.swift');
-  assert.equal(acpBlocks[2].text, 'Progress update 1');
-  assert.equal(acpBlocks[3].thinking, 'Second thought at bottom');
-  assert.equal(acpBlocks[4].text, 'All checked.');
 });
 
 test('Pi Studio adapter keeps earlier tool calls before the final answer text', () => {
@@ -1356,6 +1229,53 @@ test('Pi Studio adapter keeps earlier tool calls before the final answer text', 
   });
   assert.deepEqual(fallback.map((b) => b.type), ['toolCall', 'thinking', 'text']);
   assert.equal(fallback[2].text, 'Final answer.');
+});
+
+test('Durable compactions retain their position, never copy failure details and ignore another turn’s task', async () => {
+  const { assembleFinalTranscriptBlocks, createCompactionTrace } = require('../../electron/main/domains/team/engines/adapters/pi-studio-adapter.cjs');
+  const turns = [[{ type: 'text', text: '检查输入' }]];
+  const task = id => ({ conversationId: 5, kind: 'pi.compaction', state: {
+    status: 'terminal', outcome: id === 103 ? { status: 'aborted' } : { status: 'completed', result: { entryId: 32 } },
+  } });
+  const { BACKGROUND_CONTEXT: context } = await import('@earendil-works/chord/context');
+  const runtime = { context, storage: { task }, harness: { waitForTask: task } };
+  const trace = createCompactionTrace(runtime, 5, block => turns.push([block]), () => {});
+  await trace.complete({ taskId: 100 });
+  trace.start({ taskId: 101, reason: 'threshold' });
+  trace.start({ taskId: 101, reason: 'threshold' });
+  assert.deepEqual(turns[1], [{ id: 'compaction:0', type: 'compaction', manual: false, status: 'running' }]);
+  turns.push([{ type: 'toolCall', id: 'tool-1', name: 'read' }]);
+  trace.start({ taskId: 102, reason: 'manual' });
+  await trace.complete({ taskId: 102, error: 'sensitive' });
+  await trace.complete({ taskId: 101 });
+  assert.equal(turns[1][0].status, 'completed');
+  const combinedBlocks = [{ type: 'text', text: '最终回答' }];
+  turns.push(combinedBlocks);
+  trace.start({ taskId: 103, reason: 'overflow' });
+  await trace.finish();
+  trace.start({ taskId: 104 });
+  const blocks = assembleFinalTranscriptBlocks({ committedTurns: turns, combinedBlocks });
+  assert.deepEqual(blocks.map(b => b.status || b.text || b.name), ['检查输入', 'completed', 'read', 'failed', 'cancelled', '最终回答']);
+  assert.deepEqual(blocks[3], { id: 'compaction:1', type: 'compaction', manual: true, status: 'failed' });
+});
+
+test('Claude compact boundary updates the same step and ordinary text never becomes an event', () => {
+  const { createStreamAccumulator } = require('../../electron/main/domains/team/engines/adapters/stream-cli-adapter.cjs');
+  const stream = createStreamAccumulator('test', 'claude-code');
+  const system = data => stream.ingestLine(JSON.stringify({ type: 'system', ...data }));
+  const text = text => stream.ingestLine(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } }));
+  const blocks = () => stream.buildTranscript()[1].content;
+  text('上下文已自动压缩');
+  assert.deepEqual(blocks().map(b => b.type), ['text']);
+  system({ subtype: 'status', status: 'compacting' });
+  system({ subtype: 'status', status: 'compacting' });
+  assert.equal(blocks()[1].status, 'running');
+  system({ subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 8000 } });
+  text('已完成');
+  assert.deepEqual(blocks().map(b => b.type), ['text', 'compaction', 'text']);
+  assert.deepEqual(blocks()[1], { id: 'compaction:0', type: 'compaction', manual: true, status: 'completed' });
+  system({ subtype: 'compact_boundary', compact_metadata: { trigger: 'auto' } });
+  assert.equal(blocks().at(-1).manual, false);
 });
 
 test('Weave surfaces Durable failure details in both string and object form without bearer values', () => {

@@ -37,14 +37,20 @@ function electronClipboardAdapter(electron = require('electron')) {
  * @returns {Promise<{ ok: true }>}
  */
 async function copyImageToClipboard(src, adapter = electronClipboardAdapter()) {
-  if (typeof src !== 'string') throw new Error('缺少要复制的图片');
-  if (src.length > MAX_IMAGE_DATA_URL_LENGTH) throw new Error('图片过大，无法复制到剪贴板');
+  const buffer = inlineImagePng(src, adapter.decode);
+  await adapter.write([adapter.createItem('image/png', buffer)]);
+  return { ok: true };
+}
+
+function inlineImagePng(src, decode = value => require('electron').nativeImage.createFromDataURL(value)) {
+  if (typeof src !== 'string') throw new Error('缺少图片');
+  if (src.length > MAX_IMAGE_DATA_URL_LENGTH) throw new Error('图片过大');
   const value = src.trim();
   if (!SUPPORTED_IMAGE_DATA_URL.test(value)) throw new Error('不支持的图片数据格式');
 
   let image;
   try {
-    image = adapter.decode(value);
+    image = decode(value);
   } catch {
     throw new Error('图片数据无法解码');
   }
@@ -53,12 +59,12 @@ async function copyImageToClipboard(src, adapter = electronClipboardAdapter()) {
   const buffer = image.toPNG();
   if (!buffer || buffer.length === 0) throw new Error('图片数据无法解码');
 
-  await adapter.write([adapter.createItem('image/png', buffer)]);
-  return { ok: true };
+  return buffer;
 }
 
 module.exports = {
   MAX_IMAGE_DATA_URL_LENGTH,
   copyImageToClipboard,
+  inlineImagePng,
   electronClipboardAdapter,
 };

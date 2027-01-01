@@ -30,7 +30,26 @@ function navigationEvent(channel) {
 const projectDirArg = process.argv.find((arg) => arg.startsWith('--weave-project-dir='));
 const projectDataDir = projectDirArg ? projectDirArg.slice('--weave-project-dir='.length) : '.weave';
 
+// Only these explicit methods can cross the board bridge. The client filters
+// invalidations locally so a background room cannot mutate the current view.
+const board = Object.fromEntries([
+  'open', 'changes', 'sources', 'sourceForEvent', 'neighbors', 'readSource', 'edit', 'preview',
+  'submit', 'inspect', 'stop', 'previewFollowUp', 'prepareHandoff', 'resolveHandoff',
+].map(method => [method, async input => {
+  const result = await ipcRenderer.invoke('pi:board-' + method, input);
+  if (!result?.ok) throw Object.assign(new Error(result?.error?.message || '画板操作失败'), result?.error);
+  return result.value;
+}]));
+board.subscribe = ({ roomId, boardId }, invalidate) => {
+  const listener = (_event, change) => {
+    if (change.roomId === roomId && change.boardId === boardId) invalidate(change);
+  };
+  ipcRenderer.on('pi:board-event', listener);
+  return () => ipcRenderer.removeListener('pi:board-event', listener);
+};
+
 contextBridge.exposeInMainWorld('piApi', {
+  board,
   // 平台是编译期就确定的事实，交给主进程给，渲染层不用靠 navigator 猜。
   platform: process.platform,
   projectDataDir,
@@ -109,14 +128,23 @@ contextBridge.exposeInMainWorld('piApi', {
     for (const deliver of pendingNavigation.splice(0)) deliver();
   },
   temporaryHistory: (options) => ipcRenderer.invoke('pi:temporary-history', options),
+  chatGroupCreate: payload => ipcRenderer.invoke('pi:chat-group-create', payload),
+  chatGroupUpdate: payload => ipcRenderer.invoke('pi:chat-group-update', payload),
   temporaryRead: (id) => ipcRenderer.invoke('pi:temporary-read', id),
+  roomCliModels: (engine, refresh) => ipcRenderer.invoke('pi:room-cli-models', engine, refresh),
   temporaryModel: (payload) => ipcRenderer.invoke('pi:temporary-model', payload),
-  temporaryComposerResources: () => ipcRenderer.invoke('pi:temporary-composer-resources'),
+  temporaryComposerResources: (input) => ipcRenderer.invoke('pi:temporary-composer-resources', input),
+  temporaryCompact: (id) => ipcRenderer.invoke('pi:temporary-compact', id),
+  temporarySetSettings: (input) => ipcRenderer.invoke('pi:temporary-set-settings', input),
+  chatDefaultModel: () => ipcRenderer.invoke('pi:chat-default-model'),
+  setChatDefaultModel: (input) => ipcRenderer.invoke('pi:chat-set-default-model', input),
   temporaryPrompt: (payload) => ipcRenderer.invoke('pi:temporary-prompt', payload),
   temporaryRename: (id, title) => ipcRenderer.invoke('pi:temporary-rename', { id, title }),
   temporaryArchive: (id, archived) => ipcRenderer.invoke('pi:temporary-archive', { id, archived }),
+  temporaryPin: (payload) => ipcRenderer.invoke('pi:temporary-pin', payload),
   temporarySetPlugins: (id, pluginIds) => ipcRenderer.invoke('pi:temporary-set-plugins', { id, pluginIds }),
-  temporaryDelete: (id) => ipcRenderer.invoke('pi:temporary-delete', id),
+  temporaryDelete: (id, options) => ipcRenderer.invoke('pi:temporary-delete', id, options),
+  chatMemory: (payload) => ipcRenderer.invoke('pi:chat-memory', payload),
   temporaryStop: (id) => ipcRenderer.invoke('pi:temporary-stop', id),
   temporaryClose: (id) => ipcRenderer.invoke('pi:temporary-close', id),
   onTemporary: (listener) => { const handler = (_event, payload) => listener(payload); ipcRenderer.on('pi:temporary-event', handler); return () => ipcRenderer.removeListener('pi:temporary-event', handler); },
@@ -124,11 +152,23 @@ contextBridge.exposeInMainWorld('piApi', {
     ipcRenderer.invoke('pi:set-appearance', theme, palette, radiusStyle, visualStyle)
   ),
   setWindowZoom: (factor) => ipcRenderer.invoke('pi:set-window-zoom', factor),
+  reportWindowColumn: layout => ipcRenderer.send('pi:window-column', layout),
   windowState: () => ipcRenderer.invoke('pi:window-state'),
   deviceStorage: () => ipcRenderer.invoke('pi:device-storage'),
   deviceStorageLocation: (id, action) => ipcRenderer.invoke('pi:device-storage-location', id, action),
   deviceStorageCleanup: () => ipcRenderer.invoke('pi:device-storage-cleanup'),
   terminalShells: () => ipcRenderer.invoke('pi:terminal-shells'),
+  terminalWorkspaceScripts: cwd => ipcRenderer.invoke('pi:terminal-workspace-scripts', cwd),
+  terminalExportLog: payload => ipcRenderer.invoke('pi:terminal-export-log', payload),
+  terminalCreate: payload => ipcRenderer.invoke('pi:dev-studio-terminal-create', payload),
+  terminalWrite: (id, data) => ipcRenderer.send('pi:terminal-write', { id, data }),
+  terminalResize: (id, cols, rows) => ipcRenderer.send('pi:terminal-resize', { id, cols, rows }),
+  terminalClose: id => ipcRenderer.invoke('pi:terminal-close', id),
+  onTerminalEvent: listener => {
+    const handler = (_event, value) => listener(value);
+    ipcRenderer.on('pi:terminal-event', handler);
+    return () => ipcRenderer.removeListener('pi:terminal-event', handler);
+  },
   terminalSessionsList: () => ipcRenderer.invoke('pi:terminal-sessions-list'),
   terminalSessionKill: (id) => ipcRenderer.invoke('pi:terminal-session-kill', { id }),
   terminalSessionsKillAll: () => ipcRenderer.invoke('pi:terminal-sessions-kill-all'),
@@ -204,6 +244,7 @@ contextBridge.exposeInMainWorld('piApi', {
   selectPermissionProfile: (payload) => ipcRenderer.invoke('pi:select-permission-profile', payload),
   resetPermissionProfile: (payload) => ipcRenderer.invoke('pi:reset-permission-profile', payload),
   deletePermissionProfile: (payload) => ipcRenderer.invoke('pi:delete-permission-profile', payload),
+  pendingConfirmations: () => ipcRenderer.invoke('pi:pending-confirmations'),
   confirmResponse: (payload) => ipcRenderer.send('pi:confirm-response', payload),
   state: (cwd) => ipcRenderer.invoke('pi:state', cwd),
   saveExpandedProjects: (keys) => ipcRenderer.invoke('pi:save-expanded-projects', keys),
@@ -233,25 +274,43 @@ contextBridge.exposeInMainWorld('piApi', {
   teamThreadAutoTitle: (threadId) => ipcRenderer.invoke('pi:team-thread-auto-title', threadId),
   teamThreadSetDeps: (threadId, dependsOnIds) => ipcRenderer.invoke('pi:team-thread-set-deps', threadId, dependsOnIds),
   teamThreadSend: (threadId, input) => ipcRenderer.invoke('pi:team-thread-send', threadId, input),
+  teamThreadRemoteCheck: (threadId, answerEventId, discardOutput) => ipcRenderer.invoke('pi:team-thread-remote-check', threadId, answerEventId, discardOutput === true),
+  teamThreadRemoteRebind: (threadId, version) => ipcRenderer.invoke('pi:team-thread-remote-rebind', threadId, version),
   teamThreadImage: (id, input) => ipcRenderer.invoke('pi:team-thread-image', id, input),
   teamThreadDispatch: (threadId, options) => ipcRenderer.invoke('pi:team-thread-dispatch', threadId, options),
   teamThreadStop: (threadId, options) => ipcRenderer.invoke('pi:team-thread-stop', threadId, options),
-  teamThreadArchive: (threadId) => ipcRenderer.invoke('pi:team-thread-archive', threadId),
+  teamThreadArchive: (threadId, options) => ipcRenderer.invoke('pi:team-thread-archive', threadId, options),
   teamThreadDelete: (threadId) => ipcRenderer.invoke('pi:team-thread-delete', threadId),
   teamThreadDeleteRound: (threadId, input) => ipcRenderer.invoke('pi:team-thread-delete-round', threadId, input),
   teamThreadContinueRelay: (threadId) => ipcRenderer.invoke('pi:team-thread-continue-relay', threadId),
   teamThreadApprovePlan: (threadId, eventId, options) => ipcRenderer.invoke('pi:team-thread-approve-plan', threadId, eventId, options),
+  teamRoomReview: (roomId, eventId, input) => ipcRenderer.invoke('pi:team-room-review', roomId, eventId, input),
+  teamRoomPlan: (roomId, options) => ipcRenderer.invoke('pi:team-room-plan', roomId, options),
+  teamParallelOptions: input => ipcRenderer.invoke('pi:team-parallel-options', input),
+  teamDeliveryPreview: (roomId, draft) => ipcRenderer.invoke('pi:team-delivery-preview', roomId, draft),
+  teamDeliveryDismiss: (roomId, requestId) => ipcRenderer.invoke('pi:team-delivery-dismiss', roomId, requestId),
+  teamDeliveryStart: (roomId, requestId) => ipcRenderer.invoke('pi:team-delivery-start', roomId, requestId),
+  teamDeliveryGet: (roomId, batchId) => ipcRenderer.invoke('pi:team-delivery-get', roomId, batchId),
+  teamDeliveryCancel: (roomId, batchId) => ipcRenderer.invoke('pi:team-delivery-cancel', roomId, batchId),
+  teamDeliveryReconcile: (roomId, batchId) => ipcRenderer.invoke('pi:team-delivery-reconcile', roomId, batchId),
+  teamRoomAddMembers: (roomId, members) => ipcRenderer.invoke('pi:team-room-add-members', roomId, members),
+  teamRoomRemoveMember: (roomId, memberId) => ipcRenderer.invoke('pi:team-room-remove-member', roomId, memberId),
+  teamRoomSetLeader: (roomId, choice) => ipcRenderer.invoke('pi:team-room-set-leader', roomId, choice),
   teamThreadReplyEscalation: (threadId, eventId, options) => ipcRenderer.invoke('pi:team-thread-reply-escalation', threadId, eventId, options),
   teamThreadResolvePermission: (threadId, eventId, decision) => ipcRenderer.invoke('pi:team-thread-resolve-permission', threadId, eventId, decision),
-  teamBlackboardList: (threadId) => ipcRenderer.invoke('pi:team-blackboard-list', threadId),
+  teamBlackboardList: (threadId, options) => ipcRenderer.invoke('pi:team-blackboard-list', threadId, options),
   teamBlackboardUpsert: (threadId, input) => ipcRenderer.invoke('pi:team-blackboard-upsert', threadId, input),
   teamBlackboardDelete: (threadId, entryKey) => ipcRenderer.invoke('pi:team-blackboard-delete', threadId, entryKey),
   teamBlackboardReadArtifact: (threadId, ref) => ipcRenderer.invoke('pi:team-blackboard-read-artifact', threadId, ref),
   teamThreadRerunBlackboard: (threadId, note) => ipcRenderer.invoke('pi:team-thread-rerun-blackboard', threadId, note),
-  teamRaceInspect: (raceThreadId) => ipcRenderer.invoke('pi:team-race-inspect', raceThreadId),
-  teamRaceSelectWinner: (raceThreadId, winnerThreadId, options) => ipcRenderer.invoke('pi:team-race-select-winner', raceThreadId, winnerThreadId, options),
+  teamGroupInspect: (id) => ipcRenderer.invoke('pi:team-group-inspect', id),
+  teamGroupBuild: (id) => ipcRenderer.invoke('pi:team-group-build', id),
+  teamGroupVerify: (id, revision, jobId) => ipcRenderer.invoke('pi:team-group-verify', id, revision, jobId),
+  teamGroupReview: (id, revision, jobId) => ipcRenderer.invoke('pi:team-group-review', id, revision, jobId),
+  teamGroupStop: (id, jobId) => ipcRenderer.invoke('pi:team-group-stop', id, jobId),
+  teamGroupMerge: (id, revision, confirmed, evidenceId) => ipcRenderer.invoke('pi:team-group-merge', id, revision, confirmed, evidenceId),
   teamThreadDiff: (threadId, options) => ipcRenderer.invoke('pi:team-thread-diff', threadId, options),
-  teamThreadMergeConflicts: (threadId) => ipcRenderer.invoke('pi:team-thread-merge-conflicts', threadId),
+  teamThreadMergeConflicts: (threadId, expectedRevision) => ipcRenderer.invoke('pi:team-thread-merge-conflicts', threadId, expectedRevision),
   teamThreadDeliver: (threadId, options) => ipcRenderer.invoke('pi:team-thread-deliver', threadId, options),
   teamThreadDiscardWorktree: (threadId, options) => ipcRenderer.invoke('pi:team-thread-discard-worktree', threadId, options),
   teamThreadVerify: (threadId, options) => ipcRenderer.invoke('pi:team-thread-verify', threadId, options),
@@ -259,6 +318,9 @@ contextBridge.exposeInMainWorld('piApi', {
   teamThreadReview: (threadId, options) => ipcRenderer.invoke('pi:team-thread-review', threadId, options),
   teamWorktreeSetupStatus: (cwd) => ipcRenderer.invoke('pi:team-worktree-setup-status', cwd),
   teamTrustWorktreeSetup: (cwd, trusted) => ipcRenderer.invoke('pi:team-trust-worktree-setup', cwd, trusted),
+  backgroundProcesses: threadId => ipcRenderer.invoke('pi:background-processes', threadId),
+  backgroundProcessRead: (threadId, id) => ipcRenderer.invoke('pi:background-process-read', threadId, id),
+  backgroundProcessStop: (threadId, id) => ipcRenderer.invoke('pi:background-process-stop', threadId, id),
   teamThreadTerminalAttach: (threadId, options) => ipcRenderer.invoke('pi:team-thread-terminal-attach', threadId, options),
   teamThreadTerminalDetach: (threadId) => ipcRenderer.invoke('pi:team-thread-terminal-detach', threadId),
   teamThreadTerminalStart: (threadId, options) => ipcRenderer.invoke('pi:team-thread-terminal-start', threadId, options),
@@ -278,10 +340,19 @@ contextBridge.exposeInMainWorld('piApi', {
   reviewDeleteAnnotation: (id) => ipcRenderer.invoke('pi:review-delete-annotation', id),
   reviewResolveAnnotation: (id, status) => ipcRenderer.invoke('pi:review-resolve-annotation', id, status),
   reviewSubmitBatch: (scopeKind, scopeId, options) => ipcRenderer.invoke('pi:review-submit-batch', scopeKind, scopeId, options),
-  teamBotsList: () => ipcRenderer.invoke('pi:team-bots-list'),
+  teamBotsList: cwd => ipcRenderer.invoke('pi:team-bots-list', cwd),
+  chatBots: () => ipcRenderer.invoke('pi:chat-bots'),
+  chatBotUsage: id => ipcRenderer.invoke('pi:chat-bot-usage', id),
+  chatBotResources: () => ipcRenderer.invoke('pi:chat-bot-resources'),
+  chatBotPin: (id, pinned) => ipcRenderer.invoke('pi:chat-bot-pin', id, pinned),
+
+  teamRoleSpaces: (roleId) => ipcRenderer.invoke('pi:team-role-spaces', roleId),
+  teamMemory: (input) => ipcRenderer.invoke('pi:team-memory', input),
+  teamRoleDocument: (input) => ipcRenderer.invoke('pi:team-role-document', input),
+  teamMemoryPreview: (threadId, text) => ipcRenderer.invoke('pi:team-memory-preview', threadId, text),
   teamBotResources: (cwd) => ipcRenderer.invoke('pi:team-bot-resources', cwd),
   teamSaveBot: (input) => ipcRenderer.invoke('pi:team-save-bot', input),
-  teamDeleteBot: (id, revision) => ipcRenderer.invoke('pi:team-delete-bot', id, revision),
+  teamDeleteBot: (id, revision, deleteChats) => ipcRenderer.invoke('pi:team-delete-bot', id, revision, deleteChats),
   teamListBotTemplates: () => ipcRenderer.invoke('pi:team-list-bot-templates'),
   teamSaveBotTemplate: (input) => ipcRenderer.invoke('pi:team-save-bot-template', input),
   teamDeleteBotTemplate: (id) => ipcRenderer.invoke('pi:team-delete-bot-template', id),
@@ -289,6 +360,14 @@ contextBridge.exposeInMainWorld('piApi', {
   teamSaveSettings: (patch) => ipcRenderer.invoke('pi:team-save-settings', patch),
   teamEngineModels: (engineId, cwd, withCapabilities, refresh) => ipcRenderer.invoke('pi:team-engine-models', engineId, cwd, withCapabilities, refresh),
   teamEngines: (options) => ipcRenderer.invoke('pi:team-engines', options),
+  teamEngineOpenDirectory: (id, kind) => ipcRenderer.invoke('pi:team-engine-open-directory', id, kind),
+  teamEngineSetup: (id, action, options) => ipcRenderer.invoke('pi:team-engine-setup', id, action, options),
+  teamEngineControl: (id, input) => ipcRenderer.invoke('pi:team-engine-control', id, input),
+  onTeamEngineProgress: (listener) => {
+    const handler = (_event, payload) => listener(payload);
+    ipcRenderer.on('pi:team-engine-progress', handler);
+    return () => ipcRenderer.removeListener('pi:team-engine-progress', handler);
+  },
   teamProbeEngine: (engineId, options) => ipcRenderer.invoke('pi:team-probe-engine', engineId, options),
   teamHosts: () => ipcRenderer.invoke('pi:team-hosts'),
   onTeamStateChanged: (listener) => {
@@ -340,7 +419,16 @@ contextBridge.exposeInMainWorld('piApi', {
   file: (cwd, path) => ipcRenderer.invoke('pi:file', { cwd, path }),
   writeFile: (payload) => ipcRenderer.invoke('pi:file-write', payload),
   filePreview: (cwd, path) => ipcRenderer.invoke('pi:file-preview', { cwd, path }),
+  officeUploadPreview: payload => ipcRenderer.invoke('pi:office-upload-preview', payload),
   workspaceCode: request => ipcRenderer.invoke('pi:workspace-code', request),
+  devStudioTrial: request => ipcRenderer.invoke('pi:dev-studio-trial', request),
+  devStudio: request => ipcRenderer.invoke('pi:dev-studio', request),
+  pickLaunchPath: request => ipcRenderer.invoke('pi:dev-studio-pick-path', request),
+  onDevStudioChanged: listener => {
+    const handle = (_event, cwd, summary) => listener(cwd, summary);
+    ipcRenderer.on('pi:dev-studio-changed', handle);
+    return () => ipcRenderer.removeListener('pi:dev-studio-changed', handle);
+  },
   onFilesChanged: (listener) => {
     const handler = (_event, keys) => listener(keys);
     ipcRenderer.on('pi:files-changed', handler);
@@ -358,6 +446,7 @@ contextBridge.exposeInMainWorld('piApi', {
   filePreviewAbsolute: (payload) => ipcRenderer.invoke('pi:file-preview-absolute', payload),
   attachmentFile: (payload) => ipcRenderer.invoke('pi:attachment-file', payload),
   fileActions: (payload) => ipcRenderer.invoke('pi:file-actions', payload),
+  saveFileAs: (payload) => ipcRenderer.invoke('pi:save-file-as', payload),
   pathInspect: (payload) => ipcRenderer.invoke('pi:path-inspect', payload),
   openWith: (payload) => ipcRenderer.invoke('pi:open-with', payload),
   revealFile: (payload) => ipcRenderer.invoke('pi:reveal-file', payload),
@@ -421,6 +510,7 @@ contextBridge.exposeInMainWorld('piApi', {
   desktopControlActivity: (payload) => ipcRenderer.invoke('pi:desktop-control-activity', payload),
   desktopControlActivityClear: () => ipcRenderer.invoke('pi:desktop-control-activity-clear'),
   desktopControlPreviewCapture: (payload) => ipcRenderer.invoke('pi:desktop-control-preview-capture', payload),
+  desktopControlHandoff: (payload) => ipcRenderer.invoke('pi:desktop-control-handoff', payload),
   desktopControlFocusWindow: (payload) => ipcRenderer.invoke('pi:desktop-control-focus-window', payload),
   onDesktopControlPreview: (listener) => {
     const handler = (_event, payload) => listener(payload);
@@ -459,8 +549,9 @@ contextBridge.exposeInMainWorld('piApi', {
     ipcRenderer.on('pi:request-event-recorded', handler);
     return () => ipcRenderer.removeListener('pi:request-event-recorded', handler);
   },
+  modelsForCapability: (capability, providerId) => ipcRenderer.invoke('pi:models-for-capability', capability, providerId),
   providerModels: (providerId) => ipcRenderer.invoke('pi:provider-models', providerId),
-  discoverProviderModels: (providerId) => ipcRenderer.invoke('pi:discover-provider-models', { providerId }),
+  discoverProviderModels: (providerId, preview) => ipcRenderer.invoke('pi:discover-provider-models', { providerId, preview }),
   importProviderModels: (payload) => ipcRenderer.invoke('pi:import-provider-models', payload),
   providerQuota: (providerId, refresh = false) => ipcRenderer.invoke('pi:provider-quota', { providerId, refresh }),
   onProviderQuotaInvalidated: (listener) => {
@@ -634,7 +725,7 @@ contextBridge.exposeInMainWorld('piApi', {
     return () => ipcRenderer.removeListener('pi:runtime-refresh', handler);
   },
   setModel: (modelRef, cwd) => ipcRenderer.invoke('pi:set-model', modelRef, cwd),
-  setDefaultModel: (modelRef, cwd) => ipcRenderer.invoke('pi:set-default-model', modelRef, cwd),
+  setDefaultModel: (modelRef, cwd, thinkingLevel) => ipcRenderer.invoke('pi:set-default-model', modelRef, cwd, thinkingLevel),
   setThinkingLevel: (payload) => ipcRenderer.invoke('pi:set-thinking-level', payload),
   setDefaultThinkingLevel: (payload) => ipcRenderer.invoke('pi:set-default-thinking-level', payload),
   onConversationListChanged: (listener) => { const handler = () => listener(); ipcRenderer.on('pi:conversation-list-changed', handler); return () => ipcRenderer.removeListener('pi:conversation-list-changed', handler); },

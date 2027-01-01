@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Plus, RotateCw, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { errorText } from '../../shared/lib/error-text';
@@ -9,17 +9,17 @@ import { SettingsDialog } from '../../shared/settings/SettingsDialog';
 import { useSettingsDraftGuard } from '../../shared/settings/SettingsDraftGuard';
 import { SettingsPageHeader } from '../../shared/settings/SettingsPageHeader';
 import { automaticProfileIcon } from '../../shared/settings/profile-icon';
-import { SettingsProfileLibrary } from '../../shared/settings/SettingsProfileLibrary';
+import { profileBindingLabel, profileBindingNotice } from '../../shared/settings/profile-bindings';
+import { ProfileProjectContext, SettingsProfileDefaults, SettingsProfileLibrary, type ProfileBindingScope } from '../../shared/settings/SettingsProfileLibrary';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import type { HarnessProfile, HarnessSettingsSnapshot } from '../../types/harness-types';
-import { HarnessProfileEditor, type HarnessScope } from './HarnessProfileEditor';
+import { HarnessProfileEditor } from './HarnessProfileEditor';
 import { HarnessRuntimeFields } from './HarnessRuntimeFields';
 import { cloneRuntimePolicy, createHarnessRequestOwner, createHarnessWriteQueue, type CommitHarnessChange } from './harness-state';
 import './styles/harness-settings.css';
 
 const harnessWrites = createHarnessWriteQueue();
 const cachedHarnessByCwd = new Map<string, HarnessSettingsSnapshot>();
-class HarnessReloadError extends Error {}
 type Editor = { kind: 'create' | 'edit'; source: HarnessProfile } | { kind: 'policy' };
 
 function HarnessPolicyDialog({ snapshot, busy, commit, onClose, cwd }: {
@@ -30,15 +30,15 @@ function HarnessPolicyDialog({ snapshot, busy, commit, onClose, cwd }: {
   const confirmation = useActionConfirmation();
   const dirty = JSON.stringify(draft) !== JSON.stringify(snapshot.runtimePolicy);
   useSettingsDraftGuard({ label: '全局运行策略', dirty });
-  return <><SettingsDialog layout="page" wide title="全局运行策略" description="所有提示词方案共用。"
+  return <><SettingsDialog layout="page" title="全局运行策略" description="所有提示词方案共用。"
     action="保存策略" loading={false} busy={busy} unavailable={!dirty} error={null} onClose={onClose}
     autoFocusFirstField={false} onRequestClose={async dismiss => {
       if (!dirty || await confirmation.confirm({ title: '放弃未保存的策略更改？', confirmLabel: '放弃更改', tone: 'danger' })) await dismiss(onClose);
     }}
     onSubmit={dismiss => void commit(() => window.piApi.saveRuntimePolicy({ cwd, policy: draft }), '全局运行策略已保存。', () => dismiss(onClose))}
-    footerHint={() => <button type="button" className="settings-text-button harness-more" disabled={busy}
+    footerHint={() => <button type="button" className="dialog-text-action" disabled={busy}
       onClick={() => setDraft(cloneRuntimePolicy(snapshot.runtimePolicyDefaults))}><Undo2 aria-hidden="true" />恢复默认值</button>}>
-    <div className="harness-policy-editor"><HarnessRuntimeFields policy={draft} setPolicy={setDraft} /></div>
+    <div className="settings-form-sections harness-policy-editor"><HarnessRuntimeFields policy={draft} setPolicy={setDraft} /></div>
   </SettingsDialog>{confirmation.dialog}</>;
 }
 
@@ -47,6 +47,7 @@ export function HarnessSettings({ cwd, initial, enabledTools, onUpdated, embedde
   onUpdated?: (snapshot: HarnessSettingsSnapshot) => void;
   embedded?: boolean;
 }) {
+  const project = useContext(ProfileProjectContext);
   const showToast = useSettingsToast();
   const seeded = initial ?? cachedHarnessByCwd.get(cwd);
   const [snapshot, setSnapshot] = useState(seeded);
@@ -128,29 +129,17 @@ export function HarnessSettings({ cwd, initial, enabledTools, onUpdated, embedde
       showToast(success + (warning || ''), warning ? 'error' : 'success');
     } catch (cause) {
       if (!owner.current(ticket)) return;
-      if (cause instanceof HarnessReloadError) { close(); setLoadError(cause.message); }
-      else showToast(errorText(cause), 'error');
+      showToast(errorText(cause), 'error');
     } finally {
       if (owner.current(ticket)) { mutationLock.current = false; setBusy(false); }
     }
   };
-  function apply(id: string, scope: HarnessScope) {
-    void commit(async () => {
-      const next = await window.piApi.selectHarnessProfile({ cwd, id, scope });
-      if (scope !== 'global' || !cwd) return next;
-      try { return { ...await window.piApi.harnessSettings(cwd), runtimeRefresh: next.runtimeRefresh }; }
-      catch (cause) { throw new HarnessReloadError('全局默认已保存，但读取当前工作区配置失败。' + errorText(cause)); }
-    }, scope === 'global'
-      ? '已设为项目线程全局默认。'
-      : scope === 'inherit'
-        ? '当前工作区已恢复继承。'
-        : scope === 'temporary'
-          ? '已设为临时对话默认方案。'
-          : '已应用到当前工作区，下一条请求生效。');
+  function apply(id: string, scope: ProfileBindingScope) {
+    void commit(() => window.piApi.selectHarnessProfile({ cwd, id, scope }), profileBindingNotice(scope, project));
   }
 
   function createProfile() {
-    const source = snapshot.profiles.find(profile => profile.id === snapshot.activeProfileId) ?? snapshot.profiles[0] ?? {
+    const source = snapshot.profiles.find(profile => profile.id === snapshot.globalProfileId) ?? snapshot.profiles[0] ?? {
       id: '', name: '', builtin: false, customInstructions: '', sectionOverrides: {}, toolGuidance: {},
       sections: Object.fromEntries(snapshot.sections.map(section => [section.id, true])) as HarnessProfile['sections'],
     };
@@ -158,37 +147,31 @@ export function HarnessSettings({ cwd, initial, enabledTools, onUpdated, embedde
   }
   return <div className={embedded ? 'harness-settings is-embedded' : 'settings-preference-page harness-settings'}>
     {!embedded && <SettingsPageHeader title="提示词与运行" meta="用于内置引擎，其他引擎可单独绑定" />}
-    <SettingsProfileLibrary title="配置方案" count={ready ? snapshot.profiles.length : 0} actions={<>
+    {!loadError && snapshot && <SettingsProfileDefaults label="提示词方案" snapshot={snapshot}
+      projectHint="Bot 未指定提示词方案时，跟随项目设置。"
+      chatHint="用于普通聊天和未单独设置的 Bot 私聊。"
+      roomHint="成员优先使用自己的提示词方案，不加载项目文档和私聊记忆。"
+      busy={busy || loading} onApply={apply} />}
+    <SettingsProfileLibrary title="提示词方案" count={ready ? snapshot.profiles.length : 0} actions={<>
       <button type="button" className="settings-outline" disabled={loading || busy} onClick={() => void reload(true)}>
         <RotateCw aria-hidden="true" className={loading ? 'spin' : undefined} />刷新配置
       </button>
       <button type="button" className="settings-outline" aria-haspopup="dialog" disabled={!ready}
         onClick={() => open({ kind: 'policy' })}><SlidersHorizontal aria-hidden="true" />全局运行策略</button>
       <button ref={createButton} type="button" className="settings-save" aria-haspopup="dialog" disabled={!ready}
-        onClick={createProfile}><Plus aria-hidden="true" />新建配置</button>
+        onClick={createProfile}><Plus aria-hidden="true" />新建方案</button>
     </>}>
       {loading && <div className="settings-loading-card"><LoadingState variant="section">正在刷新提示词方案…</LoadingState></div>}
       {loadError && <div className="settings-load-error"><p role="alert">{loadError}</p>
         <button type="button" className="settings-outline" onClick={() => void reload(true)}>重新加载提示词方案</button></div>}
       {ready && (() => {
-        const bindingFor = (profile: HarnessProfile) => {
-          const global = profile.id === snapshot.globalProfileId;
-          return [
-            global && '项目线程默认',
-            cwd && (profile.id === snapshot.workspaceProfileId
-              ? '当前工作区'
-              : global && !snapshot.workspaceProfileId && '工作区继承'),
-            profile.id === snapshot.temporaryProfileId && '临时对话',
-          ].filter(Boolean).join(' · ');
-        };
-        const activeHero = snapshot.profiles.find(p => p.id === snapshot.activeProfileId)
-          ?? snapshot.profiles.find(p => p.id === snapshot.globalProfileId)
+        const activeHero = snapshot.profiles.find(p => p.id === snapshot.globalProfileId)
           ?? snapshot.profiles[0];
         const others = snapshot.profiles.filter(p => p.id !== activeHero?.id);
 
         return <div className={`harness-workspace${workspaceReveal ? ' settings-async-ready' : ''}`}>
           {activeHero && (() => {
-            const binding = bindingFor(activeHero);
+            const binding = profileBindingLabel(snapshot, activeHero.id);
             const enabled = snapshot.sections.filter(s => activeHero.sections[s.id] !== false).length;
             const guidanceCount = Object.keys(activeHero.toolGuidance).length;
             return <button
@@ -230,7 +213,7 @@ export function HarnessSettings({ cwd, initial, enabledTools, onUpdated, embedde
 
           {others.length > 0 && <div className="settings-preference-card harness-deck" role="list" aria-label="其他配置方案">
             {others.map(profile => {
-              const binding = bindingFor(profile);
+              const binding = profileBindingLabel(snapshot, profile.id);
               const enabled = snapshot.sections.filter(s => profile.sections[s.id] !== false).length;
               const guidanceCount = Object.keys(profile.toolGuidance).length;
               return <button

@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Weave · 输入互动</title>
+<style>
+/* WEAVE_CSS */
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-canvas); color: var(--text); font: var(--font-body); }
+main { max-width: 1160px; margin: 0 auto; padding: clamp(24px, 10vh, 100px) clamp(16px, 4vw, 48px); }
+header, footer, .controls, .status, .steps { display: flex; align-items: center; gap: 10px; }
+header, footer, .status { flex-wrap: wrap; justify-content: space-between; }
+header { padding-bottom: 24px; border-bottom: 1px solid var(--divider); }
+h1, h2, p { margin: 0; }
+h1 { font: var(--font-title); }
+p { margin-top: 9px; color: var(--muted); }
+button { padding: 8px 14px; cursor: pointer; font: var(--font-label); color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: var(--radius-button); }
+button:hover { background: var(--control-hover-bg); }
+button:focus-visible { outline: 2px solid var(--focus-color); }
+#try { color: var(--on-button); background: var(--button-bg); }
+#scenes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2%; padding-inline: 2%; margin-top: clamp(28px, 7vh, 62px); }
+article { min-width: 0; pointer-events: none; }
+h2 { text-align: center; font: var(--font-subtitle); margin-bottom: 20px; }
+.motion-scene { height: auto; aspect-ratio: 174 / 82; margin-bottom: -21.83908%; z-index: 1; }
+/* Keep the fade below the 44/82 ground line even when the art is enlarged. */
+#scenes canvas { mask-image: linear-gradient(to bottom, var(--mask-opaque) 53.65854%, transparent 89.02439%); }
+.composer { position: relative; background: var(--composer-surface); box-shadow: inset 0 0 0 1px var(--border); border-radius: var(--radius-panel); }
+.composer:focus-within { box-shadow: inset 0 0 0 1px var(--focus-color); }
+textarea, #sample { position: relative; z-index: 2; display: block; overflow: auto; width: 100%; height: 7em; margin: 0; padding: 20px; font: var(--font-body); line-height: 1.6; font-size: var(--text-heading); color: var(--text); background: transparent; border: 0; outline: 0; resize: none; }
+textarea::placeholder { color: var(--muted); }
+#sample { display: none; pointer-events: none; position: absolute; top: 0; }
+#sample::after { content: ''; display: inline-block; height: 1em; width: 2px; margin-left: 2px; vertical-align: -2px; background: var(--muted); }
+[data-mode=auto] textarea { color: transparent; }
+[data-mode=auto] textarea::placeholder { color: transparent; }
+[data-mode=auto] #sample { display: block; }
+.status { padding: 0 18px 16px; font: var(--font-label); color: var(--muted); }
+.steps { gap: 4px; }
+.steps span { padding: 4px 10px; border-radius: var(--radius-control); }
+.steps [aria-current=true] { background: var(--button-bg); color: var(--on-button); }
+footer { margin-top: 22px; }
+small { color: var(--muted); font: var(--font-label); }
+@media (max-width: 680px) {
+  main { padding-block: 22px; }
+  header { gap: 16px; }
+  h2 { font: var(--font-item); margin-bottom: 12px; }
+  #scenes { gap: 0; padding-inline: 0; }
+  textarea, #sample { font-size: var(--text-body); padding: 14px; height: 8em; }
+  .status { padding: 0 12px 12px; }
+  .steps { gap: 0; }
+  .steps span { padding-inline: 6px; }
+}
+</style>
+<main>
+  <header>
+    <div>
+      <h1>输入互动</h1>
+      <p>慢慢打几个字，再快速连打。停一两秒，看看三个角色的反应。</p>
+    </div>
+    <div class="controls">
+      <button id="replay">重播演示</button>
+      <button id="try">自己试试</button>
+    </div>
+  </header>
+  <div id="scenes"></div>
+  <div class="composer">
+    <textarea class="composer-editor" aria-label="试着打字" placeholder="在这里输入，三个角色会一起回应…" autocomplete="off" spellcheck="false"></textarea>
+    <div id="sample" aria-hidden="true"></div>
+    <div class="status">
+      <output></output>
+      <div class="steps" aria-label="当前输入节奏">
+        <span data-step="steady">慢打</span><span data-step="fast">连打</span>
+        <span data-step="pause">停笔</span><span data-step="resume">续写</span>
+        <span data-step="erase">删除</span><span data-step="paste">粘贴</span>
+      </div>
+    </div>
+  </div>
+  <footer>
+    <small>Weave 0.0.30 · 角色放大试播</small>
+    <small>仅在本地演示，输入内容不会发送或保存。</small>
+  </footer>
+</main>
+<script>/* WEAVE_RENDERER */</script>
+<script>
+(async () => {
+  const { Frame, paint, ready, bindTypingEvents } = companion;
+  const { roles, events, duration } = /* WEAVE_SCENARIO */;
+  const main = document.querySelector('main');
+  const host = document.querySelector('.composer');
+  const editor = host.querySelector('textarea');
+  const sample = host.querySelector('#sample');
+  const status = host.querySelector('output');
+  const steps = [...host.querySelectorAll('[data-step]')];
+  const actors = Object.entries(roles).map(([suite, name]) => {
+    const article = document.createElement('article');
+    article.innerHTML = '<h2></h2><div class="motion-scene" data-motion-scene="corner"><canvas></canvas></div>';
+    article.querySelector('h2').textContent = name;
+    document.querySelector('#scenes').append(article);
+    const canvas = article.querySelector('canvas');
+    const scale = Math.max(3, Math.ceil(devicePixelRatio * 2));
+    canvas.width = 174 * scale;
+    canvas.height = 82 * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+    return { suite, ctx };
+  });
+  let elapsed = 0, index = 0, last;
+  function start(mode) {
+    main.dataset.mode = mode;
+    elapsed = index = 0;
+    sample.textContent = '';
+    status.textContent = mode === 'auto' ? '自动演示 · 点击输入框可接管' : '自由输入';
+    for (const actor of actors) {
+      actor.frame = new Frame({ variant: 'corner', suite: actor.suite, rank: 3, focused: mode === 'auto' || editor.matches(':focus'),
+        typing: mode === 'auto' ? 0 : editor.value.length });
+      actor.frame.dark = true;
+    }
+    last = performance.now();
+  }
+  function takeOver() {
+    if (main.dataset.mode === 'auto') start('manual');
+  }
+  function syncFocus() {
+    for (const { frame } of actors) frame.update({ ...frame.props, focused: editor.matches(':focus') });
+  }
+  function enter(kind, at, size) {
+    for (const { frame } of actors) {
+      frame.update({ ...frame.props, typing: size, focused: true });
+      frame.input(kind, at);
+    }
+  }
+  function tick(now) {
+    const dt = Math.max(0, Math.min(50, now - last));
+    last = now;
+    if (main.dataset.mode === 'auto') {
+      elapsed += dt;
+      while (index < events.length && events[index].at <= elapsed) {
+        const { at, kind, text } = events[index++];
+        sample.textContent = text;
+        enter(kind, at, text.length);
+      }
+      if (elapsed >= duration) start('manual');
+    }
+    for (const { frame, ctx } of actors) {
+      frame.advance(dt / 1000);
+      paint(ctx, 174, 82, frame);
+    }
+    const phase = actors[0].frame.typing.phase;
+    if (main.dataset.phase !== phase) {
+      main.dataset.phase = phase;
+      for (const step of steps) step.setAttribute('aria-current', step.dataset.step === phase);
+    }
+    requestAnimationFrame(tick);
+  }
+  // Keep demonstration text in a separate overlay, never in the user's draft.
+  start(matchMedia('(prefers-reduced-motion: reduce)').matches || editor.value || editor.matches(':focus') ? 'manual' : 'auto');
+  editor.addEventListener('focus', () => { takeOver(); syncFocus(); });
+  editor.addEventListener('blur', syncFocus);
+  bindTypingEvents(host, (kind, at) => {
+    takeOver();
+    enter(kind, at, editor.value.length);
+  });
+  document.querySelector('#try').onclick = () => editor.focus();
+  document.querySelector('#replay').onclick = () => { editor.blur(); start('auto'); };
+  for (const image of await ready) if (image.status === 'rejected') throw image.reason;
+  requestAnimationFrame(tick);
+})();
+</script>
+</html>

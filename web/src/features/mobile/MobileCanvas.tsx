@@ -19,7 +19,6 @@ import type {
   RemoteControlState,
 } from '../../types/remote-control';
 import { AccessOptions, ACCESS_MODES, type AccessPresetId } from './mobile-access';
-import pairingArt from './assets/pairing.webp';
 import { buildQrSvgPath } from './qr-svg';
 import './styles/mobile-canvas.css';
 
@@ -81,6 +80,7 @@ export function MobileCanvas({
   const [mode, setMode] = useState<AccessPresetId>('standard');
   const [allowApprove, setAllowApprove] = useState(false);
   const permissionsId = useId();
+  const relayId = useId();
   const [pairing, setPairing] = useState<RemoteControlPairingStartResult | null>(null);
   const [startingPair, setStartingPair] = useState(false);
   const [pairSecondsLeft, setPairSecondsLeft] = useState(0);
@@ -341,10 +341,9 @@ export function MobileCanvas({
                   </StageHeader>
                 )}
                 <section className={`rc-pair-card${pairing && !needsSetup ? ' rc-qr-panel' : ''}`}>
-                  <div className="rc-pair-visual">
-                    {pairing && !needsSetup ? <QrCodeSvg value={pairing.qrUrl} />
-                      : <img src={pairingArt} width="720" height="480" alt="" />}
-                  </div>
+                  {pairing && !needsSetup && <div className="rc-pair-visual">
+                    <QrCodeSvg value={pairing.qrUrl} />
+                  </div>}
                   {needsSetup ? (
                     <div className="rc-pair-content rc-setup-panel">
                       <div>
@@ -352,18 +351,19 @@ export function MobileCanvas({
                         <p>先让这台电脑接入中继，再生成手机配对码。</p>
                       </div>
                       <div className="rc-setup-grid">
-                        <label className="rc-drawer-field rc-span-2">
-                          <span>中继服务器地址</span>
+                        <div className="rc-drawer-field rc-span-2">
+                          <label htmlFor={relayId}>中继服务器地址</label>
                           <div className="rc-field-inline">
                             <input
-                              type="url"
+                              id={relayId} type="url"
                               placeholder="https://relay.example.cn 或 http://192.168.x.x:8787"
                               value={setupRelay}
                               onChange={(e) => { setSetupRelay(e.target.value); setSetupTestResult(null); }}
                             />
                             <button
                               type="button"
-                              className="rc-btn-subtle"
+                              className="secondary-button"
+                              aria-label={setupTesting ? '正在测试连接' : '测试连接'}
                               disabled={setupTesting}
                               onClick={() => void handleSetupTestRelay()}
                             >
@@ -376,7 +376,7 @@ export function MobileCanvas({
                               <span>{setupTestResult.text}</span>
                             </div>
                           )}
-                        </label>
+                        </div>
 
                         <label className="rc-drawer-field">
                           <span>手机端域名（选填）</span>
@@ -406,7 +406,7 @@ export function MobileCanvas({
                             type="button"
                             role="switch"
                             aria-checked={setupKeepAwake}
-                            className="rc-pill-switch" aria-label="在线时防休眠"
+                            className={`rc-pill-switch switch${setupKeepAwake ? ' is-on' : ''}`} aria-label="在线时防休眠"
                             onClick={() => setSetupKeepAwake((v) => !v)}
                           >
                             <span />
@@ -443,7 +443,7 @@ export function MobileCanvas({
                             <ShieldCheck aria-hidden="true" />
                             <span><strong>远程审批</strong>仅限低风险操作，高危命令需在本机确认</span>
                             <button type="button" aria-label="远程审批" role="switch" aria-checked={allowApprove}
-                              className="rc-pill-switch"
+                              className={`rc-pill-switch switch${allowApprove ? ' is-on' : ''}`}
                               onClick={() => setAllowApprove(v => !v)}>
                               <span />
                             </button>
@@ -485,7 +485,7 @@ export function MobileCanvas({
                       <div className="rc-qr-showcase-actions">
                         <button
                           type="button"
-                          className="rc-btn-subtle"
+                          className="secondary-button"
                           disabled={startingPair}
                           onClick={() => void handleIssuePass()}
                         >
@@ -494,7 +494,7 @@ export function MobileCanvas({
                         </button>
                         <button
                           type="button"
-                          className="rc-btn-subtle"
+                          className="secondary-button"
                           onClick={() => void handleClosePass()}
                         >
                           <X aria-hidden="true" />

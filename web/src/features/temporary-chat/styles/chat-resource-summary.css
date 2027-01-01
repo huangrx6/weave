@@ -1,0 +1,19 @@
+.chat-resource-summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font: var(--font-description);
+}
+.chat-resource-summary summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--control-sm);
+  cursor: pointer;
+}
+.chat-resource-summary summary svg { width: var(--icon-sm); height: var(--icon-sm); flex: none; }
+.chat-resource-summary[open] summary svg { transform: rotate(90deg); }
+.chat-resource-summary summary:hover { color: var(--text); }
+.chat-resource-summary > p { margin: 0; padding-block-start: var(--space-2); }
+.chat-capability-settings { margin-inline-start: auto; padding: 0; color: var(--muted); white-space: nowrap; }
+.chat-capability-settings:hover, .chat-capability-settings:focus-visible { color: var(--text); }

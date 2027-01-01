@@ -12,5 +12,5 @@
 }
 .pi-side-drawer .panel-tabs:has(> .tab-indicator) > button[aria-selected=true]::after { content: none; }
 :is(.plg-workspace, .plan-filters) :is(.resource-categories, .plan-filter-tabs):has(> .tab-indicator) > button[aria-pressed=true],
-.plg-workspace .plugin-status-tabs:has(> .tab-indicator) > button[aria-selected=true],
+.plg-workspace .plugin-status-tabs:has(> .tab-indicator) > button[aria-checked=true],
 .rh-job-filters:has(> .tab-indicator) > button[aria-pressed=true] { border-bottom-color: transparent; }

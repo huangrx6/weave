@@ -1,6 +1,15 @@
 import type { TodoDetails, TodoHistoryPlan, TodoTask } from '../../types/chat-types.ts';
-import type { TeamThreadEvent } from '../../types/team.ts';
+import type { TeamThread, TeamThreadEvent } from '../../types/team.ts';
 import { summarizeTurnTodo } from '../conversation/tasks/turn-todo.ts';
+
+// CLI session ids cannot be used to read or delete Durable Todo records.
+export function memberTodoConversationId(thread: TeamThread, latestTurn?: TeamThreadEvent) {
+  if (thread.engineId !== 'pi-studio') return undefined;
+  if (thread.durableConversationId) return thread.durableConversationId;
+  if (latestTurn?.threadId !== thread.id || latestTurn.kind !== 'agent_turn') return undefined;
+  const session = latestTurn.payload.engineSessionId;
+  return typeof session === 'string' ? session.trim() || undefined : undefined;
+}
 
 function normalizeStatus(value: unknown): TodoTask['status'] {
   if (value === 'done' || value === 'completed') return 'completed';

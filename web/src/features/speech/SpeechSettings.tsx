@@ -19,6 +19,7 @@ import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { Select } from '../../shared/ui/Select';
 import { PageLoading } from '../../shared/ui/PageLoading';
 import type { Preferences } from '../../shared/lib/preferences';
+import { ModelField } from '../models/ModelField';
 import type { ModelOption } from '../../types/model-types';
 import type {
   SpeechCloudTestResult,
@@ -176,8 +177,41 @@ export function SpeechSettings({
   const micCaptureRef = useRef<ActiveAudioCapture | null>(null);
   const micTimerRef = useRef<number | null>(null);
 
+  const activeCloudProvider = state?.cloudProviders.find(item => item.id === state.settings.cloudProviderId);
+  const providerId = state?.settings.engine === 'cloud'
+    ? activeCloudProvider?.id
+    : undefined;
+  const [catalog, setCatalog] = useState<{
+    providerId: string;
+    models: { id: string; name: string; realtime: boolean; description: string }[];
+    error?: string;
+  }>();
+  useEffect(() => {
+    setCatalog(undefined);
+    if (!providerId) return;
+    let cancelled = false;
+    if (!window.piApi.modelsForCapability) {
+      setCatalog({ providerId, models: [], error: '请重启 Weave 以加载模型能力。' });
+      return;
+    }
+    void window.piApi.modelsForCapability('transcription', providerId).then(models => {
+      if (cancelled) return;
+      setCatalog({
+        providerId,
+        models: models.map(({ modelId, name, capabilities }) => ({
+          id: modelId,
+          name: name || modelId,
+          realtime: capabilities.transcription === 'realtime',
+          description: capabilities.transcription === 'realtime' ? '实时转写 · 录音时分段发送' : '文件转写 · 录音结束后上传',
+        })),
+      });
+    }).catch(error => {
+      if (!cancelled) setCatalog({ providerId, models: [], error: errorText(error) || '无法读取来源的模型列表。' });
+    });
+    return () => { cancelled = true; };
+  }, [providerId]);
+
   // 云端测试
-  const [customModel, setCustomModel] = useState<string | null>(null);
   const [testingCloud, setTestingCloud] = useState(false);
   const [cloudTestResult, setCloudTestResult] = useState<SpeechCloudTestResult | null>(null);
 
@@ -220,7 +254,7 @@ export function SpeechSettings({
     const handleChange = () => { void refreshDevices(); };
     mediaDevices?.addEventListener?.('devicechange', handleChange);
     const unsubscribe = window.piApi?.onSpeechEvent?.((event) => {
-      if (event.type === 'session-phase') return;
+      if (event.type === 'session-phase' || event.type === 'session-preview') return;
       if (event.type === 'download-progress') {
         setLiveProgress((prev) => ({
           ...prev,
@@ -299,13 +333,14 @@ export function SpeechSettings({
     };
   }, [onChangePreference, recordingShortcut, shortcuts, showToast]);
 
-  const updateSettings = useCallback(async (patch: Partial<SpeechSettingsModel>) => {
+  const updateSettings = useCallback(async (patch: Partial<SpeechSettingsModel>, fromPicker = false) => {
     setSaving(true);
     try {
       const next = await window.piApi.speechSaveSettings({ patch, workspacePath: workspace });
       setState(next);
       void dictation?.refreshState();
     } catch (error) {
+      if (fromPicker) throw error;
       showToast(errorText(error) || '保存语音设置失败。', 'error');
     } finally {
       setSaving(false);
@@ -477,27 +512,8 @@ export function SpeechSettings({
     { value: '', label: state.cloudProviders.length > 0 ? '选择服务来源…' : '暂无可用来源' },
     ...state.cloudProviders.map((provider) => ({
       value: provider.id,
-      label: provider.ready ? provider.name : `${provider.name}（未填密钥）`,
+      label: provider.ready ? provider.name : `${provider.name}（${provider.baseUrl ? '未填密钥' : '未配置地址'}）`,
       description: provider.baseUrl || undefined,
-    })),
-  ];
-
-  const preset = state.cloudModelPresets.find(item => item.id === settings.cloudModelId);
-  const editingCustom = customModel !== null || !preset;
-  const modelId = (customModel ?? settings.cloudModelId).trim();
-  const commitCustomModel = async () => {
-    if (modelId && modelId !== settings.cloudModelId) {
-      await updateSettings({ cloudModelId: modelId });
-    }
-    setCustomModel(current => current === customModel ? null : current);
-  };
-
-  const cleanupModelOptions = [
-    { value: '', label: '跟随命名模型 / 默认模型' },
-    ...models.map((item) => ({
-      value: item.id,
-      label: item.name,
-      description: item.providerName || item.provider,
     })),
   ];
 
@@ -509,29 +525,32 @@ export function SpeechSettings({
   const silenceLabel = SILENCE_OPTIONS.find((item) => item.value === String(settings.silenceTimeoutSec))?.label ?? '1 分钟';
   const keepLoadedLabel = KEEP_LOADED_OPTIONS.find((item) => item.value === String(settings.keepLoadedMinutes))?.label ?? '15 分钟';
   const activeDeviceLabel = deviceOptions.find((item) => item.value === settings.microphoneDeviceId)?.label ?? '系统默认';
-  const activeCloudProvider = state.cloudProviders.find((item) => item.id === settings.cloudProviderId);
+  const activeCatalog = catalog?.providerId === providerId ? catalog : undefined;
+  const cloudModels = activeCatalog?.models ?? [];
+  const selectedCloudModel = cloudModels.find(model => model.id === settings.cloudModelId);
+  const modelId = selectedCloudModel?.id ?? '';
+  const cloudPlaceholder = !activeCloudProvider ? '请先选择服务来源'
+    : !activeCatalog ? '正在读取模型…'
+    : activeCatalog.error ? '模型读取失败'
+    : !cloudModels.length ? '暂无可选模型'
+    : settings.cloudModelId && !modelId ? '请重新选择转写模型' : '选择转写模型';
+  const installedModels = state.localModels.filter(item => item.installed && item.supported);
   const activeLocalModel = state.localModels.find((item) => item.id === settings.localModelId);
 
-  const statusPill = state.ready
+  const statusPill = state.ready && (settings.engine === 'local' || modelId)
     ? {
       label: `已就绪 · ${settings.engine === 'cloud'
         ? (activeCloudProvider?.name || '云端')
         : (activeLocalModel?.name || '本地')}`,
       tone: 'ready',
     }
-    : { label: settings.engine === 'cloud' ? '需配置来源' : '请下载本地模型', tone: 'pending' };
+    : { label: settings.engine === 'local' ? '请下载本地模型' : activeCloudProvider?.ready ? '需选择转写模型' : '需配置来源', tone: 'pending' };
 
   const handleToggleEnabled = () => {
     const nextEnabled = !settings.enabled;
     const patch: Partial<SpeechSettingsModel> = { enabled: nextEnabled };
-    if (nextEnabled) {
-      if (settings.engine === 'cloud' && !settings.cloudProviderId) {
-        const firstReady = state.cloudProviders.find((item) => item.ready);
-        if (firstReady) patch.cloudProviderId = firstReady.id;
-      } else if (settings.engine === 'local' && !settings.localModelId) {
-        const firstInstalled = state.localModels.find((item) => item.installed);
-        if (firstInstalled) patch.localModelId = firstInstalled.id;
-      }
+    if (nextEnabled && settings.engine === 'local' && !settings.localModelId && installedModels.length) {
+      patch.localModelId = installedModels[0].id;
     }
     void updateSettings(patch);
   };
@@ -545,6 +564,7 @@ export function SpeechSettings({
           <div className="speech-permission-banner" role="alert">
             <ShieldAlert size={16} aria-hidden="true" />
             <div className="speech-permission-copy">
+              <strong>麦克风访问权限未开启</strong>
               <span>请在「系统设置 → 隐私与安全性 → 麦克风」中允许 Weave 访问。</span>
             </div>
             <button
@@ -610,7 +630,6 @@ export function SpeechSettings({
               options={ENGINE_OPTIONS}
               onChange={(value) => {
                 setCloudTestResult(null);
-                setCustomModel(null);
                 void updateSettings({ engine: value });
               }}
             />
@@ -618,6 +637,11 @@ export function SpeechSettings({
         >
           {settings.engine === 'local' ? (
             <div className="speech-local-models">
+              {installedModels.length > 0 && <PreferenceRow title="转写模型" control={
+                <ModelField label="本地转写模型" value={settings.localModelId} disabled={saving}
+                  source={{ name: '本地转写', models: installedModels.map(({ id, name, description }) => ({ id, name, description })) }}
+                  onChange={localModelId => updateSettings({ localModelId }, true)} />
+              } />}
               <div className="speech-local-toolbar">
                 <span className="speech-local-storage">
                   已占空间：{formatBytes(state.localDiskUsageBytes)}
@@ -686,7 +710,7 @@ export function SpeechSettings({
                           </button>
                         ) : model.installed ? (
                           <div className="speech-inline-group">
-                            {!isSelected && (
+                            {!isSelected && model.supported && (
                               <button
                                 type="button"
                                 className="settings-outline speech-inline-btn"
@@ -697,7 +721,7 @@ export function SpeechSettings({
                             )}
                             <button
                               type="button"
-                              className="speech-icon-btn"
+                              className="icon-button is-danger-hover"
                               title={`删除 ${model.name} 释放磁盘空间`}
                               aria-label={`删除本地模型 ${model.name}`}
                               onClick={() => void handleDeleteModel(model.id, model.name)}
@@ -728,16 +752,16 @@ export function SpeechSettings({
                 control={
                   <div className="speech-field-actions">
                     <Select
-                      disabled={testingCloud}
+                      disabled={testingCloud || saving}
                       label="云端语音服务来源"
-                      value={settings.cloudProviderId}
+                      value={activeCloudProvider?.id ?? ''}
                       options={cloudProviderOptions}
                       onChange={(value) => {
                         setCloudTestResult(null);
-                        void updateSettings({ cloudProviderId: value });
+                        if (value !== settings.cloudProviderId) void updateSettings({ cloudProviderId: value, cloudModelId: '' });
                       }}
                     />
-                    <button type="button" className="settings-outline speech-inline-btn" onClick={onOpenModels}>
+                    <button type="button" className="settings-outline speech-inline-btn" disabled={testingCloud || saving} onClick={onOpenModels}>
                       管理来源
                     </button>
                   </div>
@@ -746,31 +770,27 @@ export function SpeechSettings({
 
               <PreferenceRow
                 title="转写模型"
+                description={activeCatalog?.error || (activeCatalog && !cloudModels.length
+                  ? '请在「管理来源」中为模型勾选「语音转写」并启用模型。'
+                  : selectedCloudModel?.realtime ? '录音时分段发送，服务返回的中间结果会实时预览，停止后填入定稿。取消不会撤回已发送的音频。' : undefined)}
                 control={
                   <div className="speech-field-actions">
-                    <Select
+                    <ModelField
+                      key={settings.cloudProviderId}
                       label="转写模型"
-                      disabled={testingCloud}
-                      value={editingCustom ? '' : settings.cloudModelId}
-                      options={[
-                        ...state.cloudModelPresets.map(item => ({ value: item.id, label: item.label, title: item.description })),
-                        { value: '', label: '自定义模型' },
-                      ]}
-                      onChange={value => {
+                      disabled={testingCloud || saving || !cloudModels.length}
+                      value={modelId}
+                      placeholder={cloudPlaceholder}
+                      source={{ name: activeCloudProvider?.name || '云端转写', models: cloudModels }}
+                      onChange={cloudModelId => {
                         setCloudTestResult(null);
-                        if (!value) {
-                          setCustomModel(preset ? '' : settings.cloudModelId);
-                        } else {
-                          setCustomModel(null);
-                          void updateSettings({ cloudModelId: value });
-                        }
-                      }}
-                    />
+                        return updateSettings({ cloudModelId }, true);
+                      }} />
                     <button
                       type="button"
                       className="settings-outline speech-inline-btn"
                       aria-label="测试转写模型"
-                      disabled={testingCloud || !settings.cloudProviderId || !modelId}
+                      disabled={testingCloud || saving || !activeCloudProvider?.ready || !modelId}
                       onClick={() => void handleTestCloud(modelId)}
                     >
                       {testingCloud ? '测试中…' : '测试'}
@@ -778,40 +798,6 @@ export function SpeechSettings({
                   </div>
                 }
               />
-              {editingCustom && (
-                <PreferenceRow
-                  title="模型 ID"
-                  control={
-                    <input
-                      type="text"
-                      className="settings-input speech-model-input"
-                      aria-label="自定义转写模型 ID"
-                      value={customModel ?? settings.cloudModelId}
-                      autoFocus={customModel !== null}
-                      placeholder="输入模型 ID"
-                      spellCheck={false}
-                      disabled={testingCloud}
-                      onChange={event => {
-                        setCustomModel(event.target.value);
-                        setCloudTestResult(null);
-                      }}
-                      onBlur={commitCustomModel}
-                      onKeyDown={event => {
-                        if (event.nativeEvent.isComposing) return;
-                        if (event.key === 'Escape') {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          setCustomModel(null);
-                        } else if (event.key === 'Enter') {
-                          event.preventDefault();
-                          event.currentTarget.blur();
-                          if (settings.cloudProviderId && modelId) void handleTestCloud(modelId);
-                        }
-                      }}
-                    />
-                  }
-                />
-              )}
               {cloudTestResult && (
                 <p role="status" className={`speech-test-result ${cloudTestResult.ok ? 'is-ok' : 'is-error'}`}>
                   {cloudTestResult.ok && <CheckCircle2 size={13} aria-hidden="true" />}
@@ -992,7 +978,7 @@ export function SpeechSettings({
                     </div>
                     <button
                       type="button"
-                      className="speech-icon-btn"
+                      className="icon-button is-danger-hover"
                       onClick={() => void handleDeleteVocab(entry.id)}
                       aria-label={`删除词条 ${entry.term}`}
                       title="删除"
@@ -1033,12 +1019,10 @@ export function SpeechSettings({
                 title="整理模型"
                 description="超过 6 秒保留原文"
                 control={
-                  <Select
-                    label="AI 整理模型"
-                    value={settings.aiCleanupModelRef}
-                    options={cleanupModelOptions}
-                    onChange={(value) => void updateSettings({ aiCleanupModelRef: value })}
-                  />
+                  <ModelField label="AI 整理模型" disabled={saving} value={settings.aiCleanupModelRef}
+                    caption={models.find(item => item.id === settings.aiCleanupModelRef)?.name}
+                    alternatives={[{ value: '', label: '跟随命名模型 / 默认模型', description: '优先使用会话命名模型，未指定时使用默认模型。' }]}
+                    onChange={aiCleanupModelRef => updateSettings({ aiCleanupModelRef }, true)} />
                 }
               />
               <PreferenceRow

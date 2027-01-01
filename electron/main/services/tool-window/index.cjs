@@ -2,8 +2,8 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
-const { app, Menu, WebContentsView, dialog, ipcMain, powerMonitor, screen, shell } = require('electron');
-const { DEV, getWindow } = require('../../core/state.cjs');
+const { Menu, WebContentsView, dialog, ipcMain, powerMonitor, screen, shell } = require('electron');
+const { DEV, DEV_URL, getWindow } = require('../../core/state.cjs');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { resolveBrowserOpenUrl } = require('../../domains/browser/index.cjs');
 const { normalizeExternalHttpUrl } = require('../../core/external-url.cjs');
@@ -358,6 +358,9 @@ function openTab(group, request, { agentOwnerKey, origin } = {}) {
       && (agentOwnerKey || item.originKey === originMeta.originKey)
       && (item.url === url || (!request.url && request.library)));
   }
+  if (tab && agentOwnerKey && require('../../domains/browser/index.cjs').isBrowserControlPaused(tab.id)) {
+    throw new Error('此网页已暂停 AI 操作，请先由用户交还控制权');
+  }
   if (!tab) {
     const customTitle = typeof request.title === 'string' && request.title.trim() ? request.title.trim().slice(0, 160) : '';
     const titles = {
@@ -450,7 +453,7 @@ function createToolView(browserStage = false) {
     sandbox: true, nodeIntegration: false, contextIsolation: true, webSecurity: true, webviewTag: true,
     focusOnNavigation: false,
   } });
-  const source = DEV ? 'http://127.0.0.1:5180/tools.html' : pathToFileURL(path.join(__dirname, '../../../../dist/renderer/tools.html')).href;
+  const source = DEV ? DEV_URL + 'tools.html' : pathToFileURL(path.join(__dirname, '../../../../dist/renderer/tools.html')).href;
   const url = browserStage ? source + '?mode=browser-stage' : source;
   installRendererSecurity(view.webContents, url);
   return { view, url };
@@ -1186,7 +1189,9 @@ async function inspectActiveToolActivity() {
     const match = findToolTab(session.id);
     const ownerKey = match?.tab?.originKey || match?.group?.context?.key || 'studio';
     const ownerTitle = match?.tab?.originWorkspaceName || match?.tab?.originTitle || match?.group?.context?.title || 'Weave';
-    const tabTitle = match?.tab?.customTitle || match?.tab?.title || session.title || '终端';
+    const tabTitle = session.id.startsWith('studio:')
+      ? '开发 · ' + path.basename(session.cwd) + ' · ' + session.title
+      : match?.tab?.customTitle || match?.tab?.title || session.title || '终端';
     const childProcesses = session.pid ? (childMap.get(session.pid) || []) : [];
     const ownerScope = ownerKey === 'studio' && !match?.tab?.originWorkspaceName ? 'studio' : 'session';
     return {
@@ -1205,6 +1210,7 @@ async function inspectActiveToolActivity() {
     panelVisible: visible(),
     terminals,
     totalRunningTerminals: terminals.length,
+    devStudio: require('../../domains/dev-studio/index.cjs').activeDevStudioTargets(),
     busyTerminalCount,
     tunnelCount,
   };
@@ -1229,15 +1235,15 @@ function clearTerminalTabsOnQuit() {
 
 async function confirmQuitIfToolsActive() {
   const activity = await inspectActiveToolActivity();
-  if (activity.totalRunningTerminals === 0 && activity.tunnelCount === 0) {
+  if (activity.totalRunningTerminals === 0 && activity.tunnelCount === 0 && !activity.devStudio.length) {
     return { proceed: true };
   }
 
   const quitPolicy = getFloatingWorkspacePreferences().quitPolicy;
-  if (quitPolicy === 'keep') {
+  if (!activity.devStudio.length && quitPolicy === 'keep') {
     return { proceed: true };
   }
-  if (quitPolicy === 'clear') {
+  if (!activity.devStudio.length && quitPolicy === 'clear') {
     return { proceed: true, onConfirmed: clearTerminalTabsOnQuit };
   }
 
@@ -1283,13 +1289,14 @@ async function confirmQuitIfToolsActive() {
   // Fallback to native dialog only when main window is unavailable/destroyed.
   const summaryParts = [];
   if (activity.totalRunningTerminals > 0) {
-    summaryParts.push(`${activity.totalRunningTerminals} 个工具面板终端仍在运行${activity.panelVisible ? '' : '（面板已收起）'}`);
+    summaryParts.push(`${activity.totalRunningTerminals} 个终端仍在运行`);
   }
   if (activity.tunnelCount > 0) {
     summaryParts.push(`${activity.tunnelCount} 条 SSH 端口转发隧道正在运行`);
   }
+  if (activity.devStudio.length) summaryParts.push(activity.devStudio.length + ' 个开发任务仍在运行');
   const lines = activity.terminals.slice(0, 6).map((item) => {
-    const scopePrefix = item.ownerScope === 'session' ? `会话「${item.ownerTitle}」` : '全局工具面板';
+    const scopePrefix = item.id.startsWith('studio:') ? '开发终端' : item.ownerScope === 'session' ? `会话「${item.ownerTitle}」` : '全局工具面板';
     const stateNote = item.remote
       ? 'SSH 远程会话'
       : item.childProcesses.length > 0
@@ -1297,6 +1304,7 @@ async function confirmQuitIfToolsActive() {
         : 'Shell 空闲';
     return `• [${scopePrefix}] ${item.tabTitle}（${stateNote}）`;
   });
+  lines.push(...activity.devStudio.map(name => '• [开发] ' + name));
   if (activity.terminals.length > 6) {
     lines.push(`• …以及其余 ${activity.terminals.length - 6} 个运行中终端`);
   }
@@ -1327,8 +1335,9 @@ function registerToolWindowIpc() {
     const stage = browserStages.get(id);
     const allowed = () => stage && stage.tab.agentOwnerKey === ownerKey && context.key === ownerKey
       && browserStages.get(id) === stage && stageMountState(stage) === 'parked'
+      && !require('../../domains/browser/index.cjs').isBrowserControlPaused(id)
       && !main.isDestroyed() && main.isVisible() && !main.isMinimized() && getFloatingWorkspacePreferences().enabled;
-    if (!allowed() || stage.capturing || Date.now() - (stage.lastFrame || 0) < 250) return null;
+    if (!allowed() || stage.capturing || Date.now() - (stage.lastFrame || 0) < 120) return null;
     stage.lastFrame = Date.now();
     stage.capturing = true;
     try {

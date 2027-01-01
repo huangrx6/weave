@@ -6,6 +6,7 @@ const test = require('node:test');
 const Module = require('node:module');
 
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-studio-temporary-'));
+process.env.PI_STUDIO_USER_DATA = temporary;
 const database = path.join(temporary, 'studio.sqlite');
 const attachmentRoot = path.join(temporary, 'attachments');
 const jsonlRoot = path.join(temporary, 'sessions');
@@ -59,9 +60,12 @@ function createMockRuntime() {
   let runtime;
   runtime = {
     context: { name: 'mock-context' },
+    registry: {},
     cleanupSessionResources(id) { calls.push(['provider', 'release', id]); },
     durable: {
       ProviderDoc: { kind: 'pi.provider' },
+      defineExtension: extension => extension,
+      hook: () => ({}),
       Harness: {
         async open() {
           calls.push(['harness', 'open']);
@@ -210,6 +214,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
         defaultThinkingLevel: 'low',
       }),
       runtimeModelFor: () => model,
+      enabledRuntimeModel: () => model,
       splitModelRef: (value) => {
         const slash = String(value || '').indexOf('/');
         if (slash <= 0) return undefined;
@@ -223,7 +228,16 @@ Module._load = function patchedLoad(request, parent, isMain) {
   if (request.endsWith('/studio-extensions.cjs')) {
     return {
       runtimeExtensionName: id => 'studio-extension:' + id,
-      temporarySafeExtensions: () => safeExtensionEntries,
+    };
+  }
+  if (request === '../tools/index.cjs' && parent.filename.endsWith('chat-role.cjs')) {
+    return {
+      temporaryRuntimeSelection: async ({ filterTool }) => {
+        const extensions = safeExtensionEntries.map(row => row.extension);
+        const toolEntries = safeExtensionEntries.flatMap(({ extension, toolNames }) =>
+          toolNames.map(name => ({ extension, tool: { name } }))).filter(filterTool);
+        return { profile: { id: 'chat-test' }, extensions, toolEntries, tools: toolEntries.map(row => row.tool) };
+      },
     };
   }
   if (request === '../../runtime/composer-capabilities.cjs') {
@@ -305,6 +319,10 @@ test('temporary chat uses private Durable storage, supports images, and hot swit
     input: ['text'],
   };
   await assert.rejects(
+    temporaryChat.temporaryModel({ chatId: 'vision-chat', modelRef: 'mock/text-model-3' }),
+    /聊天记录中有图片/,
+  );
+  await assert.rejects(
     temporaryChat.temporaryPrompt(202, {
       id: 'vision-chat',
       text: 'continue after an image',
@@ -333,6 +351,11 @@ test('temporary chat uses private Durable storage, supports images, and hot swit
   assert.deepEqual(secondSubmit.conversation.configured.at(-1), {
     model: { provider: 'mock', modelId: 'vision-model-2' },
     thinkingLevel: 'low',
+    cwd: os.tmpdir(),
+    tools: [],
+    modelTools: null,
+    extensions: firstSubmit.conversation.options.agent.extensions,
+    instructions: firstSubmit.conversation.options.agent.instructions,
   });
   secondSubmit.settlement.resolve({ status: 'completed' });
   await second;
@@ -470,12 +493,12 @@ test('temporary chat installs safe user plugin tools into the private runtime re
     await new Promise((resolve) => setImmediate(resolve));
 
     const pending = currentRuntime.pendingSubmits.shift();
-    assert.deepEqual(pending.conversation.options.agent.extensions.map((ext) => ext.name), ['studio.task-board']);
+    assert.deepEqual(pending.conversation.options.agent.extensions.map((ext) => ext.name), ['studio.task-board', 'studio-temporary-permissions']);
     assert.deepEqual(
       pending.conversation.options.agent.tools.map((tool) => tool.name),
       ['task_board_list', 'task_board_get', 'task_board_summary'],
     );
-    assert.ok(pending.conversation.options.agent.instructions.includes('read-only user plugin tools are available'));
+    assert.ok(pending.conversation.options.agent.instructions.includes('Use the configured tools'));
     assert.ok(calls.some((entry) => entry[0] === 'registry' && entry[1] === 'install' && entry[2] === 'studio.task-board'));
 
     pending.settlement.resolve({ status: 'completed' });

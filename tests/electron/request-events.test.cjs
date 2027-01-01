@@ -11,6 +11,7 @@ const {
   queryRequestEventsPage,
   readConversationMetricsSummary,
   readRequestEventDetail,
+  readTeamTurnMetrics,
   recalculateModelCosts,
   serializeRequestEventsExport,
 } = require('../../electron/main/domains/usage/request-events.cjs');
@@ -138,6 +139,47 @@ test('a board answer resolves its own live or finished submission across forks, 
     assert.equal(items.filter(i => i.boardAttempt === 2).length, 6);
   }
   assert.deepEqual(list('parallel'), ['wrong-branch']);
+  const snapshot = (answerEventId, offset, durationMs) => readTeamTurnMetrics({
+    threadId: thread.id, answerEventId, engineId: 'pi-studio', startedAt: at + offset, durationMs,
+  }, options);
+  assert.deepEqual(snapshot('second', 60, 100_000), { requestCount: 2, modelDurationMs: 2 });
+  assert.equal(snapshot('first', 0, 50).requestCount, 36);
+  assert.equal(snapshot('orphan', 0, 120_000), undefined);
+});
+
+test('turn metrics average valid samples only and never attribute concurrent work to this answer', t => {
+  const { db, cleanup } = createTempDb();
+  t.after(cleanup);
+  const at = Date.now() - 30_000;
+  const sessionId = 'team-task-member-branch-first';
+  const read = () => readTeamTurnMetrics({
+    threadId: 'member', answerEventId: 'second', sessionId, engineId: 'pi-studio', startedAt: at, durationMs: 20_000,
+  }, { database: db });
+  const add = (requestId, fields) => db.recordRequestEvent({
+    requestId, conversationPublicId: sessionId, at, durationMs: 1000, pricingStatus: 'provider_reported',
+    inputTokens: 30, outputTokens: 8, cacheReadTokens: 10, cacheWriteTokens: 2, tps: 10, ttftMs: 200, ...fields,
+  });
+  add('compression', { sourceKind: 'compaction' });
+  add('subagent', { sourceKind: 'subagent' });
+  add('another-member', { conversationPublicId: 'team-task-other' });
+  add('before', { at: at - 1 });
+  add('after', { at: at + 21_000 });
+  assert.equal(read(), undefined);
+  add('one', { costUsd: 0.25 });
+  add('two', { at: at + 2500, durationMs: 1300, ttftMs: 300, tps: 20, outputTokens: 20,
+    pricingStatus: 'plan', costBreakdown: { referenceCostUsd: 0.125 } });
+  add('burst', { at: at + 5000, durationMs: 5, ttftMs: null, tps: 5000, pricingStatus: 'free' });
+  assert.deepEqual(read(), {
+    requestCount: 3, inputTokens: 90, outputTokens: 36, cacheReadTokens: 30, cacheWriteTokens: 6, totalTokens: 162,
+    modelDurationMs: 2305, avgTps: 15, avgTtftMs: 250, costUsd: 0.25, referenceCostUsd: 0.375,
+  });
+  add('estimated', { usageIncomplete: true, tps: 100, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });
+  assert.equal(read().avgTps, 15);
+  assert.equal(read().totalTokens, undefined, 'partial usage cannot be labelled as the total');
+  assert.equal(read().costUsd, undefined);
+  const { METRICS_EXTENSION_ID } = require('../../electron/main/domains/usage/index.cjs');
+  db.upsertExtension({ id: METRICS_EXTENSION_ID, name: 'Studio Metrics', version: '1', scope: 'builtin', source: 'builtin', enabled: false });
+  assert.equal(read(), undefined);
 });
 
 test('request_events persists, correlates 1:1 with request traces, filters, paginates, and survives conversation deletion', () => {
@@ -312,6 +354,7 @@ test('request_events persists, correlates 1:1 with request traces, filters, pagi
     assert.equal(updatedSpan2.event.pricingStatus, 'user_override');
     // 20k * 1/1M + 4k * 2/1M = 0.02 + 0.008 = 0.028
     assert.equal(updatedSpan2.event.costUsd, 0.028);
+    assert.equal(db.usageModels({ workspace: conv.workspace }).find(row => row.modelId === 'unpriced-model').cost, 0.028);
 
     // Conversation metrics summary reads cost_breakdown_json without SQL error
     const summary = readConversationMetricsSummary({ conversationId: conv.publicId }, { database: db });
@@ -344,6 +387,103 @@ test('request_events persists, correlates 1:1 with request traces, filters, pagi
   } finally {
     cleanup();
   }
+});
+
+test('a retained request event prevents double billing after the shorter replay ledger is pruned', t => {
+  const { db, cleanup } = createTempDb();
+  t.after(cleanup);
+  const options = { database: db, allCatalogs: [], broadcast: false };
+  const row = { requestId: 'replayed', at: Date.now() - 10000, providerId: 'a', modelId: 'm',
+    status: 'done', input: 100, output: 20, cacheRead: 40, cost: 0.2 };
+  assert.equal(handleCompletedModelRequest(row, options).inserted, true);
+  const original = db.usageTotals();
+  assert.equal(original.requests, 1);
+  assert.equal(original.cost, 0.2);
+  const { USAGE_REQUEST_LEDGER_LIMIT } = require('../../electron/main/core/db/db-helpers.cjs');
+  db.db.prepare(`
+    WITH RECURSIVE ids(i) AS (VALUES (1) UNION ALL SELECT i + 1 FROM ids WHERE i < ?)
+    INSERT INTO weave_usage_request_ledger SELECT 'new-' || i, ? + i FROM ids
+  `).run(USAGE_REQUEST_LEDGER_LIMIT, row.at);
+  db.pruneUsageRequestLedger();
+  assert.equal(db.db.prepare('SELECT 1 FROM weave_usage_request_ledger WHERE request_id = ?').get(row.requestId), undefined);
+  assert.equal(handleCompletedModelRequest(row, options).inserted, false);
+  assert.deepEqual(db.usageTotals(), original);
+  assert.equal(queryRequestEventsPage({}, options).totalCount, 1);
+  assert.equal(handleCompletedModelRequest({ ...row, requestId: 'different' }, options).inserted, true);
+  assert.equal(db.usageTotals().requests, 2);
+});
+
+test('repricing keeps pruned requests, provider charges and unattributed daily totals intact', t => {
+  const { db, cleanup } = createTempDb();
+  t.after(cleanup);
+  const model = { providerId: 'one', modelId: 'm' };
+  const at = new Date(2026, 9, 30, 12).getTime();
+  const workspace = '/tmp/project';
+  const save = (requestId, offset, cost, extra) => {
+    const row = { ...model, workspace, at: at + offset, requestId, input: 10, output: 2, cost, ...extra };
+    db.recordUsageRequest(row);
+    db.recordRequestEvent(row);
+  };
+  save('old', 0, 5);
+  save('new', 1, 2, { pricingStatus: 'catalog_inferred' });
+  save('reported', 2, 8, { pricingStatus: 'provider_reported' });
+  save('other-day', 86_400_000, 1);
+  save('unattributed', 3, 0, { workspace: '' });
+  save('other-provider', 4, 7, { providerId: 'two' });
+  assert.equal(db.pruneRequestEvents({ maxTotal: 5 }), 1);
+  assert.equal(db.getRequestEvent('old'), undefined);
+  const reprice = (costUsd, onlyUnpriced = false) => db.recalculateModelRequestEventCosts({
+    ...model, onlyUnpriced, calculate: () => ({ costUsd, pricingStatus: 'user_override' }),
+  });
+  assert.equal(reprice(3, true), 3);
+  assert.equal(reprice(3, true), 0);
+  assert.equal(db.usageTotals({ workspace: '' }).cost, 3);
+  assert.deepEqual(db.usageDaily({ workspace }).map(row => row.cost), [5 + 3 + 8 + 7, 3]);
+  assert.equal(reprice(0.25), 3);
+  assert.equal(reprice(0.25), 3);
+  assert.equal(db.getRequestEvent('reported').costUsd, 8);
+  assert.deepEqual(db.usageDaily({ workspace }).map(row => row.cost), [5 + 0.25 + 8 + 7, 0.25]);
+  assert.equal(db.usageTotals().requests, 6);
+  assert.equal(db.usageTotals().totalTokens, 72);
+});
+
+test('v61 daily cost repair requires a matching workspace, counts and each token category', t => {
+  const { db, cleanup } = createTempDb();
+  t.after(cleanup);
+  const row = { providerId: 'one', modelId: 'm', at: Date.now(), input: 10, output: 2, cacheRead: 5, cost: 3 };
+  for (const workspace of ['complete', 'partial', 'mismatch', '']) {
+    db.recordUsageRequest({ ...row, requestId: workspace || 'legacy', workspace });
+  }
+  db.recordUsageRequest({ ...row, requestId: 'pruned', workspace: 'partial' });
+  db.recordRequestEvent({ ...row, requestId: 'complete', workspace: 'complete', costUsd: 1 });
+  db.recordRequestEvent({ ...row, requestId: 'partial', workspace: 'partial', costUsd: 1 });
+  db.recordRequestEvent({ ...row, requestId: 'mismatch', workspace: 'mismatch', costUsd: 1, cacheRead: 4, cacheWrite: 1 });
+  db.recordRequestEvent({ ...row, requestId: 'legacy', workspace: 'elsewhere', costUsd: 1 });
+  db.db.exec('DELETE FROM weave_usage_request_ledger');
+  for (let i = 0; i < 2; i++) {
+    db.migrate(61);
+    assert.equal(db.usageTotals({ workspace: 'complete' }).cost, 1);
+    assert.equal(db.usageTotals({ workspace: 'partial' }).cost, 6);
+    assert.equal(db.usageTotals({ workspace: 'mismatch' }).cost, 3);
+    assert.equal(db.usageTotals({ workspace: '' }).cost, 3);
+    assert.equal(db.usageTotals({ workspace: 'elsewhere' }).requests, 0);
+  }
+});
+
+test('a daily cost write failure rolls back the individual price recalculation', t => {
+  const { db, cleanup } = createTempDb();
+  t.after(cleanup);
+  const row = { providerId: 'one', modelId: 'm', requestId: 'x', at: Date.now(), input: 10 };
+  db.recordUsageRequest(row);
+  db.recordRequestEvent(row);
+  db.db.exec(`CREATE TRIGGER prevent_daily_update BEFORE UPDATE OF cost ON weave_usage_daily
+    BEGIN SELECT RAISE(ABORT, 'daily failure'); END`);
+  assert.throws(() => db.recalculateModelRequestEventCosts({
+    ...row, calculate: () => ({ costUsd: 1, pricingStatus: 'user_override' }),
+  }), /daily failure/);
+  assert.equal(db.usageTotals().cost, 0);
+  assert.equal(db.getRequestEvent('x').costUsd, 0);
+  assert.equal(db.getRequestEvent('x').pricingStatus, 'unpriced');
 });
 
 test('conversation metrics summary filters sub-50ms and single-chunk TPS outliers', () => {
@@ -427,6 +567,62 @@ test('conversation metrics summary filters sub-50ms and single-chunk TPS outlier
   }
 });
 
+test('a Codex lead can opt into its members’ model requests, without changing individual thread metrics', t => {
+  const { db, cleanup } = createTempDb();
+  t.after(cleanup);
+  const options = { database: db, broadcast: false, allCatalogs: [] };
+  const workspace = '/tmp/team-requests';
+  db.upsertWorkspace({ cwd: workspace });
+  db.upsertWorkspace({ cwd: '/tmp/other-team' });
+  const add = db.db.prepare(`INSERT INTO weave_team_threads
+    (id, seq_no, workspace, parent_thread_id, title, engine_id, durable_conversation_id, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'Test', ?, ?, 1, 1)`);
+  add.run('lead', 1, workspace, null, 'codex', '');
+  add.run('dev_%', 2, workspace, 'lead', 'pi-studio', 'custom-session');
+  add.run('review', 3, workspace, 'lead', 'pi-studio', '43');
+  add.run('lead-other', 4, workspace, null, 'pi-studio', '');
+  add.run('foreign', 5, '/tmp/other-team', 'lead', 'pi-studio', '');
+  for (const [id, publicId] of [['41', 'custom-session'], ['42', 'team-task-dev_%-branch-a'], ['43', 'review-session']]) {
+    db.insertConversation({ id, publicId, workspace, kind: 'durable' });
+  }
+  const event = (requestId, conversationId, conversationPublicId, status = 'done') => db.recordRequestEvent({
+    requestId, conversationId, conversationPublicId, workspace, status,
+    startedAt: 100, finishedAt: 120, providerId: 'test', modelId: 'm', inputTokens: 12,
+  });
+  event('a', '41', '', 'failed');
+  event('b', '42', 'team-task-dev_%-branch-a');
+  event('c', '87', 'team-task-dev_%-ctx-deleted');
+  event('d', '43', 'review-session');
+  event('excluded-similar', '51', 'team-task-lead-other-branch-a');
+  event('excluded-wildcard', '52', 'team-task-devXYZ-branch-a');
+  event('excluded-workspace', '53', 'team-task-foreign');
+
+  const filter = { conversationId: 'thread:lead', includeThreadMembers: true, limit: 2 };
+  const page = extra => queryRequestEventsPage({ ...filter, ...extra }, options);
+  const first = page();
+  assert.equal(first.totalCount, 4);
+  assert.equal(first.summary.totalInputTokens, 48);
+  assert.equal(first.summary.failedCount, 1);
+  const second = page({ cursor: first.nextCursor });
+  assert.deepEqual(second.items, page({ offset: 2 }).items);
+  assert.deepEqual([...first.items, ...second.items].map(i => [i.requestId, i.threadId]),
+    [['d', 'review'], ['c', 'dev_%'], ['b', 'dev_%'], ['a', 'dev_%']]);
+  assert.equal(page({ outcome: 'failed', query: 'a' }).totalCount, 1);
+  assert.equal(page({ query: 'excluded' }).totalCount, 0);
+  assert.equal(page({ conversationId: 'thread:dev_%' }).totalCount, 3);
+  assert.equal(page({ includeThreadMembers: ['dev_%', 'foreign'] }).totalCount, 0);
+  assert.equal(page({ includeThreadMembers: false }).totalCount, 0);
+  assert.equal(readConversationMetricsSummary(filter, options).steps, 0);
+  db.deleteConversation('43');
+  assert.equal(page().items[0].threadId, 'review', 'a retained numeric binding survives conversation deletion');
+  event('e', '66', 'team-task-lead-branch-history');
+  assert.equal(page().items[0].threadId, 'lead');
+  const lead = queryRequestEventsPage({ conversationId: 'thread:lead' }, options);
+  assert.equal(lead.totalCount, 1);
+  assert.equal('threadId' in lead.items[0], false);
+  assert.equal(readConversationMetricsSummary(filter, options).steps, 1);
+});
+
 test('readConversationMetricsSummary aggregates parallel thread branches and reports latestContextTokens', () => {
   const { db, cleanup } = createTempDb();
   try {
@@ -494,8 +690,7 @@ test('readConversationMetricsSummary aggregates parallel thread branches and rep
     assert.equal(threadAgg.peakTps, 140);
     assert.equal(threadAgg.primaryConversationId, 'team-task-t42');
 
-    // queryRequestEventsPage also accepts conversationId='thread:<threadId>'
-    // and returns events across main + parallel branches + child worker threads.
+    // The default thread filter includes the main session and parallel branches.
     const otherConv = db.insertConversation({
       id: '303',
       publicId: 'team-task-t99',
@@ -615,12 +810,47 @@ test('avgCacheHitRatio includes zero-hit misses for cache-capable models and fil
     assert.ok(Math.abs(page.summary.avgCacheHitRatio - 0.45) < 1e-6);
     const byId = new Map(page.items.map((item) => [item.requestId, item]));
     assert.equal(byId.get('cache-miss-burst').tps, 17.5);
+    assert.equal(byId.get('cache-miss-burst').cacheHitRatio, 0);
+    assert.equal(byId.get('non-cache-model').cacheHitRatio, null);
 
     const summary = readConversationMetricsSummary({ conversationId: conv.publicId }, { database: db });
     assert.equal(summary.peakTps, 150);
+    assert.equal(summary.cacheHitRatio, 0.45);
   } finally {
     cleanup();
   }
+});
+
+test('low cache matches known cold prompts after a prior cache event is pruned, scoped by provider and model', t => {
+  const { db, cleanup } = createTempDb();
+  t.after(cleanup);
+  const options = { database: db, allCatalogs: [], broadcast: false };
+  const conv = db.insertConversation({ id: '402', workspace: '/tmp/stats', kind: 'durable' });
+  const filter = { conversationId: conv.publicId };
+  const at = Date.now() - 10000;
+  const record = (requestId, offset, fields = {}) => handleCompletedModelRequest({
+    conversationId: conv.id, providerId: 'a', modelId: 'm', status: 'done', requestId, taskId: requestId,
+    at: at + offset, finishedAt: at + offset + 1, input: 100, output: 10, ...fields,
+  }, options);
+  record('previous', -86400000, { cacheWrite: 10 });
+  record('cold', 1);
+  record('other-provider', 2, { providerId: 'b' });
+  record('other-model', 3, { modelId: 'n' });
+  record('no-input', 4, { input: 0 });
+  assert.equal(db.pruneRequestEvents({ maxTotal: 4 }), 1);
+  assert.equal(db.getRequestEvent('previous'), undefined);
+  const page = queryRequestEventsPage({ ...filter, lowCacheOnly: true }, options);
+  assert.deepEqual(page.items.map(item => item.requestId), ['cold']);
+  assert.equal(page.summary.avgCacheHitRatio, 0);
+  assert.equal(readRequestEventDetail({ requestId: 'cold' }, options).event.cacheHitRatio, 0);
+  assert.equal(listTurnRequests({ ...filter, taskIds: ['cold'] }, options).items[0].cacheHitRatio, 0);
+  assert.equal(readConversationMetricsSummary(filter, options).cacheHitRatio, 0);
+  for (const requestId of ['other-provider', 'other-model', 'no-input']) {
+    assert.equal(readRequestEventDetail({ requestId }, options).event.cacheHitRatio, null);
+  }
+  record('half', 5, { cacheRead: 100 });
+  assert.equal(queryRequestEventsPage({ ...filter, lowCacheOnly: true }, options).totalCount, 1);
+  assert.equal(queryRequestEventsPage(filter, options).summary.avgCacheHitRatio, 1 / 3);
 });
 
 test('hidden-reasoning / buffered-tail requests with decodeMs >= 500ms fall back to total duration instead of inflated peakTps', () => {
@@ -700,5 +930,89 @@ test('hidden-reasoning / buffered-tail requests with decodeMs >= 500ms fall back
     assert.equal(summary.peakTps, 600);
   } finally {
     cleanup();
+  }
+});
+
+test('external executions are scoped by answer and workspace and never counted as model requests', t => {
+  const { db, cleanup } = createTempDb();
+  t.after(cleanup);
+  const options = { database: db };
+  const at = Date.now() - 45000;
+  const cwd = '/tmp/usage-codex';
+  db.upsertWorkspace({ cwd });
+  db.upsertWorkspace({ cwd: cwd + '-other' });
+  const create = db.db.prepare(`INSERT INTO weave_team_threads(id,seq_no,workspace,parent_thread_id,title,created_at,updated_at)
+    VALUES (?,?,?,?,'Team',?,?)`);
+  create.run('lead', 1, cwd, null, at, at);
+  create.run('member', 2, cwd, 'lead', at, at);
+  create.run('lead-a', 3, cwd, null, at, at);
+  create.run('outside', 4, cwd + '-other', 'lead', at, at);
+  const insert = db.db.prepare(`INSERT INTO weave_team_thread_events
+    (id,thread_id,turn_no,kind,payload_json,created_at,resolved,content) VALUES (?,?,1,'agent_turn',?,?,?,?)`);
+  const answer = (id, thread, n, payload, resolved = 1, content = 'PRIVATE') =>
+    insert.run(id, thread, JSON.stringify({ engineId: 'codex', ...payload }), at + n, resolved, content);
+  answer('saved', 'lead', 1, {
+    model: 'gpt-5', durationMs: 1000, tokens: 90, codexUsageBaseline: { key: 'PRIVATE' },
+    thinking: 'PRIVATE', toolCalls: [{ name: 'command_execution', summary: 'ls', arguments: 'PRIVATE', output: 'PRIVATE', status: 'completed' }],
+  });
+  answer('cli', 'lead', 2, {
+    codexUsage: { scope: 'turn', protocol: 'stream-json' }, model: 'Model-B',
+    turnMetrics: { inputTokens: 8, outputTokens: 2, totalTokens: 10, reasoningOutputTokens: 1, hidden: 'PRIVATE' },
+    toolCalls: [{ name: 'read', summary: 'token sk-abcdEFGHIJKLMNOPQRST' }, { name: 'edit', status: 'failed' }],
+  });
+  answer('cancelled', 'member', 3, { interrupted: true, tokens: 0 });
+  answer('err', 'member', 4, { error: true, hasAnswer: false }, 1, 'Timeout Bearer secret00000000000000');
+  answer('in-progress', 'lead', 5, {}, 0);
+  answer('foreign', 'lead-a', 6, {});
+  answer('outside', 'outside', 7, {});
+  answer('pi', 'lead', 8, { engineId: 'pi-studio' });
+  db.recordExternalUsage({
+    requestId: 'external:lead:saved', at, workspace: cwd, engine: 'codex', engineName: 'Codex', modelId: 'Model-A',
+    agent: '', agentName: '', totalTokens: 90, input: 20, output: 10, cacheRead: 60, cacheWrite: null, costUsd: 0,
+  });
+  const page = extra => queryRequestEventsPage({
+    conversationId: 'thread:lead', includeExternalTurns: true, includeThreadMembers: true, ...extra,
+  }, options);
+  assert.equal(page().totalCount, 0);
+  assert.equal(page().externalTotalCount, 4);
+  const leadStats = readConversationMetricsSummary({ conversationId: 'thread:lead' }, options);
+  assert.deepEqual(leadStats.externalUsage, { turns: 1, totalTokens: 90 });
+  assert.equal(leadStats.steps, 0);
+  assert.equal(readConversationMetricsSummary({ conversationId: 'thread:member' }, options).externalUsage, undefined);
+  assert.equal(page({ includeThreadMembers: false }).externalTotalCount, 2);
+  assert.equal(page({ includeExternalTurns: false }).externalTurns, undefined);
+  assert.equal(page({ conversationId: 'team-task-lead' }).externalTurns, undefined);
+  assert.deepEqual(page({ limit: 2, offset: 2 }).externalTurns.map(item => item.eventId), ['cli', 'saved']);
+  assert.equal(page({ offset: 12 }).externalTotalCount, 4);
+  assert.equal(page({ outcome: 'aborted' }).externalTurns[0].eventId, 'cancelled');
+  assert.equal(page({ outcome: 'failed' }).externalTurns[0].eventId, 'err');
+  assert.equal(page({ query: 'model-A' }).externalTotalCount, 1);
+  assert.equal(page({ query: '%_' }).externalTotalCount, 0);
+  assert.doesNotMatch(JSON.stringify(page().externalTurns), /PRIVATE|command_execution/);
+  const detail = boardEventId => listTurnRequests({ boardEventId }, options).externalTurn;
+  assert.equal(detail('pi'), undefined);
+  assert.equal(detail('in-progress'), undefined);
+  assert.equal(detail('saved').model, 'Model-A');
+  assert.deepEqual(detail('saved').metrics, { totalTokens: 90, inputTokens: 20, outputTokens: 10, cacheReadTokens: 60, costUsd: 0 });
+  assert.equal(detail('saved').tools[0].summary, 'ls');
+  assert.equal(detail('cli').metrics.reasoningOutputTokens, 1);
+  assert.equal(detail('cli').tools[1].status, 'failed');
+  assert.equal(detail('cli').scope, 'turn');
+  assert.equal(detail('cancelled').metrics.totalTokens, undefined);
+  assert.match(detail('err').errorMessage, /Timeout/);
+  assert.doesNotMatch(JSON.stringify(['saved', 'cli', 'err'].map(detail)), /PRIVATE|secret0000|sk-abcd/);
+
+  // An engine that supplies neither usage nor a model name still owns its
+  // settled answer. The list must not depend on a registry of CLI parsers.
+  for (const engineId of ['claude-code', 'opencode', 'antigravity-cli', 'pi-cli', 'new-engine']) {
+    const id = 'run-' + engineId;
+    answer(id, 'member', 9, { engineId, durationMs: 725 });
+    const result = page({ query: engineId.toUpperCase() });
+    assert.equal(result.totalCount, 0);
+    assert.equal(result.externalTotalCount, 1);
+    assert.equal(result.externalTurns[0].eventId, id);
+    assert.equal(detail(id).engineId, engineId);
+    assert.deepEqual(detail(id).metrics, {});
+    assert.equal(page({ query: engineId, includeThreadMembers: false }).externalTotalCount, 0);
   }
 });

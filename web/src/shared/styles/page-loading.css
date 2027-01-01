@@ -5,8 +5,9 @@
   inset: 0;
   z-index: 5;
   display: grid;
-  place-items: center;
-  overflow: hidden;
+  place-items: safe center;
+  overflow: auto;
+  overscroll-behavior: contain;
   border-radius: inherit;
   isolation: isolate;
   container-type: size;
@@ -15,7 +16,7 @@
   opacity: 0;
   color: var(--muted);
   background: var(--mix-veil-69);
-  backdrop-filter: blur(9px) saturate(.85);
+  backdrop-filter: blur(4px);
 }
 .page-mask[data-loading=true] {
   visibility: visible;
@@ -25,6 +26,8 @@
 .page-mask-content {
   position: relative;
   width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: grid;
   justify-items: center;
   gap: var(--space-2);
@@ -50,12 +53,18 @@
   .page-mask-wait { position: static; }
   .page-mask .loading-weave { --loading-mark-size: var(--loading-panel-icon-size); }
 }
+/* In a short split pane reserve room for the reason and retry action. */
+@container (height < 190px) {
+  .page-mask-content, .page-mask-wait { gap: var(--space-1); }
+  .page-mask-content { padding: var(--space-2); }
+  .page-mask-content:has(.page-mask-wait) .loading-weave { display: none; }
+}
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-reduced-motion=true]) .page-mask {
     transition: opacity 180ms ease-out, visibility 0s linear 180ms;
   }
   :root:not([data-reduced-motion=true]) .page-mask[data-loading=true] {
-    transition: opacity 160ms ease-out var(--loading-delay);
+    transition: opacity 110ms ease-out var(--loading-delay);
     @starting-style { opacity: 0; }
   }
   :root:not([data-reduced-motion=true]) .page-mask-content {

@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { studioDataDirectory } = require('../../core/studio-paths.cjs');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
+const { assertActiveMember } = require('./team-group-state.cjs');
 
 const MAX_ATTACHMENT_BYTES = 6 * 1024 * 1024;
 const ALLOWED_IMAGE_MIMES = Object.freeze({
@@ -96,6 +97,10 @@ function validateScope(scopeKind, scopeId) {
   return { scopeKind, scopeId: id };
 }
 
+function assertWritableScope(scope) {
+  if (scope.scopeKind === 'team_thread') assertActiveMember(scope.scopeId);
+}
+
 function listReviewAnnotations(scopeKind, scopeId, { includeResolved = true } = {}) {
   const scope = validateScope(scopeKind, scopeId);
   const studio = getStudioDatabase();
@@ -123,6 +128,7 @@ function saveReviewAnnotation(input = {}) {
     const scope = existing
       ? { scopeKind: existing.scopeKind, scopeId: existing.scopeId }
       : validateScope(input.scopeKind, input.scopeId);
+    assertWritableScope(scope);
 
     const body = typeof input.body === 'string' ? input.body.trim() : (existing?.body || '');
     if (!body || body.length > 4_000) {
@@ -235,6 +241,7 @@ function deleteReviewAnnotation(id) {
   const studio = getStudioDatabase();
   const current = getReviewAnnotation(id);
   if (!current) throw new Error('该审阅批注已不存在');
+  assertWritableScope(current);
   studio.db.prepare('DELETE FROM weave_review_annotations WHERE id = ?').run(id);
   if (current.attachmentPath) removeManagedAttachmentIfOwned(current.attachmentPath);
   return { ok: true, id, scopeKind: current.scopeKind, scopeId: current.scopeId };
@@ -243,6 +250,7 @@ function deleteReviewAnnotation(id) {
 function saveVisualAnnotation(input = {}) {
   let attachmentPath = typeof input.attachmentPath === 'string' ? input.attachmentPath.trim() : '';
   if (typeof input.imageDataUrl === 'string' && input.imageDataUrl.trim()) {
+    assertWritableScope((input.id && getReviewAnnotation(input.id)) || validateScope(input.scopeKind, input.scopeId));
     const saved = saveReviewScreenshotAttachment(input.imageDataUrl.trim());
     attachmentPath = saved.attachmentPath;
   }
@@ -301,6 +309,7 @@ function formatAnnotationsPrompt(annotations = [], summaryNote = '') {
 
 function consumeDraftAnnotations(scopeKind, scopeId, { summaryNote = '', annotationIds } = {}) {
   const scope = validateScope(scopeKind, scopeId);
+  assertWritableScope(scope);
   const studio = getStudioDatabase();
   return studio.transaction(() => {
     const drafts = listReviewAnnotations(scope.scopeKind, scope.scopeId)
@@ -322,24 +331,12 @@ function consumeDraftAnnotations(scopeKind, scopeId, { summaryNote = '', annotat
   });
 }
 
-function markSubmittedAnnotationsResolved(scopeKind, scopeId) {
-  const scope = validateScope(scopeKind, scopeId);
-  const studio = getStudioDatabase();
-  const res = studio.db.prepare(`
-    UPDATE weave_review_annotations
-    SET status = 'resolved', updated_at = ?
-    WHERE scope_kind = ? AND scope_id = ? AND status = 'submitted'
-  `).run(Date.now(), scope.scopeKind, scope.scopeId);
-  return { resolved: res.changes };
-}
-
 module.exports = {
   consumeDraftAnnotations,
   deleteReviewAnnotation,
   formatAnnotationsPrompt,
   getReviewAnnotation,
   listReviewAnnotations,
-  markSubmittedAnnotationsResolved,
   resolveReviewAnnotation,
   reviewAttachmentsDir,
   saveReviewAnnotation,

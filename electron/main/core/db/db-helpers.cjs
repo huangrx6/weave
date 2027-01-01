@@ -204,7 +204,6 @@ function normalizeProviderRow(row) {
     icon: row.icon || '',
     modelsUrl: row.models_url || '',
     quota: json(row.quota_config, null),
-    mediaModels: json(row.media_models, { speech: [], image: [] }),
     billingMode: billing.billingMode,
     pricingMultiplier: billing.pricingMultiplier,
     pricingCurrency: billing.pricingCurrency,
@@ -226,6 +225,7 @@ function normalizeModelRow(row) {
     contextWindow: row.context_window ?? undefined,
     maxTokens: row.max_tokens ?? undefined,
     supportsImages: Boolean(row.supports_images),
+    capabilities: json(row.capabilities_json, {}),
     reasoning: Boolean(row.reasoning),
     thinkingLevels: row.thinking_levels === null || row.thinking_levels === undefined
       ? undefined
@@ -290,11 +290,12 @@ function normalizeRequestEventRow(row) {
         : 'done';
   return {
     requestId: row.request_id,
+    ...(row.chat_receipt_json && { chatReceipt: json(row.chat_receipt_json, undefined) }),
     startedAt: Number(row.started_at) || 0,
     finishedAt: Number(row.finished_at) || 0,
     day: row.day || usageDay(undefined, Number(row.started_at) || 0),
     conversationId: row.conversation_id || '',
-    conversationPublicId: row.conversation_public_id || '',
+    conversationPublicId: row.resolved_public_id ?? row.conversation_public_id ?? '',
     conversationTitle: row.live_conversation_title || row.conversation_title || '',
     conversationExists: row.conversation_exists !== undefined
       ? Boolean(row.conversation_exists)

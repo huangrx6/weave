@@ -130,6 +130,11 @@ function createRemoteHostsService(options = {}) {
   }
 
   function deleteHost(id) {
+    // Deleting the host cascades to its placement rows. Never discard the
+    // only record that can reconcile a missing startup or stop receipt.
+    if (placements.hasUnsettledPlacements(id)) {
+      throw new Error('该主机仍有运行中或待确认的派发，请先核对任务状态。');
+    }
     // Check dependent jump-host references before tearing down sessions.
     const dependents = store.listHosts().filter((h) => h.jumpHostId === id);
     if (dependents.length > 0) {
@@ -430,7 +435,7 @@ module.exports = {
   stopPlacement: (requestKey, opts) => getDefaultService().stopPlacement(requestKey, opts),
   adjudicatePlacement: (payload) => getDefaultService().adjudicatePlacement(payload),
   sendPlacementInbox: (payload, opts) => getDefaultService().sendPlacementInbox(payload, opts),
-  readPlacementOutput: key => getDefaultService().readPlacementOutput(key),
+  readPlacementOutput: (key, ingestLine) => getDefaultService().readPlacementOutput(key, ingestLine),
   readPlacementLogs: (requestKey, opts) => getDefaultService().readPlacementLogs(requestKey, opts),
   cleanupPlacementRemoteDir: (requestKey, opts) => getDefaultService().cleanupPlacementRemoteDir(requestKey, opts),
   recoverPlacementsOnStartup: () => getDefaultService().recoverPlacementsOnStartup(),

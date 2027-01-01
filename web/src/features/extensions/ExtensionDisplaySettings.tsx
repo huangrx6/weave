@@ -1,3 +1,4 @@
+import { SegmentedControl } from '../../shared/settings/SegmentedControl';
 import type { Preferences } from '../../shared/lib/preferences';
 import type { ExtensionHostItem } from '../../types/extension-types';
 import { ExtensionAppearancePicker, type ChangePanelAppearance } from './ExtensionAppearancePicker';
@@ -60,7 +61,7 @@ export function ExtensionDisplaySettings({ item, preferences, onChange }: {
   };
   return <section className="extension-display-settings" aria-label="界面显示">
     <h3>界面显示</h3>
-    <div className="extension-display-panels">
+    <div className="extension-display-panels panel-block is-flush">
       {entries.map(({ panel, companionIds }) => {
         const showName = entries.length > 1 || panel.title !== item.name;
         const current = placementFor(preferences.extensionPlacements, panel.id, panel.slots);
@@ -70,10 +71,9 @@ export function ExtensionDisplaySettings({ item, preferences, onChange }: {
         return <div className="extension-display-panel" key={panel.id}>
           {panel.slots.length > 0 && <div className="extension-display-placement">
             <span>{showName ? `${panel.title} · 显示位置` : '显示位置'}</span>
-            <div className="settings-segments extension-placement-options" role="group" aria-label={`${panel.title} 显示位置`}>
-              {placementOptionsFor(panel.slots).map(({ value, label }) => <button key={value} type="button" aria-pressed={current === value}
-                onClick={() => onChange('extensionPlacements', { ...preferences.extensionPlacements, [panel.id]: value })}>{label}</button>)}
-            </div>
+            <SegmentedControl className="extension-placement-options" label={`${panel.title} 显示位置`}
+              value={current} options={placementOptionsFor(panel.slots, panel.id)}
+              onChange={value => onChange('extensionPlacements', { ...preferences.extensionPlacements, [panel.id]: value })} />
           </div>}
           <ExtensionAppearancePicker
             panel={panel}

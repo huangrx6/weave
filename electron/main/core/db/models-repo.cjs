@@ -5,6 +5,7 @@ const {
   encryptValue,
   encryptValueAsync,
 } = require("../secure-value.cjs");
+const { suggestCapabilities, validateCapabilities, definitions } = require('../settings/model-capabilities.cjs');
 const { normalizeThinkingLevels } = require("../settings/thinking-levels.cjs");
 const {
   normalizeModelPricingConfig,
@@ -45,7 +46,6 @@ class ModelsRepo {
       icon: input.icon ?? current?.icon ?? '',
       modelsUrl: input.modelsUrl ?? current?.modelsUrl ?? '',
       quota: input.quota === undefined ? current?.quota : input.quota,
-      mediaModels: input.mediaModels ?? current?.mediaModels,
       billingMode: billing.billingMode,
       pricingMultiplier: billing.pricingMultiplier,
       pricingCurrency: billing.pricingCurrency,
@@ -55,10 +55,10 @@ class ModelsRepo {
     };
     this.db.prepare(`
       INSERT INTO weave_model_providers(
-        id, name, base_url, api, icon, models_url, quota_config, media_models,
+        id, name, base_url, api, icon, models_url, quota_config,
         billing_mode, pricing_multiplier, pricing_currency, allow_inferred_pricing,
         builtin, enabled, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         name = excluded.name,
         base_url = excluded.base_url,
@@ -66,7 +66,6 @@ class ModelsRepo {
         icon = excluded.icon,
         models_url = excluded.models_url,
         quota_config = excluded.quota_config,
-        media_models = excluded.media_models,
         billing_mode = excluded.billing_mode,
         pricing_multiplier = excluded.pricing_multiplier,
         pricing_currency = excluded.pricing_currency,
@@ -82,7 +81,6 @@ class ModelsRepo {
       next.icon,
       next.modelsUrl,
       next.quota ? encode(next.quota) : null,
-      next.mediaModels?.speech.length || next.mediaModels?.image.length ? encode(next.mediaModels) : null,
       next.billingMode,
       next.pricingMultiplier,
       next.pricingCurrency,
@@ -150,6 +148,9 @@ class ModelsRepo {
       contextWindow: input.contextWindow ?? current?.contextWindow,
       maxTokens: input.maxTokens ?? current?.maxTokens,
       supportsImages: input.supportsImages ?? current?.supportsImages ?? false,
+      capabilities: input.capabilities === undefined
+        ? current?.capabilities ?? suggestCapabilities(input.modelId)
+        : validateCapabilities(input.capabilities),
       reasoning,
       thinkingLevels,
       metadataSource: input.metadataSource || current?.metadataSource || 'manual',
@@ -160,15 +161,16 @@ class ModelsRepo {
     this.db.prepare(`
       INSERT INTO weave_model_catalog(
         provider_id, model_id, name, api, context_window, max_tokens,
-        supports_images, reasoning, thinking_levels, metadata_source, pricing_json, enabled, source,
+        supports_images, capabilities_json, reasoning, thinking_levels, metadata_source, pricing_json, enabled, source,
         created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(provider_id, model_id) DO UPDATE SET
         name = excluded.name,
         api = excluded.api,
         context_window = excluded.context_window,
         max_tokens = excluded.max_tokens,
         supports_images = excluded.supports_images,
+        capabilities_json = excluded.capabilities_json,
         reasoning = excluded.reasoning,
         thinking_levels = excluded.thinking_levels,
         metadata_source = excluded.metadata_source,
@@ -184,6 +186,7 @@ class ModelsRepo {
       next.contextWindow ?? null,
       next.maxTokens ?? null,
       next.supportsImages ? 1 : 0,
+      encode(next.capabilities),
       next.reasoning ? 1 : 0,
       next.thinkingLevels === undefined ? null : encode(next.thinkingLevels),
       next.metadataSource,
@@ -203,7 +206,11 @@ class ModelsRepo {
   setEnabledModels(modelRefs) {
     const enabled = new Set(Array.isArray(modelRefs) ? modelRefs.filter((value) => typeof value === 'string') : []);
     return this.transaction(() => {
-      const rows = this.db.prepare('SELECT provider_id, model_id FROM weave_model_catalog').all();
+      // The settings projection omits disabled providers. Preserve their selections.
+      const rows = this.db.prepare(`
+        SELECT provider_id, model_id FROM weave_model_catalog
+        WHERE provider_id IN (SELECT id FROM weave_model_providers WHERE enabled = 1)
+      `).all();
       const update = this.db.prepare(`
         UPDATE weave_model_catalog SET enabled = ?, updated_at = ?
         WHERE provider_id = ? AND model_id = ?
@@ -223,8 +230,10 @@ class ModelsRepo {
     return this.getProvider(providerId);
   }
 
-  listEnabledModels() {
-    return this.listModels().filter((model) => model.enabled && this.getProvider(model.providerId)?.enabled);
+  listEnabledModels(capability = 'chat', providerId) {
+    if (!Object.hasOwn(definitions, capability)) throw new Error('未知的模型能力。');
+    const enabled = new Set(this.listProviders().filter(provider => provider.enabled).map(provider => provider.id));
+    return this.listModels(providerId).filter(model => model.enabled && enabled.has(model.providerId) && model.capabilities[capability]);
   }
 
   readCredential(providerId) {

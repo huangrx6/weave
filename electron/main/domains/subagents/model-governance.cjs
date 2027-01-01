@@ -3,9 +3,10 @@
 const { randomUUID } = require('node:crypto');
 const { createProtocol } = require('./protocol.cjs');
 const { runDefaults, assertBudgetAvailable } = require('./role-runtime.cjs');
-const { listSubagentProfiles, findSubagentProfile } = require('./profiles.cjs');
+const { listSubagentProfiles, delegationProfile } = require('./profiles.cjs');
 const { requestEstimate, reserveRequest, settleRequest } = require('./usage.cjs');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
+const { dispatchGeneration } = require('../../runtime/role-memory.cjs');
 
 const routes = new WeakMap();
 function routeToken(durable) {
@@ -76,7 +77,7 @@ async function indexExistingChildren(durable, harness, storage, context) {
 
 // The desktop has one provider dispatcher. Waiting for a slot owns no request,
 // budget reservation or timer. Durable reissues outstanding work after a reopen.
-function createRequestPool(readLimit) {
+function createRequestPool(readLimit, onRelease) {
   let active = 0;
   const queue = new Set();
   function dispatch() {
@@ -85,20 +86,38 @@ function createRequestPool(readLimit) {
       queue.delete(ticket);
       ticket.signal?.removeEventListener('abort', ticket.abort);
       active++;
-      ticket.resolve(() => { active--; dispatch(); });
+      ticket.resolve(() => {
+        active--;
+        dispatch();
+        // A queued child may already own the freed slot.
+        onRelease?.();
+      });
     }
   }
-  return signal => new Promise((resolve, reject) => {
+  const acquire = signal => new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     const ticket = { signal, resolve, abort() { queue.delete(ticket); reject(signal.reason); } };
     signal?.addEventListener('abort', ticket.abort, { once: true });
     queue.add(ticket);
     dispatch();
   });
+  acquire.activeCount = () => active;
+  return acquire;
+}
+
+// All desktop harnesses share provider admission. Neither an idle reporter
+// nor one waiting for its parent to answer consumes a provider slot.
+const releaseListeners = new Set();
+const acquire = createRequestPool(() => runDefaults('').globalMaxConcurrent, () => {
+  for (const listener of releaseListeners) listener();
+});
+function activeSubagentRequests() { return acquire.activeCount(); }
+function onSubagentRequestRelease(listener) {
+  releaseListeners.add(listener);
+  return () => releaseListeners.delete(listener);
 }
 
 function createGovernedModels(durable, harnessFor, context, piAi) {
-  const acquire = createRequestPool(() => runDefaults('').globalMaxConcurrent);
   const { Subagents } = createProtocol(durable);
   const wrappers = new WeakMap();
   async function request(model, input, options, send) {
@@ -121,7 +140,7 @@ function createGovernedModels(durable, harnessFor, context, piAi) {
           row.name === agent.name && row.active && !row.stopRequested
         ));
         if (!agent || (agent.lastStatus === 'stopped' && !hasActiveReporter)) throw new Error('子智能体已停止或已删除');
-        const profile = agent.profileId ? findSubagentProfile(agent.profileId) : null;
+        const profile = delegationProfile(agent.profileId);
         const defaults = runDefaults(workspace, profile);
         const parentDefaults = runDefaults(workspace);
         const account = await ensureBudgetAccount(durable, tx, state, agent);
@@ -163,13 +182,15 @@ function createGovernedModels(durable, harnessFor, context, piAi) {
       const output = piAi.createAssistantMessageEventStream();
       void (async () => {
         try {
-          const answer = await request(model, input, options, async forwarded => {
-            const stream = models.streamSimple(model, input, forwarded);
+          const send = async (outgoing, streamOptions) => {
+            const stream = models.streamSimple(model, outgoing, streamOptions);
             for await (const event of stream) {
               if (event.type !== 'done' && event.type !== 'error') output.push(event);
             }
             return stream.result();
-          });
+          };
+          const answer = await request(model, input, options, forwarded =>
+            dispatchGeneration(harnessFor(), input, forwarded, piAi, send));
           if (answer.stopReason === 'error' || answer.stopReason === 'aborted') {
             output.push({ type: 'error', reason: answer.stopReason, error: answer });
           } else output.push({ type: 'done', reason: answer.stopReason, message: answer });
@@ -196,4 +217,7 @@ function createGovernedModels(durable, harnessFor, context, piAi) {
   };
 }
 
-module.exports = { bindProviderOwner, indexExistingChildren, createGovernedModels, createRequestPool };
+module.exports = {
+  bindProviderOwner, indexExistingChildren, createGovernedModels, createRequestPool,
+  activeSubagentRequests, onSubagentRequestRelease,
+};

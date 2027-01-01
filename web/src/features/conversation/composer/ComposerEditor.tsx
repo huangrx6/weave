@@ -1,3 +1,4 @@
+import { isComposingKey } from '../../../shared/lib/keyboard-navigation';
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEventHandler, HTMLAttributes, KeyboardEvent } from 'react';
 import { ReferenceChip } from './ReferenceChip';
@@ -5,6 +6,7 @@ import { useSubagentProfiles } from '../../subagents/useSubagentProfiles';
 import { getPathExistence, subscribePathExistence } from '../../../shared/files/path-existence.ts';
 import { splitComposerText, type ComposerSegment } from './references';
 import { editorSelection, readEditorText, setEditorSelection } from './composer-editor-dom';
+import { revealDictation } from './dictation-reveal';
 import { registerDictationTarget, smartJoinInsertion } from '../../../shared/lib/dictation/target-router';
 
 export type ComposerEditorHandle = {
@@ -54,6 +56,8 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, Props>(function C
   const composing = useRef(false);
   const current = useRef(value);
   const previousScope = useRef(scope);
+  const cancelArrival = useRef<(() => void) | undefined>();
+  useLayoutEffect(() => () => cancelArrival.current?.(), [scope]);
   const pendingSelection = useRef<[number, number] | null>(null);
   const history = useRef<{ undo: Snapshot[]; redo: Snapshot[] }>({ undo: [], redo: [] });
   const beforeInput = useRef<Snapshot | null>(null);
@@ -267,6 +271,8 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, Props>(function C
         const caret = start + joined.length;
         commit(`${before}${joined}${after}`, [caret, caret], { value: previousValue, selection: [start, end] });
         root.current.focus();
+        cancelArrival.current?.();
+        cancelArrival.current = revealDictation(root.current, start, joined);
         return {
           inserted: true,
           replaceLast(rawText) {
@@ -290,7 +296,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, Props>(function C
   function handleKey(event: KeyboardEvent<HTMLDivElement>) {
     if (readOnly) return;
     onKeyDown?.(event);
-    if (event.defaultPrevented || composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (event.defaultPrevented || composing.current || isComposingKey(event.nativeEvent)) return;
     if ((event.metaKey || event.ctrlKey) && !event.altKey && ['z', 'y'].includes(event.key.toLowerCase())) {
       event.preventDefault();
       undo(event.shiftKey || event.key.toLowerCase() === 'y');

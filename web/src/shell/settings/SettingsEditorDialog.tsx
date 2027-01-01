@@ -1,11 +1,13 @@
+import { ModelCapabilityFields } from '../../features/models/ModelCapabilityFields';
 import { useEffect, useRef, useState, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
 import { Check, Folder, Image as ImageIcon, Sparkles } from 'lucide-react';
 import type { ConcreteThinkingLevel } from '../../types/model-types';
 import { concreteThinkingLevels, thinkingLabels } from '../../types/model-types';
-import { emptyCustomModelConfig, type MediaModelCandidate } from '../../features/models/model-settings-types';
+import { emptyCustomModelConfig } from '../../features/models/model-settings-types';
 import { ModelPricingFields } from '../../features/models/ModelPricingFields';
 import { ProviderEditorFields } from '../../features/models/ProviderEditorFields';
 import { McpEditorFields, type McpEditorOAuth } from '../../features/mcp/McpEditorFields';
+import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { Select, type SelectOption } from '../../shared/ui/Select';
 import { SettingsDialog } from '../../shared/settings/SettingsDialog';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
@@ -83,7 +85,6 @@ type SettingsEditorDialogProps = {
   editorUnavailable: boolean;
   editorRequestId: number;
   settingsData: SettingsSnapshot | null;
-  mediaCandidates: MediaModelCandidate[];
   providerDraft: ProviderDraft;
   setProviderDraft: Dispatch<SetStateAction<ProviderDraft>>;
   apiTypeOptions: SelectOption[];
@@ -120,7 +121,6 @@ export function SettingsEditorDialog({
   editorRequestId,
   settingsData,
   providerDraft,
-  mediaCandidates,
   setProviderDraft,
   apiTypeOptions,
   customModel,
@@ -209,9 +209,9 @@ export function SettingsEditorDialog({
     layout={editor.kind === 'skill' || quick ? 'dialog' : 'page'}
     autoFocusFirstField={!(editor.kind === 'provider' && !editor.editId)}
     focusOnExpand='details[aria-label="来源计费"] > summary'
-    footerHint={quick && <button type="button" className="settings-outline" disabled={editorSaving || editorCommitted}
+    footerHint={quick && <button type="button" className="dialog-text-action" disabled={editorSaving || editorCommitted}
       onClick={() => setAdvancedRequest(editorRequestId)}>计费、额度与高级设置</button>}
-    wide={editor.kind === 'model' || editor.kind === 'mcp' || (editor.kind === 'provider' && !editor.editId)}
+    size={quick ? 'lg' : undefined}
     className={isPluginResourceForm ? 'plugin-form-dialog' : ''}
     title={editor.kind === 'provider' ? editor.editId ? '编辑模型来源' : '添加模型来源' : editor.kind === 'model' ? editor.editId ? (customModel.origin === 'builtin' ? '调整内置模型' : '编辑模型') : '添加模型' : editor.kind === 'mcp' ? editor.editId ? '编辑外部工具' : '添加外部工具' : '添加技能'}
     action={editorCommitted ? '重试刷新' : editor.editId && editorUnavailable ? '重新读取' : editor.kind === 'skill' ? '选择文件夹并添加' : editor.editId ? '保存更改' : '添加'}
@@ -234,7 +234,6 @@ export function SettingsEditorDialog({
       key={editorRequestId}
       quick={quick}
       draft={providerDraft}
-      mediaCandidates={mediaCandidates}
       existingProviderIds={(settingsData?.providers ?? []).map((provider) => provider.id)}
       setDraft={setProviderDraft}
       editing={Boolean(editor.editId)}
@@ -255,6 +254,9 @@ export function SettingsEditorDialog({
           <label className="settings-field"><span>显示名称</span><input value={customModel.name} onChange={(event) => setCustomModel({ ...customModel, name: event.target.value })} placeholder="可选，默认使用模型 ID" /></label>
         </div>
       </section>
+      <ModelCapabilityFields value={customModel.capabilities}
+        onChange={capabilities => setCustomModel(current => ({ ...current, capabilities }))} />
+      {customModel.capabilities.chat && <>
       <section className="studio-form-section" aria-label="容量限制">
         <h3>容量限制</h3>
         <div className="settings-form-grid">
@@ -312,7 +314,7 @@ export function SettingsEditorDialog({
       </section>
       <section className="studio-form-section" aria-label="输入与推理">
         <h3>输入与推理</h3>
-        <div className="settings-form-grid model-capability-options" role="group" aria-label="模型能力">
+        <div className="settings-form-grid model-capability-options" role="group" aria-label="聊天选项">
           <label className={customModel.supportsImages ? 'is-selected' : ''}><input type="checkbox" checked={customModel.supportsImages} onChange={(event) => setCustomModel({ ...customModel, supportsImages: event.target.checked })} /><span><strong>图片输入</strong></span><ImageIcon /></label>
           <label className={automatic ? 'is-selected' : ''}>
             <input type="checkbox" checked={automatic} onChange={event => toggleAutomatic(event.target.checked)} />
@@ -345,6 +347,7 @@ export function SettingsEditorDialog({
           </div>
         </div>}
       </section>
+      </>}
       <section className="studio-form-section" aria-label="计费单价">
         <h3>模型计费</h3>
         <div className="settings-form-grid">
@@ -375,25 +378,15 @@ export function SettingsEditorDialog({
           </span>
           <p>{resourceScope === 'user' ? '所有工作区共享，安装后立即可用。' : '仅在所选工作区生效，安装后需信任。'}</p>
         </div>
-        <div className="settings-segments skill-import-segments" role="radiogroup" aria-label="技能生效范围">
-          <label>
-            <input type="radio" name="scope" checked={resourceScope === 'user'} onChange={() => setResourceScope('user')} />
-            全局
-          </label>
-          <label>
-            <input
-              type="radio"
-              name="scope"
-              disabled={workspaces.length === 0}
-              checked={resourceScope === 'project'}
-              onChange={() => {
-                setResourceScope('project');
-                if (!skillWorkspace) setSkillWorkspace(workspaces[0]?.cwd || '');
-              }}
-            />
-            项目
-          </label>
-        </div>
+        <ChoiceGroup className="settings-segments skill-import-segments" role="radiogroup" aria-label="技能生效范围">
+          <button type="button" role="radio" aria-checked={resourceScope === 'user'}
+            onClick={() => setResourceScope('user')}>全局</button>
+          <button type="button" role="radio" aria-checked={resourceScope === 'project'}
+            disabled={!workspaces.length} onClick={() => {
+              setResourceScope('project');
+              if (!skillWorkspace) setSkillWorkspace(workspaces[0]?.cwd || '');
+            }}>项目</button>
+        </ChoiceGroup>
       </div>
       {resourceScope === 'project' && <div className="plugin-flat-section skill-import-workspace">
         <span className="skill-import-label">目标工作区</span>

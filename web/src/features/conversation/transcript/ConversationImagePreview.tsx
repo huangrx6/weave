@@ -5,6 +5,7 @@
  * avoids parsing and styling an interaction that most sessions never use.
  */
 import { useEffect, useState } from 'react';
+import { readLightboxSpacing } from '../../../shared/ui/spacing';
 import {
   ChevronLeft,
   ChevronRight,
@@ -51,6 +52,7 @@ export function ConversationImagePreview({ images, index, onClose, onIndexChange
   onIndexChange: (index: number) => void;
   portalRoot?: HTMLElement | null;
 }) {
+  const [spacing] = useState(readLightboxSpacing);
   const activeImage = images[index];
   const [contextMenu, setContextMenu] = useState<ImageContextMenuState | null>(null);
   useEffect(() => {
@@ -102,14 +104,14 @@ export function ConversationImagePreview({ images, index, onClose, onIndexChange
         height: 52,
         border: 1,
         borderRadius: (RADIUS_PRESETS[getActivePreferences().radiusStyle] || RADIUS_PRESETS.standard).control,
-        padding: 2,
-        gap: 8,
+        padding: spacing.thumbnailPadding,
+        gap: spacing.thumbnailGap,
         showToggle: true,
         vignette: false,
       }}
       captions={{ showToggle: false, descriptionTextAlign: 'center', descriptionMaxLines: 2 }}
       zoom={{ maxZoomPixelRatio: 2.5, zoomInMultiplier: 1.75, wheelZoomDistanceFactor: 80 }}
-      carousel={{ finite: false, padding: 64, preload: 2 }}
+      carousel={{ finite: false, padding: spacing.imagePadding, preload: 2 }}
       animation={{ fade: 180, swipe: 240, navigation: 180, zoom: 200 }}
       controller={{ closeOnBackdropClick: true, closeOnPullDown: true, closeOnPullUp: true, closeOnEscape: true }}
       labels={{

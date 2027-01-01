@@ -1,25 +1,22 @@
 import catalog from '../../../../assets/settings/agent-avatars.json' with { type: 'json' };
+import { colors, DEFAULT_AVATAR, eyes, materials, parsePorcelain, shapes } from './porcelain-avatars';
 
 const portraits = import.meta.glob<string>('./avatars/*.svg', { eager: true, import: 'default' });
 export const avatars: Record<string, string> = catalog;
 export const avatarEntries = Object.entries(avatars);
-const ids = Object.keys(avatars);
+export { DEFAULT_AVATAR };
 
 export function avatarId(value?: string) {
-  if (value && Object.hasOwn(avatars, value)) return value;
-  return ids[0];
+  if (value && (Object.hasOwn(avatars, value) || parsePorcelain(value))) return value;
+  return DEFAULT_AVATAR;
 }
 
 export function avatarSrc(value?: string) {
-  return portraits[`./avatars/${avatarId(value)}.svg`];
+  return value && Object.hasOwn(avatars, value) ? portraits[`./avatars/${value}.svg`] : undefined;
 }
 
-export function nextAvatar(agents: readonly { avatarId?: string }[]) {
-  const counts = new Map(ids.map(id => [id, 0]));
-  for (const agent of agents) {
-    const id = avatarId(agent.avatarId);
-    counts.set(id, (counts.get(id) ?? 0) + 1);
-  }
-  const min = Math.min(...counts.values());
-  return ids.find(id => counts.get(id) === min) ?? ids[0];
+export function avatarTitle(value: string) {
+  const avatar = parsePorcelain(value);
+  if (avatar) return [colors[avatar.color], shapes[avatar.shape], eyes[avatar.eyes], materials[avatar.material]].join(' · ');
+  return avatars[avatarId(value)] || '默认头像';
 }

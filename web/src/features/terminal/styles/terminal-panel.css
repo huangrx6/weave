@@ -16,6 +16,18 @@
   flex-direction: column;
   background: var(--terminal-bg, var(--studio-background));
 }
+.terminal-compact-tools {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+.terminal-compact-tools > [role=status] {
+  white-space: nowrap;
+  color: var(--muted);
+  font: var(--font-description);
+}
+.terminal-compact-tools > [data-error=true] { color: var(--warning); }
 .terminal-toolbar {
   display: flex;
   align-items: center;
@@ -45,7 +57,7 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-half);
 }
 .terminal-info-sep {
   flex: none;
@@ -102,7 +114,7 @@
 }
 .terminal-cwd-copied-tag {
   flex: none;
-  padding: 1px 6px;
+  padding: var(--space-px) var(--space-1-5);
   border-radius: var(--radius-round);
   background: var(--accent-soft);
   color: var(--accent);
@@ -110,38 +122,23 @@
   font-weight: var(--weight-medium);
   line-height: 1.4;
 }
-.terminal-toolbar-actions > button {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  flex: none;
-  place-items: center;
-  border-radius: var(--radius-control);
-  color: var(--faint);
-}
-.terminal-toolbar-actions > button.terminal-interrupt:not(:disabled) { color: var(--warning); }
-.terminal-toolbar-actions > button.terminal-interrupt:not(:disabled):hover { color: var(--warning); }
-.terminal-toolbar-actions > button:disabled {
-  opacity: .42;
-  cursor: default;
-}
-.terminal-toolbar-actions > button svg { width: var(--icon-sm); height: var(--icon-sm); }
+.terminal-toolbar-actions > button.terminal-interrupt:enabled { color: var(--warning); }
 /* 失败计数：只在有失败命令时出现，点一下跳到最近一条。 */
 .terminal-toolbar-controls > button.terminal-failures {
   display: inline-flex;
   width: auto;
   min-width: 0;
   align-items: center;
-  gap: 3px;
-  padding: 0 6px;
+  gap: var(--space-1);
+  padding: 0 var(--space-1-5);
 }
 .terminal-failures {
   display: inline-flex;
   height: 22px;
   flex: none;
   align-items: center;
-  gap: 3px;
-  padding: 0 6px;
+  gap: var(--space-1);
+  padding: 0 var(--space-1-5);
   border-radius: var(--radius-tag);
   background: var(--error-soft);
   color: var(--error);
@@ -161,10 +158,10 @@
 .terminal-live-state {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-1-5);
   flex: none;
   height: 22px;
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--divider);
   border-radius: var(--radius-round);
   background: var(--surface-subtle);
@@ -198,7 +195,7 @@
 .terminal-shell {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-1-5);
   flex: none;
   color: var(--faint);
   font-family: var(--mono);
@@ -207,45 +204,34 @@
 .terminal-shell svg { width: var(--icon-sm); height: var(--icon-sm); }
 .terminal-search {
   display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
   flex: none;
   align-items: center;
-  gap: 6px;
-  padding: 6px var(--space-2) 6px var(--space-3);
+  gap: var(--space-1-5);
+  padding: var(--space-1-5) var(--space-2) var(--space-1-5) var(--space-3);
   background: var(--surface);
   border-bottom: 1px solid var(--divider);
 }
-.terminal-search > svg { width: var(--icon-sm); height: var(--icon-sm); flex: none; color: var(--faint); }
-.terminal-search input {
+.terminal-search > .search-field {
   flex: 1;
-  min-width: 0;
-  height: 26px;
-  padding: 0 8px;
-  border: var(--field-border-width) solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface-soft);
-  color: var(--text);
-  font-size: var(--text-label);
+  min-width: 110px;
+  height: var(--control-sm);
+  padding-inline: var(--space-2);
 }
-.terminal-search input:focus { border-color: var(--accent); outline: none; box-shadow: none; }
-.terminal-search button {
-  display: inline-flex;
-  width: 26px;
-  height: 26px;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border-radius: var(--radius-control);
-  color: var(--muted);
-  font-size: var(--text-label);
-}
-.terminal-search button:hover { background: var(--surface-hover); color: var(--text); }
-.terminal-search button svg { width: var(--icon-sm); height: var(--icon-sm); }
 .terminal-search-hits { flex: none; min-width: 30px; color: var(--faint); font-size: var(--text-caption); text-align: right; font-variant-numeric: tabular-nums; }
 
-.confirm-card.terminal-paste-card { max-height: calc(100dvh - 2 * var(--space-5)); }
+.terminal-paste-card .confirm-heading {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: var(--space-2);
+}
 .terminal-paste-meta {
-  margin: var(--space-1) 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
   color: var(--muted);
   font: var(--font-description);
   font-variant-numeric: tabular-nums;
@@ -254,14 +240,17 @@
   flex: 1 1 auto;
   min-block-size: 0;
   max-block-size: min(50dvh, 24rem);
-  margin-block-start: var(--space-3);
+  margin-block-start: var(--space-2);
+  padding: var(--dialog-field-gap);
+  font: var(--font-code);
+  line-height: var(--leading-body);
   tab-size: 4;
   user-select: text;
 }
 .terminal-paste-preview:focus-visible { outline: 2px solid var(--focus-color); outline-offset: -2px; }
 .terminal-paste-notice {
   flex: none;
-  padding: 6px var(--space-3);
+  padding: var(--space-1-5) var(--space-3);
   border-bottom: 1px solid var(--border);
   background: var(--surface-soft);
   color: var(--muted);
@@ -289,8 +278,10 @@
 .terminal-panel.has-custom-theme .terminal-toolbar-actions > button:where(:enabled):hover {
   color: var(--terminal-fg);
 }
-.terminal-panel.has-custom-theme .terminal-search input {
-  border-color: var(--mix-terminal-fg-22);
+.terminal-panel.has-custom-theme .terminal-search .search-field {
+  --border: var(--mix-terminal-fg-22);
+  --field-focus-border: var(--terminal-fg);
+  --text: var(--terminal-fg);
   background: var(--mix-terminal-fg-8);
   color: var(--terminal-fg);
 }
@@ -302,7 +293,7 @@
   min-width: 0;
   min-height: 0;
   margin: var(--content-gutter);
-  padding: 2px var(--space-3) var(--space-2);
+  padding: var(--space-half) var(--space-3) var(--space-2);
   overflow: hidden;
   border: 1px solid var(--divider);
   border-radius: var(--radius-card);
@@ -374,67 +365,25 @@
   width: min(360px, calc(100% - 40px));
   gap: var(--space-2);
   padding: var(--space-5) var(--space-4) var(--space-4);
-  border: 1px solid var(--error-border); /* taste-skill-ignore */
+  border: 1px solid var(--error-border);
   border-radius: var(--radius-card);
-  background: var(--surface-raised);
+  background: var(--dialog-surface);
   box-shadow: var(--shadow-float);
   color: var(--muted);
   font-size: var(--text-body);
   text-align: center;
+  max-height: 100%;
+  overflow: auto;
+  overflow-wrap: anywhere;
   transform: translate(-50%, -50%);
 }
 .terminal-error-close {
   position: absolute;
   top: var(--space-2);
   right: var(--space-2);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--icon-button-compact);
-  height: var(--icon-button-compact);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-inner);
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-.terminal-error-close:hover {
-  color: var(--text);
-}
-.terminal-error-close svg {
-  width: var(--icon-xs);
-  height: var(--icon-xs);
 }
 .terminal-error strong { color: var(--text); font-size: var(--text-label); }
-.terminal-error-actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  margin-top: var(--space-1);
-}
-.terminal-error-actions button {
-  min-height: var(--control-sm);
-  padding: 0 var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-button);
-  background: var(--tint-neutral);
-  color: var(--text);
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-  cursor: pointer;
-}
-.terminal-error-actions button:hover { background: var(--surface-hover); }
-.terminal-error-actions button.is-primary {
-  border-color: var(--button-border);
-  background: var(--button-bg);
-  color: var(--on-button);
-  font-weight: var(--weight-semibold);
-}
-.terminal-error-actions button.is-primary:hover {
-  background: var(--button-hover);
-}
+.terminal-error .primary-button { justify-self: center; height: var(--control-sm); }
 
 .terminal-toolbar-controls > button.terminal-ai-diagnose {
   display: inline-flex;
@@ -465,16 +414,20 @@
   color: var(--accent);
 }
 
-.terminal-search button.terminal-search-toggle {
-  width: auto;
-  min-width: 26px;
+.terminal-search-toggle {
+  flex: none;
+  min-width: var(--icon-button);
+  height: var(--icon-button);
+  border-radius: var(--radius-control);
+  color: var(--muted);
   padding: 0 var(--space-1);
   border: 1px solid var(--transparent);
   font-family: var(--mono);
   font-size: var(--text-caption);
   font-weight: var(--weight-medium);
 }
-.terminal-search button.terminal-search-toggle[aria-pressed='true'] {
+.terminal-search-toggle:hover { background: var(--surface-hover); color: var(--text); }
+.terminal-search-toggle[aria-pressed='true'] {
   border-color: var(--accent-border);
   background: var(--accent-soft);
   color: var(--accent);
@@ -536,7 +489,7 @@
   align-items: center;
   height: 20px;
   flex: none;
-  padding: 0 6px;
+  padding: 0 var(--space-1-5);
   border-radius: var(--radius-tag);
   background: var(--tint-neutral);
   color: var(--muted);
@@ -554,11 +507,11 @@
   padding: 0 var(--space-3) 0 var(--space-5);
 }
 .terminal-panel.is-embedded .terminal-search {
-  padding: 6px var(--space-3) 6px var(--space-5);
+  padding: var(--space-1-5) var(--space-3) var(--space-1-5) var(--space-5);
 }
 .terminal-panel.is-embedded .terminal-stage {
   margin: var(--space-2) var(--space-3) var(--space-3);
-  padding: 2px var(--space-2) var(--space-2);
+  padding: var(--space-half) var(--space-2) var(--space-2);
 }
 .terminal-panel.is-embedded[data-padding='compact'] .terminal-stage {
   margin: var(--space-1) var(--space-3) var(--space-2);
@@ -570,10 +523,11 @@
 }
 .terminal-panel.is-embedded .terminal-toolbar-actions > button.terminal-hibernate-btn {
   display: inline-flex;
+  border-radius: var(--radius-control);
   width: auto;
   height: 26px;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   padding: 0 var(--space-2);
   font-size: var(--text-caption);
   font-weight: var(--weight-medium);
@@ -595,6 +549,9 @@
 }
 
 @container (max-width: 400px) {
+  .terminal-search { flex-wrap: wrap; gap: var(--space-1); }
+  .terminal-search > .search-field { flex-basis: 100%; }
+  .terminal-search-hits { flex: 1; }
   .terminal-shell { display: none; }
 }
 

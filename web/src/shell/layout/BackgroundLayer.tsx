@@ -140,29 +140,28 @@ function BackgroundMediaNodeComponent({ media, className, onReady, onError, stil
 
 export const BackgroundMediaNode = memo(BackgroundMediaNodeComponent);
 
+function mediaStyle(blur: number, preview = false) {
+  // At full intensity use at most 40px on the desktop. The preview scales
+  // the same kernel to its own width, relative to a 1440px window.
+  const pixels = Math.round(Math.min(100, Math.max(0, blur)) * 0.4);
+  return {
+    '--background-media-blur': preview ? `${pixels / 14.4}cqw` : `${pixels}px`,
+  } as CSSProperties;
+}
+
 function BackgroundLayerComponent({
   media,
-  opacity,
   blur,
   onReady,
   onError,
 }: {
   media: BackgroundMedia;
-  opacity: number;
   blur: number;
   onReady?: (url: string) => void;
   onError?: () => void;
 }) {
-  // 对外统一使用 0–100 的强度。40px 已能充分柔化照片，同时避免 100% 直接变成
-  // 100px 后产生明显性能开销与图像边缘发虚。
-  const blurPixels = Math.round(Math.min(100, Math.max(0, blur)) * 0.4);
-  const style = {
-    '--background-media-opacity': `${opacity}%`,
-    '--background-media-blur': `${blurPixels}px`,
-  } as CSSProperties;
-
   return (
-    <div className={`background-layer${blurPixels === 0 ? ' is-sharp' : ''}`} style={style} aria-hidden="true">
+    <div className={`background-layer${blur === 0 ? ' is-sharp' : ''}`} style={mediaStyle(blur)} aria-hidden="true">
       <BackgroundMediaNode key={media.url} media={media} className="background-layer-media" onReady={onReady} onError={onError} />
     </div>
   );
@@ -170,11 +169,22 @@ function BackgroundLayerComponent({
 
 export const BackgroundLayer = memo(BackgroundLayerComponent);
 
-export function BackgroundMediaPreview({ media, onError }: { media: BackgroundMedia; onError?: () => void }) {
+export function BackgroundMediaPreview({ media, original, blur, onError }: {
+  media: BackgroundMedia;
+  original: boolean;
+  blur: number;
+  onError?: () => void;
+}) {
   return (
-    <div className="background-media-preview">
-      <BackgroundMediaNode key={media.url} media={media} className="background-media-preview-content" onError={onError} />
-      <span className="background-media-preview-kind">{media.kind === 'video' ? '动态视频' : '图片背景'}</span>
+    <div className="background-media-preview" aria-hidden="true" style={mediaStyle(blur, true)}>
+      <BackgroundMediaNode key={media.url} media={media}
+        className={original ? 'background-media-original' : 'background-media-preview-content'} onError={onError} />
+      {!original && (
+        <div className="wallpaper-window">
+          <span className="wallpaper-rail"><i /><i /><i /></span>
+          <span className="wallpaper-canvas" />
+        </div>
+      )}
     </div>
   );
 }

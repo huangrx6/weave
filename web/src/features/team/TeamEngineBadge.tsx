@@ -1,35 +1,30 @@
-import { useId, type CSSProperties } from 'react';
+import { useId } from 'react';
 import {
   siClaude,
   siGithubcopilot,
   siQwen,
 } from 'simple-icons';
 
-export type EngineIconTone = 'ink' | 'muted' | 'claude' | 'qwen' | 'aider';
+type EngineIconTone = 'ink' | 'muted' | 'claude' | 'qwen' | 'aider';
 
 type EngineVectorSpec =
   | {
       kind: 'paths';
       viewBox: string;
       paths: string[];
-      rects?: Array<{ x: number; y: number; width: number; height: number; rx?: number }>;
       fillRule?: 'nonzero' | 'evenodd';
-      frameTileClass?: string;
     }
   | {
       kind: 'stroke';
       viewBox: string;
       paths: string[];
-      circles?: Array<{ cx: number; cy: number; r: number }>;
     }
   | {
       kind: 'brand';
       brand: 'codex' | 'gemini' | 'antigravity' | 'opencode' | 'kimi' | 'codebuddy' | 'cursor' | 'kiro';
-      fullBleed?: boolean;
-      frameTileClass?: string;
     };
 
-export type EngineMetaEntry = {
+type EngineMetaEntry = {
   shortName: string;
   badge: string;
   tone: EngineIconTone;
@@ -155,7 +150,6 @@ export const ENGINE_META: Record<string, EngineMetaEntry> = {
     vector: {
       kind: 'brand',
       brand: 'opencode',
-      frameTileClass: 'is-opencode-tile',
     },
   },
   'qwen-code': {
@@ -184,7 +178,6 @@ export const ENGINE_META: Record<string, EngineMetaEntry> = {
     vector: {
       kind: 'brand',
       brand: 'codebuddy',
-      fullBleed: true,
     },
   },
   'cursor-agent': {
@@ -194,17 +187,15 @@ export const ENGINE_META: Record<string, EngineMetaEntry> = {
     vector: {
       kind: 'brand',
       brand: 'cursor',
-      frameTileClass: 'is-cursor-tile',
     },
   },
   'kiro-cli': {
     shortName: 'Kiro',
-    badge: 'AWS ACP',
+    badge: 'AWS',
     tone: 'ink',
     vector: {
       kind: 'brand',
       brand: 'kiro',
-      fullBleed: true,
     },
   },
   'copilot-cli': {
@@ -225,7 +216,6 @@ export const ENGINE_META: Record<string, EngineMetaEntry> = {
       kind: 'paths',
       viewBox: '86 86 336 336',
       paths: [FACTORY_DROID_PATH],
-      frameTileClass: 'is-factory-tile',
     },
   },
   'pi-cli': {
@@ -251,21 +241,6 @@ export const ENGINE_META: Record<string, EngineMetaEntry> = {
       fillRule: 'evenodd',
     },
   },
-  'custom-acp': {
-    shortName: 'ACP',
-    badge: '自定义',
-    tone: 'muted',
-    vector: {
-      kind: 'stroke',
-      viewBox: '0 0 24 24',
-      paths: ['M8 11.1L15.8 7.9', 'M8 12.9l7.8 3.2'],
-      circles: [
-        { cx: 5.8, cy: 12, r: 2.3 },
-        { cx: 18.2, cy: 7, r: 2.3 },
-        { cx: 18.2, cy: 17, r: 2.3 },
-      ],
-    },
-  },
   'custom-cli': {
     shortName: 'CLI',
     badge: '自定义',
@@ -283,7 +258,7 @@ function BrandEngineSvg({
   size,
   className,
 }: {
-  brand: 'codex' | 'gemini' | 'antigravity' | 'opencode' | 'kimi' | 'codebuddy' | 'cursor' | 'kiro';
+  brand: Extract<EngineVectorSpec, { kind: 'brand' }>['brand'];
   size: number;
   className?: string;
 }) {
@@ -434,9 +409,6 @@ function EngineVectorSvg({
         {vector.paths.map((d, idx) => (
           <path key={idx} d={d} />
         ))}
-        {vector.circles?.map((c, idx) => (
-          <circle key={idx} cx={c.cx} cy={c.cy} r={c.r} />
-        ))}
       </svg>
     );
   }
@@ -454,9 +426,6 @@ function EngineVectorSvg({
       {vector.paths.map((d, idx) => (
         <path key={idx} d={d} />
       ))}
-      {vector.rects?.map((r, idx) => (
-        <rect key={idx} x={r.x} y={r.y} width={r.width} height={r.height} rx={r.rx} />
-      ))}
     </svg>
   );
 }
@@ -464,32 +433,13 @@ function EngineVectorSvg({
 export function TeamEngineIcon({
   engineId,
   size = 14,
-  variant = 'glyph',
   className = '',
 }: {
   engineId?: string;
   size?: number;
-  variant?: 'glyph' | 'framed';
   className?: string;
 }) {
-  const entry = ENGINE_META[engineId || 'pi-studio'] || ENGINE_META['pi-studio'];
-  if (variant === 'framed') {
-    const isFullBleed = entry.vector.kind === 'brand' && Boolean(entry.vector.fullBleed);
-    const tileClass = 'frameTileClass' in entry.vector && entry.vector.frameTileClass
-      ? ` ${entry.vector.frameTileClass}`
-      : '';
-    const glyphSize = isFullBleed ? size : Math.max(12, Math.round(size * 0.64));
-    const frameStyle = { width: `${size}px`, height: `${size}px` } as CSSProperties;
-    return (
-      <span
-        className={`tm-engine-icon-frame is-${entry.tone}${isFullBleed ? ' is-fullbleed' : ''}${tileClass}${className ? ` ${className}` : ''}`}
-        style={frameStyle}
-        aria-hidden="true"
-      >
-        <EngineVectorSvg vector={entry.vector} size={glyphSize} className="tm-engine-svg" />
-      </span>
-    );
-  }
+  const entry = ENGINE_META[engineId || 'pi-studio'] || ENGINE_META['custom-cli'];
   return (
     <span
       className={`tm-engine-icon-glyph is-${entry.tone}${className ? ` ${className}` : ''}`}
@@ -503,20 +453,16 @@ export function TeamEngineIcon({
 export function TeamEngineBadge({
   engineId = 'pi-studio',
   engineModel,
-  available,
 }: {
   engineId?: string;
   engineModel?: string;
-  available?: boolean;
 }) {
-  const entry = ENGINE_META[engineId] || ENGINE_META['pi-studio'];
+  const entry = ENGINE_META[engineId];
+  const label = entry?.shortName || '需重新绑定';
   return (
-    <span className="tm-engine-pill" title={engineModel ? `${entry.shortName} · ${engineModel}` : entry.shortName}>
-      {available !== undefined && (
-        <span className={`tm-engine-dot ${available ? 'is-online' : 'is-missing'}`} aria-hidden="true" />
-      )}
+    <span className="tm-engine-pill" title={engineModel ? `${label} · ${engineModel}` : label}>
       <TeamEngineIcon engineId={engineId} size={13} />
-      <span>{entry.shortName}</span>
+      <span>{label}</span>
       {engineModel && <small>{engineModel}</small>}
     </span>
   );

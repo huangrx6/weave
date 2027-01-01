@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '../../shared/lib/error-text';
-import type { TeamBot, TeamSettings, TeamThread } from '../../types/team';
+import type { RoleSpace } from '../../types/role-spaces';
+import type { TeamBot, TeamSettings } from '../../types/team';
 
 export type TeamPresetsSnapshot = {
   bots: TeamBot[];
-  threads: TeamThread[];
+  spaces: RoleSpace[];
   settings: TeamSettings;
 };
 
-export function useTeamPresets() {
+export function useTeamPresets(withSpaces = false) {
   const [data, setData] = useState<TeamPresetsSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -19,15 +20,15 @@ export function useTeamPresets() {
     if (!silent) setLoading(true);
     setError('');
     try {
-      const [bots, threads, settings] = await Promise.all([
+      const [bots, spaces, settings] = await Promise.all([
         window.piApi.teamBotsList(),
-        window.piApi.teamThreadsList(undefined, { includeSettled: false }),
+        withSpaces ? window.piApi.teamRoleSpaces?.() ?? [] : [],
         window.piApi.teamSettings(),
       ]);
       if (request !== reloadRequest.current) return;
       setData({
         bots: bots || [],
-        threads: threads || [],
+        spaces,
         settings,
       });
     } catch (cause) {
@@ -35,14 +36,14 @@ export function useTeamPresets() {
     } finally {
       if (request === reloadRequest.current) setLoading(false);
     }
-  }, []);
+  }, [withSpaces]);
 
   useEffect(() => {
     void reload(false);
-    const off = window.piApi?.onTeamStateChanged?.(() => {
-      void reload(true);
+    const off = window.piApi?.onTeamStateChanged?.((event) => {
+      if (!event?.streaming && !event?.reviewProgress) void reload(true);
     });
-    return () => { off?.(); };
+    return () => { ++reloadRequest.current; off?.(); };
   }, [reload]);
 
   return { data, loading, error, reload };

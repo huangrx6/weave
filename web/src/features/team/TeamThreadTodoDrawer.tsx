@@ -1,7 +1,9 @@
+import { SegmentedControl } from '../../shared/settings/SegmentedControl';
 import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { TabIndicator } from '../../shared/ui/TabIndicator';
-import { useEffect, useId, useMemo, useState } from 'react';
-import { ChevronDown, RefreshCw, Search, SquareCheck, Trash2, X } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Ellipsis, RefreshCw, Search, SquareCheck, Trash2, X } from 'lucide-react';
+import { ActionMenu } from '../../shared/ui/ActionMenu';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { SideDrawer } from '../../shared/ui/SideDrawer';
 import type { TodoDetails, TodoHistoryPlan } from '../../types/chat-types';
@@ -17,6 +19,7 @@ import {
 import { summarizeTurnTodo, turnTaskStatus } from '../conversation/tasks/turn-todo';
 import { formatRelativeTime } from './team-display';
 import type { ThreadTodoState } from './useThreadTodo';
+import { TeamBotAvatar } from './TeamBotAvatar';
 import './styles/thread-todo-drawer.css';
 
 type DrawerTab = 'current' | 'history';
@@ -40,13 +43,29 @@ function lifecycleLabel(lifecycle: TodoHistoryPlan['lifecycle']): string {
   return '历史';
 }
 
+function HistoryActions({ disabled, onClear }: { disabled: boolean; onClear: () => void }) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  return <>
+    <button type="button" className="icon-button" aria-label="历史任务更多操作" title="历史任务更多操作"
+      aria-haspopup="menu" aria-expanded={!!anchor} disabled={disabled}
+      onClick={event => setAnchor(anchor ? null : event.currentTarget)}>
+      <Ellipsis aria-hidden="true" />
+    </button>
+    {anchor && <ActionMenu anchor={anchor} placement="below" align="end" label="历史任务操作"
+      onClose={() => setAnchor(null)}
+      items={[{ label: '清空全部任务记录…', icon: Trash2, destructive: true, disabled, run: onClear }]} />}
+  </>;
+}
+
 export function TeamThreadTodoDrawer({
   threadTitle,
+  member,
   todoState,
   historyRequest = 0,
   onClose,
 }: {
   threadTitle: string;
+  member?: { name: string; avatarId: string; engineId: string };
   todoState: ThreadTodoState;
   historyRequest?: number;
   onClose: () => void;
@@ -71,7 +90,9 @@ export function TeamThreadTodoDrawer({
   const hasCurrent = Boolean(currentSummary && currentSummary.tasks.length > 0);
   const [selectedTab, setSelectedTab] = useState<DrawerTab | null>(historyRequest ? 'history' : null);
   const tab = selectedTab ?? (hasCurrent || !history.length ? 'current' : 'history');
+  const canClearAll = canDeleteHistory && history.length > 0 && (history.length > 1 || nextCursor !== null);
   const [query, setQuery] = useState('');
+  const search = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState<TaskFilter>('all');
 
   useEffect(() => {
@@ -97,10 +118,10 @@ export function TeamThreadTodoDrawer({
   }
 
   async function handleClearAllHistory() {
-    if (!canDeleteHistory || deleting || history.length === 0) return;
+    if (!canClearAll || deleting) return;
     const accepted = await confirmation.confirm({
-      title: '清空本线程历史任务？',
-      description: `将清理当前线程中的全部 ${history.length} 份任务记录，不影响对话消息本身。`,
+      title: '清空本线程的全部任务记录？',
+      description: '将删除本线程的所有任务清单，包括进行中和未显示的记录。对话消息会保留，删除的清单无法恢复。',
       kind: 'delete',
       tone: 'danger',
       confirmLabel: '清空记录',
@@ -113,10 +134,11 @@ export function TeamThreadTodoDrawer({
     <SideDrawer
       label="任务清单"
       icon={SquareCheck}
+      layout="list"
       className="t2-todo-drawer"
       onClose={onClose}
     >
-      <div className="t2-todo-shell" id="thread-todo-drawer">
+      <div className="t2-todo-shell">
         <div className="t2-todo-bar">
           <ChoiceGroup className="t2-todo-tabs panel-tabs" role="tablist" aria-label="任务清单视图">
             <button
@@ -149,20 +171,23 @@ export function TeamThreadTodoDrawer({
             </button>
             <TabIndicator />
           </ChoiceGroup>
-          <button
-            type="button"
-            className="t2-icon-btn"
-            aria-label="刷新任务清单"
-            title="刷新任务清单"
-            disabled={loading}
-            onClick={() => void refresh()}
-          >
-            <RefreshCw size={13} className={loading ? 'spin' : undefined} />
-          </button>
+          <div className="t2-todo-bar-actions">
+            <button type="button" className="icon-button" aria-label="刷新任务清单" title="刷新任务清单"
+              disabled={loading} onClick={() => void refresh()}>
+              <RefreshCw aria-hidden="true" className={loading ? 'spin' : undefined} />
+            </button>
+            {tab === 'history' && canClearAll && (
+              <HistoryActions disabled={deleting} onClear={handleClearAllHistory} />
+            )}
+          </div>
         </div>
 
         <div data-panel-content="" className="t2-todo-scroll" role="tabpanel" id={panelId}
           aria-labelledby={panelId + '-' + tab} aria-busy={loading} tabIndex={0}>
+          {member && <header className="t2-todo-member" data-overflow-hint="fields">
+            <TeamBotAvatar id={member.avatarId} engineId={member.engineId} name={member.name} />
+            <strong data-hint-text="">{member.name}</strong>
+          </header>}
           {error && (
             <div className="t2-todo-notice" role="alert">
               <span>{error}</span>
@@ -171,22 +196,22 @@ export function TeamThreadTodoDrawer({
 
           {tab === 'current' ? (
             hasCurrent && currentSummary ? (
-              <section className="t2-todo-current-card" aria-label="当前执行清单">
+              <section className="t2-todo-current-card panel-block is-flush" aria-label="当前执行清单">
+                <header className="t2-todo-current-head">
+                  <div className="t2-todo-current-title" data-overflow-hint="fields">
+                    <strong data-hint-text="">{current?.title || (!member && threadTitle) || '当前执行清单'}</strong>
+                    <span>{scopeLabel(current?.scope)}</span>
+                  </div>
+                  <span className="t2-todo-progress-text">
+                    {currentSummary.total ? `${currentSummary.done}/${currentSummary.total}` : '已结束'}
+                  </span>
+                </header>
                 <div className="t2-todo-rail" aria-hidden="true">
                   <span
                     className={`t2-todo-rail-fill${currentSummary.allDone ? ' is-done' : ''}`}
                     style={{ transform: `scaleX(${currentSummary.percent / 100})` }}
                   />
                 </div>
-                <header className="t2-todo-current-head">
-                  <div className="t2-todo-current-title">
-                    <strong>{current?.title || threadTitle || '当前执行清单'}</strong>
-                    <span className="t2-todo-scope-tag">{scopeLabel(current?.scope)}</span>
-                  </div>
-                  <span className="t2-todo-progress-text">
-                    {currentSummary.total ? `${currentSummary.done}/${currentSummary.total}` : '已结束'}
-                  </span>
-                </header>
                 <ul className="t2-todo-items">
                   {currentSummary.tasks.map((task) => {
                     const status = turnTaskStatus(task, currentSummary, true);
@@ -195,9 +220,9 @@ export function TeamThreadTodoDrawer({
                     return (
                       <li key={task.id} className={`t2-todo-row is-${status}`}>
                         <TaskStatusIcon status={status} label={taskStatusNames[status]} />
+                        <span className="t2-todo-row-id">#{task.id}</span>
                         <div className="t2-todo-row-copy">
                           <div className="t2-todo-row-top">
-                            <span className="t2-todo-row-id">#{task.id}</span>
                             <span className="t2-todo-row-text">{headline}</span>
                             {status === 'blocked' && (
                               <span className="t2-todo-status-chip">
@@ -223,31 +248,22 @@ export function TeamThreadTodoDrawer({
                   })}
                 </ul>
               </section>
-            ) : (
+            ) : !error && (
               <div className="t2-todo-empty">
                 <span className="t2-todo-empty-icon" aria-hidden="true">
                   <SquareCheck size={16} />
                 </span>
-                <span className="t2-todo-empty-label">{loading ? '正在读取任务…' : '暂无进行中的任务'}</span>
-                {history.length > 0 && (
-                  <button
-                    type="button"
-                    className="t2-todo-empty-link"
-                    onClick={() => setSelectedTab('history')}
-                  >
-                    查看历史 ({history.length})
-                  </button>
-                )}
+                <span className="t2-todo-empty-label">{loading ? '正在读取任务…' : '本轮暂无执行清单'}</span>
               </div>
             )
           ) : (
             <div className="t2-todo-history">
               {history.length > 0 && (
                 <div className="t2-todo-history-controls">
-                  <label className="t2-todo-search">
+                  <div className="search-field t2-todo-search">
                     <Search size={13} aria-hidden="true" />
                     <input
-                      type="text"
+                      type="search" ref={search}
                       value={query}
                       placeholder="搜索任务…"
                       aria-label="搜索任务或清单标题"
@@ -256,41 +272,15 @@ export function TeamThreadTodoDrawer({
                     {query && (
                       <button
                         type="button"
-                        className="t2-icon-btn"
+                        className="icon-button"
                         aria-label="清空搜索"
-                        onClick={() => setQuery('')}
+                        onClick={() => { setQuery(''); search.current?.focus(); }}
                       >
                         <X size={12} />
                       </button>
                     )}
-                  </label>
-                  <div className="t2-todo-filters-row">
-                    <div className="t2-todo-filters" role="group" aria-label="按任务状态筛选">
-                      {FILTER_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          className={`t2-todo-filter-chip${filter === opt.value ? ' is-active' : ''}`}
-                          aria-pressed={filter === opt.value}
-                          onClick={() => setFilter(opt.value)}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                    {canDeleteHistory && (
-                      <button
-                        type="button"
-                        className="t2-todo-clear-btn"
-                        disabled={deleting}
-                        title="清空全部历史任务"
-                        onClick={() => void handleClearAllHistory()}
-                      >
-                        <Trash2 size={12} aria-hidden="true" />
-                        <span>清空</span>
-                      </button>
-                    )}
                   </div>
+                  <SegmentedControl<TaskFilter> label="按任务状态筛选" value={filter} options={FILTER_OPTIONS} onChange={setFilter} />
                 </div>
               )}
 
@@ -320,52 +310,40 @@ export function TeamThreadTodoDrawer({
                     return (
                       <details
                         key={`${plan.planId}:${plan.turnId || plan.goalId || index}`}
-                        className="t2-todo-plan-card"
+                        className="t2-todo-plan-card panel-block is-flush"
                         open={index === 0 || plan.lifecycle === 'open' || Boolean(normalizedQuery)}
                       >
                         <summary className="t2-todo-plan-summary">
-                          <div className="t2-todo-plan-head">
-                            <span className="t2-todo-plan-title" title={plan.title}>
-                              {plan.title || `任务清单 #${plan.planId}`}
-                            </span>
-                            <div className="t2-todo-plan-head-actions">
-                              {canDeleteHistory && (
-                                <button
-                                  type="button"
-                                  className="t2-todo-plan-delete"
-                                  aria-label="删除此条历史任务"
-                                  title="删除此条记录"
-                                  disabled={deleting}
-                                  onClick={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    void handleDeleteHistory(plan);
-                                  }}
-                                >
-                                  <Trash2 size={12} aria-hidden="true" />
-                                </button>
-                              )}
-                              <ChevronDown size={14} className="t2-todo-plan-chevron" aria-hidden="true" />
-                            </div>
-                          </div>
-                          <div className="t2-todo-plan-meta">
+                          <span className="t2-todo-plan-title" title={plan.title}>
+                            {plan.title || `任务清单 #${plan.planId}`}
+                          </span>
+                          <span className="t2-todo-plan-meta">
                             <span>{scopeLabel(plan.scope)}</span>
-                            {counts.total > 0 && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>{counts.done}/{counts.total}</span>
-                              </>
-                            )}
-                            {timestamp && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>{formatRelativeTime(timestamp)}</span>
-                              </>
-                            )}
+                            {counts.total > 0 && <span>{counts.done}/{counts.total}</span>}
                             <span className={`t2-todo-lifecycle is-${plan.lifecycle}`}>
                               {lifecycleLabel(plan.lifecycle)}
                             </span>
-                          </div>
+                            {Boolean(timestamp) && <span>{formatRelativeTime(timestamp)}</span>}
+                          </span>
+                          <span className="t2-todo-plan-head-actions">
+                            {canDeleteHistory && (
+                              <button
+                                type="button"
+                                className="icon-button is-danger-hover"
+                                aria-label="删除此条历史任务"
+                                title="删除此条记录"
+                                disabled={deleting}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  void handleDeleteHistory(plan);
+                                }}
+                              >
+                                <Trash2 aria-hidden="true" />
+                              </button>
+                            )}
+                            <ChevronDown className="t2-todo-plan-chevron" aria-hidden="true" />
+                          </span>
                         </summary>
                         <ul className="t2-todo-items t2-todo-plan-items">
                           {matchingTasks.map((task) => {
@@ -373,9 +351,9 @@ export function TeamThreadTodoDrawer({
                             return (
                               <li key={task.id} className={`t2-todo-row is-${status}`}>
                                 <TaskStatusIcon status={status} label={taskStatusNames[status]} />
+                                <span className="t2-todo-row-id">#{task.id}</span>
                                 <div className="t2-todo-row-copy">
                                   <div className="t2-todo-row-top">
-                                    <span className="t2-todo-row-id">#{task.id}</span>
                                     <span className="t2-todo-row-text">{task.subject}</span>
                                     {status !== 'completed' && status !== 'pending' && (
                                       <span className="t2-todo-status-chip">{taskStatusNames[status]}</span>

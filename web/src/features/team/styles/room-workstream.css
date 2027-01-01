@@ -1,0 +1,131 @@
+/* Public updates share the answer's text column. Only work records indent. */
+.narrative-stream.room-workstream {
+  margin-block: 0;
+}
+
+.room-workstream .narrative-stream-summary {
+  flex-wrap: nowrap;
+}
+
+.room-workstream .narrative-group-trigger > svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  flex: none;
+}
+
+.room-workstream .narrative-group-title {
+  flex: 0 1 auto;
+  max-width: none;
+}
+
+.room-workstream .narrative-group-trigger .narrative-chevron {
+  width: var(--icon-xs);
+  height: var(--icon-xs);
+}
+
+.room-workstream .narrative-branch {
+  margin: var(--space-1) 0 0 calc(var(--icon-sm) / 2);
+  padding-inline-start: var(--space-4);
+  border-color: var(--divider);
+}
+
+.room-workstream .narrative-running-dot {
+  background: var(--live);
+}
+
+.room-workstream .narrative-step-trigger:has(.narrative-failure) .narrative-icon {
+  color: var(--error);
+}
+
+.room-workstream .narrative-step-line:has(.room-step-file) .narrative-step-trigger {
+  flex: none;
+  max-width: 65%;
+  padding-inline-end: var(--space-1);
+  gap: var(--space-2);
+}
+
+.room-workstream .narrative-step-line:has(.room-step-file) .narrative-step-chevron { display: none; }
+
+.room-step-file {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-inline: var(--space-1);
+}
+
+.room-step-file .md-path-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.room-step-file .md-path-link:is(:hover, :focus-visible) {
+  color: var(--text-1);
+}
+
+.room-step-file .md-path-icon { display: none; }
+
+@media (hover: hover) and (pointer: fine) {
+  .room-workstream .narrative-step-trigger:not(:hover, :focus-visible, [aria-expanded="true"]) .narrative-step-chevron {
+    opacity: 0;
+  }
+}
+
+.room-workstream .narrative-step-chevron {
+  width: var(--icon-xs);
+  height: var(--icon-xs);
+}
+
+.room-tool-finding {
+  font-size: var(--chat-text-detail);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-trace-density {
+  flex: none;
+  margin-inline-start: auto;
+  padding: var(--space-1) 0 var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: var(--transparent);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--chat-text-caption);
+  cursor: pointer;
+}
+
+.room-trace-density:is(:hover, :focus-visible) {
+  color: var(--text-1);
+}
+
+.room-trace-density:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.thread-compaction {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--icon-button-compact);
+  color: var(--chat-activity-text);
+  font: var(--chat-activity);
+  overflow-wrap: anywhere;
+}
+
+.thread-compaction svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.thread-compaction[data-compaction="failed"] { color: var(--error); }

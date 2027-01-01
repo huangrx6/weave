@@ -286,7 +286,7 @@ class PlanStore {
         102_400,
       );
 
-      const riskInfo = computePlanRiskFingerprint({
+      const riskInput = {
         projectCwd,
         workdir,
         outputDir,
@@ -294,14 +294,29 @@ class PlanStore {
         prompt,
         modelRef,
         permissionPolicy: normalizedPolicyObject,
-      }, this.riskOptions());
+      };
+      const riskInfo = computePlanRiskFingerprint(riskInput, this.riskOptions());
 
       let riskAckFingerprint = existing?.risk_ack_fingerprint || '';
       let riskAckAt = existing?.risk_ack_at ?? null;
       let riskPolicyVersion = Number(existing?.risk_policy_version) || 0;
-      const explicitAckMatches = input.acknowledgeRisk === true
-        || (typeof input.riskAckFingerprint === 'string' && input.riskAckFingerprint.trim() === riskInfo.fingerprint);
-      if (explicitAckMatches) {
+      // The editor may still show the previous preview during its debounce.
+      // Never let a checked box override a supplied, stale fingerprint.
+      let explicitAckMatches = input.acknowledgeRisk === true;
+      if (input.riskAckFingerprint !== undefined) {
+        const supplied = typeof input.riskAckFingerprint === 'string' ? input.riskAckFingerprint.trim() : '';
+        explicitAckMatches = supplied === riskInfo.fingerprint;
+        if (!explicitAckMatches && !projectCwd && !input.workdir) {
+          // The preview cannot know the managed directory until the ID is allocated.
+          const preview = computePlanRiskFingerprint({ ...riskInput, workdir: '' }, this.riskOptions());
+          explicitAckMatches = supplied === preview.fingerprint;
+        }
+      }
+      if (input.acknowledgeRisk === false) {
+        riskAckFingerprint = '';
+        riskAckAt = null;
+        riskPolicyVersion = 0;
+      } else if (explicitAckMatches) {
         riskAckFingerprint = riskInfo.fingerprint;
         riskAckAt = now;
         riskPolicyVersion = riskInfo.policyVersion;

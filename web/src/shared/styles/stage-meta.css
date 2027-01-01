@@ -19,9 +19,9 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: var(--space-1) var(--space-4);
   width: 100%;
-  padding-block: 12px;
+  padding-block: var(--space-3);
   min-height: 56px;
   font: var(--font-description);
   color: var(--muted);
@@ -30,7 +30,7 @@
 footer.stage-meta { border-top: 1px solid var(--divider); }
 .stage-meta > :is(span,button) {
   display: inline-flex;
-  gap: 7px;
+  gap: var(--button-icon-gap);
   align-items: center;
   min-width: 0;
   min-height: 30px;
@@ -40,8 +40,8 @@ footer.stage-meta { border-top: 1px solid var(--divider); }
   overflow-wrap: anywhere;
 }
 .stage-meta > button {
-  padding: 3px 6px;
-  margin-inline: -6px;
+  padding: var(--space-1) var(--space-1-5);
+  margin-inline: calc(-1 * var(--space-1-5));
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;

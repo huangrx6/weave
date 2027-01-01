@@ -74,6 +74,11 @@ async function configuredSecretUses(db) {
       }
     }
   }
+  const engines = db.getSetting?.('studio.teamSettings.v1', {})?.engines || {};
+  for (const [id, preference] of Object.entries(engines)) {
+    const name = preference?.connection?.secretName;
+    if (isValidSecretName(name)) add(name, { kind: 'engine', id, field: 'API Key' });
+  }
   return uses;
 }
 

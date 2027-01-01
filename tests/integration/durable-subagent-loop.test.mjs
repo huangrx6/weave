@@ -381,6 +381,7 @@ test('a referenced role receives its saved model, Harness, skill subset and allo
   saveHarnessProfile({ id: 'review-probe', name: '评审', sectionOverrides: { preamble: 'ROLE_HARNESS_CANARY' } });
   setSubagentConfig('user', '', { defaultMode: 'foreground', worktreeIsolation: 'off', allowedTools: [], defaultModel: '', defaultThinking: '' });
   const role = saveSubagentProfile({ name: '评审专员', avatarId: 'weave-17', description: '审阅指定改动',
+    personality: 'ROLE_PERSONALITY_CANARY', memory: 'ROLE_MEMORY_CANARY',
     instructions: 'ROLE_INSTRUCTIONS_CANARY', model: 'faux/specialist', skills: [skillReferenceId(skill)],
     mcpServers: ['docs'], harnessId: 'review-probe' }).at(-1);
   const durable = await import('@earendil-works/pi-durable');
@@ -444,6 +445,8 @@ test('a referenced role receives its saved model, Harness, skill subset and allo
     assert.equal(childRequest?.model, 'specialist');
     assert.match(childRequest.transcript, /ROLE_HARNESS_CANARY/);
     assert.match(childRequest.transcript, /ROLE_INSTRUCTIONS_CANARY/);
+    assert.match(childRequest.transcript, /ROLE_PERSONALITY_CANARY/);
+    assert.match(childRequest.transcript, /ROLE_MEMORY_CANARY/);
     assert.match(childRequest.transcript, /role-selected/);
     assert.doesNotMatch(childRequest.transcript, /role-unselected|mcp__other__find/);
     assert.match(childRequest.transcript, /mcp__docs__find/);

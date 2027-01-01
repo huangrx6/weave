@@ -65,7 +65,7 @@
 }
 .markdown hr { margin: var(--space-5) 0; border: 0; border-top: 1px solid var(--border); }
 .markdown details {
-  margin: 14px 0;
+  margin: var(--space-3-5) 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
   background: var(--surface-soft);
@@ -124,10 +124,10 @@
 .markdown a.md-path-link {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-1);
   max-width: calc(100% - 2px);
-  padding: 0.05em 6px 0.05em 4px;
-  margin-inline: 1px;
+  padding: 0.05em var(--space-1-5) 0.05em var(--space-1);
+  margin-inline: var(--space-px);
   vertical-align: middle;
   transform: translateY(-0.06em);
   border: 1px solid var(--md-path-border);
@@ -175,9 +175,9 @@
 }
 
 .markdown code {
-  padding: 1px .36em;
+  padding: var(--space-px) .36em;
   border-radius: var(--radius-tag);
-  background: var(--transcript-code-bg);
+  background: var(--md-inline-code-bg);
   color: var(--transcript-code-fg);
   font: var(--markdown-code-size)/var(--leading-tight) var(--mono);
 }
@@ -199,17 +199,18 @@
   color: inherit;
   font: inherit;
 }
-.markdown-code, .markdown-table-scroll {
+.markdown-code:not(.reply-card), .markdown-table-scroll {
   max-width: 100%;
   margin-block: var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
 }
-.markdown-code { overflow: hidden; background: var(--code-bg); }
-.markdown-code-bar {
+.markdown-code.reply-card { margin-block: var(--space-4); }
+.markdown-code:not(.reply-card) { overflow: hidden; background: var(--code-bg); }
+.markdown-code-bar:not(.reply-card-bar) {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-half);
   min-height: var(--control);
   padding-inline: var(--space-3) var(--space-1);
   border-bottom: 1px solid var(--divider);
@@ -224,7 +225,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.markdown-code-bar button {
+.markdown-code-bar:not(.reply-card-bar) button {
   display: inline-grid;
   place-items: center;
   width: var(--icon-button);
@@ -234,19 +235,39 @@
   border-radius: var(--radius-control);
   color: var(--text-2);
 }
-.markdown-code-bar button svg { width: var(--icon-sm); height: var(--icon-sm); }
-.markdown-code-bar button:is(:hover, :focus-visible) { background: var(--surface-hover); color: var(--text); }
+.markdown-code-bar:not(.reply-card-bar) button svg { width: var(--icon-sm); height: var(--icon-sm); }
+.markdown-code.reply-card .hljs-attr { color: var(--syntax-function); }
+.markdown-code[data-preview] > pre { display: none; }
+.markdown-diagram {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  padding: var(--space-4);
+  cursor: zoom-in;
+}
+/* A tall diagram scrolls with the reply. Only the available width should scale its labels. */
+.markdown .markdown-diagram img { display: block; height: auto; max-height: none; }
+.markdown-diagram:focus-visible { outline: 2px solid var(--focus-color); outline-offset: -2px; }
+.markdown-diagram-loading, .markdown-diagram-error {
+  padding: var(--space-3);
+  font: var(--font-label);
+  color: var(--muted);
+}
+.markdown-diagram-error { padding-bottom: 0; }
+.studio-lightbox.diagram-lightbox .yarl__slide_image { background: var(--dialog-surface); }
+.markdown-code-bar button:where(:not(.reply-card-toggle)):is(:hover, :focus-visible) { background: var(--surface-hover); color: var(--text); }
 .markdown-code-bar button[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent-foreground); }
 .markdown-code-bar .markdown-code-copy.is-copied { color: var(--success); }
 .markdown-code-bar .markdown-code-copy.is-failed { color: var(--error); }
-.markdown .markdown-code > pre {
+.markdown .markdown-code pre {
   margin: 0;
   padding: var(--space-3);
   border: 0;
   border-radius: 0;
   background: var(--transparent);
 }
-.markdown-code[data-wrap] > pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.markdown-code[data-wrap] pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .markdown .hljs-keyword, .markdown .hljs-selector-tag, .markdown .hljs-built_in,
 .markdown .hljs-title, .markdown .hljs-function, .markdown .hljs-variable,
 .markdown .hljs-params { color: var(--syntax-keyword); }
@@ -283,7 +304,7 @@
 .markdown tbody tr:hover { background: var(--transcript-code-bg); }
 .markdown img { display: inline-block; max-width: 100%; max-height: min(60dvh, 420px); vertical-align: middle; object-fit: contain; border-radius: var(--radius-control); }
 .markdown .md-math { color: inherit; font-style: normal; max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; }
-.markdown .md-math-inline { display: inline-block; vertical-align: middle; padding: 0 2px; }
+.markdown .md-math-inline { display: inline-block; vertical-align: middle; padding: 0 var(--space-half); }
 .markdown .md-math-display {
   display: block;
   margin: var(--space-3) 0;
@@ -298,7 +319,7 @@
   outline: 2px solid var(--focus-color);
   outline-offset: 2px;
 }
-.markdown .markdown-code > pre:focus-visible { outline-offset: -2px; }
+.markdown .markdown-code pre:focus-visible { outline-offset: -2px; }
 
 /* Headings and nested lists should not leave whitespace outside a message. */
 .markdown > :first-child, .markdown :is(li, blockquote) > :first-child { margin-top: 0; }

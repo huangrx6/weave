@@ -7,12 +7,12 @@ const {
   discardManagedWorktree,
   inspectManagedWorktree,
   listManagedWorktrees,
-  listSubagentProfiles,
   roleResources,
   saveSubagentSettings,
   subagentBudgetSnapshot,
   subagentSettings,
 } = require('./index.cjs');
+const { listDelegatableProfiles } = require('./profiles.cjs');
 
 function runtimeRefresh(reason) {
   return {
@@ -29,11 +29,29 @@ function runtimeRefresh(reason) {
   };
 }
 
-function registerSubagentsIpc() {
+function registerSubagentsIpc({ groupWorktreePolicy }) {
+  function withGroupStatus(tree) {
+    const policy = groupWorktreePolicy(tree.id);
+    return policy ? { ...tree, groupReview: true, groupRetained: policy === 'retained' } : tree;
+  }
+
+  function withGroupWorktrees(settings) {
+    return settings.worktrees ? { ...settings, worktrees: settings.worktrees.map(withGroupStatus) } : settings;
+  }
+
+  function standaloneWorktreeId(input, discard = false) {
+    const id = String(input || '').trim();
+    const policy = groupWorktreePolicy(id);
+    if (policy && !(discard && policy === 'retained')) {
+      throw new Error('该工作树属于计划分工，请在项目经理的对话中进行整组验收。');
+    }
+    return id;
+  }
+
   ipcMain.handle('pi:subagent-settings', async (_event, cwd) => (
-    subagentSettings(typeof cwd === 'string' ? cwd : DEFAULT_CWD)
+    withGroupWorktrees(await subagentSettings(typeof cwd === 'string' ? cwd : DEFAULT_CWD))
   ));
-  ipcMain.handle('pi:subagent-profiles', () => listSubagentProfiles());
+  ipcMain.handle('pi:subagent-profiles', () => listDelegatableProfiles());
   ipcMain.handle('pi:subagent-profile-resources', async (_event, cwd) => {
     const workspace = typeof cwd === 'string' ? cwd : '';
     await reconcileRuntimeForWorkspace(workspace);
@@ -50,26 +68,26 @@ function registerSubagentsIpc() {
       scope,
       settings,
     );
-    return { ...snapshot, runtimeRefresh: runtimeRefresh('子智能体配置') };
+    return { ...withGroupWorktrees(snapshot), runtimeRefresh: runtimeRefresh('子智能体配置') };
   });
 
   ipcMain.handle('pi:managed-worktrees', async (_event, { cwd, includeTerminal } = {}) => (
-    listManagedWorktrees({
+    (await listManagedWorktrees({
       workspace: typeof cwd === 'string' ? cwd : '',
       includeTerminal: includeTerminal === true,
-    })
+    })).map(withGroupStatus)
   ));
 
   ipcMain.handle('pi:managed-worktree', async (_event, id) => (
-    inspectManagedWorktree(String(id || ''))
+    withGroupStatus(await inspectManagedWorktree(String(id || '')))
   ));
 
   ipcMain.handle('pi:apply-managed-worktree', async (_event, id) => (
-    applyManagedWorktree(String(id || ''))
+    applyManagedWorktree(standaloneWorktreeId(id))
   ));
 
   ipcMain.handle('pi:discard-managed-worktree', async (_event, { id, force } = {}) => (
-    discardManagedWorktree(String(id || ''), { force: force === true })
+    discardManagedWorktree(standaloneWorktreeId(id, true), { force: force === true })
   ));
 
   ipcMain.handle('pi:cleanup-managed-worktrees', async () => cleanupManagedWorktrees());

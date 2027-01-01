@@ -31,4 +31,15 @@ function archivePreview(extension, buffer) {
   return { format: extension.slice(1), parts, clipped };
 }
 
-module.exports = { MAX_ARCHIVE_BYTES, archivePreview, archiveFormats: formats };
+// The renderer provides only bytes the user has already selected, never a path.
+function previewOfficeUpload({ format, data } = {}) {
+  if (!['docx', 'xlsx', 'pptx'].includes(format) || typeof data !== 'string' ||
+      !data.length || data.length > 4 * Math.ceil(MAX_ARCHIVE_BYTES / 3)) {
+    throw new Error('请添加不超过 16 MB 的 Word、Excel 或 PowerPoint 文档');
+  }
+  const bytes = Buffer.from(data, 'base64');
+  if (bytes.toString('base64') !== data) throw new Error('文档数据无效');
+  return archivePreview('.' + format, bytes);
+}
+
+module.exports = { MAX_ARCHIVE_BYTES, archivePreview, previewOfficeUpload, archiveFormats: formats };

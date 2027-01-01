@@ -1,6 +1,7 @@
+import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
 import { Accordion } from '../../shared/ui/Accordion';
 import { ExtensionStatusIcon } from './ExtensionStatusIcon';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSurfaceActive } from '../../shared/lib/surface-visibility';
 import {
   Activity,
@@ -503,13 +504,16 @@ function ExtensionTabs({ block, busyButton, onAction, depth, cwd, sessionId, mod
   sessionId?: string;
   modelRef?: string;
 }) {
+  const panelId = useId();
   const initial = block.tabs.some((tab) => tab.id === block.activeTab) ? block.activeTab! : block.tabs[0]?.id;
   const [active, setActive] = useState(initial);
   const selected = block.tabs.find((tab) => tab.id === active) || block.tabs[0];
   if (!selected) return null;
   return <div className="extension-tabs">
-    <div className="extension-tab-list" role="tablist">
-      {block.tabs.map((tab) => <button
+    <ChoiceGroup className="extension-tab-list" role="tablist" aria-label="扩展内容">
+      {block.tabs.map((tab, index) => <button
+        id={panelId + '-' + index}
+        aria-controls={panelId}
         type="button"
         role="tab"
         aria-selected={tab.id === selected.id}
@@ -517,8 +521,9 @@ function ExtensionTabs({ block, busyButton, onAction, depth, cwd, sessionId, mod
         key={tab.id}
         onClick={() => setActive(tab.id)}
       >{tab.label}</button>)}
-    </div>
-    <div className="extension-tab-panel" role="tabpanel">
+    </ChoiceGroup>
+    <div className="extension-tab-panel" role="tabpanel" id={panelId} tabIndex={0}
+      aria-labelledby={panelId + '-' + block.tabs.indexOf(selected)}>
       <ContentBlocks blocks={selected.content} busyButton={busyButton} onAction={onAction} depth={depth} cwd={cwd} sessionId={sessionId} modelRef={modelRef} />
     </div>
   </div>;

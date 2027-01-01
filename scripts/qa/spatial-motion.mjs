@@ -25,8 +25,8 @@ export async function recordSpatialMotion(page, output) {
             node?.getAttribute?.('class') || node?.nodeName].filter(Boolean).join(' > ')) });
       }
     }).observe({ type: 'layout-shift', buffered: true });
-    const anchors = ['.spatial-brand-btn', '.spatial-location', '.spatial-header-right .spatial-pill-btn', '.plugin-catalog-search', '.t2-thread-tabs', '.spatial-quick-launch',
-      '.spatial-subnav', '.spatial-settings-page', '.settings-search', '.studio-sidebar-toggle',
+    const anchors = ['.spatial-brand-btn', '.spatial-location', '.spatial-header-right .spatial-pill-btn', '.plugin-catalog-search', '.t2-thread-tabs', '.room-picker.room-create',
+      '.room-create-fields', '.gallery-create-actions', '.spatial-subnav', '.spatial-settings-page', '.settings-search', '.studio-sidebar-toggle',
       '.t2-terminal-viewport', '.t2-thread-header', '.decision-intent'];
     let last;
     function sample() {

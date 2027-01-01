@@ -1,3 +1,4 @@
+import { DictationPreview, DictationWave } from './DictationWave';
 import { ArrowRight, Check, Copy, Mic, RotateCcw, Settings2, Sparkles, Square, X } from 'lucide-react';
 import { LoadingIndicator } from '../../shared/ui/LoadingState';
 import { useDictation } from './DictationProvider';
@@ -21,6 +22,7 @@ export function DictationHud() {
     hasInlineHost,
     elapsedMs,
     levels,
+    preview,
     banner,
     stopAndCommit,
     skipAiCleanup,
@@ -50,17 +52,10 @@ export function DictationHud() {
             {isListening ? <Mic size={13} /> : <LoadingIndicator />}
           </span>
 
+          <DictationWave levels={levels} processing={!isListening} />
+          {preview && <DictationPreview text={preview} />}
           {isListening ? (
             <>
-              <div className="speech-hud-waveform" aria-hidden="true">
-                {levels.map((level, index) => (
-                  <span
-                    key={index}
-                    className="speech-hud-bar"
-                    style={{ transform: `scaleY(${level.toFixed(2)})` }}
-                  />
-                ))}
-              </div>
               <span className="speech-hud-timer">{formatElapsed(elapsedMs)}</span>
               <span className="speech-hud-target" title={`转写后将写入：${targetLabel}`}>
                 <ArrowRight size={11} aria-hidden="true" />
@@ -101,7 +96,7 @@ export function DictationHud() {
                     <Sparkles size={13} aria-hidden="true" />
                     AI 整理中…
                   </>
-                ) : '正在转写…'}
+                ) : preview ? '正在确认…' : '正在转写…'}
               </span>
               <span className="speech-hud-target">
                 <ArrowRight size={11} aria-hidden="true" />

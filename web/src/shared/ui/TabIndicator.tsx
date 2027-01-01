@@ -18,7 +18,7 @@ export function TabIndicator() {
       move.animations.scaleX.complete();
     };
     const measure = () => {
-      const button = strip.querySelector<HTMLElement>(':scope > button:is([aria-selected=true],[aria-pressed=true])');
+      const button = strip.querySelector<HTMLElement>(':scope > button:is([aria-selected=true],[aria-pressed=true],[aria-checked=true])');
       if (!button?.offsetWidth) {
         line.hidden = true;
         previous = null;
@@ -52,7 +52,7 @@ export function TabIndicator() {
       if (records.some(record => record.type === 'childList' && record.target === strip)) observe();
       else measure();
     });
-    observer.observe(strip, { childList: true, subtree: true, attributeFilter: ['aria-pressed', 'aria-selected'] });
+    observer.observe(strip, { childList: true, subtree: true, attributeFilter: ['aria-pressed', 'aria-selected', 'aria-checked'] });
     const release = onMotionInterrupted(finish);
     observe();
     return () => {

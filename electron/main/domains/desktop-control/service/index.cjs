@@ -9,7 +9,6 @@ const {
   addAlwaysAllowApp,
   removeAlwaysAllowApp,
   addSessionAllowApp,
-  clearSessionAllowApps,
   decideDesktopAccess,
   assertDesktopEnabled,
   selfIdentity,
@@ -33,6 +32,7 @@ const {
 } = require('./platform/index.cjs');
 const { defaultHelperClient } = require('./helper-client.cjs');
 const { createDesktopStageLifecycle } = require('./stage-lifecycle.cjs');
+const { discardSnapshot } = require('./ax-targets.cjs');
 const { randomUUID } = require('node:crypto');
 const { popupObservation, sameBounds } = require('./popup-observation.cjs');
 const { createInputActions } = require('./input-actions.cjs');
@@ -74,6 +74,12 @@ const DESKTOP_CONTROL_ACTIONS = Object.freeze([
 ]);
 
 const PREVIEW_REUSE_MS = 500;
+const stalePreviewErrors = new Set([
+  'desktop_run_ended', 'desktop_stopped', 'desktop_disabled', 'desktop_blocked', 'desktop_app_not_allowed',
+  'desktop_screen_permission', 'desktop_accessibility_permission', 'desktop_keyboard_permission',
+  'desktop_window_not_found', 'desktop_process_not_found', 'desktop_window_mismatch',
+  'desktop_window_capture_protected', 'desktop_app_not_found', 'desktop_window_not_visible',
+]);
 
 function recordActivity(input, db) {
   try {
@@ -114,6 +120,9 @@ function emitDesktopPreview(payload = {}) {
       // The execution session still scopes app access. Only route its preview by UI owner.
       ownerKey: require('../../../core/conversation-owner.cjs').conversationOwner(resolvedSessionId, false)?.key,
       ...(payload.runId ? { runId: String(payload.runId) } : {}),
+      ...(payload.toolCallId ? { toolCallId: String(payload.toolCallId) } : {}),
+      ...(payload.control ? { control: payload.control } : {}),
+      ...(payload.clearFrame ? { clearFrame: true } : {}),
       appName: String(payload.appName || ''),
       bundleId: String(payload.bundleId || ''),
       windowId: Number(payload.windowId || 0),
@@ -185,6 +194,7 @@ function chooseWindow(windows, platform, disambiguate = platform === 'darwin', {
 }
 
 function createDesktopControlService(deps = {}) {
+  const emit = deps.emitPreview || emitDesktopPreview;
   const platform = deps.platform || process.platform;
   const helperClient = deps.helperClient || defaultHelperClient;
   const useHelperRunner = platform === 'darwin' && !deps.runner;
@@ -192,9 +202,9 @@ function createDesktopControlService(deps = {}) {
     deps.click || deps.type || deps.scroll || deps.drag || deps.hotkey,
   );
   const observeDeps = {
-    runner: deps.runner || (useHelperRunner ? (cmd, args, opts) => helperClient.exec(cmd, args, opts) : undefined),
+    runner: deps.runner || (useHelperRunner ? (cmd, args, opts) => helperClient.exec(cmd, args, { ...opts, signal: lifecycle.signal() }) : undefined),
     accessibility: useHelperRunner && !deps.listWindows && typeof helperClient.accessibility === 'function'
-      ? (op, target, options) => helperClient.accessibility(op, target, options) : undefined,
+      ? (op, target, options) => helperClient.accessibility(op, target, options, lifecycle.signal()) : undefined,
     localRunner: deps.localRunner || deps.runner || defaultRunner,
     captureWindow: deps.captureWindow || (useHelperRunner && typeof helperClient.captureWindow === 'function' ? (opts) => helperClient.captureWindow(opts) : undefined),
     stageWindow: deps.stageWindow || (useHelperRunner && typeof helperClient.stageWindow === 'function' ? (opts) => helperClient.stageWindow(opts) : undefined),
@@ -228,9 +238,19 @@ function createDesktopControlService(deps = {}) {
         hideWindowControlBadge();
         badgeRunId = undefined;
       }
-      emitDesktopPreview({ sessionId, runId, status: 'closed' });
+      emit({ sessionId, runId, status: 'closed', clearFrame: true });
     },
   });
+  // Recheck at the point of dispatch too. Resolving a control, opening a
+  // helper connection or waiting for keyboard focus may outlive the turn.
+  observeDeps.assertRunning = lifecycle.assertRunning;
+  for (const key of ['click', 'type', 'hotkey', 'scroll', 'drag', 'launchApp', 'runner', 'localRunner', 'accessibility']) {
+    const invoke = observeDeps[key];
+    if (invoke) observeDeps[key] = (...args) => {
+      lifecycle.assertRunning(key === 'accessibility' && !args[2]?.axAction ? undefined : args[1]?.windowId ?? args[2]?.windowId);
+      return invoke(...args);
+    };
+  }
   for (const method of ['stageAct', 'stageWindow']) {
     const native = observeDeps[method];
     if (native) observeDeps[method] = opts => {
@@ -242,7 +262,7 @@ function createDesktopControlService(deps = {}) {
   if (observeDeps.stageRelease) observeDeps.stageRelease = lifecycle.releaseExplicitly;
   function rememberModelScreenshot(target, windowId, shot) {
     const run = lifecycle.current();
-    if (!run || run.closed) return;
+    if (!run || run.closed || lifecycle.signal().aborted) return;
     const key = previewKey(run.sessionId, target, windowId);
     if (!shot?.data) {
       run.popupObservation = undefined;
@@ -297,7 +317,18 @@ function createDesktopControlService(deps = {}) {
   }
   function publishPreview(payload) {
     const run = lifecycle.current();
-    if (!run?.closed) emitDesktopPreview({ ...payload, runId: run?.id });
+    if (run?.closed || lifecycle.signal()?.aborted) return;
+    if (!run) return emit(payload);
+    const windowId = Number(payload.windowId);
+    const previous = run.preview?.windowId === windowId ? run.preview : undefined;
+    run.preview = {
+      sessionId: previous?.sessionId || resolvePublicSessionId(run.sessionId, deps.db),
+      runId: run.id, toolCallId: lifecycle.toolCallId(), windowId,
+      appName: String(payload.appName || ''), bundleId: String(payload.bundleId || ''),
+      title: payload.title || previous?.title || '', staged: payload.staged ?? previous?.staged,
+    };
+    run.previewPid = payload.screenshot?.ownerPid ?? payload.pid ?? (previous ? run.previewPid : undefined);
+    emit({ ...payload, ...run.preview, control: run.control });
   }
   const permissionDeps = {
     keyboardMonitor: platform === 'darwin' ? createKeyboardPermissionMonitor() : null,
@@ -311,18 +342,22 @@ function createDesktopControlService(deps = {}) {
     return assertSupportedDesktopPlatform(platform);
   }
 
-  function permissionStatus(options = {}) {
+  async function permissionStatus(options = {}) {
     const refresh = options?.refresh === true || options?.restartHelper === true;
     if (refresh && permissionDeps.keyboardMonitor) {
       // Pending actions from the old helper keep their own monitor.
       permissionDeps.keyboardMonitor = createKeyboardPermissionMonitor();
     }
-    return getDesktopPermissionStatus({ ...permissionDeps, refresh });
+    const status = await getDesktopPermissionStatus({ ...permissionDeps, refresh });
+    if (status.helper?.available !== false && (status.screenRecording !== 'granted' || !status.accessibility)) {
+      for (const run of lifecycle.active()) clearFrame(run, status.message || '电脑操控权限已失效。');
+    }
+    return status;
   }
 
   function showControlBadge(bounds) {
     const run = lifecycle.current();
-    if (!bounds || run?.closed) return;
+    if (!bounds || run?.closed || lifecycle.signal()?.aborted) return;
     badgeRunId = run?.id;
     try {
       if (typeof deps.showOverlay === 'function') {
@@ -342,6 +377,7 @@ function createDesktopControlService(deps = {}) {
    * instead of failing out to Settings.
    */
   async function ensureAppAllowed(target, { sessionId = '', db, actionLabel = '' } = {}) {
+    lifecycle.assertRunning();
     const dbRef = db || deps.db;
     const prefs = preferences(dbRef);
     const verdict = decideDesktopAccess(target, { preferences: prefs, db: dbRef, sessionId });
@@ -380,6 +416,7 @@ function createDesktopControlService(deps = {}) {
       },
     });
 
+    lifecycle.assertRunning();
     if (!response || !response.accepted) {
       const error = new Error(`用户拒绝了使用应用「${appLabel}」。`);
       error.code = 'desktop_approval_denied';
@@ -804,6 +841,7 @@ function createDesktopControlService(deps = {}) {
         maxChars: query.maxChars,
       }, { ...observeDeps, ownedWindow, sessionId: query.sessionId });
       const run = lifecycle.current();
+      lifecycle.assertRunning(result.windowId);
       if (run && result.windowId != null) {
         const key = previewKey(run.sessionId, target, result.windowId);
         run.axSnapshots ||= new Map();
@@ -915,7 +953,8 @@ function createDesktopControlService(deps = {}) {
     try {
       await assertDesktopPermissions('screenshot', permissionDeps);
       const screenshot = await trackModelCapture(target, windowId, async () => {
-        if (settleMs > 0) await new Promise((resolve) => setTimeout(resolve, settleMs));
+        if (settleMs > 0) await lifecycle.wait(settleMs);
+        lifecycle.assertRunning(windowId);
         return adapter.captureScreenshot(target, { windowId, popupWaitMs }, observeDeps);
       });
       if (!screenshot?.data) throw new Error('截图未返回图像。');
@@ -991,6 +1030,7 @@ function createDesktopControlService(deps = {}) {
         : existingWindows.find(win => win.visible !== false && !win.minimized);
       const launchDeps = { ...observeDeps, bringToFront: query.bringToFront === true };
       if (existingWindow) {
+        lifecycle.assertRunning(existingWindow.windowId);
         let staged = false;
         let resolvedBounds = existingWindow.bounds || null;
         if (platform === 'darwin' && launchDeps.bringToFront) {
@@ -1043,6 +1083,7 @@ function createDesktopControlService(deps = {}) {
               bundleId: target.bundleId,
               windowId: existingWindow.windowId,
               title: existingWindow.title || '',
+              pid: existingWindow.pid,
               action: launchDeps.bringToFront ? '切到前台' : (staged ? '后台已就绪' : '连接窗口'),
               status: capture.screenshotError ? 'error' : 'active',
               ...(staged ? { staged: true } : (launchDeps.bringToFront ? { staged: false } : {})),
@@ -1083,7 +1124,7 @@ function createDesktopControlService(deps = {}) {
           /* wait for process to finish launching */
         }
         if (Date.now() + 250 > deadline) break;
-        await new Promise((resolve) => setTimeout(resolve, 250));
+        await lifecycle.wait(250);
       }
       const primary = chooseWindow(windows, platform);
       let primaryStaged = false;
@@ -1124,6 +1165,7 @@ function createDesktopControlService(deps = {}) {
           bundleId: target.bundleId,
           windowId: primary.windowId,
           title: primary.title || '',
+          pid: primary.pid,
           action: primaryStaged ? '后台已就绪' : '启动应用',
           status: capture.screenshotError ? 'error' : 'active',
           ...(primaryStaged ? { staged: true } : {}),
@@ -1168,26 +1210,41 @@ function createDesktopControlService(deps = {}) {
     lifecycle, stageCaptureResult, publishPreview, showControlBadge, captureActionResult, recordActivity, launch,
   });
 
-  /**
-   * Lightweight live preview frame for the in-chat PiP thumbnail.
-   * Never prompts for approval or writes to the activity log; only captures
-   * windows of apps already approved in this session or Always Allow.
-   */
-  async function previewCapture(query = {}, db) {
-    assertDesktopEnabled({ db: db || deps.db, preferences: preferences(db) });
-    await assertDesktopPermissions('screenshot', permissionDeps);
-    const adapter = getAdapter();
-    const running = await adapter.listRunningApps(observeDeps);
-    const target = await resolveAppTarget(query, running);
-    const decision = decideDesktopAccess(target, {
-      sessionId: query.sessionId,
-      preferences: preferences(db),
-    });
+  function assertPreviewAccess(target, sessionId, db) {
+    const decision = decideDesktopAccess(target, { sessionId, preferences: preferences(db) });
     if (decision.decision !== 'allow') {
       const error = new Error(decision.reason || '该应用未在当前会话授权列表中。');
-      error.code = 'desktop_app_not_allowed';
+      error.code = decision.decision === 'deny' ? decision.code : 'desktop_app_not_allowed';
       throw error;
     }
+  }
+
+  function clearFrame(run, message) {
+    if (!run?.preview || run.closed || run.control === 'stopped') return;
+    run.popupObservation = undefined;
+    emit({ ...run.preview, status: 'error', control: run.control, clearFrame: true, errorMessage: message });
+  }
+
+  function refreshAccess(result, db) {
+    for (const run of lifecycle.active()) {
+      if (!run.preview) continue;
+      const target = run.previewTarget || { name: run.preview.appName, bundleId: run.preview.bundleId };
+      try { assertPreviewAccess(target, run.sessionId, db); }
+      catch (error) { clearFrame(run, error.message); }
+    }
+    return result;
+  }
+
+  // Re-resolve the OS window using the execution session. A preview routed to
+  // a parent conversation must never inherit that parent's application grants.
+  async function verifyWindow(query, run, db, permission) {
+    assertDesktopEnabled({ preferences: preferences(db) });
+    await assertDesktopPermissions(permission, permissionDeps);
+    const adapter = getAdapter();
+    const running = await adapter.listRunningApps(observeDeps);
+    const target = await resolveAppTarget(run?.preview || query, running);
+    const sessionId = run?.sessionId ?? query.sessionId;
+    assertPreviewAccess(target, sessionId, db);
     const windowId = Number(query.windowId || 0);
     if (!windowId) {
       const error = new Error('缺少 windowId。');
@@ -1195,12 +1252,45 @@ function createDesktopControlService(deps = {}) {
       throw error;
     }
     const owned = await adapter.assertWindowOwnership(target, windowId, observeDeps);
+    if (run) {
+      lifecycle.find(query);
+      if (run.control === 'stopped') throw Object.assign(new Error('本轮电脑操控已停止。'), { code: 'desktop_stopped' });
+      if ((run.preview.bundleId && run.preview.bundleId !== target.bundleId) ||
+          (run.previewPid != null && owned.pid !== run.previewPid)) {
+        throw Object.assign(new Error('窗口归属发生变化。'), { code: 'desktop_window_mismatch' });
+      }
+      run.previewPid ??= owned.pid;
+      run.previewTarget = target;
+    }
+    assertPreviewAccess(target, sessionId, db);
     if (owned.minimized) {
       const error = new Error(`窗口 ${windowId} 已最小化。`);
       error.code = 'desktop_window_not_visible';
       throw error;
     }
-    const key = previewKey(query.sessionId, target, windowId);
+    if (owned.captureProtected) {
+      throw Object.assign(new Error('此窗口禁止截图。'), { code: 'desktop_window_capture_protected' });
+    }
+    return { target, windowId, owned, adapter, sessionId };
+  }
+
+  async function previewCapture(query = {}, db) {
+    let run;
+    try {
+      if (query.runId != null) run = lifecycle.find(query);
+      return await captureFrame(query, run, db);
+    } catch (error) {
+      if (stalePreviewErrors.has(error.code)) {
+        error.clearFrame = true;
+        if (run?.preview?.windowId === query.windowId) clearFrame(run, error.message);
+      }
+      throw error;
+    }
+  }
+
+  async function captureFrame(query, run, db) {
+    const { target, windowId, owned, adapter, sessionId } = await verifyWindow(query, run, db, 'screenshot');
+    const key = previewKey(sessionId, target, windowId);
     const recent = recentModelFrames.get(key);
     if (query.ifUpdatedAfter > 0 && pendingModelCaptures.has(key)) {
       return { ok: true, unchanged: true, windowId, updatedAt: query.ifUpdatedAfter };
@@ -1215,7 +1305,7 @@ function createDesktopControlService(deps = {}) {
       format: 'png',
       includePopups: true,
     };
-    const captureKey = JSON.stringify([key, captureOptions.maxEdge, owned.pid, owned.bounds]);
+    const captureKey = JSON.stringify([run?.id, key, captureOptions.maxEdge, owned.pid, owned.bounds]);
     let capture = pendingPreviews.get(captureKey);
     if (!capture) {
       capture = adapter.captureScreenshot(target, captureOptions, { ...observeDeps, ownedWindow: owned });
@@ -1224,8 +1314,14 @@ function createDesktopControlService(deps = {}) {
     let shot;
     try { shot = await capture; }
     finally { if (pendingPreviews.get(captureKey) === capture) pendingPreviews.delete(captureKey); }
+    await assertDesktopPermissions('screenshot', permissionDeps);
+    assertPreviewAccess(target, sessionId, db);
+    if (run && lifecycle.find(query).control === 'stopped') {
+      throw Object.assign(new Error('本轮电脑操控已停止。'), { code: 'desktop_stopped' });
+    }
     return {
       ok: true,
+      ...(run ? { runId: run.id, control: run.control } : {}),
       sessionId: String(query.sessionId || ''),
       appName: shot.appName || target.name || '',
       bundleId: shot.bundleId || target.bundleId || '',
@@ -1239,6 +1335,58 @@ function createDesktopControlService(deps = {}) {
       imageHeight: shot.imageHeight || null,
       updatedAt: Date.now(),
     };
+  }
+
+  function notifyControl(run, error) {
+    const action = {
+      taking: '正在暂停操作', manual: '已交由你操作', running: '已交回控制权',
+      uncertain: '尚未确认接管', stopped: '电脑操控已停止',
+    }[run.control];
+    if (badgeRunId === run.id) {
+      hideWindowControlBadge();
+      badgeRunId = undefined;
+    }
+    emit({
+      ...run.preview, control: run.control, action,
+      status: error ? 'error' : run.control === 'running' ? 'active' : 'idle',
+      clearFrame: run.control === 'stopped' || stalePreviewErrors.has(error?.code),
+      errorMessage: error?.message,
+    });
+  }
+
+  async function handoff(query = {}, db) {
+    let run;
+    try {
+      run = lifecycle.find(query);
+      await lifecycle.handoff(run, query.action, async check => {
+        const { adapter, target, windowId, owned } = await verifyWindow(query, run, db, 'read');
+        check();
+        if (query.action === 'take') {
+          if (platform === 'win32') {
+            await adapter.focusForHandoff(owned, observeDeps);
+          } else {
+            const result = await observeDeps.stageRelease?.({ windowId, pid: owned.pid, focus: true, teardownIfEmpty: true });
+            if (!result?.focused) {
+              check();
+              assertPreviewAccess(target, run.sessionId, db);
+              await adapter.launchApp(target, { ...observeDeps, bringToFront: true });
+            }
+          }
+          check();
+          assertPreviewAccess(target, run.sessionId, db);
+          run.preview.staged = false;
+        } else {
+          discardSnapshot(run.sessionId, windowId);
+          recentModelFrames.delete(previewKey(run.sessionId, target, windowId));
+        }
+      }, notifyControl);
+      return { ok: true, control: run.control };
+    } catch (error) {
+      return {
+        ok: false, code: error.code || 'desktop_handoff_failed', error: String(error.message || error),
+        clearFrame: stalePreviewErrors.has(error.code), ...(run && !run.closed ? { control: run.control } : {}),
+      };
+    }
   }
 
   /**
@@ -1295,9 +1443,9 @@ function createDesktopControlService(deps = {}) {
     withRun: lifecycle.withRun,
     status,
     preferences,
-    setPreferences: (patch, db) => setDesktopControlPreferences(patch, db || deps.db),
+    setPreferences: (patch, db) => refreshAccess(setDesktopControlPreferences(patch, db || deps.db), db),
     addAlwaysAllow: (input, db) => addAlwaysAllowApp(enrichAllowInput(input), db || deps.db),
-    removeAlwaysAllow: (input, db) => removeAlwaysAllowApp(input, db || deps.db),
+    removeAlwaysAllow: (input, db) => refreshAccess(removeAlwaysAllowApp(input, db || deps.db), db),
     permissionStatus,
     openPermissionSettings: (kind) => openDesktopPermissionSettings(kind, permissionDeps),
     stopHelper: () => {
@@ -1308,23 +1456,22 @@ function createDesktopControlService(deps = {}) {
       }
       return helperClient && typeof helperClient.stop === 'function' ? helperClient.stop() : Promise.resolve();
     },
-    hideOverlay: () => hideWindowControlBadge(),
-    clearSessionAllow: (sessionId) => clearSessionAllowApps(sessionId),
     listActivity: (limit, db) => listDesktopActivity(limit, db || deps.db),
     clearActivity: (db) => clearDesktopActivity(db || deps.db),
     listAppMappings,
     listInstalledApps,
     listApps,
     listWindows,
-    launch,
-    act,
-    snapshot,
-    screenshot,
-    click,
-    type,
-    scroll,
-    drag,
-    hotkey,
+    launch: lifecycle.command(launch),
+    act: lifecycle.command(act),
+    snapshot: lifecycle.command(snapshot, { observe: true }),
+    screenshot: lifecycle.command(screenshot, { observe: true }),
+    click: lifecycle.command(click),
+    type: lifecycle.command(type),
+    scroll: lifecycle.command(scroll),
+    drag: lifecycle.command(drag),
+    hotkey: lifecycle.command(hotkey),
+    handoff,
     previewCapture,
     focusWindow,
   };
@@ -1342,11 +1489,9 @@ module.exports = {
   setDesktopControlPreferences: (...args) => defaultService.setPreferences(...args),
   addDesktopAlwaysAllowApp: (...args) => defaultService.addAlwaysAllow(...args),
   removeDesktopAlwaysAllowApp: (...args) => defaultService.removeAlwaysAllow(...args),
-  clearDesktopSessionAllow: (...args) => defaultService.clearSessionAllow(...args),
   getDesktopPermissionStatus: (...args) => defaultService.permissionStatus(...args),
   openDesktopPermissionSettings: (...args) => defaultService.openPermissionSettings(...args),
   stopDesktopControlHelper: () => defaultService.stopHelper(),
-  hideDesktopControlOverlay: () => defaultService.hideOverlay(),
   listDesktopActivity: (...args) => defaultService.listActivity(...args),
   clearDesktopActivity: (...args) => defaultService.clearActivity(...args),
   listDesktopAppMappings: (...args) => defaultService.listAppMappings(...args),
@@ -1363,5 +1508,6 @@ module.exports = {
   dragAllowedDesktop: (...args) => defaultService.drag(...args),
   hotkeyAllowedDesktop: (...args) => defaultService.hotkey(...args),
   captureDesktopPreviewFrame: (...args) => defaultService.previewCapture(...args),
+  handoffDesktopControl: (...args) => defaultService.handoff(...args),
   focusAllowedDesktopWindow: (...args) => defaultService.focusWindow(...args),
 };

@@ -1,22 +1,17 @@
-/* Unified soft-grouped form sections used across Capabilities and Settings dialogs. */
-:where(.studio-form-section, .settings-form-section, .model-pricing-inline-editor, .quota-editor-group) {
-  --field-bg: var(--field-group-bg);
-  --field-hover-bg: var(--field-group-hover-bg);
-  --field-focus-bg: var(--field-bg);
-}
-
-.studio-form-sections {
+/* The dialog owns the outer gutter. Constrain short controls inside the grid. */
+:is(.studio-form-sections, .settings-form-sections, .studio-form-section) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3);
   min-width: 0;
+  gap: var(--dialog-field-gap);
 }
-.studio-form-section {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3);
+:is(.studio-form-sections, .settings-form-sections) {
+  align-items: start;
+  gap: var(--dialog-section-gap);
+}
+:is(.studio-form-section, .settings-form-section) {
   min-width: 0;
-  padding: var(--space-4) 18px;
+  padding: var(--dialog-gutter);
   border: 1px solid var(--divider);
   border-radius: var(--radius-card);
   background: var(--surface-section);
@@ -25,43 +20,28 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-2);
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
   min-width: 0;
 }
-.studio-form-section > h3,
-.studio-form-section-head > h3 {
+:is(.studio-form-section, .studio-form-section-head, .settings-form-section, .settings-dialog .settings-profile-heading) > h3 {
   margin: 0;
   color: var(--text);
   font-size: var(--text-label);
   font-weight: var(--weight-semibold);
   line-height: var(--leading-normal);
 }
-.studio-form-section-head > span,
-.studio-form-section-head > small {
+.studio-form-section-head > :is(span, small) {
+  min-width: 0;
   color: var(--muted);
   font-size: var(--text-caption);
   font-weight: var(--weight-regular);
+  overflow-wrap: anywhere;
 }
-
-/* 复杂设置表单的分块层级：柔和分组卡片 + 清晰小标题分层。 */
-.settings-form-sections { display: grid; min-width: 0; gap: var(--space-3); align-items: start; }
-.settings-form-section {
-  min-width: 0;
-  padding: var(--space-4) 18px;
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-card);
-  background: var(--surface-section);
-}
-.settings-form-section > h3,
-.settings-dialog .dialog-body :is(.settings-form-section, .studio-form-section) h3 {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--text-label);
-  font-weight: var(--weight-semibold);
-  line-height: var(--leading-normal);
-}
-.settings-form-section > h3 {
-  margin-bottom: var(--space-3);
+.settings-dialog .settings-form-section > h3 { margin-bottom: var(--dialog-field-gap); }
+.settings-dialog .settings-form-section.pi-accordion {
+  padding-block-start: var(--space-1);
+  &:not([open]) { padding-block-end: var(--space-1); }
 }
 .settings-form-section > .pi-accordion-trigger {
   width: calc(100% + 2 * var(--optical-bleed-x));
@@ -71,15 +51,24 @@
   border-radius: var(--radius-control);
 }
 .settings-form-section > .pi-accordion-trigger .pi-accordion-label { font-weight: var(--weight-semibold); }
-.settings-form-section.pi-accordion[open] > .pi-accordion-trigger { margin-bottom: var(--space-3); }
+.settings-form-section.pi-accordion[open] > .pi-accordion-trigger { margin-bottom: var(--dialog-field-gap); }
 
 .settings-dialog .settings-form-grid {
   align-items: start;
-  gap: var(--space-4);
+  gap: var(--dialog-field-gap) var(--dialog-gutter);
 }
 
 /* Support both wrapped labels and a separately associated label with a help button. */
-.settings-dialog .dialog-body :is(.settings-field, .model-token-field, label:has(> :where(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, .pi-select))) {
+:where(.settings-form-grid, .settings-dialog .dialog-body) .settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--settings-field-gap);
+  min-width: 0;
+  color: var(--muted);
+  font: var(--font-description);
+}
+
+.settings-dialog .dialog-body :is(.settings-field, .model-token-field, label:not(.search-field, .field-frame):has(> :where(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, .pi-select))) {
   min-width: 0;
   gap: var(--settings-field-gap);
   color: var(--text);
@@ -87,40 +76,25 @@
 }
 
 .settings-dialog .dialog-body :is(.settings-field > span:first-child, .settings-field-heading, .model-token-field > label) {
-  color: var(--text-2);
+  color: var(--text);
   font-size: var(--text-label);
   font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
 }
 
-.settings-dialog .dialog-body :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"]), select, .pi-select-trigger, .pi-time-trigger, .pi-date-trigger, .thread-model-trigger) {
-  height: var(--control);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-field);
-  background: var(--field-bg);
+/* A settings dialog changes control dimensions, not focus or hover feedback. */
+.settings-dialog .dialog-body :where(
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"],
+    .field-inner, .search-field > *, .field-frame > *),
+  select, .pi-select-trigger, .pi-time-trigger, .pi-date-trigger, .thread-model-trigger
+) {
+  max-width: 100%;
+  height: var(--dialog-field-height);
   color: var(--text);
   font-size: var(--text-label);
   font-weight: var(--weight-regular);
-  transition: border-color var(--transition-fast), background-color var(--transition-fast);
 }
-.settings-dialog .dialog-body :is(
-  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"]),
-  textarea:not(.quota-sample-input), select, .pi-select-trigger, .pi-time-trigger, .pi-date-trigger, .thread-model-trigger
-) {
-  &:hover:not(:disabled, :focus-visible, .is-open) {
-    border-color: var(--border-hover);
-    background: var(--field-hover-bg);
-  }
-  &:is(:focus-visible, .is-open) {
-    border-color: var(--focus-color);
-    background: var(--field-focus-bg);
-    outline: none;
-  }
-  &:disabled {
-    border-color: var(--divider);
-    color: var(--disabled-text);
-  }
-}
-.settings-dialog .dialog-body .thread-model-trigger {
+.thread-model-trigger.model-field-trigger {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -129,12 +103,12 @@
   padding: 0 var(--space-3);
   gap: var(--space-2);
 }
-.settings-dialog .dialog-body .thread-model-trigger > span {
+.thread-model-trigger.model-field-trigger > span {
   min-width: 0;
   text-align: left;
 }
-.settings-dialog .dialog-body .thread-model-trigger > strong {
-  padding: 2px 7px;
+.thread-model-trigger.model-field-trigger > strong {
+  padding: var(--space-half) var(--space-2);
   border-radius: var(--radius-tag);
   background: var(--surface-soft);
   color: var(--muted);
@@ -142,24 +116,29 @@
   font-weight: var(--weight-medium);
   line-height: 1.3;
 }
-.settings-dialog .dialog-body .thread-model-trigger > svg:last-child {
+.thread-model-trigger.model-field-trigger > svg:last-child {
   margin-inline-start: auto;
   color: var(--muted);
 }
 
-.settings-dialog .dialog-body textarea:not(:where(.quota-sample-input)) {
-  padding: 10px var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-field);
-  background: var(--field-bg);
+.settings-dialog .dialog-body :where(textarea:not(.quota-sample-input)) {
+  width: 100%;
+  min-height: 90px;
+  max-height: max(200px, 60dvh);
+  padding-block: var(--space-2);
   color: var(--text);
-  font-size: var(--text-label);
   font-weight: var(--weight-regular);
-  line-height: var(--leading-body);
 }
-.settings-dialog .dialog-body :is(.settings-outline, .secondary-button, .settings-mini-button) {
-  min-height: var(--control-sm);
+.settings-dialog .dialog-body :is(.settings-outline, .secondary-button):not(:where(.dialog-text-action, .dialog-row-actions > button)) {
+  min-height: var(--dialog-action-height);
   height: auto;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: var(--leading-tight);
+}
+.settings-dialog .dialog-body :where(:has(> input, > .pi-select)) > :is(.settings-outline, .secondary-button):not(:where(.dialog-text-action, .dialog-row-actions > button)) {
+  min-height: var(--dialog-field-height);
 }
 
 .settings-dialog .dialog-body :is(.settings-field, label) > small {
@@ -169,24 +148,39 @@
 }
 
 @container settings-form (max-width: 480px) {
-  .settings-dialog .settings-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .settings-dialog :is(.settings-form-grid, .profile-identity-grid) { grid-template-columns: minmax(0, 1fr); }
+  .settings-dialog :is(.studio-form-sections, .settings-form-sections) { gap: var(--dialog-field-gap); }
+  .settings-dialog :is(.studio-form-section, .settings-form-section) { padding: var(--dialog-field-gap); }
 }
 
 .profile-identity-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  gap: var(--space-3) var(--space-4);
+  grid-template-columns: minmax(0, 1fr) min(42%, 280px);
+  align-items: start;
+  gap: var(--dialog-field-gap) var(--dialog-gutter);
 }
 .profile-identity-desc { grid-column: 1 / -1; }
+@container settings-form (min-width: 820px) {
+  .profile-identity-grid:has(> .profile-identity-desc) {
+    grid-template-columns: minmax(0, 1fr) min(24%, 240px) minmax(0, 1.6fr);
+  }
+  .profile-identity-desc { grid-column: auto; }
+}
 .profile-identity-field {
   display: grid;
   align-content: start;
   min-width: 0;
   gap: var(--settings-field-gap);
 }
-.profile-identity-field > span { color: var(--text-2); font-size: var(--text-label); font-weight: var(--weight-medium); }
+.profile-identity-field > span {
+  display: flex;
+  align-items: center;
+  color: var(--text-2);
+  font: var(--font-label);
+}
 .profile-identity-field input { min-width: 0; width: 100%; }
-@container settings-form (max-width: 460px) {
-  .profile-identity-grid { grid-template-columns: minmax(0, 1fr); }
-  .profile-identity-id { grid-column: 1 / -1; }
+.profile-identity-id > code {
+  min-height: var(--dialog-field-height);
+  font: var(--font-code);
+  user-select: text;
 }

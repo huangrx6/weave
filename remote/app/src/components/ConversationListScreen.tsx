@@ -31,6 +31,7 @@ import {
   ThemeBackdrop,
   type AppTheme,
 } from '../theme';
+import { conversationTime, groupConversations } from '../../../client-ui/conversations';
 import type { ConnectionPhase, ConversationSummary, PairedHostRecord } from '../types';
 
 interface ConversationListScreenProps {
@@ -70,18 +71,8 @@ const PHASE_LABEL: Record<ConnectionPhase, string> = {
   error: '连接异常',
 };
 
-function formatRelativeTime(ts: number): string {
-  if (!ts) return '';
-  const diff = Math.max(0, Date.now() - ts);
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return '刚刚';
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d`;
-  const d = new Date(ts);
-  return `${d.getMonth() + 1}/${d.getDate()}`;
+function formatDate(date: Date): string {
+  return `${date.getMonth() + 1}/${date.getDate()}`;
 }
 
 function timeGreeting(): string {
@@ -135,23 +126,8 @@ export function ConversationListScreen({
   }
 
   const rows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const filtered = q
-      ? items.filter(
-          (c) =>
-            (c.title || '').toLowerCase().includes(q) ||
-            (c.workspaceName || '').toLowerCase().includes(q)
-        )
-      : items;
-    const map = new Map<string, ConversationSummary[]>();
-    for (const item of filtered) {
-      const key = item.workspaceName || item.cwd || '默认工作区';
-      const list = map.get(key) || [];
-      list.push(item);
-      map.set(key, list);
-    }
     // A single workspace can contain the entire history. Window individual conversations.
-    return [...map].flatMap(([workspace, list]) =>
+    return groupConversations(items, query).flatMap(([workspace, list]) =>
       list.map((conv, index) => ({ conv, workspace, index, count: list.length }))
     );
   }, [items, query]);
@@ -521,7 +497,7 @@ export function ConversationListScreen({
                         </View>
                       ) : null}
                       <Text style={[styles.convTime, { color: theme.text3 }]}>
-                        {formatRelativeTime(conv.updatedAt)}
+                        {conversationTime(conv.updatedAt, formatDate)}
                       </Text>
                     </View>
                   </View>

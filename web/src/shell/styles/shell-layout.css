@@ -3,8 +3,6 @@
   --sidebar-w: clamp(var(--sidebar-min-width), var(--sidebar-preferred-width), var(--sidebar-max-width));
   --workbench-bottom-inset: var(--space-5);
   --titlebar-toggle-size: var(--icon-button-lg);
-  --titlebar-toggle-space: calc(var(--titlebar-toggle-size) + 2 * var(--space-2));
-  --workspace-splitter-width: 9px;
   display: grid;
   grid-template: minmax(0, 1fr) / auto minmax(0, 1fr);
 }
@@ -19,40 +17,6 @@
 @keyframes pi-settings-overlay-in {
   from { opacity: 0; }
   to { opacity: 1; }
-}
-
-.shell-sidebar {
-  position: relative;
-  display: flex;
-  grid-area: 1 / 1;
-  flex-direction: column;
-  align-items: flex-end;
-  width: var(--sidebar-w);
-  min-height: 0;
-  padding: 0 0 var(--space-3);
-  overflow: hidden;
-  contain: layout paint;
-  opacity: 1;
-  visibility: visible;
-  transition:
-    opacity 120ms ease,
-    visibility 0s linear 0s;
-}
-
-/* Keep sidebar rows at their natural width while the drawer slides smoothly from the left edge. */
-.shell-sidebar > * {
-  width: var(--sidebar-w);
-  min-width: var(--sidebar-w);
-}
-
-.is-sidebar-collapsed .shell-sidebar {
-  width: 0;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition:
-    opacity 140ms ease,
-    visibility 0s linear 140ms;
 }
 
 /* An exposed canvas edge gets the same gutter as the opposite edge. The wallpaper
@@ -79,10 +43,6 @@
   pointer-events: none;
 }
 
-.content-region:has(> .main:not(.is-new-conversation) > .composer-dock > .extension-summaries) {
-  --workbench-bottom-inset: var(--space-1);
-}
-
 /* Explicit end lines keep the absolute header inside the canvas column as the workbench resizes. */
 .content-region > .shell-header,
 .content-region > .shell-canvas {
@@ -94,22 +54,12 @@
   min-height: 0;
   border: 0;
   border-radius: var(--radius-panel);
-  background: var(--canvas-surface, var(--surface-canvas));
+  background: var(--surface-canvas);
 }
 
 .content-region:has(> .file-panel:not(.is-overlay)) > .shell-canvas {
   border-start-end-radius: 0;
   border-end-end-radius: 0;
-}
-
-.content-region > .file-panel {
-  position: relative;
-  grid-area: 1 / 2;
-  width: var(--panel-w);
-  min-height: 0;
-  border-start-end-radius: var(--radius-panel);
-  border-end-end-radius: var(--radius-panel);
-  background: var(--canvas-surface, var(--surface-canvas));
 }
 
 /* Clip panel content separately so the resize grip can straddle the divider. */
@@ -131,37 +81,7 @@
   cursor: default;
 }
 
-.content-region > .file-panel.is-overlay {
-  --canvas-surface: var(--surface-floating);
-  position: absolute;
-  inset: 0 0 0 auto;
-  grid-area: 1 / 1 / -1 / -1;
-  z-index: 20;
-  border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-drawer);
-}
-
-.file-panel > .workspace-side-modes {
-  position: absolute;
-  inset-inline: 0 var(--titlebar-toggle-space);
-  inset-block-end: 100%;
-  height: var(--header-height);
-  padding-inline: var(--space-2);
-  -webkit-app-region: drag;
-}
-.file-panel.is-overlay::before {
-  content: '';
-  position: absolute;
-  inset-inline: 0;
-  inset-block-end: 100%;
-  height: var(--header-height);
-  background: var(--surface-floating);
-  pointer-events: none;
-}
-
-.sidebar-top-toggle::after,
-.shell-header .sidebar-expand::after,
-.workspace-side-modes::before {
+.shell-header .sidebar-expand::after {
   content: '';
   position: absolute;
   top: 50%;
@@ -172,9 +92,7 @@
   transform: translateY(-50%);
   pointer-events: none;
 }
-.sidebar-top-toggle::after { inset-inline-end: calc(0px - var(--space-2)); }
 .shell-header .sidebar-expand::after { inset-inline-end: -6px; }
-.workspace-side-modes::before { inset-inline-start: 0; }
 
 .settings-overlay > .content-region { grid-area: 1 / 1; container: main-pane / inline-size; }
 .content-region[hidden] { display: none; }
@@ -201,76 +119,8 @@
   -webkit-app-region: no-drag;
 }
 .shell-panel-toggle > svg { width: var(--icon-md); height: var(--icon-md); pointer-events: none; }
-.content-region > .workspace-panel-toggle {
-  position: absolute;
-  grid-area: 1 / 1 / 2 / -1;
-  inset-block-start: calc((var(--header-height) + var(--titlebar-toggle-size)) / -2);
-  inset-inline-end: var(--space-2);
-  z-index: 21;
-}
-/* Electron hit-tests native drag rectangles independently of DOM stacking. */
-.content-region:has(> .workspace-panel-toggle):not(:has(> .file-panel:not(.is-overlay))) > .shell-header {
-  inset-inline-end: var(--titlebar-toggle-space);
-  padding-inline-end: var(--space-2);
-}
 html[data-window-fullscreen='true'] .app.is-sidebar-collapsed { --shell-header-leading: var(--space-6); }
 
-.workspace-splitter {
-  position: relative;
-  width: var(--workspace-splitter-width);
-  cursor: ew-resize;
-  touch-action: none;
-  user-select: none;
-  -webkit-app-region: no-drag;
-}
-.sidebar-resize-handle {
-  position: absolute;
-  grid-row: 1 / 2;
-  inset-block: var(--header-height) var(--content-gutter);
-  left: var(--sidebar-w);
-  transform: translateX(-50%);
-  z-index: 30;
-  opacity: 1;
-  transition: opacity 160ms ease;
-}
-.is-sidebar-collapsed .sidebar-resize-handle {
-  left: var(--content-gutter);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease;
-}
-.panel-resize-handle {
-  position: absolute;
-  inset-block: 0;
-  left: 0;
-  transform: translateX(-50%);
-  z-index: 4;
-}
-
-.workspace-splitter::after {
-  position: absolute;
-  inset-block: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 1px;
-  background: var(--divider);
-  pointer-events: none;
-  content: '';
-  transition: background var(--transition-fast), width var(--transition-fast);
-}
-
-.workspace-splitter:is(:hover, :active, .is-resizing)::after {
-  width: 2px;
-  background: var(--muted);
-}
-.workspace-splitter:focus-visible { outline: none; }
-.workspace-splitter:focus-visible::after {
-  width: 2px;
-  background: var(--focus-color);
-}
-
-.is-sidebar-resizing .shell-sidebar,
-.is-sidebar-resizing .sidebar-resize-handle { transition: none; }
 body.is-sidebar-resizing,
 body.is-sidebar-resizing * {
   cursor: ew-resize !important;
@@ -279,11 +129,6 @@ body.is-sidebar-resizing * {
 
 @media (prefers-reduced-motion: reduce) {
   .settings-overlay { animation: none; }
-  .shell-sidebar,
-  .is-sidebar-collapsed .shell-sidebar,
-  .sidebar-resize-handle,
-  .is-sidebar-collapsed .sidebar-resize-handle,
   .content-region,
-  .content-region > .shell-header,
-  .workspace-splitter::after { transition: none; }
+  .content-region > .shell-header { transition: none; }
 }

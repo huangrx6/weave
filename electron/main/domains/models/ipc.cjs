@@ -7,6 +7,7 @@
  */
 
 const { ipcMain } = require('electron');
+const { suggestCapabilities, validateCapabilities } = require('../../core/settings/model-capabilities.cjs');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { encryptValueAsync, providerCredential, resolveProviderCredential } = require('../secrets/index.cjs');
 const { getRuntimePolicy } = require('../../core/app-settings.cjs');
@@ -25,7 +26,6 @@ const {
   supportedThinkingLevels,
 } = require('./models.cjs');
 const { normalizeProviderQuota, previewQuota } = require('./provider-quota-config.cjs');
-const { isMediaModel, normalizeMediaModels } = require('./media-model-config.cjs');
 const { createProviderQuotaMonitor } = require('./provider-quota.cjs');
 const { settingsSnapshot } = require('../../services/settings.cjs');
 const { DEFAULT_CWD, getWindow } = require('../../core/state.cjs');
@@ -82,9 +82,9 @@ function providerIdOf(value) {
   return id;
 }
 
-async function setDefaultModel(modelRef) {
+async function setDefaultModel(modelRef, thinkingLevel) {
   const runtime = await getStudioModelsRuntime();
-  return persistDefaultModel(runtime, modelRef);
+  return persistDefaultModel(runtime, modelRef, thinkingLevel);
 }
 
 async function setDefaultThinkingLevel(level) {
@@ -127,6 +127,45 @@ function thinkingMetadataSource(source, fallback) {
   return fallback;
 }
 
+function importProviderModel(db, provider, item) {
+  const providerId = provider.id;
+  const modelId = typeof item?.id === 'string' ? item.id.trim() : '';
+  if (!modelId) return;
+  const existing = db.getModel(providerId, modelId);
+  const reasoning = item.reasoning ?? existing?.reasoning ?? false;
+  const metadataSource = thinkingMetadataSource(item.thinkingSource, 'resolved');
+  if (item.syncThinking) {
+    if (!existing || !['auto', 'provider', 'resolved'].includes(existing.metadataSource)
+      || !['provider', 'catalog'].includes(item.thinkingSource)) return;
+    db.upsertModel({
+      ...existing, metadataSource, reasoning,
+      thinkingLevels: effectiveThinkingLevels(item.thinkingLevels, reasoning),
+    });
+    return;
+  }
+  db.upsertModel({
+    providerId,
+    modelId,
+    capabilities: existing?.capabilities ?? item.capabilities,
+    name: String(item.name || existing?.name || modelId),
+    api: validModelApi(item.api) || validModelApi(existing?.api) || validModelApi(provider.api) || 'openai-completions',
+    contextWindow: item.contextWindow ?? existing?.contextWindow,
+    maxTokens: item.maxTokens ?? existing?.maxTokens,
+    supportsImages: item.supportsImages ?? existing?.supportsImages ?? false,
+    reasoning,
+    thinkingLevels: effectiveThinkingLevels(
+      item.thinkingLevels ?? existing?.thinkingLevels,
+      reasoning,
+    ),
+    metadataSource,
+    // The renderer only submits models explicitly selected by the user.
+    // Newly imported models therefore enter the picker immediately;
+    // re-importing an existing row keeps its current enabled state.
+    enabled: existing?.enabled ?? true,
+    source: existing?.source === 'builtin' ? 'builtin' : existing?.source || 'custom',
+  });
+}
+
 function registerModelsIpc() {
   const quotaMonitor = createProviderQuotaMonitor({
     getProvider: id => getStudioDatabase().getProvider(id),
@@ -158,7 +197,7 @@ function registerModelsIpc() {
     return refreshModelsProjection(cwd);
   });
   ipcMain.handle('pi:set-model', async (_event, modelRef) => setDefaultModel(modelRef));
-  ipcMain.handle('pi:set-default-model', async (_event, modelRef) => setDefaultModel(modelRef));
+  ipcMain.handle('pi:set-default-model', async (_event, modelRef, _cwd, thinkingLevel) => setDefaultModel(modelRef, thinkingLevel));
   ipcMain.handle('pi:set-thinking-level', async (_event, { level } = {}) => setDefaultThinkingLevel(level));
   ipcMain.handle('pi:set-default-thinking-level', async (_event, { level } = {}) => setDefaultThinkingLevel(level));
 
@@ -264,6 +303,12 @@ function registerModelsIpc() {
     };
   });
 
+  ipcMain.handle('pi:models-for-capability', (_event, capability, providerId) => {
+    const db = getStudioDatabase();
+    return db.listEnabledModels(capability, providerId === undefined ? undefined : providerIdOf(providerId))
+      .map(({ providerId, modelId, name, capabilities }) => ({ providerId, modelId, name, capabilities }));
+  });
+
   ipcMain.handle('pi:provider-models', async (_event, providerId) => {
     const db = getStudioDatabase();
     const provider = db.getProvider(providerId);
@@ -296,6 +341,7 @@ function registerModelsIpc() {
         return {
           id: `${model.providerId}/${model.modelId}`,
           model: model.modelId,
+          capabilities: model.capabilities,
           name: metadata.name,
           enabled: model.enabled,
           contextWindow: metadata.contextWindow,
@@ -350,7 +396,6 @@ function registerModelsIpc() {
       icon: provider.icon,
       modelsUrl: provider.modelsUrl,
       quota: provider.quota,
-      mediaModels: provider.mediaModels,
       billingMode: provider.billingMode,
       pricingMultiplier: provider.pricingMultiplier,
       pricingCurrency: provider.pricingCurrency,
@@ -364,8 +409,15 @@ function registerModelsIpc() {
     const id = providerIdOf(input.providerId);
     const db = getStudioDatabase();
     const baseUrl = normalizeUrl(input.baseUrl, 'Base URL');
+    const initial = input.initialModel;
+    if (initial !== undefined) {
+      if (!baseUrl || !validModelApi(input.api) || input.editing || input.unlinkSecret ||
+        typeof initial?.id !== 'string' || !initial.id.trim() || initial.id.length > 256 || initial.syncThinking) {
+        throw new Error('请选择一个可用的聊天模型。');
+      }
+      if (db.getProvider(id)) throw new Error('已添加这个来源，请在模型设置中启用模型。');
+    }
     const modelsUrl = normalizeUrl(input.modelsUrl);
-    const mediaModels = input.mediaModels === undefined ? undefined : normalizeMediaModels(input.mediaModels);
     const apiKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : '';
     if (input.pricingMultiplier != null && (
       !Number.isFinite(input.pricingMultiplier) || input.pricingMultiplier < 0.0001 || input.pricingMultiplier > 1000
@@ -386,6 +438,9 @@ function registerModelsIpc() {
         db.transaction(() => {
           if (credential?.secretName) providerCredential(apiKey, db);
           const existing = db.getProvider(id);
+          // Quick setup only creates new providers. Recheck after waiting for
+          // encryption and the credential lock to avoid overwriting another save.
+          if (initial && existing) throw new Error('来源已存在');
           const api = validModelApi(input.api) || validModelApi(existing?.api) || 'openai-completions';
           const billing = normalizeProviderBillingConfig({
             billingMode: input.billingMode ?? existing?.billingMode,
@@ -400,7 +455,6 @@ function registerModelsIpc() {
             api,
             icon: String(input.icon || existing?.icon || ''),
             modelsUrl,
-            mediaModels,
             quota: turnOffQuota ? (existing?.quota ? { ...existing.quota, enabled: false } : null) : quota,
             ...billing,
             builtin: existing?.builtin ?? false,
@@ -414,6 +468,11 @@ function registerModelsIpc() {
             db.writeCredentialEnvelope(id, encryptedCredential, Date.now(), credential);
           } else if (credential && syncWriter) {
             db.writeCredential(id, credential);
+          }
+          if (initial) {
+            const provider = db.getProvider(id);
+            if (!(initial.capabilities ?? suggestCapabilities(initial.id.trim())).chat) throw new Error('请选用聊天模型');
+            importProviderModel(db, provider, { ...initial, api });
           }
         });
       });
@@ -460,6 +519,10 @@ function registerModelsIpc() {
     if (!modelId) throw new Error('模型 ID 不能为空');
     const existing = db.getModel(providerId, modelId);
     const pricing = input.pricing === undefined ? existing?.pricing ?? null : modelPricingInput(input.pricing);
+    if (input.capabilities !== undefined) {
+      validateCapabilities(input.capabilities);
+      if (!Object.keys(input.capabilities).length) throw new Error('请至少选择一项模型能力。');
+    }
     const reasoning = input.reasoning ?? existing?.reasoning ?? false;
     const thinkingLevels = effectiveThinkingLevels(
       input.thinkingLevels ?? existing?.thinkingLevels,
@@ -474,6 +537,7 @@ function registerModelsIpc() {
         contextWindow: Number(input.contextWindow) || existing?.contextWindow,
         maxTokens: Number(input.maxTokens) || existing?.maxTokens,
         supportsImages: input.supportsImages ?? existing?.supportsImages ?? false,
+        capabilities: input.capabilities,
         reasoning,
         thinkingLevels,
         metadataSource: thinkingMetadataSource(input.thinkingSource, 'manual'),
@@ -549,11 +613,24 @@ function registerModelsIpc() {
     return committedModelsProjection(cwd);
   });
 
-  ipcMain.handle('pi:discover-provider-models', async (_event, { providerId } = {}) => {
+  ipcMain.handle('pi:discover-provider-models', async (_event, { providerId, preview } = {}) => {
     const id = providerIdOf(providerId);
-    const provider = getStudioDatabase().getProvider(id);
-    if (!provider) throw new Error('模型来源不存在');
-    const apiKey = await resolveProviderApiKey(id);
+    const db = getStudioDatabase();
+    let provider = db.getProvider(id);
+    let apiKey;
+    if (preview !== undefined) {
+      // Never resolve saved credentials for an address supplied by a draft.
+      if (provider) throw new Error('已添加这个来源，请在模型设置中启用模型。');
+      const baseUrl = normalizeUrl(preview?.baseUrl, '服务地址');
+      const api = validModelApi(preview?.api);
+      if (!baseUrl || !api) throw new Error('请选择一个模型来源。');
+      provider = { id, baseUrl, api, modelsUrl: normalizeUrl(preview.modelsUrl) };
+      apiKey = typeof preview.apiKey === 'string' ? preview.apiKey.trim() : '';
+      if (/\{\{\s*secret\s*:/i.test(apiKey)) throw new Error('请在模型设置中配置密钥引用。');
+    } else {
+      if (!provider) throw new Error('模型来源不存在');
+      apiKey = await resolveProviderApiKey(id);
+    }
     const runtime = await getStudioModelsRuntime();
     const remoteCatalogPromise = loadModelsDevCatalog();
     const discovery = await fetchProviderModelDiscovery({
@@ -565,16 +642,16 @@ function registerModelsIpc() {
       officialCatalog: runtime.officialCatalog,
     });
     const remoteCatalog = await remoteCatalogPromise;
-    const chatIds = new Set(getStudioDatabase().listModels(id).map(model => model.modelId));
+    const configured = new Map(db.listModels(id).map(model => [model.modelId, model.capabilities]));
     return {
       ...discovery,
-      // Bulk importing a mixed upstream catalog must not enroll media-only IDs for chat.
-      models: mergeDiscoveredModelMetadata(discovery.models.filter(model => !isMediaModel(provider, model.id) || chatIds.has(model.id)), {
+      models: mergeDiscoveredModelMetadata(discovery.models, {
         providerId: provider.id,
         baseUrl: provider.baseUrl,
         catalogs: [remoteCatalog, runtime.officialCatalog],
       }).map((model) => ({
         ...model,
+        capabilities: configured.get(model.id) ?? model.capabilities ?? suggestCapabilities(model.id),
         ...automaticThinking(model, modelSources([remoteCatalog, runtime.officialCatalog], {
           providerId: provider.id, baseUrl: provider.baseUrl, modelId: model.id,
         })),
@@ -589,43 +666,7 @@ function registerModelsIpc() {
     const db = getStudioDatabase();
     try {
       db.transaction(() => {
-        for (const item of models) {
-          const modelId = typeof item?.id === 'string' ? item.id.trim() : '';
-          if (!modelId) continue;
-          const existing = db.getModel(providerId, modelId);
-          if (!existing && isMediaModel(provider, modelId)) continue;
-          const reasoning = item.reasoning ?? existing?.reasoning ?? false;
-          const metadataSource = thinkingMetadataSource(item.thinkingSource, 'resolved');
-          if (item.syncThinking) {
-            if (!existing || !['auto', 'provider', 'resolved'].includes(existing.metadataSource)
-              || !['provider', 'catalog'].includes(item.thinkingSource)) continue;
-            db.upsertModel({
-              ...existing, metadataSource, reasoning,
-              thinkingLevels: effectiveThinkingLevels(item.thinkingLevels, reasoning),
-            });
-            continue;
-          }
-          db.upsertModel({
-            providerId,
-            modelId,
-            name: String(item.name || existing?.name || modelId),
-            api: validModelApi(item.api) || validModelApi(existing?.api) || validModelApi(provider.api) || 'openai-completions',
-            contextWindow: item.contextWindow ?? existing?.contextWindow,
-            maxTokens: item.maxTokens ?? existing?.maxTokens,
-            supportsImages: item.supportsImages ?? existing?.supportsImages ?? false,
-            reasoning,
-            thinkingLevels: effectiveThinkingLevels(
-              item.thinkingLevels ?? existing?.thinkingLevels,
-              reasoning,
-            ),
-            metadataSource,
-            // The renderer only submits models explicitly selected by the user.
-            // Newly imported models therefore enter the picker immediately;
-            // re-importing an existing row keeps its current enabled state.
-            enabled: existing?.enabled ?? true,
-            source: existing?.source === 'builtin' ? 'builtin' : existing?.source || 'custom',
-          });
-        }
+        for (const item of models) importProviderModel(db, provider, item);
       });
     } catch { throw new Error('模型导入失败，所选模型均未更改。请重试。'); }
     return committedModelsProjection(cwd);

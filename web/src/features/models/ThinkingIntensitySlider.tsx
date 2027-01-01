@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -9,10 +10,11 @@ import {
   type PointerEvent,
 } from 'react';
 import { InfoHint } from '../../shared/ui/InfoHint';
+import { MotionScene, useMotionSuite } from '../../shared/ui/motion/MotionScene';
+import { motionRank, skillTitle } from '../../shared/ui/motion/suites';
 import {
-  THINKING_SLIDER_PALETTES,
   THINKING_SLIDER_STYLES,
-  type ThinkingSliderPalette,
+  type MotionSuite,
   type ThinkingSliderStyle,
 } from '../../shared/lib/preferences';
 import {
@@ -29,6 +31,7 @@ import {
   type AnimatedThinkingStyle,
   type ThinkingEffectVisualTier,
 } from './thinking-slider-effects';
+import { motionGrabOffset, motionStops, seekMotionRail } from './thinking-motion-rail';
 import './styles/thinking-slider.css';
 
 export type ThinkingVisualTier = ThinkingEffectVisualTier;
@@ -44,7 +47,6 @@ const TIER_DESCRIPTIONS: Record<ConcreteThinkingLevel, string> = {
 };
 
 const VALID_STYLES = new Set<string>(THINKING_SLIDER_STYLES.map((item) => item.id));
-const VALID_PALETTES = new Set<string>(THINKING_SLIDER_PALETTES.map((item) => item.id));
 
 export function resolveThinkingVisualTier(level: ConcreteThinkingLevel | ThinkingLevel): ThinkingVisualTier {
   if (level === 'max' || level === 'xhigh') return 'max';
@@ -55,43 +57,22 @@ export function resolveThinkingVisualTier(level: ConcreteThinkingLevel | Thinkin
   return 'off';
 }
 
-function readDocumentThinkingAppearance(): {
-  style: ThinkingSliderStyle;
-  palette: ThinkingSliderPalette;
-} {
-  const ds = document.documentElement.dataset;
-  const style = VALID_STYLES.has(ds.thinkingStyle || '')
-    ? (ds.thinkingStyle as ThinkingSliderStyle)
-    : 'bands';
-  const palette = VALID_PALETTES.has(ds.thinkingPalette || '')
-    ? (ds.thinkingPalette as ThinkingSliderPalette)
-    : 'theme';
-  return { style, palette };
+function readThinkingStyle(): ThinkingSliderStyle {
+  const style = document.documentElement.dataset.thinkingStyle;
+  return style && VALID_STYLES.has(style) ? style as ThinkingSliderStyle : 'none';
 }
 
-/** 实时监听根元素上的思考滑块样式与配色属性，设置页更改后立即同步所有滑块。 */
-function useThinkingAppearance(
-  overrideStyle?: ThinkingSliderStyle,
-  overridePalette?: ThinkingSliderPalette,
-) {
-  const [docState, setDocState] = useState(readDocumentThinkingAppearance);
-
+function useThinkingStyle(override?: ThinkingSliderStyle) {
+  const [style, setStyle] = useState(readThinkingStyle);
   useEffect(() => {
-    if (overrideStyle !== undefined && overridePalette !== undefined) return;
-    const sync = () => setDocState(readDocumentThinkingAppearance());
+    if (override) return;
+    const sync = () => setStyle(readThinkingStyle());
     sync();
     const observer = new MutationObserver(sync);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-thinking-style', 'data-thinking-palette'],
-    });
+    observer.observe(document.documentElement, { attributeFilter: ['data-thinking-style'] });
     return () => observer.disconnect();
-  }, [overrideStyle, overridePalette]);
-
-  return {
-    style: overrideStyle ?? docState.style,
-    palette: overridePalette ?? docState.palette,
-  };
+  }, [override]);
+  return override ?? style;
 }
 
 /** 计算每个离散档位在光带舞台上的归一化前缘位置（右侧留白确保 Max 也能展示完整前沿光效）。 */
@@ -118,7 +99,6 @@ function computeStopPositions(levels: ConcreteThinkingLevel[]): number[] {
 /** 通用 Canvas 光效渲染舞台（供主滑块与设置页缩略图复用）。 */
 function ThinkingEffectCanvas({
   style,
-  palette,
   targetFill,
   tier,
   dragging = false,
@@ -127,7 +107,6 @@ function ThinkingEffectCanvas({
   className = 'thinking-bands-canvas',
 }: {
   style: AnimatedThinkingStyle;
-  palette: ThinkingSliderPalette;
   targetFill: number;
   tier: ThinkingVisualTier;
   dragging?: boolean;
@@ -137,7 +116,6 @@ function ThinkingEffectCanvas({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const styleRef = useRef(style);
-  const paletteRef = useRef(palette);
   const targetFillRef = useRef(targetFill);
   const tierRef = useRef(tier);
   const draggingRef = useRef(dragging);
@@ -148,7 +126,6 @@ function ThinkingEffectCanvas({
   const refreshRampRef = useRef<(() => void) | null>(null);
 
   styleRef.current = style;
-  paletteRef.current = palette;
   targetFillRef.current = targetFill;
   tierRef.current = tier;
   draggingRef.current = dragging;
@@ -158,7 +135,7 @@ function ThinkingEffectCanvas({
   useEffect(() => {
     refreshRampRef.current?.();
     wakeRef.current?.();
-  }, [style, palette, targetFill, tier, dragging, hoverRatio, animate]);
+  }, [style, targetFill, tier, dragging, hoverRatio, animate]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -166,8 +143,8 @@ function ThinkingEffectCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    let ramp = readThinkingEffectRamp(paletteRef.current);
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let ramp = readThinkingEffectRamp(canvas);
     let grainPattern = createGrainPattern(ctx, ramp.dark);
     let rafId = 0;
     let stopped = false;
@@ -179,18 +156,19 @@ function ThinkingEffectCanvas({
     };
     wakeRef.current = scheduleFrame;
     refreshRampRef.current = () => {
-      ramp = readThinkingEffectRamp(paletteRef.current);
+      ramp = readThinkingEffectRamp(canvas);
       grainPattern = createGrainPattern(ctx, ramp.dark);
     };
 
-    const themeObserver = new MutationObserver(() => {
-      refreshRampRef.current?.();
+    const themeObserver = new MutationObserver(records => {
+      if (records.some(record => record.attributeName === 'data-theme')) refreshRampRef.current?.();
       scheduleFrame();
     });
     themeObserver.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['data-theme', 'data-palette', 'data-glow-palette', 'data-thinking-palette'],
+      attributeFilter: ['data-theme', 'data-reduced-motion'],
     });
+    motionPreference.addEventListener('change', scheduleFrame);
 
     const renderFrame = (nowMs: number) => {
       rafId = 0;
@@ -210,7 +188,8 @@ function ThinkingEffectCanvas({
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const staticMode = reducedMotion || !animateRef.current;
+      const staticMode = !animateRef.current || motionPreference.matches
+        || document.documentElement.dataset.reducedMotion === 'true';
       const anyMoving = stepEffectPhysics(
         physicsRef.current,
         targetFillRef.current,
@@ -245,6 +224,7 @@ function ThinkingEffectCanvas({
       wakeRef.current = null;
       refreshRampRef.current = null;
       themeObserver.disconnect();
+      motionPreference.removeEventListener('change', scheduleFrame);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, []);
@@ -255,11 +235,9 @@ function ThinkingEffectCanvas({
 /** 供设置页样式选择器使用的单卡缩略预览：默认静态零开销，选中或悬停时平滑播放动效。 */
 export function ThinkingStyleSwatch({
   style,
-  palette,
   active,
 }: {
   style: ThinkingSliderStyle;
-  palette: ThinkingSliderPalette;
   active: boolean;
 }) {
   const [hovered, setHovered] = useState(false);
@@ -283,7 +261,6 @@ export function ThinkingStyleSwatch({
     >
       <ThinkingEffectCanvas
         style={style}
-        palette={palette}
         targetFill={0.62}
         tier="high"
         animate={active || hovered}
@@ -294,6 +271,7 @@ export function ThinkingStyleSwatch({
 
 export function ThinkingIntensitySlider({
   title,
+  modelRef,
   levels,
   value,
   effectiveLevel,
@@ -302,10 +280,11 @@ export function ThinkingIntensitySlider({
   disabled = false,
   saving = false,
   styleOverride,
-  paletteOverride,
+  suiteOverride,
   onSelect,
 }: {
   title: string;
+  modelRef?: string;
   levels: ThinkingLevel[];
   value: ThinkingLevel;
   effectiveLevel: ConcreteThinkingLevel;
@@ -314,16 +293,22 @@ export function ThinkingIntensitySlider({
   disabled?: boolean;
   saving?: boolean;
   styleOverride?: ThinkingSliderStyle;
-  paletteOverride?: ThinkingSliderPalette;
+  suiteOverride?: MotionSuite;
   onSelect: (level: ThinkingLevel) => void;
 }) {
-  const { style: sliderStyle, palette: sliderPalette } = useThinkingAppearance(styleOverride, paletteOverride);
+  const sliderStyle = useThinkingStyle(styleOverride);
+  const activeSuite = useMotionSuite();
+  const suite = suiteOverride ?? activeSuite;
+  const illustrated = suite !== 'custom';
   const hasDefaultOption = levels.includes('default');
   const concreteLevels = useMemo(
     () => levels.filter((level): level is ConcreteThinkingLevel => level !== 'default'),
     [levels],
   );
-  const stopPositions = useMemo(() => computeStopPositions(concreteLevels), [concreteLevels]);
+  const stopPositions = useMemo(
+    () => illustrated ? motionStops(concreteLevels) : computeStopPositions(concreteLevels),
+    [concreteLevels, illustrated],
+  );
 
   const propConcrete: ConcreteThinkingLevel = value === 'default'
     ? (concreteLevels.includes(effectiveLevel) ? effectiveLevel : concreteLevels[0] ?? 'off')
@@ -333,9 +318,26 @@ export function ThinkingIntensitySlider({
   const [dragging, setDragging] = useState(false);
   const [hoverRatio, setHoverRatio] = useState<number | null>(null);
   const [pendingTarget, setPendingTarget] = useState<ThinkingLevel | null>(null);
+  const [replay, setReplay] = useState(0);
   const stageRef = useRef<HTMLDivElement>(null);
+  const grabOffset = useRef(0);
   const activePointerId = useRef<number | null>(null);
   const latestDragLevelRef = useRef<ConcreteThinkingLevel | null>(null);
+
+  // Keep the rail's canvas and physics alive across model changes, but never
+  // commit the previous model's drag or optimistic choice to the next one.
+  useLayoutEffect(() => {
+    if (modelRef === undefined) return;
+    const pointer = activePointerId.current;
+    const stage = stageRef.current;
+    activePointerId.current = null;
+    latestDragLevelRef.current = null;
+    if (pointer !== null && stage?.hasPointerCapture(pointer)) stage.releasePointerCapture(pointer);
+    setDragging(false);
+    setDragLevel(null);
+    setHoverRatio(null);
+    setPendingTarget(null);
+  }, [modelRef]);
 
   useEffect(() => {
     if (pendingTarget !== null && value === pendingTarget) {
@@ -367,13 +369,22 @@ export function ThinkingIntensitySlider({
   const automatic = implicitDefault && isFollowingDefault;
   const levelName = automatic ? '自动' : thinkingLabels[displayedLevel];
   const description = automatic ? '由引擎自动决定，选择档位可手动指定。' : TIER_DESCRIPTIONS[displayedLevel];
-  const isPlainMode = sliderStyle === 'none';
+  const isPlainMode = !illustrated && sliderStyle === 'none';
+  const rank = automatic ? 0 : motionRank(displayedLevel);
+  const skill = illustrated && !automatic ? skillTitle(suite, rank) : '';
+  const position = automatic ? 0 : targetFill;
 
-  const resolveFromClientX = useCallback((clientX: number): { level: ConcreteThinkingLevel; ratio: number } => {
+  const resolveFromClientX = useCallback((clientX: number, initial = false): { level: ConcreteThinkingLevel; ratio: number } => {
     const stage = stageRef.current;
     if (!stage || concreteLevels.length === 0) return { level: propConcrete, ratio: targetFill };
     const rect = stage.getBoundingClientRect();
     const rawRatio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+
+    if (illustrated) {
+      if (initial) grabOffset.current = motionGrabOffset(rawRatio, position);
+      const { index, ratio } = seekMotionRail(rawRatio, stopPositions, grabOffset.current);
+      return { level: concreteLevels[index], ratio };
+    }
 
     if (isPlainMode) {
       const idx = Math.round(rawRatio * (concreteLevels.length - 1));
@@ -390,7 +401,7 @@ export function ThinkingIntensitySlider({
       }
     }
     return { level: concreteLevels[bestIdx], ratio: rawRatio };
-  }, [concreteLevels, isPlainMode, propConcrete, stopPositions, targetFill]);
+  }, [concreteLevels, illustrated, isPlainMode, position, propConcrete, stopPositions, targetFill]);
 
   function commitSelection(next: ThinkingLevel) {
     if (disabled) return;
@@ -400,12 +411,13 @@ export function ThinkingIntensitySlider({
   }
 
   function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
-    if (disabled || event.button !== 0) return;
+    if (disabled || event.button !== 0 || activePointerId.current !== null) return;
     event.preventDefault();
     event.stopPropagation();
     activePointerId.current = event.pointerId;
+    if (illustrated) event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
-    const { level, ratio } = resolveFromClientX(event.clientX);
+    const { level, ratio } = resolveFromClientX(event.clientX, true);
     latestDragLevelRef.current = level;
     setDragLevel(level);
     setHoverRatio(ratio);
@@ -413,6 +425,7 @@ export function ThinkingIntensitySlider({
   }
 
   function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (illustrated && activePointerId.current !== event.pointerId) return;
     const { level, ratio } = resolveFromClientX(event.clientX);
     if (activePointerId.current === event.pointerId) {
       setHoverRatio(ratio);
@@ -431,7 +444,7 @@ export function ThinkingIntensitySlider({
     const picked = latestDragLevelRef.current;
     latestDragLevelRef.current = null;
     setDragging(false);
-    if (shouldCommit && picked) {
+    if (shouldCommit && !disabled && picked && concreteLevels.includes(picked)) {
       setPendingTarget(picked);
       setDragLevel(null);
       if (value !== picked) onSelect(picked);
@@ -441,7 +454,7 @@ export function ThinkingIntensitySlider({
   }
 
   function handleSliderKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (disabled || concreteLevels.length <= 1) return;
+    if (disabled || dragging || concreteLevels.length <= 1) return;
     let nextIndex = activeIndex;
     if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
       nextIndex = automatic ? 0 : Math.min(concreteLevels.length - 1, activeIndex + 1);
@@ -462,11 +475,19 @@ export function ThinkingIntensitySlider({
 
   if (concreteLevels.length === 0) return null;
 
+  const hint = [
+    illustrated ? '拖动时预览，松开后选择档位。' : '拖动或点击切换思考强度。',
+    illustrated && motionRank(concreteLevels.at(-1)) === 4 ? '在最右端按住半秒可蓄力，松开后释放。' : '',
+    implicitDefault ? '选择默认时由引擎决定。' : hasDefaultOption ? `默认跟随模型配置（${thinkingLabels[defaultLevel]}）。` : '',
+    illustrated ? '' : '可在「设置 · 外观」中自定义滑块样式。',
+  ].join('');
+
   return (
     <div
       className={`thinking-effort${isPlainMode ? ' is-plain' : ''}${dragging ? ' is-dragging' : ''}${disabled ? ' is-disabled' : ''}${saving ? ' is-syncing' : ''}`}
       data-tier={tier}
       data-slider-style={sliderStyle}
+      data-motion-suite={illustrated ? suite : undefined}
     >
       <div className="thinking-effort-head">
         <div className="thinking-effort-heading">
@@ -490,64 +511,52 @@ export function ThinkingIntensitySlider({
               默认
             </button>
           )}
-          <InfoHint
-            align="end"
-            label={implicitDefault ? '拖动或点击选择思考强度。选择默认时由引擎决定。' : hasDefaultOption
-              ? `拖动或点击滑槽切换思考深度；「默认」跟随当前模型配置（${thinkingLabels[defaultLevel]}）。可在「设置 · 通用」中自定义光效样式与配色。`
-              : '拖动或点击滑槽切换模型思考深度，可在「设置 · 通用」中自定义光效样式与配色。'}
-          />
+          <InfoHint align="end" label={hint} />
         </div>
       </div>
 
-      {isPlainMode ? (
-        <div
-          ref={stageRef}
-          className="thinking-plain-stage"
-          role="slider"
-          tabIndex={disabled ? -1 : 0}
-          aria-label={title}
-          aria-valuemin={0}
-          aria-valuemax={concreteLevels.length - 1}
-          aria-valuenow={activeIndex}
-          aria-valuetext={`${levelName}：${description}`}
-          aria-disabled={disabled}
-          style={{ '--plain-pos': automatic ? 0 : plainRatio } as CSSProperties}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={(event) => finishDrag(event, true)}
-          onPointerCancel={(event) => finishDrag(event, false)}
-          onKeyDown={handleSliderKeyDown}
-        >
+      <div
+        ref={stageRef}
+        className={illustrated ? 'thinking-motion-stage' : isPlainMode ? 'thinking-plain-stage' : 'thinking-bands-stage'}
+        role="slider"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={title}
+        aria-valuemin={0}
+        aria-valuemax={concreteLevels.length - 1}
+        aria-valuenow={activeIndex}
+        aria-valuetext={`${levelName}，${skill ? skill + '，' : ''}${description}`}
+        aria-disabled={disabled}
+        style={isPlainMode ? { '--plain-pos': automatic ? 0 : plainRatio } as CSSProperties : undefined}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={event => finishDrag(event, true)}
+        onPointerCancel={event => finishDrag(event, false)}
+        onLostPointerCapture={event => finishDrag(event, false)}
+        onPointerLeave={() => {
+          if (activePointerId.current === null) setHoverRatio(null);
+        }}
+        onKeyDown={handleSliderKeyDown}
+      >
+        {illustrated ? (
+          <MotionScene
+            suite={suite}
+            variant="rail"
+            rank={rank}
+            stops={stopPositions}
+            position={dragging ? hoverRatio ?? position : position}
+            dragging={dragging}
+            replay={replay}
+            reduced={disabled}
+          />
+        ) : sliderStyle === 'none' ? <>
           <div className="thinking-plain-track" aria-hidden="true">
             <span className="thinking-plain-fill" />
           </div>
           {!automatic && <span className="thinking-plain-thumb" aria-hidden="true" />}
-        </div>
-      ) : (
-        <div
-          ref={stageRef}
-          className="thinking-bands-stage"
-          role="slider"
-          tabIndex={disabled ? -1 : 0}
-          aria-label={title}
-          aria-valuemin={0}
-          aria-valuemax={concreteLevels.length - 1}
-          aria-valuenow={activeIndex}
-          aria-valuetext={`${levelName}：${description}`}
-          aria-disabled={disabled}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={(event) => finishDrag(event, true)}
-          onPointerCancel={(event) => finishDrag(event, false)}
-          onPointerLeave={() => {
-            if (activePointerId.current === null) setHoverRatio(null);
-          }}
-          onKeyDown={handleSliderKeyDown}
-        >
+        </> : <>
           <ThinkingEffectCanvas
             style={sliderStyle}
-            palette={sliderPalette}
-            targetFill={automatic ? 0 : targetFill}
+            targetFill={position}
             tier={tier}
             dragging={dragging}
             hoverRatio={hoverRatio}
@@ -568,8 +577,8 @@ export function ThinkingIntensitySlider({
               );
             })}
           </div>
-        </div>
-      )}
+        </>}
+      </div>
 
       <div className="thinking-level-tabs" role="group" aria-label="快捷选择思考档位">
         {concreteLevels.map((lvl, idx) => {
@@ -582,7 +591,10 @@ export function ThinkingIntensitySlider({
               className={`thinking-level-tab${isCurrent ? ' is-active' : ''}${isDefaultStop ? ' is-default' : ''}`}
               aria-pressed={isCurrent}
               disabled={disabled}
-              onClick={() => commitSelection(lvl)}
+              onClick={() => {
+                if (illustrated && isCurrent) setReplay(count => count + 1);
+                commitSelection(lvl);
+              }}
             >
               <span>{thinkingLabels[lvl]}</span>
             </button>

@@ -87,8 +87,11 @@ try {
     const dark = name.endsWith('-dark');
     await frame.locator('html[data-theme="' + (dark ? 'dark' : 'light') + '"]').waitFor({state:'attached'});
     const surfaces = frame.locator('.library > main, .library > .sidebar, .notes-shell > .notes-sidebar, .notes-shell > .notes-content');
-    const corners = await surfaces.evaluateAll(els => els.map(el => getComputedStyle(el).borderRadius));
-    assert.ok(corners.length && corners.every(radius => radius === (dark ? '16px' : '12px')), name + ' radii ' + corners);
+    assert.ok(await surfaces.evaluateAll(els => els.length > 0 && els.every(el => {
+      const rect = el.getBoundingClientRect();
+      const css = getComputedStyle(el);
+      return rect.top === 0 && rect.bottom === innerHeight && css.borderRadius === '0px' && css.boxShadow === 'none';
+    })), name + ' should fill the window without floating frames');
     const panels = await frame.locator('.pane-toggle').evaluate(el => {
       const {top, height, left, width} = el.getBoundingClientRect();
       const panel = el.nextElementSibling.getBoundingClientRect();
@@ -96,7 +99,7 @@ try {
       const expanded = el.ariaExpanded === 'true';
       return [Math.abs(top + height/2 - (panel.top + panel.bottom)/2) < 1,
         expanded ? Math.abs(left + width/2 - (side.right + panel.left)/2) < 1 : left === 0,
-        !expanded || (panel.height === side.height && side.right < panel.left)];
+        !expanded || (panel.height === side.height && side.left === 0 && side.right === panel.left && panel.right === innerWidth)];
     });
     assert.deepEqual(panels, [true,true,true], name);
     console.log(name, 'layout OK');

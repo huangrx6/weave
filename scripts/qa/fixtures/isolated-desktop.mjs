@@ -5,8 +5,10 @@ import { _electron } from 'playwright-core';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 
-export async function launchTestDesktop(workspace, profile, width, height, { executablePath, extraArgs = [], development = false } = {}) {
-  const env = { ...process.env, PI_WORKSPACE: workspace, PI_STUDIO_USER_DATA: profile, PI_STUDIO_DB: path.join(profile, 'studio.sqlite') };
+export async function launchTestDesktop(workspace, profile, width, height, {
+  executablePath, extraArgs = [], development = false, environment = process.env,
+} = {}) {
+  const env = { ...environment, PI_WORKSPACE: workspace, PI_STUDIO_USER_DATA: profile, PI_STUDIO_DB: path.join(profile, 'studio.sqlite') };
   delete env.ELECTRON_RUN_AS_NODE;
   if (development) env.PI_STUDIO_DEV = '1';
   else delete env.PI_STUDIO_DEV;
@@ -16,13 +18,55 @@ export async function launchTestDesktop(workspace, profile, width, height, { exe
   try {
     const page = await app.firstWindow();
     await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), [width, height]);
-    page.setDefaultTimeout(10000);
-    await page.waitForFunction(() => !!window.piApi?.createConversation);
+    // Vite transforms each workspace view on demand, including after a reload.
+    page.setDefaultTimeout(development ? 120000 : 10000);
+    if (development) page.setDefaultNavigationTimeout(240000);
+    await page.waitForFunction(() => !!window.piApi?.createConversation, undefined, { polling: 100, timeout: development ? 300000 : 30000 });
     return { app, page };
   } catch (error) {
     await app.close();
     throw error;
   }
+}
+
+// A fresh profile opens personal chat. Project scenarios explicitly navigate
+// through the real switcher before preparing fixtures or reloading a deep link.
+// Startup timing and chat-first tests continue to use launchTestDesktop.
+export async function launchProjectDesktop(...args) {
+  const desktop = await launchTestDesktop(...args);
+  const { app, page } = desktop;
+  try {
+    await page.locator('.studio-sidebar').waitFor({ timeout: page.url().startsWith('http') ? 240000 : 30000 });
+    await page.locator('.launch-screen').waitFor({ state: 'hidden' });
+    if (!await page.locator('.studio-sidebar[data-rail=projects]').count()) {
+      await page.getByRole('button', { name: /^切换空间/ }).click();
+      await page.getByRole('menuitemradio', { name: '项目空间', exact: true }).click();
+    }
+    await page.locator('.spatial-workspace[data-page=desktop]').waitFor();
+    await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
+    return desktop;
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
+}
+
+export async function runPaletteCommand(page, title) {
+  await page.keyboard.press('ControlOrMeta+k');
+  const palette = page.locator('dialog.command-palette');
+  await palette.getByRole('combobox').fill(title);
+  await palette.getByRole('option', { name: title, exact: true }).click();
+  await palette.waitFor({ state: 'hidden' });
+}
+
+export async function openThreadFiles(page) {
+  const panel = page.locator('.rw-frame:visible');
+  if (!await panel.isVisible()) await page.getByRole('button', { name: '摘要', exact: true }).click();
+  await panel.getByRole('button', { name: '添加工具', exact: true }).click();
+  const start = panel.locator('.rw-start');
+  await start.getByRole('region', { name: '打开', exact: true })
+    .getByRole('button', { name: '项目文件', exact: true }).click();
+  await start.waitFor({ state: 'hidden' });
 }
 
 export async function configureTestModel(page, cwd, baseUrl) {

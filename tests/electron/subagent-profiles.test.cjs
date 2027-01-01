@@ -64,6 +64,36 @@ test('saved roles survive reopen, rename, concurrent editing and deletion withou
   assert.deepEqual(listSubagentProfiles(), []);
 });
 
+test('only catalogued porcelain combinations and existing portrait IDs are accepted', () => {
+  const { portraitId } = require('../../electron/main/core/role-portraits.cjs');
+  for (const id of ['weave-00', 'weave-36', 'porcelain-pebble-focus-ink', 'porcelain-cloud-smile-rose',
+    'porcelain-cloud-smile-rose-pearl', 'porcelain-cat-wink-indigo-jelly', 'porcelain-sprout-smile-ivory-plush']) {
+    assert.equal(portraitId(id, null), id);
+  }
+  for (const id of ['weave-37', ['weave-01'], null, {}, 'constructor', 'porcelain-constructor-focus-ink',
+    'porcelain-cloud-missing-rose', 'porcelain-cloud-smile', 'porcelain-cloud-smile-ink-', 'other-cloud-smile-rose',
+    'porcelain-cloud-smile-ink-matte', 'porcelain-cloud-smile-ink-extra', 'porcelain-cloud-smile-ink-constructor',
+    'porcelain-cloud-smile-ink-pearl-jelly']) {
+    assert.equal(portraitId(id, null), null);
+    assert.equal(portraitId(id), 'weave-00');
+  }
+});
+
+test('a saved role keeps its material after reopening the library and in profile mentions', () => {
+  const avatarId = 'porcelain-bunny-sparkle-rose-plush';
+  const role = saveSubagentProfile({ name: '头像测试', description: '材质存储', avatarId, model: 'parent',
+    instructions: '', mcpServers: null, skills: null, harnessId: '' }).at(-1);
+  try {
+    closeStudioDatabase();
+    assert.equal(listSubagentProfiles().find(entry => entry.id === role.id).avatarId, avatarId);
+    const mention = resolveProfileMentions(`#[agent:${role.id}|weave-00|旧头像]`, true);
+    assert.ok(mention.display.includes(`|${avatarId}|`));
+    assert.throws(() => saveSubagentProfile({ ...role, avatarId: avatarId + '-pearl' }), /请选择一个内置头像/);
+  } finally {
+    removeSubagentProfile(role);
+  }
+});
+
 test('one catalog ships exactly 36 unique vector portraits and allocates all before repeating', () => {
   const { avatarCatalog, assignAvatar } = require('../../electron/main/domains/subagents/avatars.cjs');
   const ids = Object.keys(avatarCatalog);
@@ -80,6 +110,26 @@ test('one catalog ships exactly 36 unique vector portraits and allocates all bef
     agents[conversationId] = { conversationId, avatarId };
   }
   assert.equal(assignAvatar(agents, 37, () => 0), ids[0]);
+});
+
+test('new temporary children rotate through distinct porcelain shapes and colors without replacing existing assignments', () => {
+  const { assignChildAvatar } = require('../../electron/main/domains/subagents/avatars.cjs');
+  const { porcelainPresets, portraitId } = require('../../electron/main/core/role-portraits.cjs');
+  assert.equal(porcelainPresets[0], 'porcelain-pebble-focus-ink');
+  const agents = { legacy: { conversationId: 1, avatarId: 'weave-23' } };
+  const assigned = new Set([porcelainPresets[0]]);
+  for (let i = 1; i < porcelainPresets.length; i++) {
+    const avatarId = assignChildAvatar(agents, i + 1, () => 0);
+    assert.equal(portraitId(avatarId, null), porcelainPresets[i]);
+    agents[i] = { conversationId: i + 1, avatarId };
+    assigned.add(avatarId);
+  }
+  for (const key of [1, 3]) {
+    assert.equal(new Set([...assigned].map(id => id.split('-')[key])).size, porcelainPresets.length);
+  }
+  assert.equal(assignChildAvatar(agents, 1), 'weave-23');
+  assert.equal(assignChildAvatar(agents, 2), porcelainPresets[1]);
+  assert.equal(assignChildAvatar(agents, 99, () => 0), porcelainPresets[1]);
 });
 
 test('role overrides stay sparse across save, legacy edits and changes to workspace defaults', () => {

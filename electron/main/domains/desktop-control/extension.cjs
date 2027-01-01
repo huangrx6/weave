@@ -699,7 +699,7 @@ function createDesktopControlTools(durable, observeDesktopRun) {
       execute(args, api, context) {
         return withDesktopControlRun(sessionIdFromApi(api),
           observer => observeDesktopRun(api.conversationId, observer),
-          () => wrapped.execute(args, api, context), context.abortSignal);
+          () => wrapped.execute(args, api, context), context.abortSignal, String(api.callId ?? ''));
       },
     };
   }

@@ -1,7 +1,7 @@
 /**
  * 会话级用量指标共享数据源。
  *
- * 上下文窗口（读取压缩次数）与状态栏「会话统计」（读取轮次、吞吐、费用、缓存命中等）
+ * 上下文窗口（读取压缩次数）与会话统计（读取轮次、吞吐、费用、缓存命中等）
  * 共用同一份按 `sessionId` 缓存的会话指标快照，避免多处重复请求主进程与口径漂移。
  */
 import type { ConversationMetricsSummary } from '../../types/usage-types';
@@ -9,6 +9,7 @@ import type { ConversationMetricsSummary } from '../../types/usage-types';
 export type SessionMetricsSnapshot = {
   summary: ConversationMetricsSummary | null;
   loading: boolean;
+  failed?: boolean;
 };
 
 type RequestEventNotice = {
@@ -25,6 +26,7 @@ type Entry = {
   snapshot: SessionMetricsSnapshot;
   listeners: Set<() => void>;
   inFlight: Promise<void> | null;
+  refreshPending?: boolean;
   rev: number;
   lastTouched: number;
 };
@@ -90,7 +92,10 @@ export function createSessionMetricsStore(deps: SessionMetricsDeps) {
           && (targetId === threadPrefix || targetId.startsWith(`${threadPrefix}-`) || targetId === entry.snapshot.summary?.primaryConversationId),
         );
         if (!targetId || targetId === id || matchesThread) {
-          void refresh(id, { silent: true });
+          // A request may settle while a previous read is in flight. Coalesce
+          // notices into one final read instead of relying on a polling timer.
+          if (entry.inFlight) entry.refreshPending = true;
+          else void refresh(id, { silent: true });
         }
       }
     });
@@ -130,6 +135,7 @@ export function createSessionMetricsStore(deps: SessionMetricsDeps) {
       return entry.inFlight;
     }
     const rev = ++entry.rev;
+    entry.refreshPending = false;
     if (!silent && !entry.snapshot.loading) {
       emit(entry, { summary: entry.snapshot.summary, loading: true });
     }
@@ -141,13 +147,15 @@ export function createSessionMetricsStore(deps: SessionMetricsDeps) {
       .catch(() => {
         if (entry.rev !== rev) return;
         emit(entry, {
-          summary: silent ? entry.snapshot.summary : null,
+          summary: entry.snapshot.summary,
+          failed: true,
           loading: false,
         });
       })
       .finally(() => {
         if (entry.inFlight === task) {
           entry.inFlight = null;
+          if (entry.refreshPending && entry.listeners.size) void refresh(sessionId, { silent: true });
         }
         evictInactive();
       });

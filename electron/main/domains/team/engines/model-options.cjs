@@ -6,36 +6,24 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { normalizeThinkingLevels, THINKING_LEVELS } = require('../../models/index.cjs');
+const { profileFor, cliEnvironment } = require('./profile.cjs');
 const { MODEL_SOURCES } = require('./model-sources.cjs');
+const { environmentGateway, providerGateway, codexGateway, gatewayModels, selectedGateway } = require('./gateway-models.cjs');
 const run = promisify(execFile);
-const advertised = new Map();
-const nativeVersions = new Map();
 const probes = new Map();
 
-function modelIds(values) {
-  return [...new Set(values.filter(id => typeof id === 'string' && /^[\w][\w.:/@+-]{0,199}$/.test(id)))];
+function isModelId(id) {
+  return typeof id === 'string' && /^[\w][\w.:/@+-]{0,199}$/.test(id);
 }
 
-// A session advertises effort for its active model only. Keep the association
-// across model changes, but never share it with another workspace or host.
-function rememberModels(engine, workspace, models, activeId, efforts) {
-  const ids = modelIds(models);
-  if (!ids.length || !workspace) return;
-  const key = JSON.stringify([engine, workspace]);
-  const previous = advertised.get(key);
-  const saved = previous && previous.until > Date.now() ? previous.options : undefined;
-  const options = new Map(ids.map(id => [id, saved?.get(id) || { id }]));
-  if (options.has(activeId) && Array.isArray(efforts)) {
-    options.set(activeId, { id: activeId, thinkingLevels: normalizeThinkingLevels(efforts) });
-  }
-  if (!saved && advertised.size >= 128) advertised.delete(advertised.keys().next().value);
-  advertised.set(key, { options, until: Date.now() + 10 * 60_000, version: nativeVersions.get(engine) });
+function modelIds(values) {
+  return [...new Set(values.filter(isModelId))];
 }
 
 function codexModelOptions(text) {
   const { models } = JSON.parse(text);
   return (Array.isArray(models) ? models : [])
-    .filter(m => m && m.visibility !== 'hide' && m.visibility !== 'hidden' && modelIds([m.slug]).length)
+    .filter(m => m && m.visibility !== 'hide' && m.visibility !== 'hidden' && isModelId(m.slug))
     .map(m => {
       // The CLI adapter omits "off", so it cannot set that effort explicitly.
       const thinkingLevels = normalizeThinkingLevels(m.supported_reasoning_levels).filter(level => level !== 'off');
@@ -64,7 +52,7 @@ function cliModelOptions(engine, text) {
     if (!Array.isArray(entries)) return [];
     return entries.flatMap(item => {
       const id = typeof item === 'string' ? item : item?.modelId || item?.id || item?.model_id;
-      if (!modelIds([id]).length) return [];
+      if (!isModelId(id)) return [];
       const levels = item.supportedEfforts ?? item.supported_efforts ?? item.efforts ?? item.reasoningEfforts;
       return [{ id, ...displayFields(item.name, item.contextWindow ?? item.context_window, item.maxTokens),
         ...(Array.isArray(levels) && { thinkingLevels: normalizeThinkingLevels(levels) }) }];
@@ -75,7 +63,7 @@ function cliModelOptions(engine, text) {
       const line = raw.trim();
       const match = engine === 'aider' ? line.match(/^-\s+([^\s]+)(?:\s+\([^)]*\))?$/)
         : line.match(/^(?:[●*•-]\s+)?([\w./:-]+)(?:\s+[-–—]\s+(.+)|\t+(.+)|)$/);
-      if (!match || !modelIds([match[1]]).length) return [];
+      if (!match || !isModelId(match[1])) return [];
       if (engine === 'cursor-agent' && !match[2] && !match[3] && !match[1].includes('-') && match[1] !== 'auto') return [];
       return [{ id: match[1], ...displayFields(match[2] || match[3]) }];
     });
@@ -85,7 +73,7 @@ function cliModelOptions(engine, text) {
     const families = new Map();
     for (const line of lines) {
       const [id] = line.trim().split(/\s+/, 1);
-      if (!id.includes('-') || !modelIds([id]).length) continue;
+      if (!id.includes('-') || !isModelId(id)) continue;
       const option = { id, ...displayFields(line.trim().split('\t')[1]) };
       options.push(option);
       const match = id.match(/^(.+)-(low|medium|high|xhigh|max)$/);
@@ -139,7 +127,7 @@ function cliModelOptions(engine, text) {
   }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
-    if (!line.includes('/') || !modelIds([line]).length) continue;
+    if (!line.includes('/') || !isModelId(line)) continue;
     flush(i);
     start = i;
   }
@@ -147,8 +135,37 @@ function cliModelOptions(engine, text) {
   return options;
 }
 
-function cliModelIds(engine, text) {
-  return modelIds(cliModelOptions(engine, text).map(item => item.id));
+// Claude Code has no native list probe here. Keep the ID accepted by --model
+// (including aliases), even when the provider maps it to a different deployment.
+function claudeModels(config, env = {}) {
+  const value = key => config.env?.[key] ?? env[key];
+  const aliases = ['OPUS', 'SONNET', 'HAIKU', 'FABLE'].map(name => 'ANTHROPIC_DEFAULT_' + name + '_MODEL');
+  const variables = ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL', ...aliases, 'ANTHROPIC_CUSTOM_MODEL_OPTION'];
+  const preferred = value('ANTHROPIC_MODEL') || config.model || value('ANTHROPIC_DEFAULT_MODEL');
+  const picker = config.modelPicker;
+  const rows = Array.isArray(picker?.options) ? picker.options : [];
+  const overrides = config.modelOverrides && typeof config.modelOverrides === 'object' && !Array.isArray(config.modelOverrides)
+    ? Object.keys(config.modelOverrides) : [];
+  const allowed = Array.isArray(config.availableModels) ? new Set(modelIds(config.availableModels)) : undefined;
+  // Use explicit selectors only. Claude itself evaluates managed policies,
+  // prefix matching and deployment overrides at invocation.
+  const picks = rows.map(row => row?.model);
+  const ids = modelIds(picker?.replaceBuiltInOptions ? picks
+    : [config.model, ...variables.map(value), ...overrides, ...picks, ...(allowed || [])])
+    .filter(id => !id.includes('://') && (!allowed || allowed.has(id)));
+  const labels = new Map();
+  for (const key of variables) {
+    const id = value(key);
+    if (isModelId(id) && value(key + '_NAME')) labels.set(id, value(key + '_NAME'));
+  }
+  for (const row of rows) if (row?.label) labels.set(row.model, row.label);
+  const cloud = ['BEDROCK', 'VERTEX', 'FOUNDRY'].some(name => /^(1|true)$/i.test(value('CLAUDE_CODE_USE_' + name)));
+  const customModel = config.model && !/^(?:claude-|opus$|sonnet$|haiku$|fable$|opusplan$|default$)/i.test(config.model);
+  const custom = !!(value('ANTHROPIC_BASE_URL') || variables.some(value) || cloud || customModel
+    || overrides.length || rows.length || picker?.replaceBuiltInOptions || allowed);
+  return { ids, custom, selectorsOnly: !!(allowed || picker?.replaceBuiltInOptions),
+    defaultModel: ids.includes(preferred) ? preferred : undefined,
+    options: ids.map(id => ({ id, ...displayFields(labels.get(id)) })) };
 }
 
 // Only return allowlisted model fields. CLI settings can also contain credentials,
@@ -168,16 +185,17 @@ function configuredModelIds(engine, text) {
     ? config.availableModels : (config.models || []).map(item => item?.id));
   if (engine === 'factory-droid') return modelIds([config.model, ...(config.customModels || []).map(item => item?.id)]);
   if (engine === 'copilot-cli') return modelIds([config.model]);
-  if (engine === 'claude-code') {
-    return modelIds([config.model, ...['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL',
-      'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL'].map(key => config.env?.[key])]);
-  }
+  if (engine === 'claude-code') return claudeModels(config).ids;
   if (engine === 'gemini-cli') return modelIds([config.model?.name]);
   if (engine === 'qwen-code') {
     const providers = Object.values(config.modelProviders || {}).filter(Array.isArray).flat();
     return modelIds([config.model?.name, ...providers.map(m => m?.id)]);
   }
-  if (engine === 'opencode') return modelIds([config.model, config.small_model]);
+  if (engine === 'opencode') {
+    const ids = Object.entries(config.provider || {}).flatMap(([provider, value]) =>
+      Object.keys(value?.models || {}).map(model => provider + '/' + model));
+    return modelIds([config.model, config.small_model, ...ids]);
+  }
   return [];
 }
 
@@ -190,32 +208,38 @@ async function readCatalog(file) {
   return readFile(resolved, 'utf8');
 }
 
-async function localModels(engine) {
-  const home = os.homedir();
-  const paths = new Map([
-    ['codex', path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'config.toml')],
-    ['claude-code', path.join(process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'settings.json')],
-    ['gemini-cli', path.join(home, '.gemini', 'settings.json')],
-    ['qwen-code', path.join(home, '.qwen', 'settings.json')],
-    ['codebuddy-cli', path.join(home, '.codebuddy', 'models.json')],
-    ['factory-droid', path.join(home, '.factory', 'settings.json')],
-    ['copilot-cli', path.join(home, '.copilot', 'config.json')],
-    ['kimi-cli', path.join(home, '.kimi-code', 'config.toml')],
-    ['opencode', path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'opencode', 'opencode.json')],
-  ]);
-  if (!paths.has(engine)) return {};
+async function localModels(engine, profile, env) {
+  if (engine === 'claude-code' || engine === 'gemini-cli' || engine === 'codex') {
+    let config = {};
+    if (profile?.file) {
+      try {
+        const text = await readCatalog(path.join(profile.directory, profile.file));
+        config = engine === 'codex' ? require('smol-toml').parse(text) : JSON.parse(text);
+        if (!config || typeof config !== 'object' || Array.isArray(config)) return { unavailable: true };
+      } catch (error) {
+        if (error.code !== 'ENOENT') return { unavailable: true };
+      }
+    }
+    if (engine === 'codex') {
+      const gateway = codexGateway(config, env);
+      const ids = modelIds([config.model]);
+      return { ids, defaultModel: ids[0], gateway, custom: !!gateway };
+    }
+    if (engine === 'claude-code') return { ...claudeModels(config, env), gateway: environmentGateway(engine, env, config) };
+    const ids = modelIds([env.GEMINI_MODEL, config.model?.name]);
+    return { ids, defaultModel: ids[0], custom: !!(env.GOOGLE_GEMINI_BASE_URL || env.GOOGLE_VERTEX_BASE_URL || env.GEMINI_MODEL) };
+  }
+  if (!profile?.file) return {};
   try {
-    const text = await readCatalog(paths.get(engine)).catch(err => {
-      if (engine === 'kimi-cli' && err.code === 'ENOENT') return readCatalog(path.join(home, '.kimi', 'config.toml'));
-      throw err;
-    });
+    const text = await readCatalog(path.join(profile.directory, profile.file));
     const ids = configuredModelIds(engine, text);
     if (engine === 'kimi-cli') {
-      const preferred = text.match(/^default_model\s*=\s*["']([^"']+)["']/m)?.[1];
-      return { ids, defaultModel: ids.includes(preferred) ? preferred : undefined };
+      const config = require('smol-toml').parse(text);
+      const gateway = providerGateway(engine, config, env);
+      return { ids, gateway, defaultModel: ids.includes(config.default_model) ? config.default_model : undefined };
     }
-    const config = engine === 'codex' ? null : JSON.parse(text);
-    const preferred = engine === 'codex' ? ids[0] : config?.model?.name || config?.model || config?.env?.ANTHROPIC_MODEL;
+    const config = JSON.parse(text);
+    const preferred = config?.model?.name || config?.model;
     const options = [];
     const entries = engine === 'codebuddy-cli' ? config.models : engine === 'factory-droid' ? config.customModels
       : engine === 'qwen-code' ? Object.values(config.modelProviders || {}).flat() : [];
@@ -224,20 +248,20 @@ async function localModels(engine) {
       options.push({ id: item.id, ...displayFields(item.name || item.displayName, item.maxInputTokens, item.maxOutputTokens),
         ...(typeof item.supportsImages === 'boolean' && { supportsImages: item.supportsImages }) });
     }
-    return { ids, options, restricted: engine === 'codebuddy-cli' && !!config.availableModels?.length, defaultModel: ids.includes(preferred) ? preferred : undefined };
+    return { ids, options, gateway: providerGateway(engine, config, env), defaultModel: ids.includes(preferred) ? preferred : undefined };
   } catch {
     return {};
   }
 }
 
 // Reuse the probe when switching between an agent and its underlying CLI.
-// Never cache a failed probe or project-specific ACP results here.
+// Never cache a failed probe here.
 async function probeModels(engine, binaryPath, env = process.env, { force = false, version } = {}) {
   const args = MODEL_SOURCES.get(engine)?.list;
   if (!args) return [];
   const file = await stat(binaryPath);
-  const key = JSON.stringify([engine, binaryPath, version, file.mtimeMs, file.size, file.ino]);
-  if (version !== undefined) nativeVersions.set(engine, key);
+  const key = JSON.stringify([engine, binaryPath, version, file.mtimeMs, file.size, file.ino,
+    env.HOME, env.CODEX_HOME, env.XDG_CONFIG_HOME, env.OPENCODE_CONFIG]);
   const cached = probes.get(key);
   if (!force && cached && cached.until > Date.now()) return cached.promise;
   const invoke = async args => {
@@ -272,47 +296,70 @@ async function probeModels(engine, binaryPath, env = process.env, { force = fals
   }
 }
 
-async function discoverEngineModels(engine, workspace, discover, force = false) {
-  const local = await localModels(engine);
-  const sessionKey = JSON.stringify([engine, workspace]);
+async function gatewayOptions(engine, gateway, local, force) {
+  const configured = new Map(local.options?.map(item => [item.id, item]));
+  const selectors = local.selectorsOnly && new Set(local.ids);
+  const levels = MODEL_SOURCES.get(engine).effort && require('./catalog.cjs').getEngineSpec(engine).reasoningLevels;
+  const options = [];
+  const rows = await gatewayModels(engine, gateway, force);
+  const aliases = gateway.aliases || local.gateway?.aliases;
+  const candidates = aliases ? rows.flatMap(row => (aliases.get(row.id) || []).map(id => ({ ...row, id, name: id }))) : rows;
+  for (const item of candidates) {
+    if (!isModelId(item.id) || item.id.includes('://') || (selectors && !selectors.has(item.id))) continue;
+    const name = configured.get(item.id)?.name || item.name;
+    const thinkingLevels = levels && item.thinkingLevels?.filter(level => levels.includes(level));
+    options.push({ id: item.id, ...displayFields(name, item.contextWindow, item.maxTokens),
+      ...(typeof item.reasoning === 'boolean' && { reasoning: item.reasoning }),
+      ...(typeof item.supportsImages === 'boolean' && { supportsImages: item.supportsImages }),
+      ...(thinkingLevels?.length && { thinkingLevels }) });
+  }
+  return options;
+}
+
+async function discoverEngineModels(engine, discover, force = false, preference = {}) {
+  const source = MODEL_SOURCES.get(engine);
+  const probeConfig = source?.providers || source?.list;
+  let profile;
+  let local = {};
   const options = new Map();
   let unavailable = false;
+  let gateway;
+  let live = false;
   try {
-    if (MODEL_SOURCES.get(engine)?.list) {
-      const { probe, env } = await discover();
-      if (probe?.available && probe.binaryPath) {
-        const entries = await probeModels(engine, probe.binaryPath, env, { force, version: probe.version });
+    if (probeConfig) {
+      const { probe, env = process.env } = await discover();
+      profile = profileFor(probe || { id: engine }, env);
+      if (source.providers) local = await localModels(engine, profile, env);
+      gateway = await selectedGateway(engine, preference, probe, local, env);
+      const canProbe = !local.unavailable && preference.enabled !== false && probe?.available && probe.binaryPath;
+      if (canProbe && gateway && !gateway.blocked) {
+        const entries = await gatewayOptions(engine, gateway, local, force);
         for (const option of entries) options.set(option.id, option);
+        live = !!options.size;
+      } else if (canProbe && !gateway && source.list) {
+        const entries = await probeModels(engine, probe.binaryPath, cliEnvironment(probe, env), { force, version: probe.version });
+        for (const option of entries) options.set(option.id, option);
+        live = !!options.size;
       }
-      unavailable = !options.size;
+      unavailable = !!local.unavailable || (!gateway && !!source.list && !options.size);
     }
   } catch {
     unavailable = true;
   }
-  if (engine === 'codex' && !options.size) {
+  if (engine === 'codex' && profile && !gateway && !preference.connection?.baseUrl && !local.unavailable && !options.size && !local.ids?.length) {
     try {
-      const cache = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'models_cache.json');
+      const cache = path.join(profile.directory, 'models_cache.json');
       for (const option of codexModelOptions(await readCatalog(cache))) options.set(option.id, option);
     } catch { /* No cached catalog on a new installation. */ }
   }
-  const session = advertised.get(sessionKey);
-  const sessionValid = session && session.until > Date.now() && (!session.version || session.version === nativeVersions.get(engine));
-  if (sessionValid) {
-    const native = options.size > 0;
-    for (const [id, info] of session.options) {
-      if (native && !options.has(id)) continue;
-      options.set(id, { ...options.get(id), ...info });
-    }
+  const ids = modelIds(live ? [...options.keys()] : [...(local.ids || []), ...options.keys()]);
+  const result = { ids, options, configuredOptions: local.options || [], restricted: !!probeConfig,
+    defaultModel: local.defaultModel, custom: !!local.custom || !!gateway, live, unavailable };
+  // Keep provider arguments out of the model projection and do not retain the key.
+  if (engine === 'codex' && (gateway || preference.connection?.baseUrl)) {
+    Object.defineProperty(result, 'codexArgs', { value: gateway?.args || [] });
   }
-  const ids = modelIds([...(local.ids || []), ...options.keys()]);
-  return { ids, options, configuredOptions: local.options || [], restricted: local.restricted,
-    defaultModel: local.defaultModel, unavailable: unavailable && !sessionValid };
+  return result;
 }
 
-async function engineModelIds(engine, workspace, discover, capabilities = new Map()) {
-  const { ids, options } = await discoverEngineModels(engine, workspace, discover);
-  for (const [id, option] of options) capabilities.set(id, option);
-  return ids;
-}
-
-module.exports = { engineModelIds, discoverEngineModels, probeModels, codexModelOptions, rememberModels, cliModelIds, cliModelOptions, configuredModelIds, modelIds };
+module.exports = { discoverEngineModels, probeModels, codexModelOptions, cliModelOptions, configuredModelIds, isModelId, modelIds };

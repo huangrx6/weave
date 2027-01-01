@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { FileKindIcon, FolderKindIcon } from '../../shared/files/FileKindIcon';
+import { FileName } from '../../shared/files/PathLabel';
 import { ActionMenu, type MenuAction } from '../../shared/ui/ActionMenu';
 import { errorText } from '../../shared/lib/error-text';
 import { workspaceFilePath } from '../session/session-layout';
@@ -8,12 +9,13 @@ import { workspaceFilePath } from '../session/session-layout';
 type Entry = Awaited<ReturnType<typeof window.piApi.files>>['entries'][number];
 type Directory = { entries: Entry[] } | { error: string };
 type TreeRow = { path: string; name: string; parent: string; directory: boolean; depth: number; position: number; siblings: number; status?: 'loading' | 'empty' | 'error' };
-const rowHeight = 26;
-
-export function WorkspaceFileTree({ cwd, expanded, toggle, selected, open, actions, excludePath }: {
+export function WorkspaceFileTree({ cwd, expanded, toggle, selected, project, open, actions, previewOnClick, indicators, rowHeight }: {
+  rowHeight: number;
+  project?: { revealRequest: number };
+  previewOnClick?: boolean; indicators?: ReadonlyMap<string, string>;
   cwd: string; expanded: string[]; toggle: (path: string) => void; selected?: string;
   open: (path: string, preview: boolean) => void;
-  actions?: (path: string) => MenuAction[]; excludePath?: string;
+  actions: (path: string) => MenuAction[];
 }) {
   const [menu, setMenu] = useState<{path: string; x: number; y: number}>();
   const [directories, setDirectories] = useState(new Map<string, Directory>());
@@ -28,23 +30,23 @@ export function WorkspaceFileTree({ cwd, expanded, toggle, selected, open, actio
     function visit(dir: string, depth: number) {
       const directory = directories.get(dir);
       const entries = directory && 'entries' in directory ? directory.entries : [];
-      const visible = excludePath ? entries.filter(entry => workspaceFilePath(cwd, entry.path) !== excludePath) : entries;
-      if (!visible.length) {
+      if (!entries.length) {
         if (!directory) missing.push(dir);
         rows.push({ path: dir, parent: dir, directory: false, depth, position: 1, siblings: 1,
           status: !directory ? 'loading' : 'error' in directory ? 'error' : 'empty',
-          name: !directory ? '正在读取…' : 'error' in directory ? directory.error : entries.length ? '没有其他文件' : '目录为空' });
+          name: !directory ? '正在读取…' : 'error' in directory ? directory.error : '目录为空' });
         return;
       }
-      visible.forEach((entry, index, siblings) => {
+      entries.forEach((entry, index, siblings) => {
         const folder = entry.type === 'directory';
-        rows.push({ path: entry.path, name: entry.name, parent: dir, depth, directory: folder, position: index + 1, siblings: siblings.length });
-        if (folder && expandedSet.has(entry.path)) visit(entry.path, depth + 1);
+        const path = workspaceFilePath(cwd, entry.path);
+        rows.push({ path, name: entry.name, parent: dir, depth, directory: folder, position: index + 1, siblings: siblings.length });
+        if (folder && expandedSet.has(path)) visit(path, depth + 1);
       });
     }
     visit('', 0);
     return { rows, missing };
-  }, [cwd, directories, expandedSet, excludePath]);
+  }, [cwd, directories, expandedSet]);
 
   useEffect(() => {
     function invalidate() {
@@ -79,6 +81,24 @@ export function WorkspaceFileTree({ cwd, expanded, toggle, selected, open, actio
   }, []);
 
   const focusIndex = rows.findIndex(row => !row.status && row.path === (focused ?? selected));
+  // Links can target a row far outside the virtual window. Reveal it once,
+  // after its ancestors load, without taking focus or following manual scroll.
+  const revealRequest = project?.revealRequest;
+  const revealed = useRef<{ path: string; request: number }>();
+  useLayoutEffect(() => {
+    if (revealRequest === undefined || !selected) { revealed.current = undefined; return; }
+    if (!view.height || (revealed.current?.path === selected && revealed.current.request === revealRequest)) return;
+    const at = rows.findIndex(row => row.path === selected && !row.status);
+    const el = viewport.current;
+    if (!el?.clientHeight || at < 0) return;
+    revealed.current = { path: selected, request: revealRequest };
+    setFocused(undefined);
+    const top = at * rowHeight;
+    if (top < el.scrollTop || top + rowHeight > el.scrollTop + el.clientHeight) {
+      el.scrollTop = top - (el.clientHeight - rowHeight) / 2;
+      setView({ top: el.scrollTop, height: el.clientHeight });
+    }
+  }, [revealRequest, selected, rows, rowHeight, view.height]);
   const index = focusIndex < 0 ? rows.findIndex(row => !row.status) : focusIndex;
   const visibleCount = Math.ceil(view.height / rowHeight) + 12;
   const start = Math.max(0, Math.min(rows.length - visibleCount, Math.floor(view.top / rowHeight) - 6));
@@ -94,7 +114,7 @@ export function WorkspaceFileTree({ cwd, expanded, toggle, selected, open, actio
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== viewport.current || event.altKey || event.metaKey || event.ctrlKey || index < 0) return;
     const row = rows[index];
-    if (actions && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) && !row.directory && !row.status) {
+    if ((event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) && !row.directory && !row.status) {
       event.preventDefault();
       const rect = document.getElementById(treeId + index)?.getBoundingClientRect();
       if (rect) setMenu({ path: row.path, x: rect.left + 20, y: rect.bottom });
@@ -131,27 +151,38 @@ export function WorkspaceFileTree({ cwd, expanded, toggle, selected, open, actio
       <div role="presentation" style={{ position: 'absolute', insetInline: 0, top: start * rowHeight }}>
         {rows.slice(start, stop).map((row, offset) => {
           const at = start + offset;
-          if (row.status) return <div key={'status:' + row.path} className="explorer-tree-note" role="status" style={{height: rowHeight, paddingInlineStart: 24 + 14 * row.depth}}>
-            {row.name}{row.status === 'error' && <button onClick={() => setDirectories(previous => { const next = new Map(previous); next.delete(row.path); return next; })}>重试</button>}
+          const rowStyle = { height: rowHeight, '--tree-depth': row.depth } as CSSProperties;
+          if (row.status) return <div key={'status:' + row.path} className="explorer-tree-note" role="status"
+            style={rowStyle}>
+            <span title={row.status === 'error' ? row.name : undefined}>{row.name}</span>
+            {row.status === 'error' && <button type="button" onClick={() => setDirectories(previous => { const next = new Map(previous); next.delete(row.path); return next; })}>重试</button>}
           </div>;
           const shown = expandedSet.has(row.path);
           return <button type="button" role="treeitem" key={row.path} id={treeId + at} tabIndex={-1} className="file-row explorer-row"
             aria-level={row.depth + 1} aria-posinset={row.position} aria-setsize={row.siblings} aria-expanded={row.directory ? shown : undefined}
+            data-change={indicators?.get(row.path)}
             aria-selected={selected === row.path} data-focused={at === index || undefined} title={row.path}
-            style={{ height: rowHeight, '--indent': (5 + row.depth * 14) + 'px' } as CSSProperties}
-            onClick={() => { setFocused(row.path); viewport.current?.focus({preventScroll:true}); if (row.directory) toggle(row.path); else open(row.path, false); }}
+            style={rowStyle}
+            onClick={event => {
+              setFocused(row.path);
+              viewport.current?.focus({preventScroll:true});
+              if (row.directory) toggle(row.path);
+              else open(row.path, !!previewOnClick && event.detail === 1);
+            }}
             onContextMenu={event => {
-              if (!actions || row.directory) return;
+              if (row.directory) return;
               event.preventDefault(); setFocused(row.path);
               setMenu({ path: row.path, x: event.clientX, y: event.clientY });
             }}>
-            <i className="explorer-disclosure" aria-hidden="true">{row.directory && (shown ? <ChevronDown /> : <ChevronRight />)}</i>
-            {row.directory ? <FolderKindIcon path={row.path} expanded={shown} /> : <FileKindIcon path={row.path} />}
-            <span>{row.name}</span>
+            {(row.directory || !project) && <i className="explorer-disclosure" aria-hidden="true">
+              {row.directory && (shown ? <ChevronDown /> : <ChevronRight />)}
+            </i>}
+            {row.directory ? !project && <FolderKindIcon path={row.path} expanded={shown} /> : <FileKindIcon path={row.path} />}
+            {!row.directory ? <FileName name={row.name} /> : <span>{row.name}</span>}
           </button>;
         })}
       </div>
     </div>
-    {menu && actions && <ActionMenu x={menu.x} y={menu.y} items={actions(menu.path)} onClose={() => setMenu(undefined)} />}
+    {menu && <ActionMenu x={menu.x} y={menu.y} items={actions(menu.path)} onClose={() => setMenu(undefined)} />}
   </div>;
 }

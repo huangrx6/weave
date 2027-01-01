@@ -65,7 +65,7 @@
 .pcal-mini-nav {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-half);
 }
 
 .pcal-mini-weekdays {
@@ -79,7 +79,7 @@
 .pcal-mini-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 2px;
+  gap: var(--space-half);
 }
 
 .pcal-mini-day {
@@ -190,10 +190,10 @@
 .pcal-legend-list {
   list-style: none;
   margin: 0;
-  padding: 0 0 2px;
+  padding: 0 0 var(--space-half);
   display: grid;
   align-content: start;
-  gap: 2px;
+  gap: var(--space-half);
   overflow-y: auto;
   flex: 1;
   min-height: 0;
@@ -201,9 +201,9 @@
 
 .pcal-legend-list button {
   display: grid;
-  gap: 2px;
+  gap: var(--space-half);
   width: 100%;
-  padding: 6px var(--space-2);
+  padding: var(--space-1-5) var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   text-align: start;
@@ -300,7 +300,7 @@
 .pcal-week-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: var(--space-half) var(--space-2);
   border-radius: var(--radius-round);
   background: var(--tint-neutral);
   color: var(--muted);
@@ -316,8 +316,8 @@
 .pcal-mode-seg {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
+  gap: var(--space-half);
+  padding: var(--space-half);
   border: 1px solid var(--divider);
   border-radius: var(--radius-button);
   background: var(--segment-track-bg);
@@ -325,7 +325,7 @@
 
 .pcal-mode-seg button {
   height: 24px;
-  padding: 0 10px;
+  padding: 0 var(--space-2-5);
   border-radius: var(--radius-inner);
   color: var(--muted);
   font-size: var(--text-caption);
@@ -398,9 +398,9 @@
 .pcal-day-add-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--button-icon-gap);
   height: 26px;
-  padding: 0 10px;
+  padding: 0 var(--space-2-5);
   border: 1px solid var(--border);
   border-radius: var(--radius-button);
   background: var(--surface-raised);
@@ -429,7 +429,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: var(--space-half);
   padding: var(--space-2) var(--space-1);
   border-inline-end: 1px solid var(--divider);
   transition: background-color var(--transition-fast);
@@ -482,7 +482,7 @@
   right: 5px;
   min-width: 16px;
   height: 16px;
-  padding: 0 4px;
+  padding: 0 var(--space-1);
   border-radius: var(--radius-round);
   background: var(--tint-neutral);
   color: var(--muted);
@@ -522,7 +522,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 6px;
+  padding-top: var(--space-1-5);
   border-inline-end: 1px solid var(--divider);
 }
 
@@ -538,8 +538,8 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 3px;
-  padding: 4px;
+  gap: var(--space-half);
+  padding: var(--space-1);
   border-inline-end: 1px solid var(--divider);
   min-width: 0;
   overflow: hidden;
@@ -551,7 +551,7 @@
 }
 
 .pcal-hour-cell.is-selected {
-  background: var(--tint-neutral);
+  background: var(--selected-bg);
 }
 
 .pcal-slot-add {
@@ -578,11 +578,12 @@
   color: var(--text);
 }
 
-/* Compact Hourly Pill (Fits effortlessly in 56px row, NO left stripe!) */
+/* Keep the first task and the day shortcut within one hour cell. */
 .pcal-compact-pill {
   display: grid;
-  gap: 1px;
-  padding: 4px 6px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-half);
+  padding: var(--space-1) var(--space-1-5);
   border-radius: var(--radius-inner);
   border: 1px solid var(--accent-soft);
   background: var(--accent-tint);
@@ -591,9 +592,7 @@
   transition: border-color var(--transition-fast), transform 150ms ease;
 }
 
-.pcal-compact-pill.is-stacked {
-  padding: 2px 6px;
-}
+.pcal-compact-pill.is-stacked { height: 100%; }
 
 .pcal-compact-pill:hover {
   border-color: var(--accent);
@@ -613,7 +612,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
+  gap: var(--space-1);
   font-size: var(--text-caption);
   line-height: 1.2;
 }
@@ -640,23 +639,20 @@
 }
 
 .pcal-cluster-pill {
-  padding: 1px 6px;
-  border-radius: var(--radius-inner);
-  border: 1px solid var(--border);
-  background: var(--surface-raised);
-  color: var(--accent);
-  font-size: var(--text-caption);
-  font-weight: var(--weight-medium);
-  text-align: center;
-  white-space: nowrap;
+  position: absolute;
+  inset: 5px 5px auto auto;
+  min-width: 26px;
+  max-width: 48%;
+  height: 22px;
+  padding-inline: var(--space-1);
   overflow: hidden;
   text-overflow: ellipsis;
+  border-radius: var(--radius-inner);
+  color: var(--text);
+  font: var(--font-label);
+  font-variant-numeric: tabular-nums;
 }
-
-.pcal-cluster-pill:hover {
-  border-color: var(--accent);
-  background: var(--accent-tint);
-}
+.pcal-cluster-pill:is(:hover, :focus-visible) { background: var(--control-hover-bg); }
 
 /* Live Current-Time Hairline */
 .pcal-now-line {
@@ -668,6 +664,8 @@
   pointer-events: none;
   z-index: 3;
 }
+
+.pcal-hour-cell .pcal-now-line { left: 4px; }
 
 .pcal-now-dot {
   position: absolute;
@@ -681,6 +679,7 @@
 
 /* ---- Day Mode (Full-Width Multi-Task Horizontal Lanes) ---- */
 .pcal-day-hour-row {
+  position: relative;
   display: grid;
   grid-template-columns: 60px minmax(0, 1fr);
   min-height: 56px;
@@ -696,7 +695,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  padding: 6px var(--space-3);
+  padding: var(--space-1-5) var(--space-3);
   min-width: 0;
 }
 
@@ -704,10 +703,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-width: 190px;
+  min-width: min(190px, 100%);
   max-width: 280px;
   flex: 1 1 200px;
-  padding: 6px 8px 6px 10px;
+  padding: var(--space-1-5) var(--space-2) var(--space-1-5) var(--space-2-5);
   border-radius: var(--radius-control);
   border: 1px solid var(--accent-soft);
   background: var(--accent-tint);
@@ -722,7 +721,7 @@
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: 2px;
+  gap: var(--space-half);
   padding: 0;
   text-align: start;
 }
@@ -779,8 +778,8 @@
 .pcal-day-lane-add {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
+  gap: var(--button-icon-gap);
+  padding: var(--space-1) var(--space-2-5);
   border-radius: var(--radius-button);
   border: 1px dashed var(--border);
   color: var(--muted);
@@ -797,138 +796,6 @@
 .pcal-day-lane-add:hover {
   background: var(--surface-hover);
   color: var(--text);
-}
-
-/* ---- Same-Hour Cluster Popover Overlay ---- */
-.pcal-cluster-overlay {
-  position: sticky;
-  inset: 0;
-  bottom: var(--space-4);
-  z-index: 10;
-  display: flex;
-  justify-content: center;
-  padding: var(--space-4);
-  pointer-events: none;
-}
-
-.pcal-cluster-sheet {
-  pointer-events: auto;
-  width: min(420px, 100%);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-panel);
-  background: var(--surface-canvas);
-  overflow: hidden;
-}
-
-.pcal-cluster-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--divider);
-}
-
-.pcal-cluster-head > div:first-child {
-  display: grid;
-  gap: 2px;
-}
-
-.pcal-cluster-head strong {
-  font-size: var(--text-label);
-  font-weight: var(--weight-semibold);
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-
-.pcal-cluster-head span {
-  font-size: var(--text-caption);
-  color: var(--muted);
-}
-
-.pcal-cluster-head-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.pcal-cluster-switch {
-  height: 26px;
-  padding: 0 9px;
-  border-radius: var(--radius-button);
-  border: 1px solid var(--border);
-  background: var(--control-bg);
-  color: var(--text-2);
-  font-size: var(--text-caption);
-}
-
-.pcal-cluster-switch:hover {
-  background: var(--control-hover-bg);
-  border-color: var(--border-hover);
-  color: var(--text);
-}
-
-.pcal-cluster-list {
-  list-style: none;
-  margin: 0;
-  padding: var(--space-2);
-  display: grid;
-  gap: 4px;
-  max-height: 260px;
-  overflow-y: auto;
-}
-
-.pcal-cluster-list li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.pcal-cluster-row {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-control);
-  background: var(--tint-neutral);
-  text-align: start;
-}
-
-.pcal-cluster-row:hover {
-  background: var(--surface-hover);
-}
-
-.pcal-cluster-row time {
-  font-family: var(--mono);
-  font-size: var(--text-caption);
-  font-weight: var(--weight-semibold);
-  color: var(--accent);
-}
-
-.pcal-cluster-copy {
-  display: grid;
-  min-width: 0;
-  gap: 1px;
-}
-
-.pcal-cluster-copy strong {
-  font-size: var(--text-caption);
-  font-weight: var(--weight-semibold);
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pcal-cluster-copy small {
-  font-size: var(--text-caption);
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 @container plans (max-width: 900px) {
@@ -985,7 +852,7 @@
   .pcal-week-agenda section + section { border-top: 1px solid var(--divider); }
   .pcal-agenda-date {
     display: grid;
-    gap: 2px;
+    gap: var(--space-half);
     padding: var(--space-2) 0;
     font: var(--font-description);
     border-radius: var(--radius-control);

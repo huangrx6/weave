@@ -156,7 +156,7 @@ try {
         await resizeToolHost(app, page, 1090, 760);
         await shot(key + '-narrow');
         await resizeToolHost(app, page, 1396, 872);
-        await page.getByRole('button', {name:'放大面板'}).last().click();
+        await page.getByRole('button', {name:'铺满主区'}).last().click();
         await shot(key + '-full');
         if (id === 'files') {
           const file = name => panel.locator('.file-row').getByText(name, { exact: true });
@@ -175,24 +175,39 @@ try {
         await checkPanelEdges(panel, true);
         await page.getByRole('button', {name:'退出全屏视图'}).last().click();
         await idle();
-        await page.locator('.studio-panel-actions > button:last-child').click();
+        await page.locator('.rw-actions > button[aria-label="关闭详情"]').click();
         await panel.waitFor({state:'detached'});
         await idle();
         if (id === 'hosts') {
           await page.locator('.rh-workspace-shell .primary-button').first().click();
-          assert.ok(await page.locator('details[open] .rh-cover-picker').isVisible());
-          const picker = page.locator('.rh-cover-picker');
+          await page.locator('summary').filter({ hasText: '外观 · 卡片封面' }).click();
+          const picker = page.getByRole('radiogroup', { name: '选择主机卡片封面' });
+          await picker.waitFor();
           await picker.scrollIntoViewIfNeeded();
           await picker.locator('img').evaluateAll(images => Promise.all(images.map(image => image.decode())));
-          assert.equal(await picker.locator('img').count(), 5);
+          const images = await picker.locator('img').evaluateAll(items => items.map(img => img.src));
+          assert.equal(images.length, 17);
+          assert.equal(new Set(images).size, images.length);
+          assert.equal(await picker.getByRole('radio').count(), 18);
+          assert.equal(await picker.getByRole('radio', { name: '无封面' }).getAttribute('aria-checked'), 'true');
+          const server = picker.getByRole('radio', { name: '服务器' });
+          await server.click();
+          assert.equal(await server.getAttribute('aria-checked'), 'true');
+          const terminal = picker.getByRole('radio', { name: '终端', exact: true });
+          await terminal.click();
+          await terminal.press('ArrowRight');
+          assert.equal(await picker.getByRole('radio', { name: '路由器' }).getAttribute('aria-checked'), 'true');
+          assert.equal(await picker.getByRole('radio', { checked: true }).count(), 1);
           await shot('covers-' + theme);
+          await picker.screenshot({ path: path.join(output, 'picker-' + theme + '.png'), scale: 'css' });
           await page.keyboard.press('Escape');
+          await page.getByRole('button', { name: '放弃修改', exact: true }).click();
           await picker.waitFor({state:'detached'});
         }
       }
     }
   }
-  // Dense lists must still fit the minimum source column, even behind a shared inspector.
+  // The inbox now opens as a dialog. Exercise the minimum source width directly.
   await fixture(false);
   await app.evaluate(({ ipcMain }) => {
     for (const kind of ['hosts','workspaces','tunnels','placements']) {
@@ -211,24 +226,26 @@ try {
   });
   await page.reload();
   await openPluginCatalog(page);
-  const chrome = await page.evaluate(() => innerWidth - document.querySelector('.spatial-stage').clientWidth);
-  await resizeToolHost(app, page, chrome + 780, 800);
+  const session = await page.context().newCDPSession(page);
+  const viewport = width => session.send('Emulation.setDeviceMetricsOverride', {
+    width, height: 800, deviceScaleFactor: 1, mobile: false,
+  });
+  // The sidebar itself shrinks with the viewport, so remeasure after resizing.
+  let width = 700;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    await viewport(width);
+    const available = await page.locator('.spatial-stage').evaluate(el => el.clientWidth);
+    if (available === 390) break;
+    width += 390 - available;
+  }
   for (const [view, title, selector] of [['hosts','主机管理','.rh-notch-card'],['files','远程文件','.rh-folder'],['ports','端口映射','.rh-topo-left article'],['jobs','后台任务','.rh-job-card']]) {
     await page.locator('.spatial-subnav').getByRole('button',{name:title,exact:true}).click();
     await page.locator(selector).first().waitFor();
     await idle();
     assert.equal(await page.locator(selector).count(), 60);
-    await page.locator('.spatial-inbox-btn').first().click();
-    await idle();
-    const separator = page.getByRole('separator', { name: '调整详情宽度' });
-    await separator.press('ArrowLeft');
-    await separator.press('ArrowLeft');
     await shot(view + '-dense');
     assert.equal(await page.locator('.rh-workspace-shell').evaluate(e => e.clientWidth), 390);
     await page.locator(selector).last().scrollIntoViewIfNeeded();
-    await page.locator('.studio-panel-actions > button:last-child').click();
-    await page.locator('.studio-panel-frame').waitFor({state:'detached'});
-    await idle();
   }
   assert.deepEqual(errors, []);
 } catch (error) {

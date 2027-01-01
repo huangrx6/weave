@@ -107,6 +107,19 @@ function sha256Hex(value) {
   return crypto.createHash('sha256').update(String(value), 'utf8').digest('hex');
 }
 
+// Check on the same connection as the write. A completed process can still
+// hold the only copy of an answer the member has not yet received.
+function hasPendingReceipts(db, hostId, requestKey = null, includeDependents = false) {
+  return !!db.prepare(`
+    SELECT 1 FROM weave_remote_placements p
+    LEFT JOIN weave_team_remote_attempts a ON a.request_key = p.request_key AND a.finished_at IS NULL
+    WHERE (p.host_id = ? OR (? AND p.host_id IN (SELECT id FROM weave_remote_hosts WHERE jump_host_id = ?)))
+      AND p.request_key = COALESCE(?, p.request_key)
+      AND (p.state NOT IN ('exited', 'stopped', 'failed', 'abandoned', 'fenced') OR a.request_key IS NOT NULL)
+    LIMIT 1
+  `).get(hostId, Number(includeDependents), hostId, requestKey);
+}
+
 function createPlacementStore({ database, homeInstanceId } = {}) {
   const resolveDb = () => database || getStudioDatabase();
   const instanceId = homeInstanceId || `home-${os.hostname()}-${crypto.randomBytes(4).toString('hex')}`;
@@ -234,6 +247,7 @@ function createPlacementStore({ database, homeInstanceId } = {}) {
   }
 
   function reservePlacement({
+    requestKey = `rk_${crypto.randomBytes(10).toString('hex')}`,
     taskId,
     hostId,
     workspaceId = null,
@@ -256,7 +270,6 @@ function createPlacementStore({ database, homeInstanceId } = {}) {
     }
 
     const safeDriver = VALID_DRIVERS.has(driver) ? driver : 'custom';
-    const requestKey = `rk_${crypto.randomBytes(10).toString('hex')}`;
     const dispatchId = crypto.randomUUID();
     const launchToken = crypto.randomBytes(24).toString('hex');
     const launchTokenSha256 = sha256Hex(launchToken);
@@ -299,6 +312,23 @@ function createPlacementStore({ database, homeInstanceId } = {}) {
       launchToken,
       launchTokenSha256,
     };
+  }
+
+  // The launch token digest is only used inside the main process. Never add it
+  // to the placement DTO returned by list/getPlacement or by renderer IPC.
+  function matchesReceipt(placement, meta) {
+    if (!meta || meta.requestKey !== placement.requestKey
+      || meta.ownerGeneration !== placement.ownerGeneration
+      || meta.consumerGeneration !== placement.consumerGeneration
+      || meta.hostBootId !== placement.hostBootId
+      || !Number.isSafeInteger(meta.agentPid) || meta.agentPid <= 1
+      || typeof meta.agentProcStartTime !== 'string' || !meta.agentProcStartTime
+      || (placement.agentPid && meta.agentPid !== placement.agentPid)
+      || (placement.agentProcStartTime && meta.agentProcStartTime !== placement.agentProcStartTime)) return false;
+    const row = resolveDb().db.prepare(
+      'SELECT launch_token_sha256 FROM weave_remote_placements WHERE request_key = ?',
+    ).get(placement.requestKey);
+    return Boolean(row && row.launch_token_sha256 === meta.launchTokenSha256);
   }
 
   function transitionPlacement(requestKey, nextState, patch = {}) {
@@ -535,21 +565,19 @@ function createPlacementStore({ database, homeInstanceId } = {}) {
     }));
   }
 
-  function hasUnsettledPlacements(hostId) {
-    const db = resolveDb().db;
-    const row = db.prepare(`
-      SELECT COUNT(*) AS c FROM weave_remote_placements
-      WHERE host_id = ? AND state NOT IN ('exited', 'stopped', 'failed', 'abandoned', 'fenced')
-    `).get(hostId);
-    return Number(row?.c || 0) > 0;
+  function hasUnsettledPlacements(hostId, requestKey = null) {
+    return hasPendingReceipts(resolveDb().db, hostId, requestKey);
   }
 
   return {
     homeInstanceId: instanceId,
+    // The same data directory owns this host across desktop restarts.
+    homeForHost: id => homeInstanceId || getOwnership(id)?.home_instance_id || instanceId,
     getOwnership,
     recordOwnership,
     createTask,
     reservePlacement,
+    matchesReceipt,
     transitionPlacement,
     markAdvisoryConflict,
     fenceHostPlacements,
@@ -572,5 +600,6 @@ module.exports = {
   isTerminalPlacementState,
   assertLegalPlacementTransition,
   assertMutateFence,
+  hasPendingReceipts,
   createPlacementStore,
 };

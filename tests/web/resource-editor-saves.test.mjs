@@ -41,7 +41,7 @@ function harness(kind = 'provider') {
     providerDraft: { providerId: 'gateway', apiKey: 'typed-but-not-logged', name: 'Gateway' },
     providerModels: {}, providerDiscovery: {}, providerCatalogState: {}, providerCatalogRequestsRef: { current: new Map() },
     modelPricingPayload, parsePricingMultiplier,
-    customModel: { pricing: modelPricingDraft(), providerId: 'gateway', modelId: 'model-a', reasoning: false, thinkingLevels: [], contextWindow: 128, maxTokens: 8 },
+    customModel: { capabilities: { chat: true }, pricing: modelPricingDraft(), providerId: 'gateway', modelId: 'model-a', reasoning: false, thinkingLevels: [], contextWindow: 128, maxTokens: 8 },
     tokenUnits: { contextWindow: 'k', maxTokens: 'k' }, tokenInputAsInteger: n => Number(n) * 1000,
     skillWorkspace: '/B', workspaces: [{ cwd: '/B', name: 'Project B' }],
     setEditorSaving: value => { h.saving = value; }, setEditorError: value => { h.error = value; }, setEditorCommitted: value => { h.committed = value; },

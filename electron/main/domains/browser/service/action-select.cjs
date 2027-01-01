@@ -221,7 +221,7 @@ async function selectBrowserRef(tabId, ref, values, options = {}) {
         snapshot: alive ? await maybeSnapshot(activeEntry, options.snapshot, { ...ACTION_SNAPSHOT_OPTIONS, mode: 'ax', tabId: id }) : null,
       };
     }
-    await flashHighlight(id, target, options.label || `选择「${list[0]}」`, 'click');
+    await flashHighlight(id, target, '选择选项', 'click');
     const { entry, contents, result: initial } = await runInTab(id, `(async () => {
       ${FIND_REF_HELPER}
       ${COMMIT_NATIVE_SELECT_HELPER}
@@ -449,7 +449,7 @@ async function selectBrowserRef(tabId, ref, values, options = {}) {
         // Ignore navigation/destruction during cleanup.
       }
     }
-  }, { action: 'select', label: `选择 ${list.join(', ')}` });
+  }, { action: 'select', label: '选择选项' });
 }
 
 module.exports = {

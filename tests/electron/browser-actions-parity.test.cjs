@@ -142,7 +142,7 @@ test('per-tab pause hands over one tab without blocking the others', () => {
   assert.equal(isBrowserControlPaused('tab_a'), false);
 });
 
-test('global pause covers every tab and a global resume also clears per-tab pauses', () => {
+test('global pause and per-tab takeover can only release their own locks', () => {
   setBrowserControlPaused(false);
   setBrowserControlPaused(true, 'tab_a');
   setBrowserControlPaused(true);
@@ -151,7 +151,13 @@ test('global pause covers every tab and a global resume also clears per-tab paus
   assert.throws(() => assertNotPaused('tab_b'), (error) => error.code === 'paused_by_user');
   setBrowserControlPaused(false);
   assert.equal(getBrowserControlState().paused, false);
-  assert.deepEqual(getBrowserControlState().pausedTabs, []);
+  assert.deepEqual(getBrowserControlState().pausedTabs, ['tab_a']);
+  assert.equal(isBrowserControlPaused('tab_a'), true);
+  assert.equal(isBrowserControlPaused('tab_b'), false);
+  setBrowserControlPaused(true);
+  setBrowserControlPaused(false, 'tab_a');
+  assert.equal(isBrowserControlPaused('tab_a'), true);
+  setBrowserControlPaused(false);
   assert.equal(isBrowserControlPaused('tab_a'), false);
 });
 

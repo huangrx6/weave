@@ -33,7 +33,7 @@ export const SHORTCUT_ACTIONS = [
   { id: 'settings', label: '打开设置', default: 'Mod+,', group: 'general' as ShortcutGroupId },
   { id: 'toggleLeftSidebar', label: '收起 / 展开左侧边栏', default: 'Mod+B', group: 'general' as ShortcutGroupId },
 
-  { id: 'scratchpad', label: '打开草稿纸', default: 'Mod+Shift+N', group: 'general' as ShortcutGroupId },
+  { id: 'scratchpad', label: '打开聊天空间', default: 'Mod+Shift+N', group: 'general' as ShortcutGroupId },
   { id: 'newChat', label: '新建对话', default: 'Mod+N', group: 'general' as ShortcutGroupId },
   { id: 'prevSession', label: '上一个会话', default: 'Mod+Shift+[', group: 'general' as ShortcutGroupId },
   { id: 'nextSession', label: '下一个会话', default: 'Mod+Shift+]', group: 'general' as ShortcutGroupId },
@@ -44,8 +44,6 @@ export const SHORTCUT_ACTIONS = [
   { id: 'openBrowser', label: '新建浏览器标签页', default: 'Mod+Shift+B', group: 'toolWindow' as ShortcutGroupId },
   { id: 'newToolTerminal', label: '新建终端标签页', default: 'Mod+T', group: 'toolWindow' as ShortcutGroupId },
 ];
-
-export const SHORTCUT_IDS = SHORTCUT_ACTIONS.map((action) => action.id);
 
 /** Shipped bindings as a plain map. */
 export const DEFAULT_SHORTCUTS = Object.fromEntries(

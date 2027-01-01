@@ -1,6 +1,7 @@
 'use strict';
 
 const catalog = require('./catalog.cjs');
+const { resolveRoleCapabilities } = require('../agent-resolver.cjs');
 const discovery = require('./discovery.cjs');
 const capabilityOverlay = require('./capability-overlay.cjs');
 const teamMcpBridge = require('./team-mcp-bridge.cjs');
@@ -9,19 +10,8 @@ const {
   updateActivePiStudioPermissionMode,
 } = require('./adapters/pi-studio-adapter.cjs');
 const { executeStreamCliAdapter } = require('./adapters/stream-cli-adapter.cjs');
-const {
-  cancelPendingAcpPermission,
-  closeAcpSession,
-  closeAcpSessionsForBot,
-  executeAcpAdapter,
-  getAcpPoolStats,
-  hasPendingAcpPermission,
-  registerPendingAcpPermission,
-  resolveAcpPermissionRequest,
-  shutdownAcpSessions,
-  updateActiveAcpTurnPermissionMode,
-} = require('./adapters/acp-adapter.cjs');
 const { executePtyAdapter } = require('./adapters/pty-adapter.cjs');
+const { createUsageReporter } = require('./engine-usage.cjs');
 
 /**
  * Unified Team Agent Engine router.
@@ -31,60 +21,29 @@ const { executePtyAdapter } = require('./adapters/pty-adapter.cjs');
  *   1. Validates execution location (`local` vs configured SSH `remote_hosts`).
  *   2. Prepares Worktree-scoped Skill symlinks + `.git/info/exclude` + per-run
  *      temporary MCP config + loopback `pi-studio-team` MCP bridge.
- *   3. Dispatches to the engine's primary protocol (`acp`, `stream-json`, or `pty`).
+ *   3. Dispatches to the engine's primary protocol (`stream-json` or `pty`).
  *   4. Guarantees 100% cleanup of overlays and temporary tokens in `finally`.
  */
 
 const { executeRemoteHostTask } = require('./adapters/remote-adapter.cjs');
 
-function splitCliArgs(raw) {
-  const input = String(raw || '').trim();
-  if (!input) return [];
-  const args = [];
-  let current = '';
-  let quote = '';
-  for (let i = 0; i < input.length; i += 1) {
-    const ch = input[i];
-    if (quote) {
-      if (ch === quote) quote = '';
-      else if (ch === '\\' && quote === '"' && i + 1 < input.length) current += input[++i];
-      else current += ch;
-      continue;
-    }
-    if (ch === '"' || ch === '\'') {
-      quote = ch;
-    } else if (/\s/.test(ch)) {
-      if (current) {
-        args.push(current);
-        current = '';
-      }
-    } else {
-      current += ch;
-    }
-  }
-  if (current) args.push(current);
-  return args;
-}
-
 function applyEngineSettingsToBot(bot, enginePref) {
-  if (!bot || !enginePref || typeof enginePref !== 'object') return bot;
+  if (!bot || !enginePref || typeof enginePref !== 'object') return resolveRoleCapabilities(bot);
   const botCustom = bot.customEngine && typeof bot.customEngine === 'object' ? bot.customEngine : {};
-  const prefArgs = splitCliArgs(enginePref.extraArgs);
+  const prefArgs = catalog.splitCliArgs(enginePref.extraArgs);
   const botArgs = Array.isArray(botCustom.args) ? botCustom.args : [];
   const mergedArgs = [...prefArgs, ...botArgs];
   const mergedBinary = (typeof botCustom.binaryPath === 'string' && botCustom.binaryPath.trim())
     ? botCustom.binaryPath.trim()
     : (typeof enginePref.binaryOverride === 'string' ? enginePref.binaryOverride.trim() : '');
 
-  return {
+  return resolveRoleCapabilities({
     ...bot,
     engineModel: bot.engineModel || enginePref.defaultModel || '',
     engineReasoning: bot.engineReasoning && bot.engineReasoning !== 'default'
       ? bot.engineReasoning
       : (enginePref.defaultReasoning || 'default'),
-    // The agent editor exposes cli_default as an explicit choice. An
-    // engine-wide full_auto preference must not override that choice.
-    enginePermissionMode: bot.enginePermissionMode && (bot.roleId || bot.enginePermissionMode !== 'cli_default')
+    enginePermissionMode: bot.enginePermissionMode && bot.enginePermissionMode !== 'cli_default'
       ? bot.enginePermissionMode
       : (enginePref.defaultPermissionMode || 'cli_default'),
     harnessProfileId: (typeof bot.harnessProfileId === 'string' && bot.harnessProfileId.trim())
@@ -97,7 +56,7 @@ function applyEngineSettingsToBot(bot, enginePref) {
       ...(mergedBinary ? { binaryPath: mergedBinary } : {}),
       ...(mergedArgs.length ? { args: mergedArgs } : {}),
     },
-  };
+  });
 }
 
 function readEnginePreferenceSafe(engineId) {
@@ -131,23 +90,11 @@ function resolveExternalEngineHarnessBlock(harnessProfileId) {
   }
 }
 
-async function shouldPreferAcp(spec, effectiveBot) {
-  if (spec.protocol === 'acp') return true;
-  if (effectiveBot?.customEngine?.preferProtocol === 'stream-json') return false;
-  if (spec.acpNative && !effectiveBot?.customEngine?.binaryPath) return true;
-  if (Array.isArray(spec.acpBinaries) && spec.acpBinaries.length > 0 && !effectiveBot?.customEngine?.binaryPath) {
-    try {
-      const { probe } = await discovery.resolveEngineBinary(spec.id, effectiveBot.customEngine);
-      return Boolean(probe?.acpAvailable && probe?.acpMode === 'bridge');
-    } catch {
-      return false;
-    }
-  }
-  return false;
-}
-
 async function executeWithEngineAdapter({
+  readRoleMemory,
+  takeCliReference,
   task,
+  thread,
   bot,
   run,
   worktreeInfo,
@@ -156,30 +103,62 @@ async function executeWithEngineAdapter({
   userImages,
   signal = new AbortController().signal,
   onTeamChange,
+  onCodexUsage,
   onTranscriptUpdate,
   onSteerReady,
-  onPermissionRequest,
-  sessionPoolKey = '',
-  keepAlive,
 }) {
-  if (bot?.engineId && !catalog.isValidEngineId(bot.engineId)) throw new Error('智能体执行引擎不存在');
+  signal.throwIfAborted();
   const spec = catalog.getEngineSpec(bot?.engineId);
-  const effectiveBot = spec.id === 'pi-studio'
+  const configuredBot = spec.id === 'pi-studio'
     ? bot
     : applyEngineSettingsToBot(bot, readEnginePreferenceSafe(spec.id));
 
-  const harnessBlock = spec.id === 'pi-studio'
+  const effectiveBot = task?.fileAccess === 'read-only' && spec.id !== 'pi-studio'
+    ? { ...configuredBot, enginePermissionMode: 'cli_default' }
+    : configuredBot;
+
+  // A read-only turn must use an explicit CLI permission mode, even when
+  // the role otherwise starts an interactive terminal.
+  const localCli = spec.id === 'claude-code' || spec.id === 'codex';
+  const remote = effectiveBot?.executionHostId && effectiveBot.executionHostId !== 'local';
+  const custom = remote ? bot.customEngine : effectiveBot?.customEngine;
+  catalog.validateCliOptions(spec, custom, {
+    room: Boolean(thread?.roomId || worktreeInfo?.roomId || worktreeInfo?.shared),
+    readOnly: task?.fileAccess === 'read-only',
+  });
+  if (task?.manualLead && (remote || (!localCli && spec.id !== 'pi-studio') || task.fileAccess !== 'read-only')) {
+    throw new Error('计划分工时，项目经理必须使用本地 Weave、Claude Code 或 Codex 的只读模式。');
+  }
+  if (task.managedCli) {
+    if (!catalog.managedCli(bot)) throw new Error('此引擎无法使用 Weave 托管工具。');
+    if (userImages?.length) throw new Error('托管 CLI 仅支持文本，请移除图片或选择支持图片的 Weave 模型。');
+    const cliBinding = await require('./room-cli.cjs').projectCliBinding(effectiveBot);
+    signal.throwIfAborted();
+    const readReference = () => {
+      const reference = takeCliReference?.(spec.id);
+      reference?.sent();
+      return reference?.text;
+    };
+    return executePiStudioAdapter({ task, bot: effectiveBot, run, worktreeInfo, prompt, mentions,
+      signal, onTranscriptUpdate, onSteerReady, cliBinding, readRoleMemory: readReference });
+  }
+  const structuredRead = task?.fileAccess === 'read-only' && spec.id !== 'pi-studio';
+  if (structuredRead && (remote || !localCli)) {
+    throw new Error(spec.name + ' 无法保证本轮只读，请选择本地 Weave、Claude Code 或 Codex。');
+  }
+  const harnessBlock = remote || spec.id === 'pi-studio'
     ? ''
     : resolveExternalEngineHarnessBlock(effectiveBot?.harnessProfileId);
   const promptWithHarness = [prompt, harnessBlock].filter(Boolean).join('\n\n');
+  const reportUsage = createUsageReporter({ task, thread, bot: effectiveBot, spec, run, onCodexUsage });
 
-  if (effectiveBot?.executionHostId && effectiveBot.executionHostId !== 'local') {
+  if (remote) {
     // Local CLI overrides can include local paths and private arguments.
-    return executeRemoteHostTask({ task, bot: { ...effectiveBot, customEngine: bot.customEngine }, prompt: promptWithHarness, signal, userImages });
+    return executeRemoteHostTask({ task, bot: { ...effectiveBot, customEngine: bot.customEngine }, prompt: promptWithHarness, signal, userImages, reportUsage });
   }
 
   if (spec.id === 'pi-studio') {
-    return executePiStudioAdapter({ task, bot: effectiveBot, run, worktreeInfo, prompt, mentions, userImages, signal, onTranscriptUpdate, onSteerReady });
+    return executePiStudioAdapter({ task, bot: effectiveBot, run, worktreeInfo, prompt, mentions, userImages, signal, onTranscriptUpdate, onSteerReady, readRoleMemory });
   }
 
   const overlay = await capabilityOverlay.prepareCapabilityOverlay({
@@ -187,6 +166,7 @@ async function executeWithEngineAdapter({
     bot: effectiveBot,
     executionCwd: worktreeInfo.cwd,
     isolated: Boolean(worktreeInfo.isolated),
+    shared: Boolean(worktreeInfo.roomId || worktreeInfo.shared),
     onTeamChange,
   });
 
@@ -194,9 +174,10 @@ async function executeWithEngineAdapter({
     ? `${promptWithHarness}\n${overlay.skillPromptBlock}`
     : promptWithHarness;
 
-  let overlayClaimed = false;
   try {
-    if (effectiveBot.engineLaunchMode === 'terminal' || spec.protocol === 'pty') {
+    // A conversation turn has pipes for stdin/stdout, never an interactive
+    // TTY. The separate thread terminal owns TUI startup and reconnection.
+    if (spec.protocol === 'pty') {
       return await executePtyAdapter({
         task,
         bot: effectiveBot,
@@ -207,25 +188,18 @@ async function executeWithEngineAdapter({
         onTranscriptUpdate,
       });
     }
-    const preferAcp = await shouldPreferAcp(spec, effectiveBot);
-    if (preferAcp) {
-      return await executeAcpAdapter({
-        task,
-        bot: effectiveBot,
-        worktreeInfo,
-        prompt: effectivePrompt,
-        overlay,
-        onOverlayClaimed: () => { overlayClaimed = true; },
-        signal,
-        onTranscriptUpdate,
-        onPermissionRequest,
-        sessionPoolKey,
-        keepAlive,
-      });
-    }
+    // A one-task grant is applied after role defaults, never persisted on
+    // the role. Free-form CLI flags must not override the approved sandbox.
+    const workspaceEdits = task?.allowWorkspaceEdits === true && spec.id === 'codex'
+      && task.fileAccess !== 'read-only' && task.resetSession && thread?.kind === 'worker'
+      && worktreeInfo.isolated && thread.parentThreadId && worktreeInfo.roomId === thread.parentThreadId;
     return await executeStreamCliAdapter({
       task,
-      bot: effectiveBot,
+      takeCliReference,
+      reportUsage,
+      bot: workspaceEdits
+        ? { ...effectiveBot, enginePermissionMode: 'workspace_auto', customEngine: { ...effectiveBot.customEngine, args: [] } }
+        : effectiveBot,
       worktreeInfo,
       prompt: effectivePrompt,
       overlay,
@@ -233,31 +207,21 @@ async function executeWithEngineAdapter({
       onTranscriptUpdate,
     });
   } finally {
-    if (!overlayClaimed) overlay.cleanup();
+    overlay.cleanup();
   }
 }
 
 module.exports = {
   ...catalog,
+  roomCliSource: require('./room-cli.cjs').roomCliSource,
   ...discovery,
   ...capabilityOverlay,
   ...teamMcpBridge,
   applyEngineSettingsToBot,
   resolveExternalEngineHarnessBlock,
-  cancelPendingAcpPermission,
-  closeAcpSession,
-  closeAcpSessionsForBot,
-  executeAcpAdapter,
   executePiStudioAdapter,
   executePtyAdapter,
   executeStreamCliAdapter,
   executeWithEngineAdapter,
-  getAcpPoolStats,
-  hasPendingAcpPermission,
-  registerPendingAcpPermission,
-  resolveAcpPermissionRequest,
-  shutdownAcpSessions,
-  splitCliArgs,
-  updateActiveAcpTurnPermissionMode,
   updateActivePiStudioPermissionMode,
 };

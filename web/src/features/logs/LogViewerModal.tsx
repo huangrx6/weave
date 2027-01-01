@@ -11,7 +11,7 @@ import {
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
 import { errorText } from '../../shared/lib/error-text';
 import { formatFileSize } from '../../shared/files/filesize';
-import { restoreDismissedFocus } from '../../shared/lib/keyboard-navigation';
+import { useModalDialog } from '../../shared/ui/useModalDialog';
 import { LoadingState } from '../../shared/ui/LoadingState';
 import { JsonViewer } from '../../shared/ui/JsonViewer';
 import { Select } from '../../shared/ui/Select';
@@ -44,13 +44,15 @@ const LEVEL_CHIPS: Array<{ value: '' | LogLevel; label: string }> = [
 ];
 
 export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const { dialogRef, onKeyDown, dismiss } = useModalDialog(open);
+  const close = () => { void dismiss(onClose); };
   const toast = useSettingsToast();
   const confirmation = useActionConfirmation();
 
   const [level, setLevel] = useState<'' | LogLevel>('');
   const [scope, setScope] = useState<'' | LogScope>('');
   const [days, setDays] = useState('1');
+  const searchRef = useRef<HTMLInputElement>(null);
   const [queryInput, setQueryInput] = useState('');
   const [query, setQuery] = useState('');
 
@@ -65,20 +67,9 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
   const [refreshToken, setRefreshToken] = useState(0);
   const requestSeqRef = useRef(0);
   const markReadTimerRef = useRef<number | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open) {
-      previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      if (!dialog.open) dialog.showModal();
-      void window.piApi.logsMarkRead?.().catch(() => {});
-    } else if (dialog.open) {
-      dialog.close();
-      restoreDismissedFocus(previousFocusRef.current);
-      previousFocusRef.current = null;
-    }
+    if (open) void window.piApi.logsMarkRead?.().catch(() => {});
   }, [open]);
 
   useEffect(() => {
@@ -224,17 +215,20 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
   return (
     <dialog
       ref={dialogRef}
-      className="log-viewer-dialog native-dialog-motion"
+      className="log-viewer-dialog native-dialog-motion modal-surface"
+      data-dialog-size="xl"
       aria-label="应用日志"
+      onKeyDown={onKeyDown}
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
-        onClose();
+        close();
       }}
       onClick={(event) => {
-        if (event.target === dialogRef.current) onClose();
+        if (event.target === event.currentTarget) close();
       }}
     >
-      <header className="log-viewer-header">
+      <header className="log-viewer-header dialog-frame-header">
         <div className="log-viewer-title-group">
           <span className="log-viewer-title-icon" aria-hidden="true">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -284,7 +278,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
             className="icon-button"
             title="关闭"
             aria-label="关闭日志查看器"
-            onClick={onClose}
+            onClick={close}
           >
             <X aria-hidden="true" />
           </button>
@@ -317,10 +311,10 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
         </div>
 
         <div className="log-viewer-filters-right">
-          <div className="log-viewer-search">
+          <div className="search-field log-viewer-search">
             <Search aria-hidden="true" />
             <input
-              type="search"
+              ref={searchRef} type="search"
               aria-label="搜索日志关键词"
               placeholder="搜索事件或关键词…"
               value={queryInput}
@@ -329,11 +323,12 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
             {queryInput && (
               <button
                 type="button"
-                className="log-viewer-search-clear"
+                className="icon-button"
                 aria-label="清空搜索"
                 onClick={() => {
                   setQueryInput('');
                   setQuery('');
+                  searchRef.current?.focus();
                 }}
               >
                 <X aria-hidden="true" />
@@ -363,7 +358,7 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
         </div>
       ) : error && !items.length ? null : items.length === 0 ? (
         <div className="log-viewer-empty-stage">
-          <SettingsEmptyState variant="panel" scene="search" role="status"
+          <SettingsEmptyState variant="panel" role="status"
             title={errorsOnly ? '暂无错误日志' : hasFilters ? '暂无匹配日志' : '暂无日志'}
             description={errorsOnly ? '所选时段内没有记录到错误。' : hasFilters
               ? '可调整上方筛选条件或时间范围。' : '所选时段内暂无记录。'}
@@ -376,11 +371,13 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
               {items.map((record, index) => {
                 const key = `${record.ts}-${record.event}-${index}`;
                 const active = selectedEntry?.key === key;
+                const timestamp = formatLogTimestamp(record.ts);
                 return (
                   <li key={key} className={`log-viewer-item${active ? ' is-active' : ''}`} data-level={record.level}>
                     <button
                       type="button"
-                      className="log-viewer-item-summary"
+                      className="log-viewer-item-summary dialog-list-row"
+                      data-overflow-hint=""
                       aria-current={active ? 'true' : undefined}
                       onClick={() => setExpandedKey(key)}
                     >
@@ -390,23 +387,19 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
                         title={LOG_LEVEL_LABELS[record.level] || record.level}
                         aria-hidden="true"
                       />
-                      <span className="log-viewer-row-body">
-                        <span className="log-viewer-row-top">
-                          <span className="log-viewer-event">{record.event}</span>
-                          <span className="log-viewer-time">{formatLogTimestamp(record.ts)}</span>
-                        </span>
-                        <span className="log-viewer-row-sub">
-                          <span className="log-viewer-msg">
-                            {record.msg || (record.redaction === 'skeleton' ? '[安全骨架]' : LOG_SCOPE_LABELS[record.scope] || record.scope)}
-                          </span>
-                          {(record.fatal || record.repeated) && (
-                            <span className="log-viewer-badges">
-                              {record.fatal && <span className="log-viewer-fatal-tag">致命</span>}
-                              {record.repeated && <span className="log-viewer-repeat-tag">×{record.repeated}</span>}
-                            </span>
-                          )}
-                        </span>
+                      <span className="log-viewer-event dialog-row-title" data-hint-text="">{record.event}</span>
+                      <span className="log-viewer-msg dialog-row-meta" data-hint-text="">
+                        {record.msg || (record.redaction === 'skeleton' ? '[安全骨架]' : LOG_SCOPE_LABELS[record.scope] || record.scope)}
                       </span>
+                      {(record.fatal || record.repeated) && (
+                        <span className="log-viewer-badges">
+                          {record.fatal && <span className="log-viewer-fatal-tag">致命</span>}
+                          {record.repeated && <span className="log-viewer-repeat-tag">×{record.repeated}</span>}
+                        </span>
+                      )}
+                      <time className="log-viewer-time dialog-row-meta" dateTime={record.ts} title={timestamp}>
+                        {timestamp.replace(/^\d\d-\d\d (\d\d:\d\d:\d\d)\.\d+$/, '$1')}
+                      </time>
                     </button>
                   </li>
                 );
@@ -418,18 +411,18 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
             {selectedEntry && (
               <>
                 <div className="log-viewer-inspector-head">
-                  <div className="log-viewer-inspector-meta">
+                  <div className="log-viewer-inspector-meta" data-overflow-hint="">
                     <span className="log-viewer-pill" data-level={selectedEntry.record.level}>
                       {LOG_LEVEL_LABELS[selectedEntry.record.level] || selectedEntry.record.level}
                     </span>
-                    <span className="log-viewer-scope">
+                    <span className="log-viewer-scope dialog-row-meta" data-hint-text="">
                       {LOG_SCOPE_LABELS[selectedEntry.record.scope] || selectedEntry.record.scope}
                     </span>
-                    <span className="log-viewer-scope">{selectedEntry.record.process}</span>
+                    <span className="log-viewer-scope dialog-row-meta" data-hint-text="">{selectedEntry.record.process}</span>
                   </div>
                   <button
                     type="button"
-                    className="log-viewer-tool-btn"
+                    className="log-viewer-tool-btn dialog-text-action"
                     onClick={() => void handleCopyRecord(selectedEntry.record)}
                   >
                     <Copy aria-hidden="true" />
@@ -437,16 +430,13 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
                   </button>
                 </div>
 
-                <div className="log-viewer-inspector-summary">
-                  <strong>{selectedEntry.record.event}</strong>
-                  {selectedEntry.record.msg && <p>{selectedEntry.record.msg}</p>}
-                  <span className="log-viewer-inspector-ts">{selectedEntry.record.ts}</span>
-                </div>
-
-                <div className="log-viewer-inspector-json">
-                  <div className="log-viewer-json-card">
-                    <JsonViewer value={selectedEntry.record} collapsed={3} maxHeight={420} />
+                <div className="log-viewer-inspector-body" key={selectedEntry.key}>
+                  <div className="log-viewer-inspector-summary">
+                    <strong>{selectedEntry.record.event}</strong>
+                    {selectedEntry.record.msg && <p>{selectedEntry.record.msg}</p>}
+                    <span className="log-viewer-inspector-ts">{selectedEntry.record.ts}</span>
                   </div>
+                  <JsonViewer value={selectedEntry.record} />
                 </div>
               </>
             )}
@@ -454,16 +444,16 @@ export function LogViewerModal({ open, onClose }: LogViewerModalProps) {
         </div>
       )}
 
-      <footer className="log-viewer-footer">
-        <span className="log-viewer-footer-safe">
+      <footer className="log-viewer-footer dialog-frame-footer">
+        <span className="log-viewer-footer-safe dialog-footer-start" data-overflow-hint="">
           <ShieldCheck aria-hidden="true" />
-          <span>敏感凭据与路径已在本地自动脱敏</span>
+          <span data-hint-text="">敏感凭据与路径已在本地自动脱敏</span>
         </span>
         <div className="log-viewer-footer-right">
           {nextCursor && (
             <button
               type="button"
-              className="log-viewer-tool-btn"
+              className="log-viewer-tool-btn dialog-text-action"
               disabled={loadingMore}
               onClick={() => void fetchLogs(nextCursor)}
             >

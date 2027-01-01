@@ -22,6 +22,11 @@ test('desktop stream coalesces previews per subscriber and preserves event bound
     webContents: { getAllWebContents: () => windows },
   };
   const conversations = {
+    async compactConversation(id, instructions, waitForResult) {
+      assert.equal(id, 'conversation');
+      assert.equal(instructions, '保留约束');
+      return { ok: true, taskId: '7', ...(waitForResult && { status: 'pending' }) };
+    },
     async subscribeConversation(_id, owner, emit) {
       const delay = delayedSubscription;
       delayedSubscription = undefined;
@@ -44,6 +49,11 @@ test('desktop stream coalesces previews per subscriber and preserves event bound
   registerConversationIpc();
 
   const id = 'conversation';
+  const compact = handlers.get('pi:conversation-compact');
+  const payload = { id, instructions: '保留约束' };
+  assert.deepEqual(await compact({}, payload), { ok: true, taskId: '7' });
+  assert.deepEqual(await compact({}, { ...payload, waitForResult: 'true' }), { ok: true, taskId: '7' });
+  assert.deepEqual(await compact({}, { ...payload, waitForResult: true }), { ok: true, taskId: '7', status: 'pending' });
   const subscribe = handlers.get('pi:conversation-subscribe');
   await Promise.all([
     subscribe({ sender: windows[0] }, id),

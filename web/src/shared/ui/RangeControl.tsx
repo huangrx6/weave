@@ -39,12 +39,9 @@ export function RangeControl({
 
   return (
     <label className={`settings-range-control ${disabled ? 'is-disabled' : ''}`} htmlFor={id}>
-      <span className="settings-range-copy">
-        <span className="settings-range-heading">
-          <strong id={`${id}-label`}>{label}</strong>
-          {description && <small id={`${id}-description`} className="settings-range-description">{description}</small>}
-        </span>
-        <output htmlFor={id}>{value}{unit}</output>
+      <span className="settings-range-heading">
+        <strong id={`${id}-label`}>{label}</strong>
+        {description && <small id={`${id}-description`} className="settings-range-description">{description}</small>}
       </span>
       <input
         id={id}
@@ -60,6 +57,7 @@ export function RangeControl({
         style={style}
         onChange={(event) => onChange(Number(event.target.value))}
       />
+      <output htmlFor={id}>{value}{unit}</output>
     </label>
   );
 }

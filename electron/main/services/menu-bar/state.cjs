@@ -12,19 +12,6 @@ function cleanTitle(value, fallback = '新会话') {
   return (text || fallback).slice(0, 96);
 }
 
-/** A completion should interrupt the user only when the app is not already in front. */
-function shouldPresentBackgroundNotification(mainWindow) {
-  if (!mainWindow || typeof mainWindow !== 'object') return true;
-  try {
-    if (typeof mainWindow.isDestroyed === 'function' && mainWindow.isDestroyed()) return true;
-    if (typeof mainWindow.isVisible === 'function' && !mainWindow.isVisible()) return true;
-    if (typeof mainWindow.isFocused === 'function') return !mainWindow.isFocused();
-  } catch {
-    return true;
-  }
-  return true;
-}
-
 function createMenuBarState({ now = () => Date.now(), recentLimit = DEFAULT_RECENT_LIMIT } = {}) {
   const running = new Map();
   let recent = [];
@@ -50,7 +37,9 @@ function createMenuBarState({ now = () => Date.now(), recentLimit = DEFAULT_RECE
   function updateTitle(id, title) {
     const session = running.get(id);
     if (!session) return false;
-    session.title = cleanTitle(title, session.title);
+    const next = cleanTitle(title, session.title);
+    if (session.title === next) return false;
+    session.title = next;
     return true;
   }
 
@@ -72,10 +61,10 @@ function createMenuBarState({ now = () => Date.now(), recentLimit = DEFAULT_RECE
   function setAttention(input = {}) {
     const session = running.get(input.id);
     if (!session) return false;
-    session.attention = {
-      kind: input.kind === 'input' ? 'input' : 'approval',
-      label: cleanTitle(input.label, input.kind === 'input' ? '等待输入' : '等待授权'),
-    };
+    const kind = input.kind === 'input' ? 'input' : 'approval';
+    const label = cleanTitle(input.label, kind === 'input' ? '等待输入' : '等待授权');
+    if (session.attention?.kind === kind && session.attention.label === label) return false;
+    session.attention = { kind, label };
     return true;
   }
 
@@ -132,4 +121,4 @@ function menuBarPopoverHeight({ attention = [], running = [], recent = [] } = {}
   return Math.min(480, 120 + groups.length * 24 + Math.max(0, groups.length - 1) * 6 + rows * 54);
 }
 
-module.exports = { menuBarPopoverHeight, createMenuBarState, cleanTitle, shouldPresentBackgroundNotification };
+module.exports = { menuBarPopoverHeight, createMenuBarState };

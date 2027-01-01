@@ -24,7 +24,7 @@
   flex: none;
   width: var(--icon-md);
   height: var(--icon-md);
-  margin-top: 1px;
+  margin-top: var(--space-px);
   color: var(--warning);
 }
 .nf-permission-copy strong {
@@ -68,7 +68,7 @@
   background: var(--faint);
 }
 .nf-live-dot.is-on {
-  background: var(--success);
+  background: var(--muted);
 }
 .nf-live-dot.is-quiet {
   background: var(--warning);
@@ -86,7 +86,7 @@
   align-items: center;
   max-width: 100%;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--action-gap);
 }
 .nf-command-actions button[aria-disabled=true] { cursor: wait; }
 
@@ -114,7 +114,7 @@
 .nf-count-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px var(--space-2);
+  padding: var(--space-half) var(--space-2);
   border: 1px solid var(--divider);
   border-radius: var(--radius-round);
   background: var(--surface-subtle);
@@ -161,7 +161,7 @@
   width: var(--icon-sm);
   height: var(--icon-sm);
   color: var(--muted);
-  transition: transform var(--settings-page-enter) var(--settings-motion-out);
+  transition: transform var(--motion-switch);
 }
 .nf-chevron.is-open {
   transform: rotate(90deg);
@@ -188,7 +188,7 @@
 }
 .nf-machine-copy {
   display: grid;
-  gap: 2px;
+  gap: var(--space-half);
   min-width: 0;
 }
 .nf-machine-copy strong {
@@ -302,7 +302,7 @@
 .nf-history-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px var(--space-2);
+  padding: var(--space-half) var(--space-2);
   border: 1px solid var(--divider);
   border-radius: var(--radius-tag);
   background: var(--surface-subtle);
@@ -317,7 +317,7 @@
 }
 .nf-history-copy {
   display: grid;
-  gap: 2px;
+  gap: var(--space-half);
   min-width: 0;
 }
 .nf-history-copy strong {
@@ -357,9 +357,9 @@
 }
 
 @container settings-preferences (max-width: 560px) {
-  .nf-settings .preference-row:has(.nf-sound-control, .nf-threshold-field) { grid-template-columns: minmax(0, 1fr); }
+  .nf-settings .preference-row:has(.nf-sound-control, .nf-threshold-field, .nf-time-range) { grid-template-columns: minmax(0, 1fr); }
   .nf-settings .nf-sound-control { width: 100%; justify-self: stretch; }
-  .nf-settings .preference-row:has(.nf-threshold-field) .preference-row-control { justify-content: flex-start; }
+  .nf-settings .preference-row:has(.nf-threshold-field, .nf-time-range) .preference-row-control { justify-content: flex-start; }
   .nf-inline-control { justify-content: flex-start; }
   .nf-history-btn { grid-template-columns: auto minmax(0, 1fr) auto; }
   .nf-history-arrow { display: none; }

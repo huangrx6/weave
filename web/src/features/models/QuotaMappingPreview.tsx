@@ -100,7 +100,7 @@ export function QuotaMappingPreview({ fields }: { fields: QuotaField[] }) {
         </Accordion>}
         {current?.error && <p role="alert">{current.error}</p>}
         {!request && <p>{readyFields.length ? '输入 JSON 后查看显示效果。' : '填好字段名称、返回路径及所需的值翻译后即可预览。'}</p>}
-        {pending && <p><LoadingState>正在预览…</LoadingState></p>}
+        {pending && <p><LoadingState variant="row">正在预览…</LoadingState></p>}
         {pendingFields > 0 && readyFields.length > 0 && <p className="quota-incomplete-fields">另有 {pendingFields} 个字段待填写。</p>}
       </section>
     </div>

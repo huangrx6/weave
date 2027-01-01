@@ -1,6 +1,11 @@
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Maximize2 } from 'lucide-react';
 import { FileKindIcon } from '../../../shared/files/FileKindIcon';
+import { localMotionEnabled } from '../../../shared/lib/motion';
+import { ActivityStageSlot } from '../../../shared/ui/ActivityStageSlot';
+import { interactionHistory, type InteractionOwner } from './interaction-history';
+import { InteractionReceipt } from './InteractionReceipt';
+import { Disclosure } from '../../../shared/ui/useDisclosure';
 import { Markdown } from '../../../shared/markdown/Markdown';
 import type { StepCollapse, StepDisplay } from '../../../shared/lib/preferences';
 import type { ChatMessage } from '../../../types/chat-types';
@@ -9,6 +14,7 @@ import { ConversationImagePreview, type ConversationImage } from './Conversation
 import { LiveIndicatorGlyph } from '../../../shared/ui/LiveIndicatorGlyph';
 import {
   buildNarrativePhases,
+  buildNarrativeSteps,
   formatTurnDuration,
   summarizeNarrativeJournal,
   summarizeNarrativeWorkstream,
@@ -64,6 +70,14 @@ function StepThumbStrip({ images }: { images: readonly ConversationImage[] }) {
   );
 }
 
+export type ThoughtEntry = Extract<ActivityEntry, { kind: 'thinking' }>;
+
+export function NarrativeThought({ entry }: { entry: ThoughtEntry }) {
+  return entry.block.redacted
+    ? <p className="narrative-muted-note">模型未提供思考正文。</p>
+    : <div className="narrative-thought-md"><Markdown codeChrome={false} streaming={entry.live}>{entry.block.thinking}</Markdown></div>;
+}
+
 function StepLeafRow({
   step,
   result,
@@ -89,12 +103,13 @@ function StepLeafRow({
   );
   const canExpand = !isDirectFileStep;
   const splitFile = step.fileLabel ? splitFileDisplay(step.fileLabel) : null;
-  const showLiveThought = Boolean(
+  const detailId = useId();
+  const hasLiveThought = Boolean(
     step.entry.kind === 'thinking'
     && isRunning
-    && !expanded
     && !step.entry.block.redacted,
   );
+  const showLiveThought = hasLiveThought && !expanded;
   const liveThoughtRef = useRef<HTMLParagraphElement | null>(null);
 
   useLayoutEffect(() => {
@@ -110,6 +125,7 @@ function StepLeafRow({
           type="button"
           className={`narrative-step-trigger${isDirectFileStep ? ' is-direct-file' : ''}`}
           aria-expanded={canExpand ? expanded : undefined}
+          aria-controls={canExpand ? detailId : undefined}
           title={isDirectFileStep ? `在会话标签中打开 ${step.filePath}` : undefined}
           onClick={() => {
             if (isDirectFileStep && step.filePath) {
@@ -202,30 +218,42 @@ function StepLeafRow({
         </button>
       </div>
 
-      {showLiveThought && (
-        <p ref={liveThoughtRef} className="narrative-step-thought">
+      {hasLiveThought && (
+        <p ref={liveThoughtRef} className="narrative-step-thought" aria-hidden={expanded}>
           {step.liveThoughtExcerpt || ''}
         </p>
       )}
 
       {step.images.length > 0 && <StepThumbStrip images={step.images} />}
 
-      {canExpand && expanded && (
-        <div className={`narrative-step-body${isThinking ? ' is-thought-surface' : ''}`}>
-          {step.entry.kind === 'thinking' ? (
-            step.entry.block.redacted
-              ? <p className="narrative-muted-note">模型未提供思考正文。</p>
-              : <div className="narrative-thought-md"><Markdown codeChrome={false} streaming={step.entry.live}>{step.entry.block.thinking}</Markdown></div>
-          ) : (
-            <ActivityDetails entry={step.entry} result={result} onOpenFile={onOpenFile} />
+      {canExpand && (
+        <Disclosure open={expanded} id={detailId}>
+          {() => (
+            <div className={`narrative-step-body${isThinking ? ' is-thought-surface' : ''}`}>
+              {step.entry.kind === 'thinking' ? (
+                <NarrativeThought entry={step.entry} />
+              ) : (
+                <ActivityDetails entry={step.entry} result={result} onOpenFile={onOpenFile} />
+              )}
+            </div>
           )}
-        </div>
+        </Disclosure>
       )}
     </li>
   );
 }
 
+function narrativeInteractions(steps: readonly NarrativeStepItem[]) {
+  return interactionHistory(steps.flatMap(step => step.entry.kind === 'tool' ? [{
+    id: step.entry.call.id, name: step.entry.call.name,
+    status: step.status === 'done' ? 'completed' as const : step.status === 'error' ? 'failed' as const : step.status,
+    image: step.images.at(-1)?.src,
+  }] : []));
+}
+
 export type NarrativeWorkstreamProps = {
+  stageOwner?: InteractionOwner;
+  settled?: boolean;
   entries: ActivityEntry[];
   results: Map<string, ChatMessage>;
   toolImages?: ReadonlyMap<string, ConversationImage[]>;
@@ -238,6 +266,8 @@ export type NarrativeWorkstreamProps = {
 };
 
 function NarrativeWorkstreamComponent({
+  stageOwner,
+  settled,
   entries,
   results,
   toolImages,
@@ -271,6 +301,8 @@ function NarrativeWorkstreamComponent({
     return added > 0 || removed > 0 ? { added, removed } : undefined;
   }, [allSteps]);
 
+  const keepOpen = policy === 'keep-open' || density === 'detailed';
+  const isOpen = userOpen ?? (live || keepOpen);
   if (allSteps.length === 0) return null;
 
   const renderStep = (step: NarrativeStepItem) => (
@@ -291,10 +323,14 @@ function NarrativeWorkstreamComponent({
     />
   );
 
-  // Single step renders directly without a redundant collapsible wrapper.
-  if (allSteps.length === 1) {
+  const activity = narrativeInteractions(allSteps);
+  const stage = stageOwner && activity && <ActivityStageSlot {...stageOwner} calls={activity.calls} />;
+  const receipt = activity && (settled ?? !live);
+  // Leave a single ordinary step unwrapped. A settled interaction still has a receipt.
+  if (allSteps.length === 1 && !receipt) {
     return (
       <section className={`narrative-stream${live ? ' is-live' : ''}`} aria-label="执行进展">
+        {stage}
         <div className="narrative-group is-flat">
           <ul className="narrative-flat-list">{renderStep(allSteps[0])}</ul>
         </div>
@@ -307,16 +343,18 @@ function NarrativeWorkstreamComponent({
   const summaryGlyphKind = summary.icon;
   const summaryTitle = summary.title;
   const isRunning = live && allSteps.some((step) => step.status === 'running');
-  const keepOpen = policy === 'keep-open' || density === 'detailed';
-  const isOpen = userOpen ?? (live || keepOpen);
 
   return (
     <section
       className={`narrative-stream${live ? ' is-live' : ''}`}
       aria-label="执行进展"
     >
+      {stage}
       <div className={`narrative-group${isOpen ? ' is-open' : ''}${isRunning ? ' is-running' : ''}`}>
-        <div className="narrative-stream-summary">
+        {receipt && activity ? (
+          <InteractionReceipt history={activity} failed={failedCount}
+            expanded={isOpen} controls={contentId} onToggle={() => setUserOpen(!isOpen)} />
+        ) : <div className="narrative-stream-summary">
           <button
             type="button"
             className="narrative-group-trigger"
@@ -342,11 +380,15 @@ function NarrativeWorkstreamComponent({
               <span className="is-del">{`-${aggregateDiff.removed}`}</span>
             </span>
           )}
-        </div>
+        </div>}
 
-        <div className="narrative-branch" id={contentId} hidden={!isOpen}>
-          {isOpen && <ul className="narrative-step-list">{allSteps.map(renderStep)}</ul>}
-        </div>
+        <Disclosure open={isOpen} id={contentId}>
+          {() => (
+            <div className="narrative-branch">
+              <ul className="narrative-step-list">{allSteps.map(renderStep)}</ul>
+            </div>
+          )}
+        </Disclosure>
       </div>
     </section>
   );
@@ -355,6 +397,7 @@ function NarrativeWorkstreamComponent({
 export const NarrativeWorkstream = memo(NarrativeWorkstreamComponent);
 
 export type NarrativeProcessJournalProps = {
+  stageOwner?: InteractionOwner;
   blocks: readonly ProcessJournalBlock[];
   results: Map<string, ChatMessage>;
   cwd?: string;
@@ -376,6 +419,7 @@ type JournalTimelineItem =
  * - Expanded: one flat chronological timeline of steps + inline narration notes (no nested sub-accordions).
  */
 function NarrativeProcessJournalComponent({
+  stageOwner,
   blocks,
   results,
   cwd,
@@ -408,8 +452,7 @@ function NarrativeProcessJournalComponent({
         }
         continue;
       }
-      const phases = buildNarrativePhases(block.entries, results, block.toolImages, cwd);
-      const steps = phases.flatMap((phase) => phase.steps);
+      const steps = buildNarrativeSteps(block.entries, results, block.toolImages, cwd);
       if (steps.length === 0) continue;
       collectedSteps.push(...steps);
       for (const step of steps) {
@@ -431,13 +474,17 @@ function NarrativeProcessJournalComponent({
     };
   }, [blocks, cwd, results]);
 
+  const keepOpen = policy === 'keep-open' || density === 'detailed';
+  const isOpen = userOpen ?? (live || !hasFinalAnswer || keepOpen);
   if (timelineItems.length === 0) return null;
 
   const summary = summarizeNarrativeJournal(allSteps, noteCount);
+  const activity = narrativeInteractions(allSteps);
+  const stage = stageOwner && activity && <ActivityStageSlot {...stageOwner} calls={activity.calls} />;
+  const target = stage && timelineItems.find(item => item.kind === 'steps' && item.steps.some(step =>
+    step.entry.kind === 'tool' && step.entry.call.id === activity?.calls.at(-1)?.id));
   const failedCount = allSteps.filter(step => step.status === 'error').length;
   const isRunning = live && allSteps.some((step) => step.status === 'running');
-  const keepOpen = policy === 'keep-open' || density === 'detailed';
-  const isOpen = userOpen ?? (live || !hasFinalAnswer || keepOpen);
 
   const renderStep = (step: NarrativeStepItem) => (
     <StepLeafRow
@@ -462,8 +509,12 @@ function NarrativeProcessJournalComponent({
       className={`narrative-stream is-journal-stream${live ? ' is-live' : ''}`}
       aria-label="执行进展"
     >
+      {!isOpen && stage}
       <div className={`narrative-group${isOpen ? ' is-open' : ''}${isRunning ? ' is-running' : ''}`}>
-        <div className="narrative-stream-summary">
+        {activity && !live ? (
+          <InteractionReceipt ref={summaryButton} history={activity} failed={failedCount}
+            expanded={isOpen} controls={contentId} onToggle={() => setUserOpen(!isOpen)} />
+        ) : <div className="narrative-stream-summary">
           <button
             type="button"
             className="narrative-group-trigger"
@@ -510,11 +561,11 @@ function NarrativeProcessJournalComponent({
               </span>
             )
           )}
-        </div>
+        </div>}
 
-        <div className="narrative-branch is-journal" id={contentId} hidden={!isOpen}>
-          {isOpen && (
-            <>
+        <Disclosure open={isOpen} id={contentId}>
+          {() => (
+            <div className="narrative-branch is-journal">
               <div className="narrative-journal-timeline">
                 {timelineItems.map((item) => (
                   item.kind === 'note' ? (
@@ -522,9 +573,10 @@ function NarrativeProcessJournalComponent({
                       <Markdown>{item.text}</Markdown>
                     </div>
                   ) : (
-                    <ul className="narrative-step-list" key={item.key}>
-                      {item.steps.map(renderStep)}
-                    </ul>
+                    <Fragment key={item.key}>
+                      {item === target && isOpen && stage}
+                      <ul className="narrative-step-list">{item.steps.map(renderStep)}</ul>
+                    </Fragment>
                   )
                 ))}
               </div>
@@ -532,8 +584,10 @@ function NarrativeProcessJournalComponent({
                 <button
                   type="button"
                   className="narrative-collapse-foot"
+                  aria-controls={contentId}
                   onClick={() => {
-                    summaryButton.current?.focus();
+                    summaryButton.current?.focus({ preventScroll: true });
+                    summaryButton.current?.scrollIntoView({ block: 'nearest', behavior: localMotionEnabled() ? 'smooth' : 'instant' });
                     setUserOpen(false);
                   }}
                 >
@@ -541,9 +595,9 @@ function NarrativeProcessJournalComponent({
                   <span>收起过程</span>
                 </button>
               )}
-            </>
+            </div>
           )}
-        </div>
+        </Disclosure>
       </div>
     </section>
   );
@@ -556,7 +610,9 @@ export function NarrativeLiveStatus({
   priorActiveMs = 0,
   retry,
   label: customLabel,
+  subject,
 }: {
+  subject?: string;
   startedAt?: number;
   priorActiveMs?: number;
   retry?: { attempt: number; maxAttempts: number };
@@ -574,11 +630,13 @@ export function NarrativeLiveStatus({
   const elapsedMs = Math.max(0, priorActiveMs) + Math.max(0, now - start);
   const duration = formatTurnDuration(elapsedMs) || '用时 0秒';
   return (
-    <div className={`narrative-live-status${retry ? ' is-retrying' : ''}`}>
-      <LiveIndicatorGlyph />
-      <span className="narrative-live-label" role="status" title={label}>{label}</span>
+    <span className={`narrative-live-status${retry ? ' is-retrying' : ''}`}>
+      <LiveIndicatorGlyph status />
+      <span className="narrative-live-label" role="status" title={subject ? subject + ' ' + label : label}>
+        {subject && <span className="narrative-live-subject">{subject}</span>}{label}
+      </span>
       <span className="narrative-live-sep" aria-hidden="true">·</span>
       <span className="narrative-live-duration">{duration}</span>
-    </div>
+    </span>
   );
 }

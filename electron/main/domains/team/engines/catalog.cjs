@@ -12,6 +12,13 @@ const ENGINE_LAUNCH_MODES = Object.freeze(['chat', 'terminal']);
 const ENGINE_REASONING_LEVELS = Object.freeze(['default', ...require('../../models/index.cjs').THINKING_LEVELS]);
 const CAPABILITY_MODES = Object.freeze(['cli_native', 'overlay_studio']);
 
+function managedCli({ engineId, executionHostId, customEngine }) {
+  // An explicit role-level launch contract must never resolve to the default binary.
+  if (customEngine?.binaryPath || customEngine?.args?.length || Object.keys(customEngine?.env || {}).length) return false;
+  return (!executionHostId || executionHostId === 'local')
+    && ['codex', 'gemini-cli', 'antigravity-cli', 'claude-code'].includes(engineId);
+}
+
 const OFFICIAL_ENGINE_CATALOG = Object.freeze([
   Object.freeze({
     id: 'pi-studio',
@@ -38,11 +45,8 @@ const OFFICIAL_ENGINE_CATALOG = Object.freeze([
     name: 'Claude Code',
     vendor: 'Anthropic',
     group: 'international',
-    description: 'Anthropic 官方终端编程代理，支持标准 ACP 适配器（claude-agent-acp）与原生 stream-json 双向流。',
+    description: 'Anthropic 官方终端编程代理，通过 claude -p 接收原生 JSON 事件流。',
     binaries: ['claude'],
-    acpBinaries: ['claude-agent-acp'],
-    acpArgs: [],
-    acpInstallHint: 'npm install -g @agentclientprotocol/claude-agent-acp',
     versionArgs: ['--version'],
     protocol: 'stream-json',
     supportsChat: true,
@@ -61,11 +65,8 @@ const OFFICIAL_ENGINE_CATALOG = Object.freeze([
     name: 'Codex CLI',
     vendor: 'OpenAI',
     group: 'international',
-    description: 'OpenAI 官方终端编程代理，支持标准 ACP 适配器（codex-acp）与内置沙箱 JSON 事件流。',
+    description: 'OpenAI 官方终端编程代理，通过 codex exec 运行，支持沙箱与原生 JSON 事件流。',
     binaries: ['codex'],
-    acpBinaries: ['codex-acp'],
-    acpArgs: [],
-    acpInstallHint: 'npm install -g @agentclientprotocol/codex-acp',
     versionArgs: ['--version'],
     protocol: 'stream-json',
     supportsChat: true,
@@ -84,12 +85,10 @@ const OFFICIAL_ENGINE_CATALOG = Object.freeze([
     name: 'Gemini CLI',
     vendor: 'Google',
     group: 'international',
-    description: 'Google 官方开源终端编程代理（@google/gemini-cli），支持 JSON 流与 ACP 协议。',
+    description: 'Google 官方开源终端编程代理（@google/gemini-cli），支持原生 JSON 流。',
     binaries: ['gemini'],
     versionArgs: ['--version'],
     protocol: 'stream-json',
-    acpNative: true,
-    acpArgs: ['--experimental-acp'],
     supportsChat: true,
     supportsTerminal: true,
     supportsResume: true,
@@ -106,18 +105,16 @@ const OFFICIAL_ENGINE_CATALOG = Object.freeze([
     name: 'Antigravity CLI',
     vendor: 'Google',
     group: 'international',
-    description: 'Google Antigravity 官方命令行代理（agy），原生支持标准 ACP 长连接与 Team MCP，独立于开源 Gemini CLI 生态。',
+    description: 'Google Antigravity 官方命令行代理（agy），支持原生 JSON 流，独立于开源 Gemini CLI 生态。',
     binaries: ['agy'],
     versionArgs: ['--version'],
     protocol: 'stream-json',
-    acpNative: true,
-    acpArgs: ['acp'],
     supportsChat: true,
     supportsTerminal: true,
     supportsResume: true,
     locationSupport: ['local', 'remote_ssh'],
     skillDirs: ['.agents/skills'],
-    mcpInjection: 'acp_session',
+    mcpInjection: 'prompt_only',
     worktreeMcpFile: '',
     installHint: '通过 Antigravity 官方安装包安装 agy CLI',
     installCommand: '',
@@ -128,12 +125,10 @@ const OFFICIAL_ENGINE_CATALOG = Object.freeze([
     name: 'OpenCode',
     vendor: 'OpenCode',
     group: 'opensource',
-    description: 'MIT 开源多模型旗舰终端代理，原生支持 run --format json 与标准 ACP，兼容 OpenCode Go 等多供应商模型。',
+    description: 'MIT 开源多模型旗舰终端代理，原生支持 run --format json ，兼容 OpenCode Go 等多供应商模型。',
     binaries: ['opencode'],
     versionArgs: ['--version'],
     protocol: 'stream-json',
-    acpNative: true,
-    acpArgs: ['acp'],
     supportsChat: true,
     supportsTerminal: true,
     supportsResume: true,
@@ -230,17 +225,16 @@ const OFFICIAL_ENGINE_CATALOG = Object.freeze([
     name: 'Kiro CLI',
     vendor: 'AWS',
     group: 'international',
-    description: 'AWS 官方 Spec 驱动终端代理，原生支持标准 kiro-cli acp 协议。',
+    description: 'AWS 官方 Spec 驱动终端代理，通过 kiro-cli chat 非交互执行。',
     binaries: ['kiro-cli'],
     versionArgs: ['--version'],
-    protocol: 'acp',
-    acpArgs: ['acp'],
+    protocol: 'pty',
     supportsChat: true,
     supportsTerminal: true,
-    supportsResume: true,
-    locationSupport: ['local', 'remote_ssh'],
+    supportsResume: false,
+    locationSupport: ['local'],
     skillDirs: ['.agents/skills', '.kiro/skills'],
-    mcpInjection: 'acp_session',
+    mcpInjection: 'prompt_only',
     worktreeMcpFile: '',
     installHint: '通过 AWS Kiro 官方脚本安装 kiro-cli',
     installCommand: '',
@@ -291,11 +285,8 @@ const OFFICIAL_ENGINE_CATALOG = Object.freeze([
     name: 'Pi CLI (外部进程)',
     vendor: 'Pi',
     group: 'opensource',
-    description: '独立安装的外部官方 pi 命令行代理，仅作为隔离 Worktree 子进程运行（可安装 pi-acp 桥接启用 ACP 长连接）。',
+    description: '独立安装的外部官方 pi 命令行代理，仅作为隔离 Worktree 子进程运行。',
     binaries: ['pi'],
-    acpBinaries: ['pi-acp'],
-    acpArgs: [],
-    acpInstallHint: 'npm install -g pi-acp',
     versionArgs: ['--version'],
     protocol: 'stream-json',
     supportsChat: true,
@@ -305,8 +296,8 @@ const OFFICIAL_ENGINE_CATALOG = Object.freeze([
     skillDirs: ['.agents/skills'],
     mcpInjection: 'prompt_only',
     worktreeMcpFile: '',
-    installHint: 'npm install -g @mariozechner/pi-coding-agent',
-    installCommand: 'npm install -g @mariozechner/pi-coding-agent',
+    installHint: 'npm install -g @earendil-works/pi-coding-agent',
+    installCommand: 'npm install -g @earendil-works/pi-coding-agent',
     reasoningLevels: ENGINE_REASONING_LEVELS,
   }),
   Object.freeze({
@@ -328,26 +319,6 @@ const OFFICIAL_ENGINE_CATALOG = Object.freeze([
     installHint: 'pip install aider-chat',
     installCommand: 'pip install aider-chat',
     reasoningLevels: ['default'],
-  }),
-  Object.freeze({
-    id: 'custom-acp',
-    name: '自定义 ACP 代理',
-    vendor: 'Custom',
-    group: 'custom',
-    description: '接入任意遵循 Agent Client Protocol (ACP) 标准的官方或企业内部 CLI。',
-    binaries: [],
-    versionArgs: [],
-    protocol: 'acp',
-    supportsChat: true,
-    supportsTerminal: false,
-    supportsResume: true,
-    locationSupport: ['local', 'remote_ssh'],
-    skillDirs: ['.agents/skills'],
-    mcpInjection: 'acp_session',
-    worktreeMcpFile: '',
-    installHint: '在成员配置中填写 ACP 启动命令与参数',
-    installCommand: '',
-    reasoningLevels: ['default', 'low', 'medium', 'high'],
   }),
   Object.freeze({
     id: 'custom-cli',
@@ -374,11 +345,76 @@ const OFFICIAL_ENGINE_CATALOG = Object.freeze([
 const ENGINE_BY_ID = new Map(OFFICIAL_ENGINE_CATALOG.map((engine) => [engine.id, engine]));
 
 function getEngineSpec(engineId) {
-  return ENGINE_BY_ID.get(String(engineId || '').trim()) || ENGINE_BY_ID.get('pi-studio');
+  const spec = ENGINE_BY_ID.get(String(engineId || 'pi-studio').trim());
+  if (!spec) throw new Error('Bot 的执行引擎已不可用，请重新绑定 CLI。');
+  return spec;
 }
 
 function isValidEngineId(engineId) {
-  return ENGINE_BY_ID.has(String(engineId || '').trim());
+  return typeof engineId === 'string' && ENGINE_BY_ID.has(engineId);
+}
+
+function splitCliArgs(raw) {
+  const input = String(raw || '').trim();
+  if (!input) return [];
+  const args = [];
+  let current = '';
+  let quote = '';
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i];
+    if (quote) {
+      if (ch === quote) quote = '';
+      else if (ch === '\\' && quote === '"' && i + 1 < input.length) current += input[++i];
+      else current += ch;
+      continue;
+    }
+    if (ch === '"' || ch === '\'') {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (current) {
+        args.push(current);
+        current = '';
+      }
+    } else {
+      current += ch;
+    }
+  }
+  if (current) args.push(current);
+  return args;
+}
+
+// Older preferences can point directly at a bridge, even for a built-in CLI
+// entry. Never treat its JSON-RPC stdin as a prompt or run it as a health check.
+function hasLegacyBridge(binary, args) {
+  const bridge = /(?:^|[\\/])(?:[\w.-]+-)?acp(?:\.(?:exe|cmd|bat|js|mjs|cjs)|@[\w.^~-]+)?$/i;
+  return bridge.test(String(binary || '').trim())
+    || (Array.isArray(args) && args.some(arg => {
+      const value = String(arg).trim();
+      return bridge.test(value) || /^--(?:experimental-)?acp(?:=.*)?$/i.test(value);
+    }));
+}
+
+// In a shared checkout the last session in a directory can belong to any
+// member. Only resume an explicit ID returned for this thread.
+function cliSessionId(spec, id) {
+  if (!spec.supportsResume || !id) return '';
+  const value = String(id).trim();
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$/.test(value) || /^(?:latest|last|\d+)$/i.test(value)) {
+    throw new Error('CLI 会话标识无效，请开启新的上下文。');
+  }
+  return value;
+}
+
+function validateCliOptions(spec, custom, { room = false, readOnly = false } = {}) {
+  if (hasLegacyBridge(custom?.binaryPath, custom?.args)) throw new Error('请将旧桥接命令改为原生 CLI。');
+  if (!room || readOnly || spec.group === 'custom' || !Array.isArray(custom?.args)) return;
+  const reserved = /^(?:--(?:resume(?:-id)?|continue|session(?:-id)?|last|attach|cwd|cd|dir|directory|worktree|add-dir|permission-mode|sandbox|yolo|dangerously-[\w-]+|auto|allow-all-tools|trust-all-tools|trust-tools|force)|-C)(?:=|$)/;
+  const short = spec.id === 'opencode' ? ['-c', '-s']
+    : spec.id === 'claude-code' ? ['-c', '-r', '-w']
+    : ['gemini-cli', 'qwen-code', 'kiro-cli', 'antigravity-cli'].includes(spec.id) ? ['-r'] : [];
+  if (custom.args.some(arg => reserved.test(arg) || short.includes(arg))) {
+    throw new Error('工作空间会自动管理工作目录、会话和权限，请移除 CLI 中重复的启动参数。');
+  }
 }
 
 function listEngineSpecs() {
@@ -389,14 +425,15 @@ function listEngineSpecs() {
  * Build interactive TUI invocation arguments for launching an official CLI
  * directly inside a Bot Terminal Wall PTY pane (no `-p` / headless print flags).
  */
-function buildInteractiveCliInvocation(specInput, { bot = {}, sessionId = '', overlay = null, isolated = true } = {}) {
+function buildInteractiveCliInvocation(specInput, { bot = {}, sessionId = '', overlay = null, isolated = true, room = false } = {}) {
   const spec = typeof specInput === 'string' ? getEngineSpec(specInput) : (specInput || getEngineSpec(bot?.engineId));
   const model = String(bot?.engineModel || '').trim();
   const reasoning = String(bot?.engineReasoning || 'default').trim();
   const perm = String(bot?.enginePermissionMode || 'cli_default').trim();
   const extraOverlayArgs = Array.isArray(overlay?.extraArgs) ? overlay.extraArgs : [];
   const customArgs = Array.isArray(bot?.customEngine?.args) ? bot.customEngine.args : [];
-  const cleanSessionId = String(sessionId || '').trim();
+  validateCliOptions(spec, bot?.customEngine, { room });
+  const cleanSessionId = cliSessionId(spec, sessionId);
 
   switch (spec.id) {
     case 'claude-code': {
@@ -459,7 +496,7 @@ function buildInteractiveCliInvocation(specInput, { bot = {}, sessionId = '', ov
       const args = ['chat'];
       if (model) args.push('--model', model);
       if (reasoning !== 'default' && spec.reasoningLevels?.includes(reasoning)) args.push('--effort', reasoning);
-      if (cleanSessionId) args.push('--resume');
+      if (perm === 'full_auto') args.push('--trust-all-tools');
       args.push(...extraOverlayArgs, ...customArgs);
       return { args, supportsBracketedPaste: true };
     }
@@ -535,7 +572,12 @@ module.exports = {
   ENGINE_REASONING_LEVELS,
   OFFICIAL_ENGINE_CATALOG,
   buildInteractiveCliInvocation,
+  cliSessionId,
   getEngineSpec,
+  hasLegacyBridge,
   isValidEngineId,
   listEngineSpecs,
+  managedCli,
+  splitCliArgs,
+  validateCliOptions,
 };

@@ -6,8 +6,8 @@
 不代表当前主题色；实际颜色仍全部来自 palette.css。文件后段的组件主题映射
 还会再覆盖一次，因此排查最终样式时要以文件末尾为准。 */
 
-.row-actions .settings-outline.row-action { height: 30px; padding: 0 8px; border-color: var(--transparent); background: var(--transparent); color: var(--muted); font-size: var(--text-label); }
-.row-actions .settings-outline.row-action:hover { border-color: var(--border); background: var(--surface-soft); color: var(--text); }
+.row-actions .settings-outline.row-action { height: 30px; padding: 0 var(--space-2); border-color: var(--transparent); background: var(--transparent); color: var(--muted); font-size: var(--text-label); }
+.row-actions .settings-outline.row-action:hover { border-color: var(--border); background: var(--nav-hover-bg); color: var(--text); }
 .send-button { background: var(--text); }
 .send-button:hover:not(:disabled) { background: var(--surface-active); }
 
@@ -20,18 +20,29 @@ z-index 200，避免被设置卡片或对话框的 overflow 裁剪，定位由�
 支持描述行和禁用态，选中态只改文字色，不改变背景层级。 */
 
 .pi-select { position: relative; min-width: 0; width: 100%; }
-.pi-select-trigger { width: 100%; height: var(--control); display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: 0 var(--space-3); border: var(--field-border-width) solid var(--border); border-radius: var(--radius-field); background: var(--field-bg); color: var(--text); font-size: var(--text-label); text-align: left; }
-.pi-select-trigger:hover:not(:disabled, .is-open, :focus-visible) { border-color: var(--border-hover); background: var(--field-hover-bg); }
-.pi-select-trigger.is-open, .pi-select-trigger:focus-visible { border-color: var(--focus-color); background: var(--field-focus-bg); box-shadow: none; outline: none; }
-.pi-select-trigger:disabled { border-color: var(--divider); background: var(--field-bg); color: var(--disabled-text); cursor: not-allowed; }
+.pi-date-trigger, .pi-time-trigger {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--control-sm);
+  gap: var(--button-icon-gap);
+  padding: 0 var(--space-2);
+  color: var(--text);
+  font: var(--font-label);
+  text-align: left;
+}
+:where(.settings-overlay, .settings-dialog, .detail-overlay) :is(.pi-date-trigger, .pi-time-trigger) {
+  height: var(--settings-control-height);
+}
+.pi-select-trigger { width: 100%; height: var(--control); display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: 0 var(--space-3); color: var(--text); font-size: var(--text-label); text-align: left; }
 .pi-select-leading { display: grid; place-items: center; flex: none; color: var(--faint); }
 .pi-select-leading svg { width: var(--icon-sm); height: var(--icon-sm); }
 .pi-select-value, .pi-select-placeholder { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pi-select-placeholder { color: var(--faint); }
-.pi-select-chevron { width: var(--icon-sm); height: var(--icon-sm); flex: none; color: var(--faint); transition: transform var(--transition); }
+svg.pi-select-chevron { width: var(--icon-sm); height: var(--icon-sm); flex: none; color: var(--faint); transition: transform var(--transition); }
 .pi-select-trigger.is-open .pi-select-chevron { transform: rotate(180deg); }
-.pi-select-menu { position: fixed; z-index: 200; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; max-height: 260px; overflow-y: auto; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-popover); background: var(--dialog-surface); box-shadow: var(--shadow-popover); }
-.pi-select-option { width: 100%; min-height: 34px; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: 6px var(--space-2); border-radius: var(--radius-inner); color: var(--text); text-align: left; font-size: var(--text-label); }
+.pi-select-menu { position: fixed; z-index: 200; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-half); max-height: 260px; overflow-y: auto; padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-popover); background: var(--dialog-surface); box-shadow: var(--shadow-popover); }
+.pi-select-option { width: 100%; min-height: 34px; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1-5) var(--space-2); border-radius: var(--radius-inner); color: var(--text); text-align: left; font-size: var(--text-label); }
 .pi-select-option:hover:not(:disabled), .pi-select-option:focus-visible { background: var(--surface-hover); outline: none; }
 .pi-select-option.is-selected { color: var(--accent-foreground); }
 .pi-select-option > .pi-select-option-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -39,57 +50,29 @@ z-index 200，避免被设置卡片或对话框的 overflow 裁剪，定位由�
 .pi-select-option > svg { width: var(--icon-sm); height: var(--icon-sm); flex: none; }
 .pi-select-option:disabled { opacity: .45; cursor: not-allowed; }
 
-.settings-form-grid > .settings-field { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; color: var(--muted); font-size: var(--text-description); }
-.settings-form-grid > .settings-field > span { color: var(--muted); font-size: var(--text-description); }
-
 .row-edit { width: 28px; height: 28px; color: var(--faint); }
-.row-edit:hover { color: var(--text); background: var(--surface-soft); }
+.row-edit:hover { color: var(--text); background: var(--nav-hover-bg); }
 
 /* DSH-like compact conversation header: sidebar toggle lives in the main header. */
 /* 这一层把对话头统一为 48px 并调整对齐方式，同时统一文件面板头的内边距；
 侧栏开关放在主 header 左侧，标题 flex:1 吃掉中间空间，右侧操作靠 margin-left
 auto 贴边。header 是窗口拖拽区，内部按钮依赖全局 no-drag 保持可点。 */
 
-.chat-header { height: var(--header-height); align-items: center; padding: 6px var(--space-6) 4px; }
+.chat-header { height: var(--header-height); align-items: center; padding: var(--space-1-5) var(--space-6) var(--space-1); }
 .sidebar-toggle { width: 28px; height: 28px; flex: none; }
-.chat-heading { flex: 1; }
-.chat-heading h1 { font-size: var(--text-label); font-weight: var(--weight-semibold); }
-.chat-meta { margin-top: 1px; }
-.is-empty-header .sidebar-toggle { margin-right: 2px; }
-.is-empty-header .chat-actions { margin-left: auto; }
-.is-new-conversation .chat-header { height: 48px; padding-top: 6px; padding-bottom: 4px; }
+.is-empty-header .sidebar-toggle { margin-right: var(--space-half); }
+.is-new-conversation .chat-header { height: 48px; padding-top: var(--space-1-5); padding-bottom: var(--space-1); }
 
-/* Sidebar ordering and expansion */
-/* 拖拽排序相关的视觉全部是临时态：draggable 行用 grab/grabbing 光标，拖动中的
-行降到 0.3 透明度，drop-before 用 z-index 3 的 2px 横线标记插入点。
-drag-preview 固定在视口外并用 pointer-events:none，避免跟随光标时拦截事件；
-just-dropped 只有一次短动画，不改变最终布局。 */
-
-.workspace-row[draggable="true"], .session-row[draggable="true"] { cursor: pointer; }
-.workspace-row.is-dragging, .session-row.is-dragging { cursor: grabbing; }
-.workspace-row, .session-row { position: relative; transition: background var(--transition), opacity var(--transition), color var(--transition); }
-.workspace-row.drop-before, .session-row:is(.drop-before, .drop-after) { background: var(--surface); }
-.workspace-row.drop-before::before, .session-row:is(.drop-before, .drop-after)::before { position: absolute; z-index: 3; content: ''; left: 6px; right: 6px; top: -3px; height: 2px; border-radius: var(--radius-tag); background: var(--text); transform-origin: left; animation: drop-line .16s ease-out; }
+/* 聊天历史排序 */
+.session-row { position: relative; cursor: pointer; transition: background var(--transition), opacity var(--transition), color var(--transition); }
+.session-row:is(.drop-before, .drop-after) { background: var(--surface); }
+.session-row:is(.drop-before, .drop-after)::before { position: absolute; z-index: 3; content: ''; left: 6px; right: 6px; top: -3px; height: 2px; border-radius: var(--radius-tag); background: var(--text); transform-origin: left; animation: drop-line .16s ease-out; }
 .session-row.drop-after::before { top: auto; bottom: -3px; }
-.workspace-row.is-dragging, .session-row.is-dragging { opacity: .3; }
-.workspace-row.is-dragging > *, .session-row.is-dragging > * { opacity: .75; }
-.workspace-row.just-dropped, .session-row.just-dropped { animation: row-settle .22s ease-out; }
-.drag-preview { position: fixed; top: 0; left: 0; z-index: -1; display: flex; align-items: center; gap: 7px; max-width: 250px; padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); box-shadow: var(--shadow-popover); color: var(--text); font: var(--text-description)/var(--leading-tight) var(--font); transform: translate(-200%, -200%); pointer-events: none; }
-.drag-preview-kind { flex: none; padding-right: 7px; border-right: 1px solid var(--border); color: var(--faint); font-size: var(--text-caption); letter-spacing: .08em; }
-.drag-preview-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-row.is-dragging { cursor: grabbing; opacity: .3; }
+.session-row.is-dragging > * { opacity: .75; }
 @keyframes drop-line { from { opacity: 0; transform: scaleX(.4); } to { opacity: 1; transform: scaleX(1); } }
-@keyframes row-settle { from { opacity: .55; transform: translateY(-2px); } to { opacity: 1; transform: translateY(0); } }
 
 .composer-context-group { display: flex; align-items: center; gap: var(--space-1); min-width: 0; min-height: var(--control-sm); }
-.workspace-choice { display: flex; align-items: center; flex: 0 1 auto; gap: 2px; width: auto; max-width: min(250px, 30vw); min-width: 0; height: var(--control-sm); padding: 0; border: 0; border-radius: var(--radius-control); background: var(--transparent); transition: background var(--transition); }
-.workspace-choice.has-selection { padding-right: 3px; background: var(--transparent); }
-.workspace-choice:hover, .workspace-choice:has(.pi-select-trigger.is-open), .workspace-choice:has(.pi-select-trigger:focus-visible) { background: var(--surface-soft); }
-.workspace-choice .pi-select { min-width: 0; }
-.workspace-choice .pi-select-trigger { width: auto; max-width: 190px; height: var(--control-sm); padding: 0 7px; border: 0; background: var(--transparent); gap: 4px; color: var(--muted); font-size: var(--text-label); }
-.workspace-choice .pi-select-trigger:hover:not(:disabled) { background: var(--transparent); color: var(--text); }
-.workspace-choice .pi-select-trigger.is-open, .workspace-choice .pi-select-trigger:focus-visible { box-shadow: none; outline: none; }
-.workspace-choice:focus-within { border-color: var(--transparent); }
-.workspace-choice:has(.pi-select-trigger:focus-visible),
 .composer-mode:has(.pi-select-trigger:focus-visible) { box-shadow: inset 0 0 0 1px var(--border-strong); }
 .workspace-choice-clear { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: var(--radius-tag); color: var(--faint); }
 .workspace-choice-clear svg { width: var(--icon-xs); height: var(--icon-xs); }
@@ -98,29 +81,24 @@ just-dropped 只有一次短动画，不改变最终布局。 */
 /* The center pane is independently resizable because either side panel can consume
  * width. Layout decisions therefore follow the pane, not only the application window. */
 @container main-pane (max-width: 660px) {
-  .composer-bar { align-items: stretch; flex-direction: column; flex-wrap: nowrap; gap: 6px; }
+  .composer-bar { align-items: stretch; flex-direction: column; flex-wrap: nowrap; gap: var(--space-1-5); }
   .composer-left,
   .composer-right { width: 100%; }
   .composer-left { flex: none; }
   .composer-context-group { min-width: 0; flex: 1; }
   .composer-right { justify-content: flex-end; }
-  .workspace-choice { max-width: min(270px, 56cqw); }
   .model-label { max-width: min(330px, 70cqw); }
 }
 
 @container main-pane (max-width: 460px) {
-  .composer-context-group { flex-wrap: wrap; row-gap: 2px; }
-  .workspace-choice { max-width: 100%; }
-  .workspace-choice .pi-select-trigger { max-width: min(210px, 56cqw); }
+  .composer-context-group { flex-wrap: wrap; row-gap: var(--space-half); }
   .composer-mode { max-width: 100%; }
   .composer-mode .pi-select-trigger { max-width: min(210px, 54cqw); }
   .model-label { max-width: min(260px, 60cqw); }
-  .model-label > .thinking-label { display: none; }
   .temporary-empty { padding-inline: 0; }
 }
 
 .sidebar { position: relative; }
-.chat-actions { margin-left: auto; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
@@ -131,7 +109,7 @@ just-dropped 只有一次短动画，不改变最终布局。 */
 
 /* All settings pages share one content column. */
 
-.settings-sections, .settings-card { width: 100%; }
+.settings-sections { width: 100%; }
 
 /* Selected models sit on the same full-width rhythm as the source rows below. */
 /* 第二次调整模型卡片：从双列卡片改成整行条目，与下方来源行共用 86–88px 的

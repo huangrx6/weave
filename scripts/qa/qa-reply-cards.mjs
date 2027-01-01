@@ -1,0 +1,277 @@
+// WEAVE_QA_SCREEN=1 saves light/dark and narrow/wide comparison views under .qa/.
+import assert from 'node:assert/strict';
+import { withConversationRenderer } from './fixtures/conversation-renderer.mjs';
+
+async function checkLayout(page, mode) {
+  // A toggle under the pointer has a deliberate hover border.
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const feed = page.locator('.temporary-scroll');
+  const cards = await feed.locator('.reply-card').evaluateAll(nodes => nodes.map(card => {
+    const bar = card.querySelector('.reply-card-bar');
+    const title = bar.querySelector('.reply-card-title');
+    const mark = bar.querySelector('.reply-card-icon');
+    const icon = mark.getBoundingClientRect();
+    const box = card.getBoundingClientRect();
+    const style = getComputedStyle(card);
+    // The same card can fill a bubble, an indented assistant lane or the
+    // project reply. Check the content edges of its actual container.
+    const lane = card.closest('.assistant-response, .conversation-reply-body');
+    const rect = lane.getBoundingClientRect();
+    const inset = getComputedStyle(lane);
+    const start = rect.left + parseFloat(inset.paddingLeft) + parseFloat(inset.borderLeftWidth);
+    const end = rect.right - parseFloat(inset.paddingRight) - parseFloat(inset.borderRightWidth);
+    const parts = card.querySelectorAll('.file-change-item, .reply-card-meta, ' +
+      '.reply-card-actions, .reply-card-action, .reply-card-footer');
+    const clipped = [card, bar, title, ...parts]
+      .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className);
+    const actions = bar.querySelector('.reply-card-actions')?.getBoundingClientRect();
+    const label = title.getBoundingClientRect();
+    const overlaps = actions && label.bottom > actions.top && label.top < actions.bottom && label.right > actions.left;
+    return {
+      title: title.innerText, clipped, overlaps, left: box.left, right: box.right, start, end,
+      decoration: [style.backgroundImage, style.boxShadow, getComputedStyle(bar, '::before').content,
+        getComputedStyle(mark, '::before').content],
+      height: bar.getBoundingClientRect().height, x: label.left - box.left, icon: [icon.left - box.left, icon.width, icon.height],
+      surface: [style.backgroundColor, style.borderRadius, style.borderColor], color: getComputedStyle(title).color,
+    };
+  }));
+  const evidence = mode + ' ' + JSON.stringify(cards);
+  assert.equal(cards.length, 5, evidence);
+  assert.equal(await feed.getByText(/已更新任务计划/).count(), 0);
+  assert.deepEqual(cards.slice(0, 2).map(card => card.title.trim()), ['交接数据', '任务已完成']);
+  assert.equal(cards[0].height, cards[1].height, evidence);
+  for (const card of cards) {
+    assert.deepEqual(card.decoration, ['none', 'none', 'none', 'none'], evidence);
+    assert.ok(card.left >= 0 && card.right <= page.viewportSize().width && card.height >= 56, evidence);
+    assert.ok(!card.clipped.length && !card.overlaps, evidence);
+    assert.deepEqual(card.icon, cards[0].icon, evidence);
+    assert.deepEqual(card.surface, cards[0].surface, evidence);
+    assert.equal(card.x, cards[0].x, evidence);
+    assert.ok(Math.abs(card.left - card.start) < 1, evidence);
+    assert.ok(Math.abs(card.right - card.end) < 1, evidence);
+  }
+  assert.equal(await feed.evaluate(el => el.scrollWidth > el.clientWidth + 1), false, evidence);
+  return [cards[0].surface[0], cards[0].color];
+}
+
+async function capture(page, images, name, first, last = first) {
+  const top = await page.locator(first).boundingBox();
+  const bottom = await page.locator(last).boundingBox();
+  assert.ok(top.y >= 0 && bottom.y + bottom.height <= page.viewportSize().height, name + ' extends beyond the viewport');
+  if (!process.env.WEAVE_QA_SCREEN) return;
+  images.set(name, await page.screenshot({ scale: 'css', animations: 'disabled',
+    clip: { x: top.x - 16, y: top.y - 8, width: top.width + 32, height: bottom.y + bottom.height - top.y + 16 } }));
+}
+
+async function checkRoomCards(page, images, mode) {
+  const plan = '.thread-decision';
+  const review = '.thread-review[data-review-state="pending"]';
+  const receipt = '.thread-reports';
+  for (const selector of [plan, receipt]) {
+    const card = page.locator(selector);
+    assert.equal(await card.evaluate(el => el.open), false, mode + ' ' + selector);
+    const header = await card.locator(':scope > summary').innerText();
+    assert.match(header, /核对启动顺序/, mode + ' ' + selector);
+    assert.doesNotMatch(header, /检查历史配置/, mode + ' ' + selector);
+  }
+  const pending = page.locator(review);
+  assert.match(await pending.innerText(), /核对启动顺序/, mode + ' review');
+  assert.doesNotMatch(await pending.innerText(), /检查历史配置/, mode + ' review');
+  const surface = await pending.evaluate(card => {
+    const body = getComputedStyle(card.querySelector('.reply-card-body'));
+    const footer = getComputedStyle(card.querySelector('.reply-card-footer'));
+    return [body.borderBlockStartWidth, footer.borderBlockStartWidth, footer.backgroundColor, footer.backgroundImage];
+  });
+  assert.deepEqual(surface, ['0px', '0px', 'rgba(0, 0, 0, 0)', 'none'], mode + ' review separators');
+  const layout = await page.locator('.t2-chat-feed').evaluate(feed => {
+    const items = feed.querySelectorAll('.reply-card, .reply-card-bar, .reply-card-footer, .reply-card-action');
+    return [feed, ...items].filter(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.left < 0 || rect.right > innerWidth + 1 || el.scrollWidth > el.clientWidth + 1;
+    }).map(el => el.className);
+  });
+  assert.deepEqual(layout, [], mode + ' room overflow');
+  const actions = pending.locator('.reply-card-footer button');
+  assert.deepEqual(await actions.allInnerTexts(), ['结束任务', '退回修改', '验收通过']);
+  if (page.viewportSize().width === 360) {
+    const [end, edit, accept] = await actions.evaluateAll(buttons => buttons.map(el => el.getBoundingClientRect().toJSON()));
+    assert.ok(end.right <= edit.left && edit.right <= accept.left && end.top === accept.top, mode + ' review actions');
+  }
+  for (const selector of [plan, receipt]) {
+    const header = page.locator(selector + ' > summary');
+    assert.match(await header.innerText(), /第 2 批/);
+    const icon = await header.locator('.team-bot-avatar, .reply-card-icon > svg').first().boundingBox();
+    assert.ok(icon.x + icon.width <= (await header.locator('.thread-task-name').boundingBox()).x);
+  }
+  assert.match(await page.locator(receipt + ' > summary').innerText(), /资料分析员已回报.*待验收/);
+  await capture(page, images, 'room-' + mode, plan, review);
+  const toggle = page.locator(receipt + ' > summary');
+  await toggle.press('Enter');
+  await page.locator('.thread-report-row').waitFor();
+  assert.equal(await page.locator('.thread-report-note').innerText(), '已核对窗口和预加载脚本。');
+  await toggle.press('Enter');
+  await pending.getByRole('button', { name: '退回修改' }).click();
+  await pending.getByRole('textbox', { name: '修改要求' }).press('Escape');
+  await pending.getByRole('button', { name: '验收通过' }).waitFor();
+  if (!mode.startsWith('dark')) return;
+  await page.goto(new URL('?room=many', page.url()).href);
+  await page.locator(review).waitFor();
+  const state = page.locator(receipt + ' .thread-report-stats');
+  assert.match(await state.innerText(), /1 项受阻/);
+  assert.match(await state.innerText(), /1 项待验收/);
+  const hidden = await page.locator('.thread-task-state, .thread-task-state > span, .thread-report-stats, .thread-task-heading, .thread-review-layout')
+    .evaluateAll(nodes => nodes.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className));
+  assert.deepEqual(hidden, [], mode + ' clipped task statuses');
+}
+
+async function checkMotion(page) {
+  for (const [system, app] of [['no-preference', false], ['no-preference', true], ['reduce', false]]) {
+    await page.emulateMedia({ reducedMotion: system });
+    await page.evaluate(value => { document.documentElement.dataset.reducedMotion = String(value); }, app);
+    const animate = system === 'no-preference' && !app;
+    for (const selector of ['.markdown-code', '.turn-todo-card']) {
+      const card = page.locator('#handoff ' + selector);
+      const result = await card.evaluate(async root => {
+        const toggle = root.querySelector('.reply-card-toggle');
+        const fold = document.getElementById(toggle.getAttribute('aria-controls'));
+        const arrow = toggle.querySelector('.reply-card-chevron');
+        const title = toggle.querySelector('.reply-card-title');
+        const geometry = () => {
+          const box = arrow.getBoundingClientRect();
+          const bar = root.querySelector('.reply-card-bar').getBoundingClientRect();
+          return [bar.height, title.getBoundingClientRect().left - bar.left,
+            box.x + box.width / 2 - bar.x, box.y + box.height / 2 - bar.y].map(x => Math.round(x * 2) / 2);
+        };
+        const initial = geometry();
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        const settle = async () => {
+          await frame();
+          await Promise.allSettled(root.getAnimations({ subtree: true }).map(a => a.finished));
+          await frame();
+          await frame();
+        };
+        const closed = root.offsetHeight;
+        toggle.click();
+        await Promise.resolve();
+        const unfolding = fold.getAnimations().find(a => ['height', 'block-size'].includes(a.transitionProperty));
+        const turning = arrow.getAnimations().find(a => a.transitionProperty === 'transform');
+        const durations = [unfolding, turning].map(a => a?.effect.getTiming().duration ?? 0);
+        const replayed = [...fold.querySelectorAll('.task-status-icon[data-status=completed]')]
+          .some(el => el.getAnimations().length > 0);
+        if (unfolding) {
+          for (const a of [unfolding, turning]) if (a) a.currentTime = durations[0] / 3;
+          void fold.offsetHeight;
+          toggle.click();
+          await Promise.resolve();
+          void fold.offsetHeight;
+          toggle.click();
+          await Promise.resolve();
+        }
+        await settle();
+        const expanded = geometry();
+        const open = toggle.getAttribute('aria-expanded') === 'true' && fold.offsetHeight > 0;
+        toggle.click();
+        await Promise.resolve();
+        await settle();
+        const restored = root.offsetHeight === closed && fold.offsetHeight === 0 &&
+          toggle.getAttribute('aria-expanded') === 'false' && !fold.childElementCount;
+        return { durations, replayed, initial, expanded, open, restored, height: root.offsetHeight, closed, fold: fold.offsetHeight, retained: fold.childElementCount };
+      });
+      const evidence = JSON.stringify({ selector, system, app, result });
+      assert.equal(result.replayed, false, 'Opening an existing list should not replay completion for every row. ' + evidence);
+      assert.equal(result.durations[0] > 0, animate, evidence);
+      assert.equal(result.durations[0], result.durations[1], evidence);
+      assert.deepEqual(result.initial, result.expanded, evidence);
+      assert.ok(result.open && result.restored, evidence);
+    }
+  }
+  await page.evaluate(() => { document.documentElement.dataset.reducedMotion = 'true'; });
+}
+
+async function checkActions(page, mode) {
+  const data = page.locator('#handoff .markdown-code');
+  const toggle = data.getByRole('button', { name: '查看交接数据' });
+  assert.equal(await data.locator('.markdown-code-copy').count(), 0);
+  await toggle.press('Enter');
+  await data.getByRole('button', { name: '复制交接数据' }).click();
+  assert.equal(JSON.parse(await page.evaluate(() => window.probe.copied)).status, 'ready');
+  await data.getByRole('button', { name: '代码自动换行' }).click();
+  assert.equal(await data.getAttribute('data-wrap'), 'true');
+  const tasks = page.locator('#handoff .turn-todo-card');
+  await tasks.locator('.turn-todo-toggle').press('Space');
+  await tasks.locator('.turn-todo-list').waitFor();
+  assert.equal(await tasks.locator('.turn-todo-item').count(), 3);
+  const error = page.locator('#failure .reply-card');
+  assert.match(await error.locator('.reply-card-title').innerText(), /Harness/);
+  await error.locator('summary').click();
+  await error.getByText(/原配置已被移除/).waitFor();
+  assert.equal(await page.evaluate(() => window.probe.retries), 0);
+  await error.getByRole('button', { name: '重试本步' }).click();
+  assert.equal(await page.evaluate(() => window.probe.retries), 1);
+  const saved = page.locator('#snapshot .file-change-summary');
+  const patches = page.locator('.thread-turn-changes');
+  for (const card of [saved, patches]) {
+    assert.equal(await card.locator('.file-change-item').count(), 3);
+    await card.getByRole('button', { name: '展开其余 1 个文件' }).click();
+    await card.locator('.file-change-item').nth(3).waitFor();
+  }
+  await checkLayout(page, mode + '/expanded');
+  await saved.getByRole('button', { name: '查看变更' }).click();
+  await saved.locator('.file-change-item').nth(3).click();
+  await saved.getByRole('button', { name: '撤销', exact: true }).click();
+  const confirm = page.getByRole('alertdialog');
+  await confirm.getByRole('button', { name: '取消' }).click();
+  assert.deepEqual(await page.evaluate(() => window.probe.undos), []);
+  await patches.locator('.turn-file-main').first().click();
+  await patches.locator('.turn-file-patches').waitFor();
+  await patches.getByRole('button', { name: '查看当前差异 main/index.cjs' }).click();
+  await patches.getByRole('button', { name: '打开文件 main/index.cjs' }).click();
+  assert.deepEqual(await page.evaluate(() => window.probe.reviews),
+    ['all', 'tests/window.test.mjs', '/sample/main/index.cjs', 'main/index.cjs']);
+  await tasks.locator('.turn-todo-toggle').press('Escape');
+  await tasks.locator('.turn-todo-list').waitFor({ state: 'hidden' });
+  await data.getByRole('button', { name: '收起交接数据' }).click();
+  await toggle.waitFor();
+  assert.equal(await data.locator('.markdown-code-copy').count(), 0);
+}
+
+await withConversationRenderer('reply-cards', async (page, origin, images) => {
+  for (const width of [960, 360]) {
+    await page.setViewportSize({ width, height: 1240 });
+    let light;
+    for (const theme of ['light', 'dark']) {
+      const mode = theme + '-' + width;
+      await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await page.locator('.thread-turn-changes').waitFor({ timeout: 30000 });
+      await page.locator('#handoff .markdown-code.reply-card').waitFor({ timeout: 30000 });
+      await page.evaluate(async theme => { document.documentElement.dataset.theme = theme; await document.fonts.ready; }, theme);
+      const palette = await checkLayout(page, mode);
+      if (theme === 'light') light = palette;
+      else assert.ok(palette.every((color, index) => color !== light[index]), mode + ' did not change both surface and title');
+      await capture(page, images, mode, '.messages');
+      await capture(page, images, 'summary-' + mode, '#handoff .markdown-code.reply-card', '#handoff .turn-todo-card');
+      if (theme === 'dark') await checkMotion(page);
+      await checkActions(page, mode);
+      await page.goto(origin + '?room', { waitUntil: 'domcontentloaded' });
+      await page.locator('.thread-review').waitFor();
+      await page.evaluate(async theme => { document.documentElement.dataset.theme = theme; await document.fonts.ready; }, theme);
+      await checkRoomCards(page, images, mode);
+      await page.goto(origin + '?room=disputed', { waitUntil: 'domcontentloaded' });
+      await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+      const disputed = page.locator('.thread-review');
+      await disputed.getByText(/独立判断有分歧/).waitFor();
+      assert.ok(await disputed.evaluate(el => el.scrollWidth <= el.clientWidth), mode);
+      assert.ok(await disputed.getByRole('button', { name: '验收通过' }).isEnabled());
+      await page.goto(origin + '?room=discussion', { waitUntil: 'domcontentloaded' });
+      await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+      const note = page.locator('.thread-reports[open] .thread-report-note');
+      await note.waitFor();
+      assert.equal(await note.innerText(), '已核对窗口和预加载脚本。');
+      assert.ok(await note.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+      await page.locator('.thread-reports > summary').press('Enter');
+      await note.waitFor({ state: 'hidden' });
+    }
+  }
+});
+console.log('PASS · 亮暗主题与宽窄布局、派发和回报及验收的任务标题、验收卡底色与操作、反向展开与减少动效、交接复制、任务清单、重试与文件变更');

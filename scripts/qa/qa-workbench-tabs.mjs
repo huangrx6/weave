@@ -1,4 +1,3 @@
-import { openSessionInspection } from './fixtures/open-session-inspection.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
@@ -140,10 +139,9 @@ try {
   await selectTestSession(page, cwd, a);
   await tab('notes.txt').click();
   await waitForReadingPosition();
-  await openSessionInspection(page);
-  await page.getByRole('tab', { name: '进展' }).waitFor();
-  await button('关闭会话详情').click();
+  await tab('会话 A').click();
   await tab('notes.txt').click();
+  await waitForReadingPosition();
   await page.locator('.explorer-match-group .explorer-basename').filter({ hasText: 'notes.txt' }).waitFor();
   await page.waitForFunction(
     async (id) => (await window.piApi.readLayout('studio', 'navigation'))?.sessionId === id,
@@ -279,18 +277,24 @@ async function verifyTabManagement() {
   for (const name of searchFiles) await page.getByRole('treeitem', { name, exact: true }).dblclick();
 
   async function checkScrolling(list) {
-    const strip = bar(list);
-    const left = strip.getByTitle('向左滚动标签页'), right = strip.getByTitle('向右滚动标签页');
+    const waitForEdge = async end => {
+      const handle = await list.elementHandle();
+      try {
+        await page.waitForFunction(({ node, end }) => {
+          const max = node.scrollWidth - node.clientWidth;
+          return max > 0 && Math.abs(node.scrollLeft - (end ? max : 0)) <= 1;
+        }, { node: handle, end });
+      } finally { await handle.dispose(); }
+    };
     const selected = await list.getByRole('tab', { selected: true }).textContent();
-    await right.and(page.locator(':disabled')).waitFor();
+    await waitForEdge(true);
+    assert.equal(await bar(list).locator('.scrollable-tab-strip > button').count(), 0);
     await list.hover();
     await page.mouse.wheel(0, -4000);
-    await left.and(page.locator(':disabled')).waitFor();
-    await right.click();
-    await left.and(page.locator(':enabled')).waitFor();
+    await waitForEdge(false);
     await list.hover();
     await page.mouse.wheel(4000, 0);
-    await right.and(page.locator(':disabled')).waitFor();
+    await waitForEdge(true);
     assert.equal(await list.getByRole('tab', { selected: true }).textContent(), selected);
   }
   await checkScrolling(main);

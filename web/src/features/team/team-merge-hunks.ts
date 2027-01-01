@@ -1,3 +1,5 @@
+import type { TeamMergeConflictFile } from '../../types/team';
+
 /**
  * Pure line-level diff hunk engine for the 3-pane JetBrains IDEA-style
  * interactive merge conflict resolver.
@@ -204,7 +206,15 @@ export function composeMergedText(
   hunks: MergeHunk[],
   choices: Record<string, MergeHunkChoice>,
   trailingNewline: boolean,
+  versions?: { ours: string; theirs: string },
 ): string {
+  // The visual diff normalizes line endings. Taking a complete side must
+  // preserve the actual file, including CRLF and a missing final newline.
+  if (versions) {
+    const selections = Object.values(choices);
+    if (selections.every(choice => choice === 'ours')) return versions.ours;
+    if (selections.every(choice => choice === 'theirs')) return versions.theirs;
+  }
   const out: string[] = [];
   for (const hunk of hunks) {
     const choice = hunk.kind === 'conflict' ? (choices[hunk.id] || 'pending') : 'ours';
@@ -229,4 +239,61 @@ export function countUnresolvedHunks(
 
 export function hasRawConflictMarkers(text: string): boolean {
   return /^(?:<{7}|={7}|>{7})(?:\s|$)/m.test(text);
+}
+
+export type FileResolveState = {
+  hunks: MergeHunk[];
+  trailingNewline: boolean;
+  versions?: { ours: string; theirs: string };
+  choices: Record<string, MergeHunkChoice>;
+  manualMode: boolean;
+  manualText: string;
+  manualDirty: boolean;
+  fileAction?: 'pending' | 'keep' | 'delete';
+};
+
+// Absence is a Git stage property. A deleted file and an empty file can both have zero lines.
+export function selectMergeVersion(
+  file: Pick<TeamMergeConflictFile, 'kind' | 'oursContent' | 'theirsContent'>,
+  choice: 'ours' | 'theirs' | 'pending' = 'pending',
+): FileResolveState {
+  const missing = file.kind === 'deleted_by_us' ? 'ours' : file.kind === 'deleted_by_them' ? 'theirs' : null;
+  if (missing) {
+    const fileAction = choice === 'pending' ? 'pending' : choice === missing ? 'delete' : 'keep';
+    return {
+      fileAction, hunks: [], choices: {}, trailingNewline: false, manualDirty: false,
+      manualMode: fileAction === 'keep',
+      manualText: missing === 'ours' ? file.theirsContent : file.oursContent,
+    };
+  }
+  const { hunks, trailingNewline } = buildMergeHunks(file.oursContent, file.theirsContent);
+  const versions = { ours: file.oursContent, theirs: file.theirsContent };
+  if (versions.ours !== versions.theirs && hunks.every(h => h.kind === 'equal')) {
+    return {
+      fileAction: choice === 'pending' ? 'pending' : 'keep', versions,
+      hunks: [], choices: {}, trailingNewline: false, manualDirty: false,
+      manualMode: choice !== 'pending', manualText: choice === 'pending' ? '' : versions[choice],
+    };
+  }
+  const choices: Record<string, MergeHunkChoice> = {};
+  for (const h of hunks) {
+    if (h.kind === 'conflict') choices[h.id] = choice;
+  }
+  return {
+    hunks, trailingNewline, versions, choices, manualMode: false, manualDirty: false,
+    manualText: composeMergedText(hunks, choices, trailingNewline, versions),
+  };
+}
+
+export function pendingMergeCount(state: FileResolveState): number {
+  if (state.fileAction === 'pending') return 1;
+  if (state.manualMode) return hasRawConflictMarkers(state.manualText) ? 1 : 0;
+  return countUnresolvedHunks(state.hunks, state.choices);
+}
+
+export function mergedFileContent(state: FileResolveState): string | null {
+  if (pendingMergeCount(state)) throw new Error('请选择如何解决文件冲突');
+  if (state.fileAction === 'delete') return null;
+  if (state.manualMode) return state.manualText;
+  return composeMergedText(state.hunks, state.choices, state.trailingNewline, state.versions);
 }

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * 语音听写语言清单、本地离线模型目录（sherpa-onnx）与云端预设。
+ * 语音听写语言清单、本地离线模型目录（sherpa-onnx）。
  * 本地模型按所选语言动态评分并支持官方 GitHub Releases / 国内镜像双源下载。
  */
 
@@ -18,13 +18,6 @@ const SPEECH_LANGUAGES = Object.freeze([
   { id: 'de', label: '德语', whisperCode: 'de', senseVoiceCode: 'auto' },
   { id: 'fr', label: '法语', whisperCode: 'fr', senseVoiceCode: 'auto' },
   { id: 'es', label: '西班牙语', whisperCode: 'es', senseVoiceCode: 'auto' },
-]);
-
-const CLOUD_SPEECH_MODEL_PRESETS = Object.freeze([
-  { id: 'gpt-4o-mini-transcribe', label: 'gpt-4o-mini-transcribe', description: '速度快、成本低，适合日常高频听写' },
-  { id: 'gpt-4o-transcribe', label: 'gpt-4o-transcribe', description: 'OpenAI 高精度转写，中英混说表现好' },
-  { id: 'whisper-1', label: 'whisper-1', description: '经典 OpenAI Whisper 兼容接口' },
-  { id: 'whisper-large-v3-turbo', label: 'whisper-large-v3-turbo', description: 'Groq / 自建 Faster-Whisper 极速模型' },
 ]);
 
 const GITHUB_RELEASE_BASE = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models';
@@ -232,7 +225,6 @@ function listLocalModelCatalog({ language = 'auto', installedMap = new Map(), ac
 }
 
 module.exports = {
-  CLOUD_SPEECH_MODEL_PRESETS,
   LOCAL_MODEL_SPECS,
   SILERO_VAD_ASSET,
   SPEECH_LANGUAGES,

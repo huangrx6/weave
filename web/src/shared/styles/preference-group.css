@@ -12,7 +12,7 @@
 .preference-group-head > div:first-child { flex: 1 1 12rem; min-width: 0; }
 .preference-group-head h2, .preference-disclosure-heading { margin: 0; }
 .preference-group-head p { margin: var(--space-1) 0 0; color: var(--muted); font: var(--font-description); }
-.preference-group-actions { margin-inline-start: auto; display: flex; flex-wrap: wrap; max-width: 100%; align-items: center; gap: var(--space-2); }
+.preference-group-actions { margin-inline-start: auto; display: flex; flex-wrap: wrap; max-width: 100%; align-items: center; gap: var(--action-gap); }
 .preference-group-body { padding: 0 var(--settings-group-inset) var(--space-1); }
 .settings-preference-card > .preference-group-head { padding-top: var(--space-4); }
 .preference-group-body:empty { display: none; }

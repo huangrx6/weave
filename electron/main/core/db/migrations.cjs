@@ -13,7 +13,8 @@ const {
   encryptValueAsync,
   isEncryptedEnvelope,
 } = require('../secure-value.cjs');
-const { migrateUsageProjects } = require('./usage-projects.cjs');
+const { migrateUsageProjects, repairUsageDailyCosts } = require('./usage-projects.cjs');
+const { migrateModelCapabilities } = require('./model-capabilities-migration.cjs');
 const { migrateWorktreeLayouts } = require('./worktree-layout-migration.cjs');
 const { migrateInstalledPluginPanels } = require('./installed-plugin-panels.cjs');
 const {
@@ -29,7 +30,98 @@ const { replaceRolePortraits } = require('./replace-role-portraits.cjs');
 const { migrateManagedPaths } = require('./managed-path-migration.cjs');
 const { migrateTableNames, installSchemaComments } = require('./schema-comments.cjs');
 
-const SCHEMA_VERSION = 61;
+const SCHEMA_VERSION = 76;
+const THREAD_TABLE = `
+        CREATE TABLE IF NOT EXISTS weave_team_threads (
+          id TEXT PRIMARY KEY,
+          seq_no INTEGER NOT NULL,
+          workspace TEXT NOT NULL REFERENCES weave_workspaces(cwd) ON DELETE CASCADE,
+          kind TEXT NOT NULL DEFAULT 'standalone'
+            CHECK(kind IN ('standalone', 'orchestrator', 'worker')),
+          parent_thread_id TEXT REFERENCES weave_team_threads(id) ON DELETE CASCADE,
+          title TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          acceptance_criteria TEXT NOT NULL DEFAULT '',
+          display_state TEXT NOT NULL DEFAULT 'pending'
+            CHECK(display_state IN ('pending', 'running', 'needs_you', 'ready', 'settled')),
+          internal_substate TEXT NOT NULL DEFAULT 'draft',
+          bot_preset_id TEXT REFERENCES weave_team_bots(id) ON DELETE SET NULL,
+          engine_id TEXT NOT NULL DEFAULT 'pi-studio',
+          model TEXT NOT NULL DEFAULT '',
+          reasoning TEXT NOT NULL DEFAULT 'default',
+          permission_mode TEXT NOT NULL DEFAULT 'cli_default',
+          isolation TEXT NOT NULL DEFAULT 'worktree'
+            CHECK(isolation IN ('worktree', 'workspace')),
+          worktree_id TEXT NOT NULL DEFAULT '',
+          branch_name TEXT NOT NULL DEFAULT '',
+          base_branch TEXT NOT NULL DEFAULT '',
+          execution_host_id TEXT NOT NULL DEFAULT 'local',
+          engine_session_id TEXT NOT NULL DEFAULT '',
+          durable_conversation_id TEXT NOT NULL DEFAULT '',
+          input_keys_json TEXT NOT NULL DEFAULT '[]',
+          result_envelope_json TEXT NOT NULL DEFAULT 'null',
+          verify_status TEXT NOT NULL DEFAULT 'none'
+            CHECK(verify_status IN ('none', 'running', 'passed', 'failed')),
+          verify_summary_json TEXT NOT NULL DEFAULT '{}',
+          review_verdict TEXT NOT NULL DEFAULT ''
+            CHECK(review_verdict IN ('', 'approved', 'commented', 'changes_requested')),
+          added_lines INTEGER NOT NULL DEFAULT 0,
+          removed_lines INTEGER NOT NULL DEFAULT 0,
+          changed_files INTEGER NOT NULL DEFAULT 0,
+          total_tokens INTEGER NOT NULL DEFAULT 0,
+          total_cost_usd REAL NOT NULL DEFAULT 0,
+          auto_relay_count INTEGER NOT NULL DEFAULT 0,
+          auto_advance INTEGER NOT NULL DEFAULT 1,
+          last_error TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          settled_at INTEGER,
+          board_nodes_json TEXT NOT NULL DEFAULT '[]',
+          board_thumbnail_svg TEXT NOT NULL DEFAULT '',
+          board_style TEXT NOT NULL DEFAULT ''
+        );`;
+const THREAD_INDEXES = `
+        CREATE UNIQUE INDEX IF NOT EXISTS team_threads_workspace_seq_idx
+          ON weave_team_threads(workspace, seq_no);
+        CREATE INDEX IF NOT EXISTS team_threads_workspace_state_idx
+          ON weave_team_threads(workspace, display_state, updated_at DESC);
+        CREATE INDEX IF NOT EXISTS team_threads_parent_idx
+          ON weave_team_threads(parent_thread_id, seq_no, created_at);`;
+const THREAD_SCHEMA = THREAD_TABLE + THREAD_INDEXES;
+
+// v68. Remove obsolete groups with foreign keys enabled so SQLite also
+// drops their children, events, media and layouts. No checkout is touched.
+// A verified pre-migration snapshot exists before either write transaction.
+function retireGroupHistory(studio) {
+  const db = studio.db;
+  const prefix = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='weave_team_threads'").get() ? 'weave_' : '';
+  const table = prefix + 'team_threads';
+  if (!db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name='winner_thread_id'").get(table)) return false;
+  db.exec('PRAGMA foreign_keys = ON');
+  studio.transaction(() => {
+    if (!db.prepare(`SELECT 1 FROM ${table} WHERE kind='race_group'`).get()) return;
+    db.exec(`DELETE FROM ${prefix}review_annotations WHERE scope_kind='team_thread' AND scope_id IN (
+      SELECT id FROM ${table} WHERE kind='race_group' OR parent_thread_id IN (
+        SELECT id FROM ${table} WHERE kind='race_group'
+      )
+    );
+    DELETE FROM ${table} WHERE kind='race_group';`);
+  });
+  return true;
+}
+
+function rebuildThreads(db) {
+  // Re-create the kind constraint and indexes from the same DDL as a new install.
+  db.exec(THREAD_TABLE.replace('IF NOT EXISTS weave_team_threads', 'weave_threads_v68'));
+  const columns = db.prepare('PRAGMA table_info(weave_threads_v68)').all().map(row => row.name).join(',');
+  db.exec(`INSERT INTO weave_threads_v68 (${columns}) SELECT ${columns} FROM weave_team_threads;
+    DROP TABLE weave_team_threads;
+    ALTER TABLE weave_threads_v68 RENAME TO weave_team_threads;
+    ${THREAD_INDEXES}
+    CREATE TRIGGER thread_layout_cleanup AFTER DELETE ON weave_team_threads BEGIN
+      DELETE FROM weave_session_layouts WHERE owner = 'thread:' || OLD.id;
+    END;`);
+}
 
 class MigrationsRepo {
   backupBeforeMigration(current) {
@@ -74,7 +166,8 @@ class MigrationsRepo {
       ? currentVersion
       : Number(this.db.prepare('PRAGMA user_version').get().user_version) || 0;
     if (current >= SCHEMA_VERSION) return;
-    const needsTableRebuild = current > 0 && current < 51;
+    const upgradeThreads = current < 68 && retireGroupHistory(this);
+    const needsTableRebuild = upgradeThreads || (current > 0 && current < 51);
     if (needsTableRebuild) this.db.exec('PRAGMA foreign_keys = OFF');
     try {
       this.transaction(() => {
@@ -157,58 +250,7 @@ class MigrationsRepo {
           updated_at INTEGER NOT NULL DEFAULT 0
         );
 
-        CREATE TABLE IF NOT EXISTS weave_team_threads (
-          id TEXT PRIMARY KEY,
-          seq_no INTEGER NOT NULL,
-          workspace TEXT NOT NULL REFERENCES weave_workspaces(cwd) ON DELETE CASCADE,
-          kind TEXT NOT NULL DEFAULT 'standalone'
-            CHECK(kind IN ('standalone', 'orchestrator', 'worker', 'race_group')),
-          parent_thread_id TEXT REFERENCES weave_team_threads(id) ON DELETE CASCADE,
-          title TEXT NOT NULL,
-          description TEXT NOT NULL DEFAULT '',
-          acceptance_criteria TEXT NOT NULL DEFAULT '',
-          display_state TEXT NOT NULL DEFAULT 'pending'
-            CHECK(display_state IN ('pending', 'running', 'needs_you', 'ready', 'settled')),
-          internal_substate TEXT NOT NULL DEFAULT 'draft',
-          bot_preset_id TEXT REFERENCES weave_team_bots(id) ON DELETE SET NULL,
-          engine_id TEXT NOT NULL DEFAULT 'pi-studio',
-          model TEXT NOT NULL DEFAULT '',
-          reasoning TEXT NOT NULL DEFAULT 'default',
-          permission_mode TEXT NOT NULL DEFAULT 'cli_default',
-          isolation TEXT NOT NULL DEFAULT 'worktree'
-            CHECK(isolation IN ('worktree', 'workspace')),
-          worktree_id TEXT NOT NULL DEFAULT '',
-          branch_name TEXT NOT NULL DEFAULT '',
-          base_branch TEXT NOT NULL DEFAULT '',
-          execution_host_id TEXT NOT NULL DEFAULT 'local',
-          engine_session_id TEXT NOT NULL DEFAULT '',
-          durable_conversation_id TEXT NOT NULL DEFAULT '',
-          input_keys_json TEXT NOT NULL DEFAULT '[]',
-          result_envelope_json TEXT NOT NULL DEFAULT 'null',
-          verify_status TEXT NOT NULL DEFAULT 'none'
-            CHECK(verify_status IN ('none', 'running', 'passed', 'failed')),
-          verify_summary_json TEXT NOT NULL DEFAULT '{}',
-          review_verdict TEXT NOT NULL DEFAULT ''
-            CHECK(review_verdict IN ('', 'approved', 'commented', 'changes_requested')),
-          added_lines INTEGER NOT NULL DEFAULT 0,
-          removed_lines INTEGER NOT NULL DEFAULT 0,
-          changed_files INTEGER NOT NULL DEFAULT 0,
-          total_tokens INTEGER NOT NULL DEFAULT 0,
-          total_cost_usd REAL NOT NULL DEFAULT 0,
-          auto_relay_count INTEGER NOT NULL DEFAULT 0,
-          auto_advance INTEGER NOT NULL DEFAULT 1,
-          winner_thread_id TEXT NOT NULL DEFAULT '',
-          last_error TEXT NOT NULL DEFAULT '',
-          created_at INTEGER NOT NULL,
-          updated_at INTEGER NOT NULL,
-          settled_at INTEGER
-        );
-        CREATE UNIQUE INDEX IF NOT EXISTS team_threads_workspace_seq_idx
-          ON weave_team_threads(workspace, seq_no);
-        CREATE INDEX IF NOT EXISTS team_threads_workspace_state_idx
-          ON weave_team_threads(workspace, display_state, updated_at DESC);
-        CREATE INDEX IF NOT EXISTS team_threads_parent_idx
-          ON weave_team_threads(parent_thread_id, created_at ASC);
+        ${THREAD_SCHEMA}
 
         CREATE TABLE IF NOT EXISTS weave_team_thread_blackboard (
           root_thread_id TEXT NOT NULL REFERENCES weave_team_threads(id) ON DELETE CASCADE,
@@ -1926,59 +1968,6 @@ class MigrationsRepo {
           DROP TABLE IF EXISTS weave_team_squads;
           DELETE FROM weave_session_layouts WHERE owner LIKE 'room:%';
 
-          CREATE TABLE IF NOT EXISTS weave_team_threads (
-            id TEXT PRIMARY KEY,
-            seq_no INTEGER NOT NULL,
-            workspace TEXT NOT NULL REFERENCES weave_workspaces(cwd) ON DELETE CASCADE,
-            kind TEXT NOT NULL DEFAULT 'standalone'
-              CHECK(kind IN ('standalone', 'orchestrator', 'worker', 'race_group')),
-            parent_thread_id TEXT REFERENCES weave_team_threads(id) ON DELETE CASCADE,
-            title TEXT NOT NULL,
-            description TEXT NOT NULL DEFAULT '',
-            acceptance_criteria TEXT NOT NULL DEFAULT '',
-            display_state TEXT NOT NULL DEFAULT 'pending'
-              CHECK(display_state IN ('pending', 'running', 'needs_you', 'ready', 'settled')),
-            internal_substate TEXT NOT NULL DEFAULT 'draft',
-            bot_preset_id TEXT REFERENCES weave_team_bots(id) ON DELETE SET NULL,
-            engine_id TEXT NOT NULL DEFAULT 'pi-studio',
-            model TEXT NOT NULL DEFAULT '',
-            reasoning TEXT NOT NULL DEFAULT 'default',
-            permission_mode TEXT NOT NULL DEFAULT 'cli_default',
-            isolation TEXT NOT NULL DEFAULT 'worktree'
-              CHECK(isolation IN ('worktree', 'workspace')),
-            worktree_id TEXT NOT NULL DEFAULT '',
-            branch_name TEXT NOT NULL DEFAULT '',
-            base_branch TEXT NOT NULL DEFAULT '',
-            execution_host_id TEXT NOT NULL DEFAULT 'local',
-            engine_session_id TEXT NOT NULL DEFAULT '',
-            durable_conversation_id TEXT NOT NULL DEFAULT '',
-            input_keys_json TEXT NOT NULL DEFAULT '[]',
-            result_envelope_json TEXT NOT NULL DEFAULT 'null',
-            verify_status TEXT NOT NULL DEFAULT 'none'
-              CHECK(verify_status IN ('none', 'running', 'passed', 'failed')),
-            verify_summary_json TEXT NOT NULL DEFAULT '{}',
-            review_verdict TEXT NOT NULL DEFAULT ''
-              CHECK(review_verdict IN ('', 'approved', 'commented', 'changes_requested')),
-            added_lines INTEGER NOT NULL DEFAULT 0,
-            removed_lines INTEGER NOT NULL DEFAULT 0,
-            changed_files INTEGER NOT NULL DEFAULT 0,
-            total_tokens INTEGER NOT NULL DEFAULT 0,
-            total_cost_usd REAL NOT NULL DEFAULT 0,
-            auto_relay_count INTEGER NOT NULL DEFAULT 0,
-            auto_advance INTEGER NOT NULL DEFAULT 1,
-            winner_thread_id TEXT NOT NULL DEFAULT '',
-            last_error TEXT NOT NULL DEFAULT '',
-            created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL,
-            settled_at INTEGER
-          );
-          CREATE UNIQUE INDEX IF NOT EXISTS team_threads_workspace_seq_idx
-            ON weave_team_threads(workspace, seq_no);
-          CREATE INDEX IF NOT EXISTS team_threads_workspace_state_idx
-            ON weave_team_threads(workspace, display_state, updated_at DESC);
-          CREATE INDEX IF NOT EXISTS team_threads_parent_idx
-            ON weave_team_threads(parent_thread_id, created_at ASC);
-
           CREATE TABLE IF NOT EXISTS weave_team_thread_blackboard (
             root_thread_id TEXT NOT NULL REFERENCES weave_team_threads(id) ON DELETE CASCADE,
             entry_key TEXT NOT NULL,
@@ -2185,16 +2174,235 @@ class MigrationsRepo {
           `);
         }
       }
+      if (current < 62) {
+        // A CLI execution can span many provider calls. Keep its reported
+        // counters separate from Durable requests and preserve unknown fields.
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS weave_external_usage (
+            request_id TEXT PRIMARY KEY, day TEXT NOT NULL, workspace TEXT NOT NULL,
+            engine_id TEXT NOT NULL, engine_name TEXT NOT NULL, model_id TEXT NOT NULL,
+            bot_preset_id TEXT NOT NULL, agent_name TEXT NOT NULL,
+            total_tokens INTEGER, input_tokens INTEGER, output_tokens INTEGER,
+            cache_read_tokens INTEGER, cache_write_tokens INTEGER, cost_usd REAL
+          ) WITHOUT ROWID;
+          CREATE INDEX IF NOT EXISTS external_usage_day_idx ON weave_external_usage(day, workspace);
+        `);
+        if (current > 0) repairUsageDailyCosts(this.db);
+        installSchemaComments(this.db);
+      }
+      if (current < 63) {
+        // Resolve historical worktrees without loading request payloads.
+        // The base schema creates the event table for older profiles.
+        const columns = new Set(this.db.prepare('PRAGMA table_info(weave_request_events)').all().map(row => row.name));
+        if (columns.has('workspace') && columns.has('conversation_public_id')) {
+          this.db.exec(`
+            CREATE INDEX IF NOT EXISTS request_events_workspace_session_idx
+              ON weave_request_events(workspace, conversation_public_id);
+          `);
+        }
+      }
+      if (current < 64) {
+        // Existing plans own individual checkouts. Opt in only newly created
+        // rooms, never reinterpret an old approval or change a checkout owner.
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS weave_team_collaboration_rooms (
+            root_thread_id TEXT PRIMARY KEY REFERENCES weave_team_threads(id) ON DELETE CASCADE,
+            created_at INTEGER NOT NULL
+          );
+          CREATE TABLE IF NOT EXISTS weave_team_room_tasks (
+            id TEXT PRIMARY KEY,
+            root_thread_id TEXT NOT NULL REFERENCES weave_team_collaboration_rooms(root_thread_id) ON DELETE CASCADE,
+            plan_event_id TEXT NOT NULL REFERENCES weave_team_thread_events(id) ON DELETE CASCADE,
+            member_thread_id TEXT NOT NULL REFERENCES weave_team_threads(id) ON DELETE CASCADE,
+            position INTEGER NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('queued','assigned','blocked','done','cancelled')),
+            answer_event_id TEXT,
+            result_json TEXT,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            UNIQUE (plan_event_id, position)
+          );
+          CREATE INDEX IF NOT EXISTS room_tasks_root_idx ON weave_team_room_tasks(root_thread_id, created_at);
+          CREATE UNIQUE INDEX IF NOT EXISTS room_member_active_idx ON weave_team_room_tasks(member_thread_id)
+            WHERE status IN ('assigned', 'blocked');
+        `);
+        // Older auto-selected bridge sessions have no reliable transport
+        // marker. Replay their saved history once instead of passing opaque
+        // foreign IDs to the native CLI.
+        if (current && this.db.prepare('PRAGMA table_info(weave_team_threads)').all().some(c => c.name === 'engine_session_id')) {
+          this.db.exec(`UPDATE weave_team_threads SET engine_session_id = ''
+            WHERE engine_session_id <> '' AND engine_id IN ('codex','claude-code','gemini-cli','antigravity-cli','opencode','kiro-cli','pi-cli','custom-acp')`);
+        }
+        installSchemaComments(this.db);
+      }
+      if (current < 65) {
+        // User-owned memory only. Execution history stays in its original store.
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS weave_role_memory_settings (
+            role_id TEXT PRIMARY KEY,
+            learning INTEGER NOT NULL DEFAULT 0,
+            paused INTEGER NOT NULL DEFAULT 0,
+            revision INTEGER NOT NULL DEFAULT 1,
+            updated_at INTEGER NOT NULL
+          );
+          CREATE TABLE IF NOT EXISTS weave_role_memories (
+            id TEXT PRIMARY KEY,
+            role_id TEXT NOT NULL REFERENCES weave_role_memory_settings(role_id) ON DELETE CASCADE,
+            workspace TEXT NOT NULL REFERENCES weave_workspaces(cwd) ON DELETE CASCADE,
+            content TEXT NOT NULL CHECK(length(content) BETWEEN 1 AND 500),
+            topic TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('pending','active')),
+            shared INTEGER NOT NULL DEFAULT 0 CHECK(shared = 0 OR status = 'active'),
+            source_event_id TEXT REFERENCES weave_team_thread_events(id) ON DELETE CASCADE,
+            source_answer_id TEXT REFERENCES weave_team_thread_events(id) ON DELETE CASCADE,
+            replaces TEXT REFERENCES weave_role_memories(id) ON DELETE CASCADE,
+            revision INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            UNIQUE(role_id, workspace, content)
+          );
+          CREATE INDEX IF NOT EXISTS role_memories_read_idx ON weave_role_memories(workspace,status,role_id,shared);
+          CREATE INDEX IF NOT EXISTS role_memories_source_idx ON weave_role_memories(source_event_id);
+          CREATE INDEX IF NOT EXISTS role_memories_answer_idx ON weave_role_memories(source_answer_id);
+          CREATE INDEX IF NOT EXISTS role_memories_replaces_idx ON weave_role_memories(replaces);
+          -- A receipt survives "forget" so retries cannot recreate an ignored suggestion.
+          CREATE TABLE IF NOT EXISTS weave_role_memory_receipts (
+            source_event_id TEXT PRIMARY KEY REFERENCES weave_team_thread_events(id) ON DELETE CASCADE
+          );
+          CREATE TRIGGER IF NOT EXISTS role_memories_revoke_edit AFTER UPDATE OF content ON weave_team_thread_events
+            WHEN OLD.content <> NEW.content AND OLD.kind = 'user_message'
+            BEGIN DELETE FROM weave_role_memories WHERE source_event_id = OLD.id; END;
+        `);
+        installSchemaComments(this.db);
+      }
+      if (current < 66) {
+        // Keep the destination independent of the editable/deletable SSH record.
+        // No legacy standalone session is automatically enrolled or relaunched.
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS weave_team_remote_members (
+            member_thread_id TEXT PRIMARY KEY REFERENCES weave_team_threads(id) ON DELETE CASCADE,
+            root_thread_id TEXT NOT NULL REFERENCES weave_team_collaboration_rooms(root_thread_id) ON DELETE CASCADE,
+            target_json TEXT NOT NULL,
+            confirmed INTEGER NOT NULL DEFAULT 0
+          );
+          CREATE TABLE IF NOT EXISTS weave_team_remote_attempts (
+            answer_event_id TEXT PRIMARY KEY REFERENCES weave_team_thread_events(id) ON DELETE CASCADE,
+            member_thread_id TEXT NOT NULL REFERENCES weave_team_remote_members(member_thread_id) ON DELETE CASCADE,
+            user_event_id TEXT NOT NULL REFERENCES weave_team_thread_events(id) ON DELETE CASCADE,
+            request_key TEXT NOT NULL UNIQUE,
+            attempt INTEGER NOT NULL,
+            finished_at INTEGER,
+            UNIQUE(member_thread_id, attempt)
+          );
+          CREATE UNIQUE INDEX IF NOT EXISTS team_remote_pending_idx
+            ON weave_team_remote_attempts(member_thread_id) WHERE finished_at IS NULL;
+        `);
+        installSchemaComments(this.db);
+      }
+      if (current < 67) require('./board-v1.cjs').migrateBoardV1(this.db);
+      if (current < 68) {
+        if (upgradeThreads) rebuildThreads(this.db);
+        this.db.exec(`CREATE INDEX IF NOT EXISTS team_thread_events_turn_idx
+          ON weave_team_thread_events(thread_id, turn_no)`);
+        installSchemaComments(this.db);
+      }
+      if (current < 69) {
+        // Keep the original public and Durable ids. NULL has always meant an
+        // ordinary conversation; it must never point at a default role.
+        const columns = new Set(this.db.prepare('PRAGMA table_info(weave_temporary_chats)').all().map(row => row.name));
+        for (const [name, type] of [
+          ['bot_id', 'TEXT'], ['bot_name', 'TEXT'], ['bot_missing', 'INTEGER NOT NULL DEFAULT 0'],
+        ]) {
+          if (!columns.has(name)) this.db.exec(`ALTER TABLE weave_temporary_chats ADD COLUMN ${name} ${type}`);
+        }
+        this.db.exec(`
+          CREATE INDEX IF NOT EXISTS personal_chat_bot_idx ON weave_temporary_chats(bot_id, updated_at DESC);
+          CREATE TABLE IF NOT EXISTS weave_chat_memory_settings (
+            bot_id TEXT PRIMARY KEY,
+            paused INTEGER NOT NULL DEFAULT 0,
+            revision INTEGER NOT NULL DEFAULT 0
+          );
+          CREATE TABLE IF NOT EXISTS weave_chat_memories (
+            id TEXT PRIMARY KEY,
+            bot_id TEXT NOT NULL REFERENCES weave_chat_memory_settings(bot_id) ON DELETE CASCADE,
+            status TEXT NOT NULL CHECK(status IN ('active', 'suggested', 'ignored')),
+            content TEXT NOT NULL,
+            topic TEXT NOT NULL,
+            revision TEXT NOT NULL,
+            sources_json TEXT NOT NULL,
+            previous_json TEXT,
+            replaces TEXT,
+            updated_at INTEGER NOT NULL,
+            UNIQUE(bot_id, status, content)
+          );
+          CREATE TABLE IF NOT EXISTS weave_chat_memory_receipts (
+            chat_id TEXT NOT NULL REFERENCES weave_temporary_chats(id) ON DELETE CASCADE,
+            request_id TEXT NOT NULL,
+            versions_json TEXT NOT NULL,
+            PRIMARY KEY(chat_id, request_id)
+          ) WITHOUT ROWID;
+        `);
+        installSchemaComments(this.db);
+      }
+      if (current < 70) {
+        // The roster is presentation metadata. Entries and speaker snapshots
+        // remain owned by Durable. Existing private chats keep a NULL roster.
+        if (!this.db.prepare("SELECT 1 FROM pragma_table_info('weave_temporary_chats') WHERE name='group_json'").get()) {
+          this.db.exec('ALTER TABLE weave_temporary_chats ADD COLUMN group_json TEXT');
+        }
+        installSchemaComments(this.db);
+      }
+      if (current < 71) {
+        // Pinning is a sidebar preference, independent of chat activity and Durable entries.
+        if (!this.db.prepare("SELECT 1 FROM pragma_table_info('weave_temporary_chats') WHERE name='pinned_at'").get()) {
+          this.db.exec('ALTER TABLE weave_temporary_chats ADD COLUMN pinned_at INTEGER');
+        }
+        installSchemaComments(this.db);
+      }
+      if (current < 72) {
+        // Prior chats persisted the last resolved model without recording intent.
+        // Preserve their provider and effort until the user opts into inheritance.
+        if (!this.db.prepare("SELECT 1 FROM pragma_table_info('weave_temporary_chats') WHERE name='chat_settings_json'").get()) {
+          this.db.exec(`ALTER TABLE weave_temporary_chats ADD COLUMN chat_settings_json TEXT NOT NULL DEFAULT '{"modelMode":"fixed"}'`);
+        }
+        if (!this.db.prepare("SELECT 1 FROM pragma_table_info('weave_request_events') WHERE name='chat_receipt_json'").get()) {
+          this.db.exec('ALTER TABLE weave_request_events ADD COLUMN chat_receipt_json TEXT');
+        }
+        installSchemaComments(this.db);
+      }
+      if (current < 73) require('./unify-bots.cjs').unifyBots(this.db);
+      if (current < 74) {
+        // Retain only superseded versions referenced by a private chat. Never
+        // infer a missing version from the transcript or a newer preference.
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS weave_chat_memory_history (
+            bot_id TEXT NOT NULL REFERENCES weave_chat_memory_settings(bot_id) ON DELETE CASCADE,
+            chat_id TEXT NOT NULL REFERENCES weave_temporary_chats(id) ON DELETE CASCADE,
+            memory_id TEXT NOT NULL,
+            revision TEXT NOT NULL,
+            content TEXT NOT NULL,
+            PRIMARY KEY(bot_id, chat_id, memory_id, revision)
+          ) WITHOUT ROWID;
+          CREATE INDEX IF NOT EXISTS chat_memory_history_chat_idx ON weave_chat_memory_history(chat_id);
+        `);
+        installSchemaComments(this.db);
+      }
+      if (current < 75 && !this.db.prepare('PRAGMA table_info(weave_model_catalog)').all().some(row => row.name === 'transcription_mode')) {
+        this.db.exec(`ALTER TABLE weave_model_catalog ADD COLUMN transcription_mode TEXT NOT NULL DEFAULT 'auto'
+          CHECK (transcription_mode IN ('auto', 'none', 'file', 'realtime'))`);
+        installSchemaComments(this.db);
+      }
+      if (current < 76) {
+        migrateModelCapabilities(this.db);
+        installSchemaComments(this.db);
+      }
+      if (needsTableRebuild && this.db.prepare('PRAGMA foreign_key_check').get()) {
+        throw new Error('数据库迁移外键校验失败，已回滚结构变更。');
+      }
       this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
       });
     } finally {
       if (needsTableRebuild) this.db.exec('PRAGMA foreign_keys = ON');
-    }
-    if (needsTableRebuild) {
-      const fkViolations = this.db.prepare('PRAGMA foreign_key_check').all();
-      if (fkViolations.length > 0) {
-        throw new Error(`计划表迁移外键校验失败：${JSON.stringify(fkViolations.slice(0, 5))}`);
-      }
     }
   }
 

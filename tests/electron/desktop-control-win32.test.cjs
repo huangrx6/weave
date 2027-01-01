@@ -292,6 +292,23 @@ test('Windows hotkey normalization maps aliases and blocks dangerous system chor
   }
 });
 
+test('Windows cancellation between select-all and delete prevents text and submit', async () => {
+  setDesktopControlPreferences({ enabled: true, alwaysAllow: [{ name: '示例应用', bundleId: 'sampleapp.exe' }] });
+  const controller = new AbortController();
+  const bridge = createMockWin32Bridge();
+  const request = bridge.request.bind(bridge);
+  bridge.request = async (action, params) => {
+    const result = await request(action, params);
+    if (action === 'hotkey') controller.abort();
+    return result;
+  };
+  const service = createDesktopControlService({ platform: 'win32', win32Bridge: bridge });
+  await assert.rejects(service.withRun('win-cancel', () => ({ value: { run: { first: 1 } }, detach() {} }),
+    () => service.type({ appName: '示例应用', windowId: 1001, text: 'fixture', clear: true, submit: true }),
+    controller.signal), { code: 'desktop_run_ended' });
+  assert.deepEqual(bridge.calls.filter(call => ['hotkey', 'type'].includes(call.action)).map(call => call.action), ['hotkey']);
+});
+
 test('Windows end-to-end service: status, mappings, observe, screenshot, act, launch, and UIPI guard', async () => {
   setDesktopControlPreferences({
     enabled: true,

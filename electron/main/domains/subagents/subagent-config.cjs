@@ -16,7 +16,7 @@ function isFileToolPreset(access) {
 
 // Sparse role records distinguish inheritance (absent) from false, zero and an empty selection.
 function normalizeRoleOverrides(raw = {}) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('角色运行设置无效');
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Bot 运行设置无效');
   const enums = {
     defaultThinking: ['', ...THINKING_LEVELS], maxThinking: ['', ...THINKING_LEVELS],
     defaultMode: ['foreground', 'background'], worktreeIsolation: ['off', 'background', 'always'],
@@ -25,16 +25,16 @@ function normalizeRoleOverrides(raw = {}) {
   const defaults = normalizeConfig({});
   const result = {};
   for (const [key, value] of Object.entries(raw)) {
-    if (!Object.hasOwn(defaults, key) || ['defaultProvider', 'defaultModel', 'globalMaxConcurrent'].includes(key)) throw new Error('未知的角色运行设置');
+    if (!Object.hasOwn(defaults, key) || ['defaultProvider', 'defaultModel', 'globalMaxConcurrent'].includes(key)) throw new Error('未知的 Bot 运行设置');
     if (key === 'allowedTools') {
       if (value === 'parent' || isFileToolPreset(value)) result[key] = value;
       else if (Array.isArray(value) && value.length <= 256 && value.every(name =>
         typeof name === 'string' && TOOL_NAME.test(name) && !SUBAGENT_TOOL_NAMES.has(name) && !name.startsWith('mcp__'))) {
         result[key] = [...new Set(value)];
-      } else throw new Error('角色工具选择无效');
+      } else throw new Error('Bot 工具选择无效');
     } else {
       if (typeof value !== typeof defaults[key] || (Object.hasOwn(enums, key) && !enums[key].includes(value))) {
-        throw new Error('角色运行设置值无效');
+        throw new Error('Bot 运行设置值无效');
       }
       result[key] = key === 'worktreeParent' ? value.trim() : value;
     }

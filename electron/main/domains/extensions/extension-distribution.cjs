@@ -14,7 +14,6 @@ const {
   ensureContainedDirectory,
   ensurePrivateDirectory,
   fileSizeWithin,
-  isPathInside,
   pathEndsWithSegments,
   pathExists,
   readJsonFile,

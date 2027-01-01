@@ -54,6 +54,12 @@ export function InstalledSkills<T extends InstalledSkill>({ toolsHost, skills, e
   onDelete: (skill: T) => void;
 }) {
   const [showDirectories, setShowDirectories] = useState(false);
+  const diagnostics = new Map<string, string[]>();
+  for (const { path, message } of errors) {
+    const messages = diagnostics.get(path);
+    if (messages) messages.push(message);
+    else diagnostics.set(path, [message]);
+  }
   const directories = SKILL_GROUPS.flatMap(({ pathKey, title }) =>
     pathKey && paths[pathKey] ? [{ title, path: paths[pathKey] }] : []);
   const { visible, toolbar, noResults, active } = useResourceFilter(skills, '已安装技能', [
@@ -89,10 +95,20 @@ export function InstalledSkills<T extends InstalledSkill>({ toolsHost, skills, e
       ) : toolsHost && createPortal(tools, toolsHost)}
 
       {toolbar}
+      {errors.length > 0 && (
+        <Accordion className="installed-skill-diagnostics" summary="技能检查提示"
+          badge={`${diagnostics.size} 个文件 · ${errors.length} 项`}>
+          <ul>{Array.from(diagnostics, ([path, messages]) => (
+            <li key={path}>
+              <code>{path}</code>
+              {messages.map((message, index) => <p key={index}>{message}</p>)}
+            </li>
+          ))}</ul>
+        </Accordion>
+      )}
       {!skills.length ? (
         <SettingsEmptyState
           heading="h3"
-          scene="skills"
           title="尚未安装技能"
           description="从本地或下方技能源安装技能，让 AI 按既定步骤处理常见任务。"
         />
@@ -185,18 +201,12 @@ export function InstalledSkills<T extends InstalledSkill>({ toolsHost, skills, e
 
       {showDirectories && (
         <DetailDialog side layout="list" closeLabel="关闭技能目录" label="技能目录" className="skill-directories-dialog" onClose={() => setShowDirectories(false)}>
-          <div className="detail-body"><dl className="skill-directory-list">
+          <div className="detail-body"><dl className="skill-directory-list panel-block is-flush">
             {directories.map(({ title, path }) => <div key={title}><dt>{title}</dt><dd><PathLabel path={path} /></dd></div>)}
           </dl></div>
         </DetailDialog>
       )}
 
-      {errors.length > 0 && (
-        <section className="installed-skill-diagnostics" aria-label="技能检查提示">
-          <h3>检查提示</h3>
-          <ul>{errors.map(error => <li key={`${error.path}:${error.message}`}><code>{error.path}</code><p>{error.message}</p></li>)}</ul>
-        </section>
-      )}
     </section>
   );
 }

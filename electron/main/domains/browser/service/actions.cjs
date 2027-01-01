@@ -48,7 +48,7 @@ const { selectBrowserRef } = require('./action-select.cjs');
 const { beginBatchTimeline } = require('./batch-timeline.cjs');
 const { setTabMediaEmulation } = require('./cdp.cjs');
 const { requestSetBrowserViewport } = require('./commands.cjs');
-const { assertNotPaused, enqueueBrowserAction, setBrowserTabStepProgress } = require('./queue.cjs');
+const { assertNotPaused, browserActionSignal, enqueueBrowserAction, setBrowserTabStepProgress } = require('./queue.cjs');
 const { assertBrowserEvaluateAllowed } = require('./settings.cjs');
 const { assertSiteActionAllowed } = require('./site-policy.cjs');
 const {
@@ -186,7 +186,7 @@ async function scrollBrowser(tabId, options = {}) {
     : position === 'bottom'
       ? '滚到底部'
       : selector
-        ? `滚动到 ${selector.slice(0, 24)}`
+        ? '滚动到目标位置'
         : ({ down: '向下滚动', up: '向上滚动', left: '向左滚动', right: '向右滚动' }[direction] || '滚动页面');
   return withTabAction(tabId, 'act', async (id) => {
     const amount = Math.min(4_000, Math.max(1, Number(options.amount) || 600));
@@ -261,7 +261,7 @@ async function scrollBrowser(tabId, options = {}) {
       ...result,
       snapshot: await maybeSnapshot(entry, options.snapshot),
     };
-  }, { action: 'scroll', label: ref ? `滚动到 ${ref}` : dirLabel });
+  }, { action: 'scroll', label: ref ? '滚动到目标位置' : dirLabel });
 }
 
 async function waitBrowser(tabId, options = {}) {
@@ -274,22 +274,21 @@ async function waitBrowser(tabId, options = {}) {
   const networkIdle = options.networkIdle === true;
   const delayOnly = !ref && !selector && !urlIncludes && !textIncludes && !textGone && !networkIdle;
   if (delayOnly && !(options.timeoutMs > 0)) throw new Error('请提供等待条件或 timeoutMs');
-  const waitDesc = textIncludes
-    ? `等待「${textIncludes.slice(0, 24)}」`
-    : textGone
-      ? `等待「${textGone.slice(0, 20)}」消失`
-      : selector
-        ? `等待 ${selector.slice(0, 24)}`
-        : urlIncludes
-          ? `等待跳转 ${urlIncludes.slice(0, 28)}`
-          : networkIdle
-            ? '等待网络空闲'
-            : ref ? `等待元素 ${ref}` : `等待 ${timeoutMs}ms`;
+  const waitDesc = networkIdle ? '等待网络空闲' : urlIncludes ? '等待页面跳转' : '等待页面更新';
   return withTabAction(tabId, 'wait', async (id) => {
+    const signal = browserActionSignal(id, options.signal);
+    const wait = async ms => {
+      try {
+        await delay(ms, undefined, { signal });
+      } catch (error) {
+        assertNotPaused(id);
+        throw error;
+      }
+    };
     await showBrowserCursorAction(id, { label: waitDesc, kind: 'move', idleMs: Math.min(timeoutMs + 1000, 12_000) });
     const started = Date.now();
     if (delayOnly) {
-      await delay(timeoutMs, undefined, { signal: options.signal });
+      await wait(timeoutMs);
       assertNotPaused(id);
       const { url, title } = resolveBrowserTab(id);
       return { ok: true, tabId: id, url, title, waitedMs: Date.now() - started };
@@ -298,7 +297,7 @@ async function waitBrowser(tabId, options = {}) {
     let lastError = '等待超时';
     while (Date.now() - started < timeoutMs) {
       assertNotPaused(id);
-      options.signal?.throwIfAborted();
+      signal?.throwIfAborted();
       const live = resolveBrowserTab(id);
       if (networkIdle) {
         const inflight = getInflightRequestCount(live.webContentsId);
@@ -307,7 +306,7 @@ async function waitBrowser(tabId, options = {}) {
           lastError = inflight
             ? `仍有 ${inflight} 个在途请求，持续轮询的页面请改用 selector 或 textIncludes 等待目标内容`
             : '页面仍在加载';
-          await delay(80, undefined, { signal: options.signal });
+          await wait(80);
           continue;
         }
         if (!idleSince) {
@@ -315,7 +314,7 @@ async function waitBrowser(tabId, options = {}) {
           lastError = '网络尚未连续空闲 280ms';
         }
         if (Date.now() - idleSince < 280) {
-          await delay(80, undefined, { signal: options.signal });
+          await wait(80);
           continue;
         }
       }
@@ -364,7 +363,7 @@ async function waitBrowser(tabId, options = {}) {
         };
       }
       lastError = result?.error || lastError;
-      await delay(80, undefined, { signal: options.signal });
+      await wait(80);
     }
     throw browserActionError('browser_wait_timeout', `${lastError}（${timeoutMs}ms）`);
   }, { action: 'wait', label: waitDesc });
@@ -612,6 +611,12 @@ async function performBatchAction(tabId, step, ref, trace) {
   }
 }
 
+const batchLabels = {
+  click: '点击页面元素', type: '输入文本', select: '选择选项', press: '发送按键',
+  hover: '悬停查看页面元素', drag: '拖动页面元素', scroll: '滚动页面',
+  wait: '等待页面更新', viewport: '调整页面视口',
+};
+
 async function executeBatchSteps(tabId, validated, options) {
   const stopOnError = options.stopOnError !== false;
   const batch = browserBatchContext.getStore();
@@ -624,7 +629,7 @@ async function executeBatchSteps(tabId, validated, options) {
       step: index + 1,
       total: validated.length,
       action: step.action,
-      label: `第 ${index + 1}/${validated.length} 步：${step.action}`,
+      label: batchLabels[step.action] || '操作网页',
     });
     const trace = createBatchTrace(step, batch.timeline && (update => batch.timeline.updateStep({ ...record, ...update })));
     trace.setRef(step.ref);
@@ -746,14 +751,14 @@ async function handleBrowserDialog(tabId, options = {}) {
 }
 
 async function listBrowserDialogs(tabId) {
-  const entry = resolveBrowserTab(tabId);
-  assertSiteActionAllowed(entry.url, 'dialog');
-  await installDialogBridge(entry.id);
-  const { result } = await runInTab(entry.id, `(() => ({
-    pending: Array.isArray(window.__piDialogQueue) ? window.__piDialogQueue.slice(-10) : [],
-    next: window.__piDialogNext || null,
-  }))()`);
-  return { tabId: entry.id, ...(result || { pending: [] }) };
+  return withTabAction(tabId, 'dialog', async id => {
+    await installDialogBridge(id);
+    const { result } = await runInTab(id, `(() => ({
+      pending: Array.isArray(window.__piDialogQueue) ? window.__piDialogQueue.slice(-10) : [],
+      next: window.__piDialogNext || null,
+    }))()`);
+    return { tabId: id, ...(result || { pending: [] }) };
+  }, { action: 'dialogs', label: '读取页面对话框' });
 }
 
 async function evaluateBrowserScript(tabId, expression, options = {}) {
@@ -804,7 +809,7 @@ async function evaluateBrowserScript(tabId, expression, options = {}) {
       preview: result.preview,
       note: options.note ? String(options.note).slice(0, 200) : undefined,
     };
-  }, { action: 'evaluate', label: options.note ? `执行脚本：${options.note}` : '执行页面脚本' });
+  }, { action: 'evaluate', label: '执行页面脚本' });
 }
 
 module.exports = {

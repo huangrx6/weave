@@ -17,7 +17,8 @@ function detectPackageManager(cwd, pkg) {
   if (fs.existsSync(path.join(cwd, 'pnpm-lock.yaml'))) return 'pnpm';
   if (fs.existsSync(path.join(cwd, 'yarn.lock'))) return 'yarn';
   if (fs.existsSync(path.join(cwd, 'bun.lockb')) || fs.existsSync(path.join(cwd, 'bun.lock'))) return 'bun';
-  return 'npm';
+  if (fs.existsSync(path.join(cwd, 'package-lock.json')) || fs.existsSync(path.join(cwd, 'npm-shrinkwrap.json'))) return 'npm';
+  return null;
 }
 
 function packageRunCommand(manager, scriptName) {
@@ -30,22 +31,24 @@ function packageRunCommand(manager, scriptName) {
   return `npm run ${safe}`;
 }
 
-function readPackageScripts(cwd) {
+function readPackageScripts(cwd, parentManager) {
   const pkgPath = path.join(cwd, 'package.json');
   try {
     const stat = fs.statSync(pkgPath);
     if (!stat.isFile() || stat.size > 512 * 1024) return { packageManager: null, scripts: [] };
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-    if (!pkg || typeof pkg.scripts !== 'object' || Array.isArray(pkg.scripts)) {
-      return { packageManager: null, scripts: [] };
+    const local = detectPackageManager(cwd, pkg);
+    if (!pkg?.scripts || typeof pkg.scripts !== 'object' || Array.isArray(pkg.scripts)) {
+      return { packageManager: parentManager === undefined ? null : local, scripts: [] };
     }
-    const packageManager = detectPackageManager(cwd, pkg);
+    const packageManager = local || parentManager || 'npm';
     const scripts = [];
     for (const [name, body] of Object.entries(pkg.scripts)) {
       if (typeof body !== 'string' || !name.trim()) continue;
       scripts.push({
         name: name.trim(),
         command: packageRunCommand(packageManager, name.trim()),
+        ...(!local && packageManager !== 'npm' ? { legacyCommand: packageRunCommand('npm', name.trim()) } : {}),
         detail: body.trim().slice(0, 140),
         source: 'package.json',
       });
@@ -94,7 +97,7 @@ function readMakefileTargets(cwd, limit) {
   }
 }
 
-function readWorkspaceScripts(cwd) {
+function readWorkspaceScripts(cwd, parentManager) {
   if (typeof cwd !== 'string' || !cwd.trim()) {
     return { cwd: '', packageManager: null, scripts: [] };
   }
@@ -106,7 +109,7 @@ function readWorkspaceScripts(cwd) {
   } catch {
     return { cwd: resolved, packageManager: null, scripts: [] };
   }
-  const pkg = readPackageScripts(resolved);
+  const pkg = readPackageScripts(resolved, parentManager);
   const makeTargets = readMakefileTargets(resolved, MAX_SCRIPTS - pkg.scripts.length);
   return {
     cwd: resolved,

@@ -1,0 +1,118 @@
+.team-rail-host:empty { display: none; }
+.collab-nav, .collab-nav-members {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.collab-nav-item { margin-block-start: var(--space-1); }
+.collab-nav-members:not(:empty) { gap: var(--space-1); padding-block-start: var(--space-1); }
+.collab-nav {
+  padding: var(--space-2) var(--rail-inset) var(--space-4);
+  border-top: 1px solid var(--divider);
+}
+.collab-nav-heading,
+.collab-nav-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-2-5);
+  padding: 0 var(--space-2-5);
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius-control);
+  text-align: start;
+}
+.collab-nav-heading {
+  container: team-heading / inline-size;
+  height: 30px;
+  color: var(--muted);
+  font: var(--font-description);
+}
+.collab-nav-heading .collab-nav-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  flex: none;
+  min-width: var(--control-sm);
+  height: var(--control-sm);
+  margin-inline: auto calc((var(--icon-md) - var(--control-sm)) / 2);
+  padding: 0 var(--space-1);
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+  transition: color var(--transition-fast), background-color var(--transition-fast);
+}
+@container team-heading (width < 132px) {
+  .collab-nav-add span { display: none; }
+}
+.collab-nav-heading .collab-nav-add:disabled { cursor: default; background: transparent; color: var(--text-3); }
+.collab-nav-heading .collab-nav-add:focus-visible { outline: 2px solid var(--focus-color); }
+.collab-nav-item { position: relative; min-width: 0; }
+/* The menu has its own space just before the status, even while hidden. */
+.collab-nav-item .collab-nav-name { margin-inline-end: var(--icon-button-compact); }
+.collab-nav-item .collab-nav-more {
+  position: absolute;
+  inset-inline-end: calc(var(--space-2-5) + (var(--icon-md) + var(--icon-button-compact)) / 2);
+  inset-block-start: calc((100% - var(--icon-button-compact)) / 2);
+  opacity: 0;
+  pointer-events: none;
+}
+.collab-nav-item:is(:hover, :has(:focus-visible), [data-open]) .collab-nav-more {
+  opacity: 1;
+  pointer-events: auto;
+}
+.collab-nav-item:is(:hover, [data-open]) .collab-nav-row { background: var(--nav-hover-bg); }
+@media (hover: none) {
+  .collab-nav-item .collab-nav-more { opacity: 1; pointer-events: auto; }
+}
+/* Keep member names neutral even when the shell colors data-state rows. */
+.collab-nav button.collab-nav-row {
+  width: 100%;
+  height: var(--control);
+  color: var(--text-2);
+  font-size: var(--spatial-label);
+  font-weight: var(--weight-regular);
+}
+.collab-nav-row > :not(.collab-nav-name) { flex: none; }
+.collab-nav-row > .team-bot-avatar { --team-bot-avatar-size: var(--icon-md); }
+.collab-nav-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.collab-nav button { cursor: pointer; }
+.collab-nav button:hover { background: var(--nav-hover-bg); color: var(--text); }
+.collab-nav .collab-nav-row[aria-current=page] {
+  background: var(--nav-selected-bg);
+  font-weight: var(--weight-medium);
+  color: var(--text);
+}
+/* Keep the column fixed while the mark changes, including during a run. */
+.collab-nav-status {
+  display: grid;
+  place-items: center;
+  width: var(--icon-button-compact);
+  height: var(--icon-button-compact);
+  margin-inline-end: calc((var(--icon-md) - var(--icon-button-compact)) / 2);
+  color: var(--muted);
+}
+.collab-nav-status > svg.lucide {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  pointer-events: none;
+}
+[data-state=needs_you] > .collab-nav-status { color: var(--warning); }
+.collab-nav-status:is([data-substate=failed], [data-substate=interrupted], [data-substate=output_incomplete], [data-substate=not_sent]) { color: var(--error); }
+/* A reply without changes needs less emphasis than work waiting for review. */
+.collab-nav-row[data-state=ready] .collab-nav-status:is([data-substate=answered], [data-substate=draft], [data-substate=waiting_task]) { color: var(--text-3); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion=true]) .collab-nav-status > .lucide-loader-circle {
+    animation: collab-spin 1.4s linear infinite;
+  }
+}
+@keyframes collab-spin { to { transform: rotate(360deg); } }

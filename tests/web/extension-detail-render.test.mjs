@@ -22,7 +22,9 @@ function compile(relative, imports = {}) {
 const { ExtensionDetailDialog } = compile('../../web/src/features/extensions/ExtensionDetailDialog.tsx', {
   '../../shared/files/PathLabel': compile('../../web/src/shared/files/PathLabel.tsx'),
   './ExtensionIdentityIcon': compile('../../web/src/features/extensions/ExtensionIdentityIcon.tsx', {
-    '../../shared/ui/PackageIcon': compile('../../web/src/shared/ui/PackageIcon.tsx'),
+    '../../shared/ui/PluginMark': compile('../../web/src/shared/ui/PluginMark.tsx', {
+      './PackageIcon': compile('../../web/src/shared/ui/PackageIcon.tsx'),
+    }),
     '../../shared/ui/studio-icons': compile('../../web/src/shared/ui/studio-icons.ts'),
   }),
   './extension-presentation': compile('../../web/src/features/extensions/extension-presentation.ts'),
@@ -93,6 +95,17 @@ test('trust and rollback keep the original callbacks and busy/dependency restric
   assert.match(blocked, /extension-detail-action-note">已有扩展依赖此能力/);
   const global = render({ item: { ...item, scope: 'user' } });
   assert.doesNotMatch(global, /信任扩展<\/button>/);
+});
+
+test('official plugin extensions share the catalog glyph while community icons stay intact', () => {
+  const source = 'data:image/png;base64,AAAA';
+  const detail = ownerPluginId => render({
+    item: { ...item, ownerPluginId, iconDataUrl: source, origin: 'plugin', managed: true },
+  });
+  const official = detail('studio.task-board');
+  assert.match(official, /lucide-columns3/);
+  assert.ok(!official.includes(source));
+  assert.ok(detail('community.task-board').includes(source));
 });
 
 test('plugin-managed extensions provide a route to plugins in place of uninstall', () => {

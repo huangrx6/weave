@@ -5,11 +5,11 @@ const {
 
 module.exports = Object.freeze([
   {
-id: 'studio-metrics',
+    id: 'studio-metrics',
     tier: 'optional',
     name: 'Studio 指标',
     version: '1.0.0',
-    description: '通过 Pi 官方遥测实时展示 TPS、TTFT、请求耗时、Token、缓存命中率、成本与任务阶段。',
+    description: '在回复旁显示本轮用量，点击查看会话指标、吞吐趋势和调用记录。',
     runtimeName: 'studio-metrics',
     runtimeNames: ['studio-metrics'],
     permissions: ['ui.panels', 'ui.data'],
@@ -18,15 +18,15 @@ id: 'studio-metrics',
       panels: [
         {
           id: 'metrics-chip',
-          title: '实时指标',
-          description: '生成速率、首包耗时和运行阶段。',
+          title: '回复指标',
+          description: '回复完成后显示本轮指标，具体项目取决于引擎提供的数据。',
           slots: ['session.header', 'composer.above', 'composer.below'],
           icon: 'activity',
           color: 'neutral',
           size: 'compact',
           priority: 20,
           details: 'metrics-detail',
-          // 同一数据源展示进行中的生成或最近一次已完成的请求。
+          // 保留会话数据源契约。回复下方的摘要只读取本轮完成事件。
           visibility: 'always',
           content: [{
             kind: 'dataView',
@@ -36,7 +36,7 @@ id: 'studio-metrics',
         },
         {
           id: 'metrics-detail',
-          title: '实时指标',
+          title: '回复指标',
           description: '当前会话的模型请求和 Durable 任务指标。',
           slot: 'session.detail',
           icon: 'activity',

@@ -67,7 +67,7 @@ function enabledDatabaseModel(ref) {
   const db = getStudioDatabase();
   const row = db.getModel(ref.provider, ref.modelId);
   const provider = db.getProvider(ref.provider);
-  return row?.enabled && provider?.enabled ? row : undefined;
+  return row?.enabled && row.capabilities.chat && provider?.enabled ? row : undefined;
 }
 
 function enabledRuntimeModel(runtime, modelRef) {
@@ -136,6 +136,7 @@ function modelInfoFor(model, _cwd = DEFAULT_CWD, thinkingLevelOverride, modelRef
   const provider = getStudioDatabase().getProvider(model.provider);
   return {
     modelRef: modelRefOverride || modelRefFor(model),
+    ...(provider?.name && { providerName: provider.name }),
     label: model.name || model.id,
     supportsImages: Array.isArray(model.input) && model.input.includes('image'),
     ...(provider?.enabled && provider.quota?.enabled ? { quotaProvider: { id: provider.id, name: provider.name } } : {}),
@@ -171,16 +172,22 @@ function defaultModelRef(runtime) {
   return ref;
 }
 
-function persistDefaultModel(runtime, modelRef) {
+function persistDefaultModel(runtime, modelRef, thinkingLevel) {
   const models = runtime?.models || runtime;
   const model = enabledRuntimeModel(models, modelRef);
   if (!model) throw new Error('模型已不存在，请刷新后重试');
   const canonicalRef = modelRefFor(model);
-  getStudioDatabase().setSetting(MODEL_DEFAULT_REF_KEY, canonicalRef);
-  return {
-    ...modelInfoFor(model, DEFAULT_CWD, undefined, canonicalRef, runtime),
-    source: 'default',
-  };
+  const db = getStudioDatabase();
+  // A model-only change must preserve the preferred effort for other models.
+  if (thinkingLevel !== undefined) validateThinkingLevel(model, thinkingLevel, runtime);
+  return db.transaction(() => {
+    db.setSetting(MODEL_DEFAULT_REF_KEY, canonicalRef);
+    if (thinkingLevel !== undefined) db.setSetting(MODEL_DEFAULT_THINKING_LEVEL_KEY, thinkingLevel);
+    return {
+      ...modelInfoFor(model, DEFAULT_CWD, undefined, canonicalRef, runtime),
+      source: 'default',
+    };
+  });
 }
 
 function persistDefaultThinkingLevel(runtime, level) {
@@ -212,13 +219,12 @@ async function modelInfo(_cwd = DEFAULT_CWD) {
 async function availableModels(_cwd = DEFAULT_CWD) {
   const runtime = await getStudioModelsRuntime();
   const db = getStudioDatabase();
-  const enabledRows = db.listModels().filter((row) => {
-    const provider = db.getProvider(row.providerId);
-    return row.enabled && provider?.enabled;
-  });
-  const enabledSet = new Set(enabledRows.map((row) => `${row.providerId}/${row.modelId}`));
   const providers = new Map(runtime.models.getProviders().map((provider) => [provider.id, provider]));
   const providerRows = new Map(db.listProviders().map((provider) => [provider.id, provider]));
+  // The settings switch list spans all capabilities. Pi and chat pickers only use chat.
+  const enabled = db.listModels().filter(row => row.enabled && providerRows.get(row.providerId)?.enabled);
+  const ref = row => `${row.providerId}/${row.modelId}`;
+  const enabledSet = new Set(enabled.filter(row => row.capabilities.chat).map(ref));
   const globalPreference = db.getSettingWithRecovery(MODEL_DEFAULT_THINKING_LEVEL_KEY, 'default', normalizeDefaultThinkingLevel);
   const models = runtime.models.getModels()
     .filter((model) => enabledSet.has(modelRefFor(model)))
@@ -240,7 +246,7 @@ async function availableModels(_cwd = DEFAULT_CWD) {
   const selection = await modelInfo(_cwd);
   return {
     models,
-    enabled: [...enabledSet],
+    enabled: enabled.map(ref),
     quotaProviders: [...providerRows.values()]
       .filter(provider => provider.enabled && provider.quota?.enabled)
       .map(provider => ({ id: provider.id, name: provider.name })),

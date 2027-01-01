@@ -5,6 +5,8 @@
   flex: none;
   place-items: center;
   color: var(--text-3);
+  /* Only a live status change gets feedback. Opening history stays quiet. */
+  transition: color var(--motion-press);
 }
 .task-status-icon > svg {
   display: block;
@@ -17,19 +19,7 @@
 }
 .task-status-icon[data-status="completed"] {
   color: var(--mix-success-82-text-2);
-  animation: task-check-pop 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .task-status-icon[data-status="blocked"] {
   color: var(--warning);
-}
-
-@keyframes task-check-pop {
-  0% { transform: scale(0.75); opacity: 0.4; }
-  100% { transform: scale(1); opacity: 1; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .task-status-icon[data-status="completed"] {
-    animation: none;
-  }
 }

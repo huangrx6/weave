@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, realpath } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { launchTestDesktop } from './fixtures/isolated-desktop.mjs';
-import { enterToolScope, openPluginCatalog, openPluginTool, waitForPluginView } from './fixtures/tool-panel.mjs';
+import { checkTabHover } from './fixtures/tab-hover.mjs';
+import { enterToolScope, openPluginCatalog, openPluginTool, reopenEmptyToolPanel, waitForPluginView } from './fixtures/tool-panel.mjs';
 
 const source = await realpath(process.argv[2]);
 const widget = process.argv[3] && await realpath(process.argv[3]);
@@ -234,17 +235,8 @@ try {
     for (const name of ['notes-library', 'excalidraw', 'ppt-studio']) await install(suite + '/' + name);
     await page.locator('.plugin-card-open').filter({ hasText: '任务看板' }).click();
     const identity = page.locator('.plugin-drawer-identity');
-    const art = identity.locator('.plugin-detail-print');
-    await art.waitFor();
-    const size = await art.evaluate(async img => {
-      await img.decode();
-      return [img.width, img.height];
-    });
-    assert.ok(size[0] >= 60 && size[1] >= 40);
-    await art.dispatchEvent('error');
-    const fallback = identity.locator('.studio-package-mark');
-    await fallback.waitFor();
-    assert.deepEqual(await fallback.evaluate(img => [img.width, img.height]), size);
+    await identity.locator('.plugin-detail-icon > svg').waitFor();
+    assert.equal(await identity.locator('img').count(), 0);
     await page.keyboard.press('Escape');
     await identity.waitFor({ state: 'detached' });
   }
@@ -269,7 +261,14 @@ try {
     const main = await app.browserWindow(page);
     await main.evaluate(win => win.hide());
     const tray = await showTray();
-    if (suite) assert.deepEqual(await tray.locator('.cc-grid button').allTextContents(), ['任务看板','知识库','Excalidraw','PPT 工坊']);
+    if (suite) {
+      const shortcuts = tray.locator('.cc-grid button');
+      assert.deepEqual(await shortcuts.allTextContents(), ['任务看板','知识库','Excalidraw','PPT 工坊']);
+      const marks = await shortcuts.locator('.cc-app-icon i').evaluateAll(nodes =>
+        nodes.map(node => getComputedStyle(node).maskImage));
+      assert.equal(new Set(marks).size, 4);
+      assert.ok(marks.every(mask => mask.includes('data:image/svg+xml,')));
+    }
     await tray.locator('.cc-choices button').nth(1).click();
     await tray.locator('.cc-detail small').filter({hasText:'45 分钟'}).waitFor({timeout: 5000});
     assert.equal(await main.evaluate(win => win.isVisible()), false);
@@ -286,9 +285,10 @@ try {
     const apps = await names('应用');
     if (suite) {
       assert.deepEqual([...apps].sort(), ['任务看板','知识库','Excalidraw','PPT 工坊'].sort());
-      const icons = center.locator('.cc-list section button > img');
-      assert.equal(await icons.count(), 5);
-      assert.ok(await icons.evaluateAll(images => images.every(img => img.width >= 32 && img.height >= 28)));
+      const icons = center.locator('.cc-list section button > svg:first-child');
+      assert.equal(await icons.count(), apps.length + 4);
+      assert.equal(await center.locator('.cc-list section button > img').count(), 0);
+      assert.ok(await icons.evaluateAll(items => items.every(icon => icon.getBoundingClientRect().width >= 16)));
       const labels = await center.locator('.cc-list section button > span').evaluateAll(nodes =>
         nodes.map(node => node.getBoundingClientRect().left));
       assert.equal(new Set(labels).size, 1);
@@ -394,10 +394,12 @@ try {
       throw error;
     });
     await pptTab.locator('.rw-tab-close').click();
+    await reopenEmptyToolPanel(page);
     await startTab.getByRole('region',{name:'继续使用'}).getByText('PPT 工坊').click();
     await pptTab.waitFor();
     await deckTitle.waitFor({timeout:8000});
     await pptTab.locator('.rw-tab-close').click();
+    await reopenEmptyToolPanel(page);
     await page.evaluate(() => window.piApi.floatingWorkspaceSetSettings({scopeMode:'global'}));
     console.log('PPT reveal opened the current conversation and restored the deck from recent apps.');
   }
@@ -408,6 +410,7 @@ try {
   await page.locator('.rw-actions [aria-label="收起右侧面板"]').click();
   await page.getByRole('button',{name:'展开右侧面板'}).click();
   await page.locator('.rw-tab.is-active .rw-tab-close').click();
+  await reopenEmptyToolPanel(page);
   await startTab.getByRole('region',{name:'继续使用'}).getByText('任务看板').click();
   // The iframe stays rendered while its native view is detached.
   const reattachDeadline = Date.now() + 5000;
@@ -427,14 +430,14 @@ try {
   await page.getByRole('button',{name:'展开右侧面板'}).click({timeout:4000});
   await page.locator('.rw-tool-anchor').waitFor({state:'attached'});
   assert.equal(await documentHandle.evaluate(doc => document === doc, doc), true);
-  const input = page.getByRole('textbox', {name:'临时聊天消息'});
+  const input = page.getByRole('textbox', {name:'聊天消息'});
   await input.fill('保留我的草稿', { timeout: 5000 });
   await documentHandle.evaluate(() => window.parent.postMessage({
     protocol:'pi-studio:ext-view:v1', type:'view:sendPrompt', prompt:'看板选区', submit:true,
   }, '*'));
-  await page.locator('.rw-destination').getByRole('button',{name:'临时对话'}).click({ timeout: 5000 });
+  await page.locator('.rw-destination').getByRole('button',{name:'聊天空间'}).click({ timeout: 5000 });
   await page.waitForFunction(() => {
-    const el = document.querySelector('[aria-label="临时聊天消息"]');
+    const el = document.querySelector('[aria-label="聊天消息"]');
     return /保留我的草稿[\s\S]+看板选区/.test(el?.value ?? el?.innerText);
   }, undefined, { timeout: 4000 });
   console.log('Reference appended to the existing draft without sending.');
@@ -479,8 +482,9 @@ try {
   await page.waitForFunction(async () => await window.piApi.toolWindowVisible());
   await page.evaluate(() => window.piApi.floatingWorkspaceSetSettings({ enabled:false }));
   await page.waitForFunction(async () => !await window.piApi.toolWindowVisible());
-  assert.equal(await page.locator('.rw-tab-add:visible').count(), 0);
-  assert.equal(await page.getByRole('button',{ name:'展开右侧面板' }).count(), 0);
+  // The main process hides the tool window before React receives the preferences update.
+  await page.locator('.rw-tab-add').waitFor({ state:'hidden', timeout:5000 });
+  await page.getByRole('button', { name:'展开右侧面板' }).waitFor({ state:'hidden', timeout:5000 });
   if (suite) {
     for (const title of ['知识库','Excalidraw','PPT 工坊']) {
       const {page: instance} = await openPluginTool(app, page, title);
@@ -489,17 +493,14 @@ try {
         return frame && frame.clientWidth >= innerWidth - 2 && frame.clientHeight >= innerHeight - 2;
       }, undefined, {timeout:5000});
       if (title === '知识库') {
-        const art = instance.frameLocator('iframe.is-ready').locator('.library-setup img');
-        await art.waitFor({timeout:8000});
-        assert.ok(await art.evaluate(async img => {
-          await img.decode();
-          return img.naturalWidth >= img.width * 2 && img.naturalWidth > img.naturalHeight;
-        }));
+        const start = instance.frameLocator('iframe.is-ready').locator('.library-setup');
+        await start.getByRole('button', {name:'选择文件夹'}).waitFor({timeout:8000});
+        assert.equal(await start.locator('img').count(), 0);
       }
       if (title === 'Excalidraw') {
         const gallery = instance.frameLocator('iframe.is-ready');
-        await gallery.locator('.g-first img').waitFor({timeout:8000});
-        assert.equal(await gallery.getByRole('button', {name:'新建对话'}).count(), 1);
+        await gallery.locator('.g-first').getByRole('button', {name:'新建画板'}).waitFor({timeout:8000});
+        assert.equal(await gallery.locator('.g-first img').count(), 0);
         if (process.env.WEAVE_QA_CAPTURE) await instance.screenshot({path:process.env.WEAVE_QA_CAPTURE + '/first.png', scale:'css'});
       }
     }
@@ -513,26 +514,36 @@ try {
       const snapshot = () => bar.executeJavaScript(`(() => {
         const list = document.querySelector('nav');
         const r = list.getBoundingClientRect();
-        const active = list.querySelector('[aria-current=true] button').getBoundingClientRect();
-        return { left:list.scrollLeft, x:Math.round(r.x+10), y:active.y+active.height/2,
-          arrows:document.querySelectorAll('.app-strip-rail > button').length };
+        const active = list.querySelector('[aria-current=true]').getBoundingClientRect();
+        return { left:list.scrollLeft, max:list.scrollWidth-list.clientWidth,
+          activeVisible:active.left >= r.left-1 && active.right <= r.right+1,
+          x:Math.round(r.x+10), y:active.y+active.height/2,
+          arrows:document.querySelectorAll('.app-strip .scrollable-tab-strip > button').length };
       })()`);
       try {
         win.setSize(460, previous.height);
         await frames();
-        const before = await snapshot();
+        let before = await snapshot();
+        for (let i = 0; i < 30 && !before.activeVisible; i++) {
+          await frames();
+          before = await snapshot();
+        }
         if (output) process.getBuiltinModule('fs').writeFileSync(output + '/strip.png', (await bar.capturePage()).toPNG());
-        bar.sendInputEvent({type:'mouseWheel', x:before.x, y:22, deltaX:0, deltaY:180, canScroll:true});
+        // A reopened PPT tab keeps its original position. Scroll toward the end with more room.
+        const direction = before.left > before.max / 2 ? -1 : 1;
+        bar.sendInputEvent({type:'mouseWheel', x:before.x, y:Math.round(before.y), deltaX:0, deltaY:-180*direction, canScroll:true});
         await frames();
         const after = await snapshot();
         const lights = win.getWindowButtonPosition?.();
-        return {before, after, center:lights ? lights.y + 7 : 22};
+        return {before, after, direction, center:lights ? lights.y + 7 : 22};
       } finally { win.setBounds(previous); }
     }, process.env.WEAVE_QA_CAPTURE || '');
     console.log('Floating bar geometry', strip);
-    assert.equal(strip.before.arrows, 2);
+    assert.equal(strip.before.arrows, 0);
+    assert.ok(strip.before.max > 0);
     assert.ok(Math.abs(strip.before.y - strip.center) <= 0.5);
-    assert.ok(strip.after.left < strip.before.left);
+    assert.ok(strip.before.activeVisible);
+    assert.ok((strip.after.left - strip.before.left) * strip.direction > 0);
     console.log('Four plugin tabs coexisted and filled their native views.');
   }
   await page.bringToFront();
@@ -543,7 +554,7 @@ try {
       await pick(appName);
       await center.getByText(section, {exact:true}).waitFor();
       if (appName === 'PPT 工坊' && process.env.WEAVE_QA_CAPTURE) {
-        await center.locator('.cc-guide img').waitFor();
+        await center.locator('.cc-guide p').waitFor();
         await center.screenshot({path:process.env.WEAVE_QA_CAPTURE + '/ppt.png', scale:'css'});
       }
     }
@@ -582,6 +593,13 @@ try {
   assert.equal(boardTabs.length, 2);
   assert.equal(boardTabs[0].active, true);
   console.log('Recent task opened in a second independent board tab and the original was refocused.');
+  const bar = page.context().pages().find(p => p.url().includes('application.html?bar='));
+  assert.ok(bar, 'the native floating tab strip is open');
+  for (const active of [true, false]) {
+    await checkTabHover(bar.locator(`.app-strip nav > [aria-current=${active}]`).first(), active);
+  }
+  if (process.env.WEAVE_QA_CAPTURE) await bar.screenshot({path: process.env.WEAVE_QA_CAPTURE + '/plugin-tabs.png', scale:'css'});
+  console.log('Floating plugin tabs stayed stable and only the hovered close button gained a circular background.');
   const proceed = await app.evaluate(async ({app, dialog}) => {
     const require = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
     const original = dialog.showMessageBox;

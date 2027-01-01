@@ -1,6 +1,6 @@
 import { CapabilityHeader } from '../../shared/ui/CapabilityHeader';
 import type { ReactNode } from 'react';
-import { FeatureEmptyState } from '../../shared/ui/StudioArtwork';
+import { FeatureEmptyState } from '../../shared/ui/FeatureEmptyState';
 import { StageHeader, StageFooter } from '../../shared/ui/StageMeta';
 import { FileDown, Plus } from 'lucide-react';
 
@@ -31,7 +31,7 @@ export function RemoteStageFrame({
         <StageHeader heading={sectionLabel} security={securityBadge} />
 
         <div className="rh-stage-body">
-          <FeatureEmptyState heading="h2" scene={scene} title={title}
+          <FeatureEmptyState heading="h2" title={title}
             description={scene === 'hosts' ? '手动填写连接信息，或从 SSH 配置中导入。'
               : !create ? '先添加一台主机，或导入已有的 SSH 配置。' : undefined}
           >

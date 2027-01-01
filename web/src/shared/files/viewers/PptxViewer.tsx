@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { init as initPptxPreview, type PPTXPreviewer } from 'pptx-preview';
 import type { FilePreviewResult } from '../../../types/file-preview-types';
+import { isComposingKey } from '../../lib/keyboard-navigation';
 import { LoadingState } from '../../ui/LoadingState';
 import { ArchivePreview } from '../ArchivePreview';
 import { clampZoom, dataUrlToArrayBuffer, formatZoomPercent } from './viewer-bytes';
@@ -147,7 +148,8 @@ export function PptxViewer({ file }: { file: FilePreviewResult }) {
       className="fv-shell"
       tabIndex={-1}
       onKeyDown={(event) => {
-        if (mode !== 'slide') return;
+        if (mode !== 'slide' || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || isComposingKey(event.nativeEvent)) return;
+        if (event.target instanceof Element && event.target.closest('button, input, textarea, select, a, [contenteditable]')) return;
         if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
           event.preventDefault();
           goToSlide(currentSlide - 1);
@@ -161,22 +163,22 @@ export function PptxViewer({ file }: { file: FilePreviewResult }) {
         <div className="fv-bar-group">
           <button
             type="button"
-            className="fv-bar-btn"
+            className="text-button"
             aria-pressed={mode === 'slide'}
             onClick={() => setMode('slide')}
             title="单页放映模式"
           >
-            <Presentation />
+            <Presentation aria-hidden="true" />
             <span>单页</span>
           </button>
           <button
             type="button"
-            className="fv-bar-btn"
+            className="text-button"
             aria-pressed={mode === 'list'}
             onClick={() => setMode('list')}
             title="连续滚动全部幻灯片"
           >
-            <GalleryVerticalEnd />
+            <GalleryVerticalEnd aria-hidden="true" />
             <span>列表</span>
           </button>
 
@@ -185,24 +187,24 @@ export function PptxViewer({ file }: { file: FilePreviewResult }) {
               <span className="fv-bar-divider" aria-hidden="true" />
               <button
                 type="button"
-                className="fv-bar-btn"
+                className="icon-button"
                 aria-label="上一张幻灯片"
                 title="上一张 (←)"
                 disabled={currentSlide <= 1}
                 onClick={() => goToSlide(currentSlide - 1)}
               >
-                <ChevronLeft />
+                <ChevronLeft aria-hidden="true" />
               </button>
               <span className="fv-bar-pill">{currentSlide} / {slideCount}</span>
               <button
                 type="button"
-                className="fv-bar-btn"
+                className="icon-button"
                 aria-label="下一张幻灯片"
                 title="下一张 (→)"
                 disabled={currentSlide >= slideCount}
                 onClick={() => goToSlide(currentSlide + 1)}
               >
-                <ChevronRight />
+                <ChevronRight aria-hidden="true" />
               </button>
             </>
           )}
@@ -214,17 +216,17 @@ export function PptxViewer({ file }: { file: FilePreviewResult }) {
         <div className="fv-bar-group">
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-label="缩小"
             title="缩小"
             disabled={effectiveZoom <= 0.35}
             onClick={() => stepZoom(-0.15)}
           >
-            <ZoomOut />
+            <ZoomOut aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="fv-bar-btn fv-zoom-label"
+            className="text-button fv-zoom-label"
             aria-label="适应窗口"
             title="点击适应窗口"
             onClick={() => setZoomMode('fit')}
@@ -233,28 +235,28 @@ export function PptxViewer({ file }: { file: FilePreviewResult }) {
           </button>
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-label="放大"
             title="放大"
             disabled={effectiveZoom >= 2}
             onClick={() => stepZoom(0.15)}
           >
-            <ZoomIn />
+            <ZoomIn aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="fv-bar-btn"
+            className="icon-button"
             aria-pressed={zoomMode === 'fit'}
             aria-label="适应窗口"
             title="适应窗口"
             onClick={() => setZoomMode('fit')}
           >
-            <Maximize2 />
+            <Maximize2 aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      <div ref={stageRef} className="fv-stage">
+      <div ref={stageRef} className="fv-stage" tabIndex={0} role="region" aria-label="幻灯片预览">
         {loading && <LoadingState variant="panel">正在渲染演示文稿…</LoadingState>}
         <div
           className={`fv-pptx-stage${mode === 'list' ? ' is-list' : ''}`}

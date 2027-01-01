@@ -1,112 +1,11 @@
-.team-breadcrumb,
 .team-notice {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-}
-
-.team-breadcrumb {
-  min-width: 0;
-  color: var(--muted);
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-}
-
-.team-breadcrumb-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.team-breadcrumb button {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  cursor: pointer;
-  -webkit-app-region: no-drag;
-}
-
-.team-breadcrumb button:hover {
-  color: var(--text);
-}
-
-.team-breadcrumb [aria-current='page'] {
-  color: var(--text-2);
-  font-weight: var(--weight-semibold);
-}
-
-.team-breadcrumb button,
-.team-breadcrumb span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.team-breadcrumb svg {
-  flex: none;
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-}
-
-.team-notice {
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--surface-raised);
   color: var(--muted);
   font-size: var(--text-description);
-}
-
-.team-member-options {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.team-member-option-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface-subtle);
-}
-
-.team-member-option-row:hover {
-  border-color: var(--border-hover);
-}
-
-.team-member-options label {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  align-items: center;
-  gap: var(--space-2);
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
-.team-member-delete-btn {
-  display: grid;
-  place-items: center;
-  width: var(--icon-button);
-  height: var(--icon-button);
-  flex: none;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--faint);
-  cursor: pointer;
-}
-
-.team-member-delete-btn:hover:not(:disabled) {
-  color: var(--error);
-}
-
-.team-member-delete-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }

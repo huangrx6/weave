@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launchTestDesktop } from './fixtures/isolated-desktop.mjs';
+import { launchProjectDesktop } from './fixtures/isolated-desktop.mjs';
 import { columnInset } from './fixtures/panel-edges.mjs';
 import { MIN_SPLIT_WIDTH, panelDimensions } from '../../web/src/shared/ui/panel-width.ts';
 
@@ -17,7 +17,7 @@ let inboxChecks = 0;
 let app, page;
 try {
   await mkdir(workspace);
-  ({ app, page } = await launchTestDesktop(workspace, profile, 1396, 872));
+  ({ app, page } = await launchProjectDesktop(workspace, profile, 1396, 872));
   page.on('pageerror', error => errors.push(error.message));
   await page.locator('.launch-screen').waitFor({ state: 'hidden' });
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -65,6 +65,32 @@ try {
     await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
     await settle();
   };
+  // Read the very first layout at each size, before ResizeObserver or React
+  // could correct a stale divider. Include fractional percentage rounding.
+  async function checkSplitFrames(preferred) {
+    const frames = await page.locator('.spatial-stage').evaluate(async stage => {
+      const source = stage.querySelector('.spatial-workspace');
+      const detail = stage.querySelector('.rw-frame[data-mode="split"]');
+      const original = stage.style.width;
+      const border = stage.offsetWidth - stage.clientWidth;
+      const samples = [];
+      try {
+        for (const width of [805, 925, 1127, 1300, 1608, 1300, 1127, 925, 805, 780]) {
+          await new Promise(requestAnimationFrame);
+          stage.style.width = width + border + 'px';
+          samples.push([stage.clientWidth, source.clientWidth, detail.offsetWidth]);
+        }
+      } finally {
+        stage.style.width = original;
+      }
+      return samples;
+    });
+    await settle();
+    for (const [available, source, detail] of frames) {
+      const expected = panelDimensions(available, preferred).panelWidth;
+      assert.deepEqual([source, detail], [available - expected, expected], 'first split frame at ' + available);
+    }
+  }
   async function inbox() {
     const stage = page.locator('.spatial-stage');
     const width = await stage.evaluate(el => el.clientWidth);
@@ -113,8 +139,8 @@ try {
       await page.screenshot({ path: path.join(output, name + '-' + state + (closed ? '-collapsed' : '') + '.png'), scale: 'css' });
   }
   for (const [name, menu, selector] of [
-    ['empty', '临时对话', '.temporary-chat .composer-wrap'],
-    ['chat', '临时对话', '.temporary-chat .composer-wrap'],
+    ['empty', '聊天空间', '.temporary-chat .composer-wrap'],
+    ['chat', '聊天空间', '.temporary-chat .composer-wrap'],
     ['capabilities', '能力中心', '.plg-workspace-shell'],
     ['settings', '系统设置', '.settings-page-frame'],
   ]) {
@@ -130,7 +156,7 @@ try {
     await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
     if (name === 'empty' || name === 'chat') {
       await page.locator('.temporary-composer').getByText('示例模型', { exact: true }).waitFor();
-      await page.getByRole('textbox', { name: '临时聊天消息' }).waitFor();
+      await page.getByRole('textbox', { name: '聊天消息' }).waitFor();
       if (name === 'empty') await page.getByRole('heading', { name: '想聊点什么？' }).waitFor();
       for (const theme of ['light', 'dark']) {
         await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
@@ -219,10 +245,12 @@ try {
         await measure('skills', selector, inset + available, closed, fullscreen, expected);
       }
       const grip = frame.getByRole('separator', { name: '调整右侧面板宽度' });
+      if (!closed && !fullscreen) await checkSplitFrames(null);
       await grip.press('ArrowLeft');
       await grip.press('ArrowLeft');
       await settle();
       assert.equal(await page.locator('.spatial-workspace').evaluate(el => el.clientWidth), 390);
+      if (!closed && !fullscreen) await checkSplitFrames(390);
       await grip.press('Enter');
       await settle();
       assert.equal(await page.locator('.spatial-workspace').evaluate(el => el.clientWidth), MIN_SPLIT_WIDTH - panelDimensions(MIN_SPLIT_WIDTH, null).panelWidth);
@@ -271,9 +299,11 @@ try {
       const gap = columnInset(size, layout);
       return edges.every((n, i) => Math.abs(n - (i === 2 ? size - 2 * gap : gap)) < 1);
     };
+    const layout = ['capabilities', 'skills'].includes(r.name) ? 'list'
+      : ['empty', 'chat'].includes(r.name) ? 'conversation' : 'reading';
     if (r.mode !== r.state || r.overflow.length || r.pane !== r.stage - (split ? panelWidth : 0) ||
-        !aligned(r.source, r.pane, ['capabilities', 'skills'].includes(r.name) ? 'list' : 'reading') ||
-        (r.text && !aligned(r.text, r.pane, 'reading')) ||
+        !aligned(r.source, r.pane, layout) ||
+        (r.text && !aligned(r.text, r.pane, 'conversation')) ||
         (r.data && (r.detail !== (split ? panelWidth - 1 : r.stage) || !aligned(r.data, r.detail, 'form')))) issues.push(r);
   }
   assert.equal(issues.length, 0, JSON.stringify(issues.slice(0, 3)));

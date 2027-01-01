@@ -1,0 +1,58 @@
+.decision-option:not(.dialog-list-row) {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--chat-text-detail);
+  white-space: pre-wrap;
+}
+.decision-option {
+  padding: var(--space-2) var(--space-3);
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  text-align: start;
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.decision-option:not(.dialog-list-row) .decision-indicator { margin-block-start: calc((1lh - var(--decision-indicator-size)) / 2); }
+.decision-indicator {
+  --decision-indicator-size: 15px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--decision-indicator-size);
+  height: var(--decision-indicator-size);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-round);
+}
+
+.decision-option small {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font: var(--font-label);
+  white-space: normal;
+}
+
+.decision-option:enabled:hover { background: var(--surface-hover); }
+.decision-option:enabled:hover .decision-indicator { border-color: var(--muted); }
+.decision-option:is([aria-checked=true], [aria-pressed=true]) {
+  background: var(--button-tint);
+  border-color: var(--selected-border);
+  color: var(--accent);
+}
+.decision-option:is([aria-checked=true], [aria-pressed=true]) .decision-indicator {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.decision-option:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 1px;
+}

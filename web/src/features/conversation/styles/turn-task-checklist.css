@@ -1,84 +1,18 @@
-/* One compact disclosure per turn. Only a live chat can lift it above the composer. */
-.turn-todo-card {
-  container: turn-todo / inline-size;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  width: 100%;
-  color: var(--text-2);
-  font-size: var(--chat-text-detail);
-  line-height: var(--leading-normal);
-}
-
-.turn-todo-card[data-placement="dock"] {
-  flex: none;
-  /* Expand upwards, keeping the disclosure and composer in the same position. */
-  flex-direction: column-reverse;
-  box-sizing: border-box;
-  width: min(var(--page-content-width), 100% - 2 * var(--page-padding));
-  margin: var(--space-2) auto 0;
-  padding: 3px;
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-card);
-  background: var(--surface-subtle);
-}
-
-.turn-todo-bar,
-.turn-todo-toggle,
 .turn-todo-history {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  min-width: 0;
-  gap: var(--space-2);
-}
-
-.turn-todo-bar {
+  min-height: var(--icon-button-lg);
   gap: var(--space-1);
-}
-
-.turn-todo-toggle,
-.turn-todo-history {
-  min-height: 32px;
-  padding: var(--space-1) var(--space-2);
-  border: none;
-  border-radius: var(--radius-inner);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-  transition: color var(--transition-fast), background var(--transition-fast);
-}
-
-.turn-todo-card[data-placement="inline"] .turn-todo-toggle {
-  margin-inline-start: calc(-1 * var(--space-2));
-}
-
-.turn-todo-card[data-placement="dock"] .turn-todo-toggle {
-  flex: 1;
-}
-
-.turn-todo-history {
-  flex: none;
-  gap: 5px;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--text-2);
   font-size: var(--chat-text-caption);
 }
-
-.turn-todo-history::before {
-  content: '';
-  width: 1px;
-  height: var(--icon-sm);
-  margin-inline: -10px 4px;
-  background: var(--divider);
-}
-
-.turn-todo-toggle:is(:hover, :focus-visible),
 .turn-todo-history:is(:hover, :focus-visible) {
   background: var(--surface-hover);
   color: var(--text-1);
 }
-
-.turn-todo-card :is(button, ul):focus-visible {
+.turn-todo-card :is(.turn-todo-history, ul):focus-visible {
   outline: 2px solid var(--focus-color);
   outline-offset: -2px;
 }
@@ -87,89 +21,66 @@
   flex: none;
   width: var(--icon-md);
   height: var(--icon-md);
-  transform: rotate(-90deg);
-  stroke: var(--mix-border-82-accent);
+  stroke: var(--mix-border-82-accent, var(--border-strong));
   stroke-width: 2;
 }
 
+.turn-todo-ring circle {
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
 .turn-todo-ring-progress {
-  stroke: var(--accent);
+  stroke: var(--reply-tone, var(--accent));
   transition: stroke-dasharray var(--transition-fast);
 }
 
-.turn-todo-toggle-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-1);
-  font-weight: var(--weight-medium);
-}
-
 .turn-todo-count {
-  flex: none;
-  font-size: var(--chat-text-caption);
-  font-variant-numeric: tabular-nums;
-}
-
-.turn-todo-card[data-placement="dock"] .turn-todo-count {
-  margin-inline-start: auto;
-}
-
-.turn-todo-chevron {
-  flex: none;
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  color: var(--text-3);
-  transform: rotate(-90deg);
-  transition: transform var(--transition-fast);
-}
-
-.turn-todo-card[data-placement="dock"] .turn-todo-chevron {
-  transform: rotate(180deg);
-}
-
-.turn-todo-card.is-open .turn-todo-toggle .turn-todo-chevron {
-  transform: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
 }
 
 .turn-todo-list {
+  --task-row-gap: var(--space-1);
   position: relative;
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--task-row-gap);
   max-height: min(32vh, 260px);
-  margin: var(--space-1) 0;
-  padding: 0 0 0 var(--space-3);
-  border-inline-start: 1px solid var(--divider);
-  margin-inline-start: calc(var(--icon-md) / 2);
+  margin: 0;
+  padding: var(--space-2) calc(var(--reply-inset) - var(--space-2));
   overflow: auto;
   overscroll-behavior: contain;
-  border-radius: var(--radius-inner);
 }
-
-.turn-todo-card[data-placement="dock"] .turn-todo-list {
-  max-height: min(25vh, 196px);
-  padding: 0 0 var(--space-1);
-  margin: 0 0 3px;
-  border-inline-start: none;
-  border-bottom: 1px solid var(--divider);
-  border-radius: 0;
-}
-
 .turn-todo-item {
+  position: relative;
   flex: none;
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
   min-width: 0;
+  gap: calc(var(--reply-icon-gap) + var(--reply-icon-pad));
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-inner);
+  color: var(--text-2);
 }
-
+.turn-todo-card .task-status-icon,
+.turn-todo-card .task-status-icon > svg {
+  width: var(--reply-icon-size);
+  height: var(--reply-icon-size);
+}
 .turn-todo-item > .task-status-icon {
-  margin-top: calc((1lh - var(--icon-md)) / 2);
+  margin-inline-start: var(--reply-icon-pad);
+  margin-top: calc((1lh - var(--reply-icon-size)) / 2);
+}
+/* Connect the first-line icon centers even when a task wraps. */
+.turn-todo-item:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(var(--space-2) + var(--reply-icon-pad) + (var(--reply-icon-size) - 1px) / 2);
+  top: calc(var(--space-1) + (1lh + var(--reply-icon-size)) / 2);
+  height: calc(100% + var(--task-row-gap) - var(--reply-icon-size));
+  border-inline-start: 1px solid var(--border);
 }
 
 .turn-todo-item.is-active {
@@ -194,16 +105,9 @@
   font-size: var(--chat-text-caption);
 }
 
-@container turn-todo (max-width: 380px) {
+@container reply (max-width: 380px) {
   .turn-todo-history span { display: none; }
-  .turn-todo-toggle { gap: 5px; }
 }
-
 @media (prefers-reduced-motion: reduce) {
-  .turn-todo-ring-progress,
-  .turn-todo-toggle,
-  .turn-todo-history,
-  .turn-todo-chevron {
-    transition: none;
-  }
+  .turn-todo-ring-progress { transition: none; }
 }

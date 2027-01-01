@@ -147,19 +147,6 @@ export type SshConfigImportPreview = {
   warnings: string[];
 };
 
-export type RemoteHostTerminalOpenResult =
-  | {
-      ok: true;
-      sessionId: string;
-      host: RemoteHost;
-    }
-  | {
-      ok: false;
-      code: RemoteHostErrorCode;
-      message: string;
-      challenge?: RemoteHostFingerprintChallenge;
-    };
-
 export type RemoteTunnelStatus = 'stopped' | 'running' | 'error';
 
 export type RemoteTunnel = {

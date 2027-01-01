@@ -44,6 +44,7 @@ export type PermissionProfilesSnapshot = {
   workspaceProfileId: string;
   activeMainProfileId: string;
   temporaryProfileId: string;
+  roomProfileId: string;
   profiles: PermissionProfile[];
   storage: string;
 };
@@ -121,6 +122,13 @@ export type PermissionEvaluation = {
 
 export type PermissionConfirmRequest = {
   id: string;
+  /** 仅用于桌面端定位发起确认的对话，权限范围仍由实际执行会话决定。 */
+  owner?: {
+    key: string;
+    title: string;
+    cwd?: string;
+    answerEventId?: string;
+  };
   sessionId?: string;
   cwd?: string;
   tool?: string;

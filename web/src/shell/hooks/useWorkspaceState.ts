@@ -39,7 +39,7 @@ export function useWorkspaceState({
   const workspaceRef = useRef(workspace);
   const stateRequestRef = useRef(0);
 
-  const sidebar = useSidebarWorkspace({ workspaces, setWorkspaces, workspace });
+  const sidebar = useSidebarWorkspace({ workspaces, workspace });
   const {
     restoreExpanded,
     workspaceOrderRef,

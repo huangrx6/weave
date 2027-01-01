@@ -49,13 +49,14 @@ function stepEffect(step) {
   return ['launch', 'wait'].includes(step.type) || step.valueVerified === true ? 'confirmed' : 'delivered';
 }
 
-async function waitForControl(adapter, target, windowId, condition, timeout, deps) {
+async function waitForControl(adapter, target, windowId, condition, timeout, deps, lifecycle) {
   const { name, state, value } = condition;
   if (!name || !['visible', 'absent', 'enabled', 'focused', 'value'].includes(state) || (state === 'value' && typeof value !== 'string')) {
     throw Object.assign(new Error('请为等待条件指定控件名称和有效状态。'), { code: 'desktop_act_invalid' });
   }
   const started = performance.now();
   do {
+    lifecycle.assertRunning(windowId);
     const snapshot = await adapter.captureSnapshot(target, { windowId, maxNodes: 120 }, deps);
     const candidates = snapshot.nodes.filter(node => !node.secure && (node.name === name || node.description === name));
     if (state === 'absent' && candidates.length === 0 && !snapshot.truncated) return Math.round(performance.now() - started);
@@ -67,7 +68,7 @@ async function waitForControl(adapter, target, windowId, condition, timeout, dep
     }
     const remaining = timeout - (performance.now() - started);
     if (remaining <= 0) break;
-    await new Promise(resolve => setTimeout(resolve, Math.min(80, remaining)));
+    await lifecycle.wait(Math.min(80, remaining));
   } while (performance.now() - started < timeout);
   throw Object.assign(new Error('等待目标控件状态变化超时，请检查最新窗口。'), { code: 'desktop_wait_timeout' });
 }
@@ -732,11 +733,18 @@ function createInputActions({
       }
 
       const latest = lifecycle.current()?.popupObservation;
+      lifecycle.assertRunning(windowId);
       const boundActions = rawActions.map(action => bindPopupClick(bindFrame(action, latest, target, windowId, currentWindow), latest, target, windowId));
       const visualAction = boundActions.find(action => action?.observedBounds);
       const hasPopupClick = boundActions.some(action => action?.popupWindowId != null);
       if (hasPopupClick && boundActions.length !== 1) {
         throw Object.assign(new Error('请单独点击截图中的弹窗，然后读取新的窗口画面。'), { code: 'desktop_act_invalid' });
+      }
+      if (currentWindow && lifecycle.current()) {
+        publishPreview({
+          sessionId, windowId, pid: currentWindow.pid, bounds: currentBounds, title: currentWindow.title,
+          appName: target.name, bundleId: target.bundleId, action: '正在操作窗口', status: 'active',
+        });
       }
       if (platform === 'darwin'
         && windowId != null
@@ -829,6 +837,7 @@ function createInputActions({
       if (hasPopupClick && platform !== 'win32') throw popupChanged();
 
       for (let i = 0; i < rawActions.length; i += 1) {
+        lifecycle.assertRunning(windowId);
         const item = boundActions[i] && typeof boundActions[i] === 'object' ? boundActions[i] : {};
         const kind = String(item.type || item.action || '').trim().toLowerCase();
         try {
@@ -853,10 +862,10 @@ function createInputActions({
             const ms = Math.min(Math.max(Number(item.ms) || 300, 30), 5000);
             if (item.waitFor) {
               if (windowId == null) throw Object.assign(new Error('等待控件需要明确的窗口。'), { code: 'desktop_window_required' });
-              const elapsed = await waitForControl(adapter, target, windowId, item.waitFor, ms, actionDeps);
+              const elapsed = await waitForControl(adapter, target, windowId, item.waitFor, ms, actionDeps, lifecycle);
               steps.push({ index: i + 1, type: 'wait', ok: true, ms: elapsed });
             } else {
-              await new Promise((resolve) => setTimeout(resolve, ms));
+              await lifecycle.wait(ms);
               steps.push({ index: i + 1, type: 'wait', ok: true, ms });
             }
           } else {
@@ -972,12 +981,13 @@ function createInputActions({
               throw error;
             }
           }
+          lifecycle.assertRunning(windowId);
           if (currentBounds && !['launch', 'wait'].includes(kind) && !['AXPress', 'AXValue'].includes(steps.at(-1)?.method)) showControlBadge(currentBounds);
           // Natural micro-pacing between chained UI actions so animations/focus settle.
           const next = rawActions[i + 1];
           const observedByNext = String(next?.type || next?.action || '').toLowerCase() === 'wait';
           if (next && !observedByNext && !['wait', 'launch'].includes(kind) && steps.at(-1)?.valueVerified !== true && steps.at(-1)?.method !== 'AXPress') {
-            await new Promise((resolve) => setTimeout(resolve, 90));
+            await lifecycle.wait(90);
           }
         } catch (stepErr) {
           failedStep = {
@@ -992,6 +1002,8 @@ function createInputActions({
         }
       }
 
+      if (failedStep?.code === 'desktop_action_outcome_unknown' && lifecycle.current()) lifecycle.current().unknown = true;
+      lifecycle.assertRunning(windowId);
       const semanticBatch = steps.length > 0 && steps.every(step => step.method === 'AXPress' || step.valueVerified === true);
       const capture = wantScreenshot && windowId != null
         ? await captureActionResult(adapter, target, windowId,

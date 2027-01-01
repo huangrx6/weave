@@ -8,6 +8,7 @@
 const path = require('node:path');
 const { normalizeProfileIcon } = require('../../core/profile-icon.cjs');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
+const { assertBotProfileUnused } = require('../../core/settings/store.cjs');
 
 const SETTING_KEY = 'studio.agent.tools';
 const SETTING_VERSION_KEY = 'studio.agent.tools.version';
@@ -33,8 +34,22 @@ const DEFAULT_AGENT_TOOLS = Object.freeze([
 
 const MAIN_DEFAULT_PROFILE_ID = 'main-default';
 const TEMPORARY_DEFAULT_PROFILE_ID = 'temporary-default';
+const ROOM_DEFAULT_PROFILE_ID = 'room-default';
+const BUILTIN_TOOL_IDS = new Set([MAIN_DEFAULT_PROFILE_ID, TEMPORARY_DEFAULT_PROFILE_ID, ROOM_DEFAULT_PROFILE_ID]);
+const MAIN_PROFILE_TEXT = Object.freeze({
+  name: '项目空间默认工具',
+  description: '默认选中编码、文件、浏览器和桌面工具。扩展工具按需勾选，MCP 跟随服务设置。',
+});
+const TEMPORARY_PROFILE_TEXT = Object.freeze({
+  name: '聊天空间默认工具',
+  description: '默认不启用工具，可按需选择内置工具、扩展工具和 MCP 服务。',
+});
+const ROOM_PROFILE_TEXT = Object.freeze({
+  name: '房间默认工具',
+  description: '单独点名或承担房间任务时可申请受限只读工具，每次调用都需确认。',
+});
 const PROFILE_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}$/;
-const MAX_TOOL_PROFILES = 24;
+const MAX_TOOL_PROFILES = 25;
 const MAX_AGENT_TOOLS = 256;
 const MAX_MCP_SERVERS = 128;
 const EXTENSION_MODES = new Set(['all-enabled', 'safe-only', 'none']);
@@ -334,8 +349,7 @@ function defaultMainToolProfile(legacy = { enabled: DEFAULT_AGENT_TOOLS.filter((
   const localEnabled = (legacy.enabled || []).filter((name) => !name.startsWith('mcp__'));
   return {
     id: MAIN_DEFAULT_PROFILE_ID,
-    name: '项目线程默认工具',
-    description: '包含编码、文件系统、浏览器与已启用的扩展及 MCP 工具。',
+    ...MAIN_PROFILE_TEXT,
     builtin: true,
     icon: null,
     enabled: localEnabled,
@@ -349,8 +363,7 @@ function defaultMainToolProfile(legacy = { enabled: DEFAULT_AGENT_TOOLS.filter((
 function defaultTemporaryToolProfile() {
   return {
     id: TEMPORARY_DEFAULT_PROFILE_ID,
-    name: '临时对话默认工具',
-    description: '默认不启用任何工具（纯对话）；可按需勾选内置工具、安全扩展或指定 MCP 服务。',
+    ...TEMPORARY_PROFILE_TEXT,
     builtin: true,
     icon: null,
     enabled: [],
@@ -358,6 +371,16 @@ function defaultTemporaryToolProfile() {
     extensionMode: 'safe-only',
     mcpMode: 'none',
     mcpServers: [],
+  };
+}
+
+function defaultRoomToolProfile() {
+  return {
+    ...defaultTemporaryToolProfile(),
+    id: ROOM_DEFAULT_PROFILE_ID,
+    ...ROOM_PROFILE_TEXT,
+    enabled: ['read', 'ls', 'find', 'grep'],
+    extensionMode: 'none',
   };
 }
 
@@ -389,12 +412,24 @@ function normalizeToolProfile(value, fallback, { strict = false } = {}) {
   const id = typeof source.id === 'string' && PROFILE_ID_PATTERN.test(source.id) && !RESERVED.has(source.id)
     ? source.id
     : base.id;
-  const name = typeof source.name === 'string' && source.name.trim()
-    ? source.name.trim().slice(0, 80)
-    : base.name;
-  const description = typeof source.description === 'string'
+  let name = (typeof source.name === 'string' && source.name.trim().slice(0, 80)) || base.name;
+  let description = typeof source.description === 'string'
     ? source.description.trim().slice(0, 240)
     : base.description || '';
+  if (id === MAIN_DEFAULT_PROFILE_ID) {
+    if (name === '主对话默认工具' || name === '项目线程默认工具') name = MAIN_PROFILE_TEXT.name;
+    if (description === '包含编码、文件系统、浏览器与已启用的扩展及 MCP 工具。') description = MAIN_PROFILE_TEXT.description;
+  } else if (id === TEMPORARY_DEFAULT_PROFILE_ID) {
+    if (name === '临时对话默认工具') name = TEMPORARY_PROFILE_TEXT.name;
+    if (description === '默认不启用任何工具（纯对话）；可按需勾选内置工具、安全扩展或指定 MCP 服务。') {
+      description = TEMPORARY_PROFILE_TEXT.description;
+    }
+  } else if (id === ROOM_DEFAULT_PROFILE_ID) {
+    if (name === '房间只读工具') name = ROOM_PROFILE_TEXT.name;
+    if (description === '仅单独 @ 一位 Bot 时可用受限只读工具，每次调用都需确认。' || description === '单独 @ 一位 Bot 时可读取、搜索和列出文件，每次调用都需确认。') {
+      description = ROOM_PROFILE_TEXT.description;
+    }
+  }
   const enabledInput = source.enabled === undefined ? base.enabled : source.enabled;
   const enabled = normalizeNames(enabledInput, strict, base.enabled)
     .filter((tool) => !tool.startsWith('mcp__'));
@@ -420,7 +455,7 @@ function normalizeToolProfile(value, fallback, { strict = false } = {}) {
     id,
     name,
     description,
-    builtin: id === MAIN_DEFAULT_PROFILE_ID || id === TEMPORARY_DEFAULT_PROFILE_ID,
+    builtin: BUILTIN_TOOL_IDS.has(id),
     icon: normalizeProfileIcon(source.icon === undefined ? base.icon : source.icon),
     enabled,
     sources,
@@ -446,9 +481,11 @@ function readToolProfilesStore(db = getStudioDatabase()) {
       mainProfileId: MAIN_DEFAULT_PROFILE_ID,
       workspaceProfiles: {},
       temporaryProfileId: TEMPORARY_DEFAULT_PROFILE_ID,
+      roomProfileId: ROOM_DEFAULT_PROFILE_ID,
       profiles: {
         [MAIN_DEFAULT_PROFILE_ID]: defaultMain,
         [TEMPORARY_DEFAULT_PROFILE_ID]: defaultTemp,
+        [ROOM_DEFAULT_PROFILE_ID]: defaultRoomToolProfile(),
       },
     };
   }
@@ -456,13 +493,9 @@ function readToolProfilesStore(db = getStudioDatabase()) {
   const rawProfiles = raw.profiles && typeof raw.profiles === 'object' && !Array.isArray(raw.profiles)
     ? raw.profiles
     : {};
-  const rawMain = rawProfiles[MAIN_DEFAULT_PROFILE_ID];
-  const needsNameMigration = Boolean(rawMain && rawMain.name === '主对话默认工具');
-  const migratedMain = needsNameMigration
-    ? { ...rawMain, name: defaultMain.name }
-    : rawMain;
   const profiles = {
-    [MAIN_DEFAULT_PROFILE_ID]: normalizeToolProfile(migratedMain, defaultMain),
+    [MAIN_DEFAULT_PROFILE_ID]: normalizeToolProfile(rawProfiles[MAIN_DEFAULT_PROFILE_ID], defaultMain),
+    [ROOM_DEFAULT_PROFILE_ID]: normalizeToolProfile(rawProfiles[ROOM_DEFAULT_PROFILE_ID], defaultRoomToolProfile()),
     [TEMPORARY_DEFAULT_PROFILE_ID]: normalizeToolProfile(rawProfiles[TEMPORARY_DEFAULT_PROFILE_ID], defaultTemp),
   };
   for (const [id, entry] of Object.entries(rawProfiles)) {
@@ -470,8 +503,7 @@ function readToolProfilesStore(db = getStudioDatabase()) {
     if (
       !PROFILE_ID_PATTERN.test(id)
       || RESERVED.has(id)
-      || id === MAIN_DEFAULT_PROFILE_ID
-      || id === TEMPORARY_DEFAULT_PROFILE_ID
+      || BUILTIN_TOOL_IDS.has(id)
     ) continue;
     profiles[id] = {
       ...normalizeToolProfile({ ...(entry || {}), id }, {
@@ -502,32 +534,28 @@ function readToolProfilesStore(db = getStudioDatabase()) {
     ? raw.temporaryProfileId
     : TEMPORARY_DEFAULT_PROFILE_ID;
 
-  const resolved = {
+  return {
     version: 1,
     mainProfileId,
     workspaceProfiles,
     temporaryProfileId,
+    roomProfileId: typeof raw.roomProfileId === 'string' && Object.hasOwn(profiles, raw.roomProfileId)
+      ? raw.roomProfileId : ROOM_DEFAULT_PROFILE_ID,
     profiles,
   };
-  if (needsNameMigration) {
-    try {
-      db.setSetting(TOOL_PROFILES_KEY, resolved);
-    } catch { /* best-effort persist */ }
-  }
-  return resolved;
 }
 
 function getToolProfilesSnapshot(cwd = '', db = getStudioDatabase()) {
   const store = readToolProfilesStore(db);
   const workspace = canonicalWorkspace(cwd);
   const workspaceProfileId = workspace ? store.workspaceProfiles[workspace] || '' : '';
-  const activeMainProfileId = workspaceProfileId || store.mainProfileId;
   return {
     version: store.version,
     mainProfileId: store.mainProfileId,
     workspaceProfileId,
-    activeMainProfileId,
+    activeMainProfileId: mainProfileIdForWorkspace(store, workspace),
     temporaryProfileId: store.temporaryProfileId,
+    roomProfileId: store.roomProfileId,
     profiles: Object.values(store.profiles)
       .sort((left, right) => Number(right.builtin) - Number(left.builtin) || left.name.localeCompare(right.name))
       .map(clone),
@@ -535,22 +563,25 @@ function getToolProfilesSnapshot(cwd = '', db = getStudioDatabase()) {
   };
 }
 
-function resolveMainToolProfile(cwd = '', db = getStudioDatabase()) {
-  const store = readToolProfilesStore(db);
-  const workspace = canonicalWorkspace(cwd);
+function mainProfileIdForWorkspace(store, workspace) {
   let id = (workspace && store.workspaceProfiles[workspace]) || '';
   if (!id && workspace) {
     const { resolveWorkspaceScopeKey } = require('../../core/app-settings.cjs');
     const owner = resolveWorkspaceScopeKey(workspace);
     if (owner && owner !== workspace) id = store.workspaceProfiles[owner] || '';
   }
-  const effectiveId = id || store.mainProfileId;
+  return id || store.mainProfileId;
+}
+
+function resolveMainToolProfile(cwd = '', db = getStudioDatabase()) {
+  const store = readToolProfilesStore(db);
+  const effectiveId = mainProfileIdForWorkspace(store, canonicalWorkspace(cwd));
   return clone(store.profiles[effectiveId] || store.profiles[MAIN_DEFAULT_PROFILE_ID]);
 }
 
-function resolveTemporaryToolProfile(db = getStudioDatabase()) {
+function resolveTemporaryToolProfile(db = getStudioDatabase(), room = false) {
   const store = readToolProfilesStore(db);
-  return clone(store.profiles[store.temporaryProfileId] || store.profiles[TEMPORARY_DEFAULT_PROFILE_ID]);
+  return clone(store.profiles[room ? store.roomProfileId : store.temporaryProfileId]);
 }
 
 function syncLegacySelectionFromStore(store, db) {
@@ -587,9 +618,6 @@ function saveToolProfile(input = {}, db = getStudioDatabase()) {
       builtin: false,
     };
     const next = normalizeToolProfile({ ...fallback, ...source, id }, fallback, { strict: true });
-    if (id !== MAIN_DEFAULT_PROFILE_ID && id !== TEMPORARY_DEFAULT_PROFILE_ID) {
-      next.builtin = false;
-    }
     store.profiles[id] = next;
     db.setSetting(TOOL_PROFILES_KEY, store);
     if (id === store.mainProfileId && (source.enabled !== undefined || source.sources !== undefined)) {
@@ -602,7 +630,7 @@ function saveToolProfile(input = {}, db = getStudioDatabase()) {
 function selectToolProfile(payload = {}, db = getStudioDatabase()) {
   const input = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
   const scope = input.scope;
-  if (!['global', 'workspace', 'inherit', 'temporary'].includes(scope)) {
+  if (!['global', 'workspace', 'inherit', 'temporary', 'room'].includes(scope)) {
     throw new Error('工具方案应用范围无效');
   }
   const workspace = canonicalWorkspace(input.cwd);
@@ -620,7 +648,9 @@ function selectToolProfile(payload = {}, db = getStudioDatabase()) {
     if (!PROFILE_ID_PATTERN.test(id) || !Object.hasOwn(store.profiles, id)) {
       throw new Error('指定的工具方案不存在');
     }
-    if (scope === 'temporary') {
+    if (scope === 'room') {
+      store.roomProfileId = id;
+    } else if (scope === 'temporary') {
       store.temporaryProfileId = id;
     } else if (scope === 'workspace') {
       store.workspaceProfiles[workspace] = id;
@@ -629,7 +659,7 @@ function selectToolProfile(payload = {}, db = getStudioDatabase()) {
       syncLegacySelectionFromStore(store, db);
     }
     db.setSetting(TOOL_PROFILES_KEY, store);
-    return getToolProfilesSnapshot(scope === 'global' ? '' : workspace || input.cwd, db);
+    return getToolProfilesSnapshot(workspace, db);
   });
 }
 
@@ -640,9 +670,8 @@ function resetToolProfile(payload = {}, db = getStudioDatabase()) {
     const store = readToolProfilesStore(db);
     if (!Object.hasOwn(store.profiles, id)) throw new Error('指定的工具方案不存在');
     const current = store.profiles[id];
-    const baseline = id === TEMPORARY_DEFAULT_PROFILE_ID
-      ? defaultTemporaryToolProfile()
-      : defaultMainToolProfile();
+    const baseline = id === ROOM_DEFAULT_PROFILE_ID ? defaultRoomToolProfile()
+      : id === TEMPORARY_DEFAULT_PROFILE_ID ? defaultTemporaryToolProfile() : defaultMainToolProfile();
     store.profiles[id] = {
       ...baseline,
       id,
@@ -659,7 +688,7 @@ function resetToolProfile(payload = {}, db = getStudioDatabase()) {
 function deleteToolProfile(payload = {}, db = getStudioDatabase()) {
   const input = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
   const id = typeof input.id === 'string' ? input.id.trim() : '';
-  if (id === MAIN_DEFAULT_PROFILE_ID || id === TEMPORARY_DEFAULT_PROFILE_ID) {
+  if (BUILTIN_TOOL_IDS.has(id)) {
     throw new Error('内置默认工具方案不能删除');
   }
   return db.transaction(() => {
@@ -667,6 +696,7 @@ function deleteToolProfile(payload = {}, db = getStudioDatabase()) {
     if (!PROFILE_ID_PATTERN.test(id) || !Object.hasOwn(store.profiles, id)) {
       throw new Error('指定的工具方案不存在');
     }
+    assertBotProfileUnused(db, id, 'toolProfileId', '工具方案');
     delete store.profiles[id];
     for (const [cwd, profileId] of Object.entries(store.workspaceProfiles)) {
       if (profileId === id) delete store.workspaceProfiles[cwd];
@@ -675,6 +705,7 @@ function deleteToolProfile(payload = {}, db = getStudioDatabase()) {
       store.mainProfileId = MAIN_DEFAULT_PROFILE_ID;
       syncLegacySelectionFromStore(store, db);
     }
+    if (store.roomProfileId === id) store.roomProfileId = ROOM_DEFAULT_PROFILE_ID;
     if (store.temporaryProfileId === id) {
       store.temporaryProfileId = TEMPORARY_DEFAULT_PROFILE_ID;
     }
@@ -697,6 +728,7 @@ function deleteWorkspaceToolProfile(cwd, db = getStudioDatabase()) {
 module.exports = {
   DEFAULT_AGENT_TOOLS,
   MAIN_DEFAULT_PROFILE_ID,
+  ROOM_DEFAULT_PROFILE_ID,
   MCP_RULES_KEY,
   SETTING_KEY,
   SETTING_VERSION,

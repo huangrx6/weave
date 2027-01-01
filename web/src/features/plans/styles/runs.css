@@ -2,15 +2,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 
 .plan-runs-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--space-2-5);
   border: 1px solid var(--border);
   border-radius: var(--radius-button);
   background: var(--surface-raised);
@@ -26,9 +26,10 @@
 }
 
 .plan-runs-pill[aria-pressed="true"] {
-  border-color: var(--text);
-  background: var(--text);
-  color: var(--bg);
+  border-color: var(--selected-border);
+  background: var(--selected-bg);
+  color: var(--text);
+  font-weight: var(--weight-semibold);
 }
 
 .plan-runs-pill-count {
@@ -45,8 +46,8 @@
 .plan-run-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
+  gap: var(--space-1);
+  padding: var(--space-half) var(--space-1-5);
   border: 1px solid var(--divider);
   border-radius: var(--radius-tag);
   background: var(--tint-neutral);
@@ -107,7 +108,7 @@
 .plan-run-drawer-footer button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   height: var(--control-sm);
   padding: 0 var(--optical-bleed-x);
   border-radius: var(--radius-button);
@@ -133,20 +134,20 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--action-gap);
 }
 
 .plan-run-drawer-actions .secondary-button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--button-icon-gap);
   height: var(--control-sm);
-  padding: 0 10px;
+  padding: 0 var(--space-2-5);
   font-size: var(--text-caption);
 }
 
 .plan-run-tab-count {
-  padding: 1px 6px;
+  padding: var(--space-px) var(--space-1-5);
   border: 1px solid var(--divider);
   border-radius: var(--radius-round);
   background: var(--tint-neutral);
@@ -188,7 +189,7 @@
 
 .plan-run-banner > svg {
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--space-half);
   color: var(--warning);
 }
 
@@ -216,7 +217,7 @@
 .plan-run-section-header h3 {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   margin: 0;
   color: var(--text);
   font-size: var(--text-label);
@@ -232,9 +233,9 @@
 .plan-run-section-header .secondary-button {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--button-icon-gap);
   height: 26px;
-  padding: 0 9px;
+  padding: 0 var(--space-2-5);
   font-size: var(--text-caption);
 }
 
@@ -280,7 +281,7 @@
 
 .plan-audit-row {
   display: grid;
-  gap: 4px;
+  gap: var(--space-1);
   padding: var(--space-3) var(--space-4);
 }
 
@@ -298,7 +299,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 
 .plan-run-action-tool {
@@ -444,7 +445,7 @@
   align-items: center;
   gap: var(--space-3);
   padding-inline: var(--space-3) var(--space-2);
-  margin: 2px 0;
+  margin: var(--space-half) 0;
   border-radius: var(--radius-card);
   transition: background-color var(--transition-fast);
 }
@@ -483,7 +484,7 @@
 .plan-log-time > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-log-time > span:empty::before { content: '—'; }
 .plan-dossier-hit .plan-state { justify-self: start; }
-.plan-log-title > span { flex: none; gap: 2px; }
+.plan-log-title > span { flex: none; gap: var(--space-half); }
 .plan-log-title .is-warning { color: var(--warning); }
 .plan-log-title strong, .plan-log-text > :last-child, .plan-log-source > span {
   overflow: hidden;

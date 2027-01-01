@@ -12,6 +12,9 @@ module.exports = defineLazyFacade({
   create,
   manifests,
 }, [
+  [() => require('./usage-dashboard.cjs'), [
+    'recordExternalEngineUsage',
+  ]],
   [() => require('./pricing-engine.cjs'), [
     'DEFAULT_USD_TO_CNY_RATE',
     'PRICING_STATUSES',
@@ -23,7 +26,9 @@ module.exports = defineLazyFacade({
     'resolveModelPricing',
   ]],
   [() => require('./request-events.cjs'), [
+    'isUsageCollectionEnabled',
     'handleCompletedModelRequest',
+    'readTeamTurnMetrics',
     'readUsageCurrencySettings',
     'recalculateModelCosts',
   ]],

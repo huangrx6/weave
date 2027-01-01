@@ -1,5 +1,4 @@
-import type { HostsView, MobileView, PluginWorkspaceSection, SidebarSection } from './app-shell-config.tsx';
-import type { PlansView } from './app-shell-config.tsx';
+import type { HostsView, MobileView, PlansView, PluginWorkspaceSection, SidebarSection } from './app-shell-config.ts';
 import type { TeamRoute, TeamThreadTab } from '../../types/team.ts';
 
 export const NAVIGATION_STORAGE_KEY = 'pi-studio:navigation:v1';
@@ -62,7 +61,7 @@ export type ParsedSavedNavigation = {
 };
 
 export const DEFAULT_NAVIGATION_STATE: Readonly<CachedNavigationState> = Object.freeze<CachedNavigationState>({
-  section: 'conversations',
+  section: 'temporary',
   teamRoute: { view: 'inbox' },
   pluginSection: 'plugins',
   plansView: 'schedule',
@@ -100,7 +99,7 @@ export function normalizeMobileView(value: unknown): MobileView | undefined {
     : undefined;
 }
 
-const VALID_THREAD_TABS = new Set<TeamThreadTab>(['board', 'chat', 'terminal', 'diff']);
+const VALID_THREAD_TABS = new Set<TeamThreadTab>(['board', 'chat', 'code', 'terminal', 'diff']);
 
 export function normalizeTeamRoute(value: unknown): TeamRoute | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
@@ -194,15 +193,6 @@ function defaultStorage(): StorageLike | null {
     return typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage;
   } catch {
     return null;
-  }
-}
-
-export function hasCachedNavigation(storage: StorageLike | null = defaultStorage()): boolean {
-  if (!storage) return false;
-  try {
-    return Boolean(storage.getItem(NAVIGATION_STORAGE_KEY));
-  } catch {
-    return false;
   }
 }
 

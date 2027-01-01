@@ -6,7 +6,7 @@ export function isMetricsExtensionItem(item: Pick<ExtensionUiItem, 'extensionId'
 
 /**
  * Returns `tool.widget` extension items hosted in Control Center,
- * excluding `builtin:studio-metrics` (which lives in the workspace status bar).
+ * excluding `builtin:studio-metrics` (shown beneath each completed reply).
  */
 export function filterToolWidgets(items: readonly ExtensionUiItem[]): ExtensionUiItem[] {
   return items.filter((item) => !isMetricsExtensionItem(item));

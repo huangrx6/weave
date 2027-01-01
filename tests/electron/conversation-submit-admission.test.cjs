@@ -100,7 +100,7 @@ Module._load = function loadConversationFixture(request, parent, isMain) {
     return { guardSensitiveInput: async () => ({ accepted: true }) };
   }
   if (request.endsWith('/tool-selection.cjs')) {
-    return { runtimeSelection: async () => ({ extensions: [], tools: [] }) };
+    return { waitForRequestTools: async () => {}, runtimeSelection: async () => ({ extensions: [], tools: [] }) };
   }
   if (request === '../services/workspace.cjs') {
     return { fileReferenceContext: async () => [] };
@@ -328,6 +328,18 @@ test('the renderer request id is forwarded unchanged and Durable deduplicates re
     durableConversation && studioDatabase.getConversation('1').lastRequestId,
     'stable-request-id',
   );
+});
+
+test('only trusted team options can override display text, including an empty image caption', async t => {
+  createFixture(t);
+  const text = '[内部上下文]\n请查看附件';
+  const input = { id: 'conversation-public', text, displayText: '伪造标题', teamDisplayText: '伪造内容' };
+  await conversationModule.submitConversation(input);
+  assert.equal(durableConversation.lastSubmission.entry.data.displayText, text);
+  await conversationModule.submitConversation(input, { teamDisplayText: '' });
+  const submitted = durableConversation.lastSubmission;
+  assert.equal(submitted.entry.data.displayText, '');
+  assert.equal(submitted.content[0].text, text);
 });
 
 test('reopening a submitted file attachment projects metadata instead of raw path strings', async (t) => {

@@ -1,0 +1,219 @@
+.thread-task-board[hidden] { display: none; }
+.thread-task-board {
+  container: task-board / inline-size;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-4) clamp(var(--space-3), 1.8vw, var(--space-6));
+  background: var(--surface-canvas);
+  color: var(--text);
+  font: var(--font-label);
+}
+.thread-task-toolbar, .thread-task-actions, .thread-task-actions button,
+.thread-task-lane h3, .thread-task-footer, .thread-task-byline, .thread-task-batch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+.thread-task-toolbar, .thread-task-actions {
+  gap: var(--action-gap);
+  flex-wrap: wrap;
+}
+.thread-task-toolbar { margin-bottom: var(--space-4); flex: none; }
+.thread-task-toolbar h2 { margin: 0; font: var(--font-subtitle); }
+.thread-task-toolbar [role=status], .thread-task-lane small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.thread-task-actions { margin-inline-start: auto; min-width: 0; }
+.thread-task-actions button { font: var(--font-label); min-height: var(--control-sm); }
+.thread-task-confirm {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+}
+.thread-task-confirm > svg {
+  align-self: start;
+  height: calc(var(--text-item) * var(--leading-normal));
+  color: var(--warning);
+}
+.thread-task-confirm strong { display: block; font: var(--font-item); }
+.thread-task-confirm p {
+  margin: var(--space-1) 0 0;
+  color: var(--text-2);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-body);
+}
+.thread-task-lanes {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2-5);
+}
+.thread-task-lane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 180px;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) var(--space-3);
+  border-radius: var(--radius-panel);
+  background: var(--surface-inset);
+}
+.thread-task-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
+  row-gap: var(--space-1);
+}
+.thread-task-lane h3 {
+  margin: 0;
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-1) var(--space-1);
+  font: var(--font-item);
+}
+.thread-task-lane h3 svg { color: var(--muted); }
+.thread-task-lane[data-lane=active] h3 svg { color: var(--running); }
+.thread-task-lane[data-lane=review] h3 svg { color: var(--warning); }
+.thread-task-lane[data-lane=done]:not([data-ended]) h3 svg { color: var(--success); }
+.thread-task-lane small { margin-inline-start: var(--space-half); font: var(--font-label); }
+.thread-task-lane small + small { margin-inline-start: auto; font: var(--font-description); }
+.thread-task-batch, .thread-task-engine { font: var(--font-description); color: var(--muted); }
+.thread-task-batch {
+  flex-wrap: wrap;
+  padding: var(--space-1) var(--space-1) 0;
+  font-variant-numeric: tabular-nums;
+}
+.thread-task-batch::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
+.thread-task-batch button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  color: var(--text-2);
+  font: inherit;
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius-control);
+}
+.thread-task-batch button:is(:hover, :focus-visible) { color: var(--text); background: var(--surface-hover); }
+.thread-task-empty { margin: 0; padding: var(--space-4); text-align: center; color: var(--muted); }
+.thread-task-card {
+  display: grid;
+  grid-area: 1 / 1 / 2 / -1;
+  grid-template-columns: subgrid;
+  min-width: 0;
+  row-gap: var(--space-1-5);
+  padding: var(--space-3);
+  text-align: start;
+  background: var(--surface-raised);
+  color: var(--text);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  transition: background-color var(--motion-press), border-color var(--motion-press);
+}
+.thread-task-card:enabled { cursor: pointer; }
+.thread-task-card:enabled:hover { border-color: var(--border-hover); background: var(--control-hover-bg); }
+.thread-task-card:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 1px; }
+.thread-task-card > :not(.thread-task-footer) { grid-column: 1 / -1; }
+.thread-task-card strong {
+  font: var(--font-item);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.thread-task-tags {
+  display: flex;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+  font: var(--font-description);
+  color: var(--text-2);
+}
+.thread-task-tags span {
+  background: var(--surface-subtle);
+  border-radius: var(--radius-tag);
+  padding: var(--space-half) var(--space-1-5);
+}
+.thread-task-tags [data-blocked=true] { color: var(--warning); background: var(--warning-soft); }
+.thread-task-goal {
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.thread-task-note {
+  color: var(--muted);
+  font: var(--weight-regular) var(--text-label)/var(--leading-body) var(--font);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.thread-task-note[data-attention] { color: var(--warning); }
+.thread-task-footer {
+  grid-column: 1;
+  margin-top: var(--space-1);
+  min-width: 0;
+  min-height: var(--icon-button-compact);
+}
+/* Keep secondary buttons outside the main button. Reserve only their width
+   next to the byline, including when keyboard focus reveals them. */
+.thread-task-tools {
+  display: flex;
+  grid-area: 1 / 2;
+  align-self: end;
+  margin: 0 var(--space-3) var(--space-3) var(--space-1);
+  gap: var(--space-1);
+}
+@media (hover: hover) {
+  .thread-task-item:not(:hover, :focus-within) .thread-task-tools {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.thread-task-dependency {
+  grid-column: 1 / -1;
+  font: var(--font-description);
+  color: var(--text-2);
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-button);
+  padding: var(--space-1-5) var(--space-2);
+}
+.thread-task-dependency:is(:hover, :focus-visible) { color: var(--text); background: var(--surface-hover); }
+.thread-task-engine { flex: none; max-width: 45%; margin-inline-start: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-task-byline { min-width: 0; font: var(--font-label); color: var(--text-2); }
+.thread-task-byline > :first-child { flex: none; }
+.thread-task-byline > :last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thread-task-card[data-batch-id] .thread-task-footer { flex-wrap: wrap; }
+.thread-task-card[data-batch-id] .thread-task-engine { max-width: 100%; }
+.thread-task-card[data-stage="delivered"] .thread-task-engine { color: var(--success); }
+@container task-board (max-width: 760px) {
+  .thread-task-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .thread-task-lane { min-height: 150px; }
+}
+@container task-board (max-width: 560px) {
+  .thread-task-confirm { grid-template-columns: auto minmax(0, 1fr); padding: var(--space-3); }
+  .thread-task-confirm .thread-task-actions { grid-column: 1 / -1; justify-content: flex-end; }
+}
+@container task-board (max-width: 430px) {
+  .thread-task-lanes { grid-template-columns: minmax(0, 1fr); }
+  .thread-task-lane { min-height: auto; }
+  .thread-task-actions { margin-inline-start: 0; }
+}

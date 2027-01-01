@@ -67,7 +67,7 @@
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   font: var(--font-description);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -81,7 +81,8 @@
   border-radius: 50%;
   background: var(--faint);
 }
-.resource-state[data-tone='ready']::before { background: var(--success); }
+.resource-state[data-tone='ready']::before { background: var(--muted); }
+.resource-state:is([data-tone='off'], [data-tone='disabled'])::before { background: transparent; border: 1px solid currentColor; }
 .resource-state[data-tone='pending']::before { background: var(--warning); }
 .resource-state[data-tone='error']::before { background: var(--error); }
 .resource-state[data-tone='error'] { color: var(--error); }

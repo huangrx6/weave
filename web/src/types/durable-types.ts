@@ -51,7 +51,6 @@ export type ContinueReason = 'aborted' | 'error' | 'turn_limit' | 'unanswered';
 
 export type ConversationPageCursor = string;
 export type ConversationPosition = { entryId: number; offset: number };
-export type TranscriptPageState = { sessionId: string; page: { hasOlder?: boolean; hasNewer?: boolean; nextCursor?: string; olderCursor?: string } };
 
 export type ConversationPage = ConversationSummary & {
   messages: ChatMessage[];

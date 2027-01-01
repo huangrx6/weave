@@ -253,7 +253,19 @@ test('工具调用中途被中断时 toolCall 与 toolResult 严格成对且不�
 
     await Promise.all([firstToolDone, secondToolRunning]);
     await watch.stop();
-    await conversation.abort(BACKGROUND_CONTEXT);
+    // A team steer may arrive while a tool is blocked. It belongs only to
+    // that answer and must never be replayed on the next continue.
+    const steer = await conversation.submit({
+      type: 'input', requestId: 'steer-tools-1', whenBusy: 'steer', whenIdle: 'reject',
+      entry: { kind: 'studio.user' }, content: '本轮追加指令',
+    }, BACKGROUND_CONTEXT);
+    const { withdrawn } = await conversation.abort(BACKGROUND_CONTEXT, { background: true });
+    assert.deepEqual(withdrawn.map(({ conversationId, id, mode }) => ({ conversationId, id, mode })), [
+      { conversationId: conversation.id, id: steer.id, mode: 'steer' },
+    ]);
+    const steerSettled = await steer.wait(BACKGROUND_CONTEXT);
+    assert.equal(steerSettled.status, 'unanswered');
+    assert.equal(steerSettled.reason, 'aborted');
     const firstSettled = await first.wait(BACKGROUND_CONTEXT);
     assert.equal(firstSettled.status, 'unanswered');
     assert.equal(firstSettled.reason, 'aborted');
@@ -301,6 +313,7 @@ test('工具调用中途被中断时 toolCall 与 toolResult 严格成对且不�
 
     assert.equal(seenContexts.length, 1);
     const modelInput = seenContexts[0].messages;
+    assert.equal(modelInput.filter(message => message.role === 'user').length, 1);
     const callIds = new Set();
     let sawFastDoneInModelInput = false;
     for (const message of modelInput) {

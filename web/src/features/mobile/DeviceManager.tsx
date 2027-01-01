@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ArrowRight, Check, ChevronRight, Copy, Pencil, Plus, ScanLine, Search, ShieldCheck, Trash2, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronRight, Copy, Pencil, Plus, ScanLine, Search, ShieldCheck, Trash2 } from 'lucide-react';
+import { InlineRename } from '../../shared/ui/InlineRename';
 import { CapabilityHeader } from '../../shared/ui/CapabilityHeader';
 import { SideDrawer } from '../../shared/ui/SideDrawer';
-import { FeatureEmptyState } from '../../shared/ui/StudioArtwork';
+import { FeatureEmptyState } from '../../shared/ui/FeatureEmptyState';
 import { StageFooter } from '../../shared/ui/StageMeta';
 import type { RemoteControlDevice } from '../../types/remote-control';
 import { resolveDeviceVisual } from './device-icons';
@@ -48,8 +49,7 @@ function DeviceStatus({ device }: { device: RemoteControlDevice }) {
 }
 
 function DeviceSettings({ device, actions }: { device: RemoteControlDevice; actions: DeviceActions }) {
-  const [name, setName] = useState(device.name);
-  const [editing, setEditing] = useState(false);
+  const [draftName, setDraftName] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const preset = getDevicePreset(device.scopes);
@@ -65,22 +65,14 @@ function DeviceSettings({ device, actions }: { device: RemoteControlDevice; acti
     <div className="rc-device-summary">
       <Icon aria-hidden="true" />
       <div>
-        {editing ? <form onSubmit={event => {
-          event.preventDefault();
-          if (!name.trim()) return;
-          void change(() => actions.onRename(device, name.trim()));
-          setEditing(false);
-        }}>
-          <input autoFocus aria-label="设备名称" maxLength={32} value={name} onChange={event => setName(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === 'Escape') { event.stopPropagation(); setEditing(false); }
-            }} />
-          <button type="submit" className="icon-button" disabled={!name.trim()} aria-label="保存名称"><Check /></button>
-          <button type="button" className="icon-button" aria-label="取消重命名" onClick={() => setEditing(false)}><X /></button>
-        </form> : <div className="rc-device-name">
+        {draftName !== null ? <InlineRename label="设备名称" value={draftName} maxLength={32} busy={busy} error={null}
+          onChange={setDraftName} onCancel={() => setDraftName(null)} onSave={name => {
+            void change(() => actions.onRename(device, name));
+            setDraftName(null);
+          }} /> : <div className="rc-device-name">
           <strong>{device.name}</strong>
           <button type="button" className="icon-button" aria-label="重命名设备" title="重命名设备" disabled={busy}
-            onClick={() => { setName(device.name); setEditing(true); }}><Pencil /></button>
+            onClick={() => setDraftName(device.name)}><Pencil /></button>
         </div>}
         <p><DeviceStatus device={device} /> {label} · {formatRelativeSeen(device.lastSeenAt)}</p>
       </div>
@@ -95,12 +87,12 @@ function DeviceSettings({ device, actions }: { device: RemoteControlDevice; acti
       <div className="panel-block">
         <div className="rc-approval">
           <span><strong>远程审批</strong>允许审批低风险操作。高危命令仍需在本机确认。</span>
-          <button className="rc-pill-switch" type="button" role="switch" aria-label="远程审批" aria-checked={approve}
+          <button className={`rc-pill-switch switch${approve ? ' is-on' : ''}`} type="button" role="switch" aria-label="远程审批" aria-checked={approve}
             disabled={busy} onClick={() => void change(() => actions.onApprove(device))}><span /></button>
         </div>
         {approve && <div className="rc-approval">
           <span><strong>工作区文件写入</strong>仅允许审批工作区内的写入，其他位置需在本机确认。</span>
-          <button className="rc-pill-switch" type="button" role="switch" aria-label="工作区文件写入"
+          <button className={`rc-pill-switch switch${device.allowWorkspaceEditApprove ? ' is-on' : ''}`} type="button" role="switch" aria-label="工作区文件写入"
             aria-checked={device.allowWorkspaceEditApprove} disabled={busy}
             onClick={() => void change(() => actions.onWorkspaceApprove(device))}><span /></button>
         </div>}
@@ -142,12 +134,12 @@ export function DeviceManager({ devices, hostName, fingerprint, copied, onCopy, 
         <Plus aria-hidden="true" />配对新设备
       </button>} />
     {devices.length === 0 ? (
-      <FeatureEmptyState scene="devices" heading="h2" title="还没有配对设备" description="配对后，可在这里查看设备状态、调整访问权限或撤销授权。">
+      <FeatureEmptyState heading="h2" title="还没有配对设备" description="配对后，可在这里查看设备状态、调整访问权限或撤销授权。">
         <button type="button" className="primary-button" onClick={onPair}><ScanLine aria-hidden="true" />配对新设备</button>
       </FeatureEmptyState>
     ) : <section className="rc-devices" aria-label="已配对设备">
       <div className="rc-device-tools">
-        <label><Search aria-hidden="true" />
+        <label className="search-field"><Search aria-hidden="true" />
           <input type="search" value={query} onChange={event => setQuery(event.target.value)}
             placeholder="搜索设备名称、平台或 ID" aria-label="搜索设备" />
         </label>

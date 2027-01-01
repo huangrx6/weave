@@ -63,7 +63,8 @@ export type HarnessSettingsSnapshot = {
   activeProfileId: string;
   globalProfileId: string;
   workspaceProfileId: string;
-  temporaryProfileId?: string;
+  temporaryProfileId: string;
+  roomProfileId: string;
   sections: HarnessSectionDefinition[];
   profiles: HarnessProfile[];
   activeProfile: HarnessProfile;

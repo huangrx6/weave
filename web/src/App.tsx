@@ -1,10 +1,13 @@
 import { changeStudioPage } from './shared/lib/studio-transition';
 import { UpdateEntry } from './features/update/UpdateEntry';
 import { PanelProvider } from './shared/ui/PanelDock';
-import { seedTemporaryChat } from './features/temporary-chat/temporary-chat-store';
+import { BotSettingsProvider } from './features/agents/BotSettingsProvider';
+import { ChatSpaceProvider } from './features/temporary-chat/ChatSpace';
+import { CatalogModelDialog } from './features/models/CatalogModelDialog';
 import { ModelPickerContext } from './features/models/model-picker-context';
 import { useSessionNavigation } from './shell/hooks/useSessionNavigation';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useStableCallback } from './shared/lib/use-stable-callback';
 import { ExtensionStatusDetailPopover } from './features/extensions/ExtensionStatusDetailPopover';
 import { ExtensionSlot } from './features/extensions/ExtensionSlot';
 import type { ExtensionSummaryContext } from './features/extensions/ExtensionSummaries';
@@ -17,7 +20,6 @@ import type { RemoteHost, RemoteWorkspace } from './types/remote-hosts';
 import { RemotePairingConfirmModal } from './features/mobile/RemotePairingConfirmModal';
 import { DictationProvider } from './features/speech/DictationProvider';
 import { smartJoinInsertion } from './shared/lib/dictation/target-router';
-import type { TeamRoute } from './features/team/TeamCanvas';
 import { readCachedNavigation } from './shell/layout/navigation-persistence';
 import {
   apiTypeOptions,
@@ -40,12 +42,15 @@ import { SettingsNavigation } from './shell/settings/SettingsNavigation';
 import { TemporaryHistoryList } from './features/temporary-chat/TemporaryHistoryList';
 import { useProjectCovers } from './shell/spatial/project-covers';
 import type { PiWorkspace } from './types/workspace';
+import { ConversationConfirmations } from './features/permissions/ConversationConfirmations';
 import { SpatialStudioShell } from './shell/spatial/SpatialStudioShell';
-import { WorkspaceStatus } from './shell/spatial/WorkspaceStatus';
+import { ReplyMetricsContext } from './features/usage/ReplyMetrics';
+import { REPLY_METRICS_ID } from './features/extensions/extension-placement';
 import type { SpatialLocation } from './shell/spatial/spatial-types';
 import { useAppFoundation } from './shell/hooks/useAppFoundation';
 import { useWindowChrome } from './shell/hooks/useWindowChrome';
 import { trackDismissFocus } from './shared/lib/keyboard-navigation';
+import { installTextareaResize } from './shared/lib/textarea-resize';
 import { useLaunchScreen } from './shell/hooks/useLaunchScreen';
 import { useConversationController } from './shell/hooks/useConversationController';
 import { MarkdownActions } from './shared/markdown/markdown-actions';
@@ -54,6 +59,7 @@ import { preloadFilePreview } from './shared/files/DeferredFilePreview';
 import { errorText } from './shared/lib/error-text';
 import { PageLoading } from './shared/ui/PageLoading';
 
+const GitWorkspaceDialog = lazy(() => import('./features/git/GitWorkspaceDialog'));
 const PluginHubCanvas = lazy(() => loadPluginHub().then(module => ({ default: module.PluginHubCanvas })));
 const TemporaryChatCanvas = lazy(() => loadTemporaryChat().then(module => ({ default: module.TemporaryChatCanvas })));
 const PlansCanvas = lazy(() => import('./features/plans/PlansCanvas').then(module => ({ default: module.PlansCanvas })));
@@ -75,6 +81,7 @@ function preloadDeferredSettingsTab(id: string) {
 export function App() {
   useWindowChrome();
   useEffect(trackDismissFocus, []);
+  useEffect(installTextareaResize, []);
   const showSettingsToast = useSettingsToast();
   useEffect(() => {
     const warm = () => {
@@ -121,8 +128,6 @@ export function App() {
     actionConfirmation,
     settingsLeaveConfirmation,
     settingsDraftGuard,
-    confirmRequest,
-    setConfirmRequest,
     fullPermissionOpen,
     fullPermissionAck,
     setFullPermissionAck,
@@ -198,7 +203,7 @@ export function App() {
   const { covers, saveCover } = useProjectCovers(workspaces);
   const [quickRemoteWorkspace, setQuickRemoteWorkspace] = useState<RemoteWorkspace | null>(null);
 
-  const [requestedProject, setRequestedProject] = useState<{ cwd: string } | null>(null);
+  const [requestedProject, setRequestedProject] = useState<{ cwd: string; threadId?: string } | null>(null);
   const selectLocalWorkspace = useCallback((cwd: string) => {
     foundation.changeWorkspace(cwd);
     setRequestedProject({ cwd });
@@ -214,11 +219,6 @@ export function App() {
   }, [openPickedWorkspace, showSettingsToast]);
 
   const chooseFile = useCallback(() => setProjectLauncher('new'), []);
-  const beforeScratchpad = useRef<SidebarSection>('conversations');
-  useEffect(() => {
-    if (section !== 'temporary') beforeScratchpad.current = section;
-  }, [section]);
-  const closeScratchpad = () => selectSection(beforeScratchpad.current);
 
   const openRemoteHostTerminal = useCallback((host: RemoteHost) => {
     void window.piApi.openToolWindow({
@@ -242,7 +242,8 @@ export function App() {
   useEffect(() => {
     if (checkedOutBranch && checkedOutBranch !== listedBranch) void loadState().catch(cause => setError(errorText(cause)));
   }, [panelWorkspace, checkedOutBranch, listedBranch, loadState, setError]);
-  const openGit = workbench.openGitTab;
+  const { openGitTab: openGit, gitRequest } = workbench;
+  const gitTarget = gitRequest?.repository ?? repositories.selected;
   const openSessionRequestEvents = useCallback((conversationId?: string) => {
     settingsWorkspace.state.openRequestEvents(conversationId ? { conversationId } : undefined);
   }, [settingsWorkspace.state]);
@@ -329,25 +330,13 @@ export function App() {
 
   const [plansView, setPlansView] = useState<PlansView>(() => readCachedNavigation().plansView);
   const [hostsView, setHostsView] = useState<HostsView>(() => readCachedNavigation().hostsView);
-  const navigateTeam = useCallback((route: TeamRoute) => {
-    if ((route.view === 'thread' || route.view === 'new') && route.cwd) foundation.expandWorkspace(route.cwd);
-    selectSection('team');
-    setTeamRoute(route);
-  }, [selectSection, setTeamRoute, foundation.expandWorkspace]);
   const [mobileView, setMobileView] = useState<MobileView>(() => readCachedNavigation().mobileView);
   const {
     activeId: temporaryId,
     selection: temporaryModel,
     history: temporaryHistory,
-    archivedHistory: archivedTemporaryHistory,
     allHistory: allTemporaryHistory,
-    loading: temporaryHistoryLoading,
-    error: temporaryHistoryError,
     open: openTemporaryHistory,
-    refresh: refreshTemporaryHistory,
-    rename: renameTemporaryHistory,
-    archive: archiveTemporaryHistory,
-    remove: deleteTemporaryHistory,
   } = conversation.temporary;
   const runInWorkbench = useCallback(async (action: () => void | Promise<unknown>) => {
     if (settingsOpen && !await closeSettings({ restoreFocus: false })) return;
@@ -370,11 +359,14 @@ export function App() {
     if (nextSection === 'plugins') setCatalogVisit(visit => visit + 1);
     void settingsWorkspace.controller.selectPluginSection(nextSection);
   }, [settingsWorkspace.controller]);
+  const selectSettingsPage = (id: SettingsTab) => {
+    void settingsWorkspace.controller.selectSettingsTab(id);
+  };
   const renderSettingsNavigation = () => <SettingsNavigation
     pages={settingsPages}
     activeId={settingsTab}
     onPreload={preloadDeferredSettingsTab}
-    onSelect={id => { void settingsWorkspace.controller.selectSettingsTab(id as SettingsTab); }}
+    onSelect={id => selectSettingsPage(id as SettingsTab)}
   />;
 
   const openSettingsPage = useCallback((page?: Parameters<typeof openSettings>[0]) => {
@@ -390,9 +382,11 @@ export function App() {
       .map((provider) => ({ id: provider.id, name: provider.name })),
     [settingsData?.providers],
   );
+  const reloadCatalog = useStableCallback(settingsWorkspace.controller.loadModelCatalog);
   const pickerContext = useMemo(() => ({
     models, defaultSelection: defaultModelSelection, quotaProviders, onManage: openModelsSettings,
-  }), [models, defaultModelSelection, quotaProviders, openModelsSettings]);
+    reloadCatalog,
+  }), [models, defaultModelSelection, quotaProviders, openModelsSettings, reloadCatalog]);
 
   const extensionPicker = useMemo<ExtensionSummaryContext>(() => ({
     surface: conversationExtensions.surface,
@@ -430,7 +424,7 @@ export function App() {
     return extensionPicker;
   }, [section, temporaryModel?.modelRef, activeThreadMetricsId, extensionPicker]);
   const temporaryChat = section === 'temporary' ? allTemporaryHistory.find(row => row.id === temporaryId) : undefined;
-  const sessionTitle = section === 'temporary' ? temporaryChat?.title || '临时对话'
+  const sessionTitle = section === 'temporary' ? temporaryChat?.title || '聊天空间'
     : section === 'team' && teamRoute.view === 'thread'
       ? '协作线程'
       : session?.title || '对话';
@@ -443,21 +437,9 @@ export function App() {
     await tabNavigation.current.openWorktree(targetCwd);
   }, [settingsOpen, closeSettings, loadState, selectLocalWorkspace]);
   const statusBarPanel = conversationExtensions.statusPanels.find(item => item.id === statusPanelId);
-  const threadMetricsChip = useMemo(() => {
-    if (!activeThreadMetricsId) return undefined;
-    const metricsChip = conversationExtensions.surface.items.find(
-      (item) => item.extensionId === 'builtin:studio-metrics'
-        && item.slot !== 'session.detail'
-        && item.slot !== 'tool.view',
-    );
-    if (!metricsChip || preferences.extensionPlacements[metricsChip.id] === 'hidden') return undefined;
-    return metricsChip;
-  }, [
-    activeThreadMetricsId,
-    conversationExtensions.surface.items,
-    preferences.extensionPlacements,
-  ]);
-  const statusBarMetricsOpen = statusBarPanel?.extensionId === 'builtin:studio-metrics';
+  const replyMetrics = preferences.extensionPlacements[REPLY_METRICS_ID] === 'hidden'
+    ? undefined
+    : conversationExtensions.surface.items.find(item => item.id === REPLY_METRICS_ID);
 
   const extensionWorkspaces = useMemo(
     () => workspaces.map(item => ({ name: item.name, path: item.cwd })),
@@ -467,27 +449,7 @@ export function App() {
   const markdownActionsValue = useMemo(() => ({
     cwd: panelWorkspace,
     openFile: handleOpenFile,
-    openLocalFile: (path: string) => {
-      // All local links honor localLinkOpenTarget (one setting; Studio picks the surface).
-      void (async () => {
-        const raw = String(path || '').trim();
-        if (!raw) return;
-        try {
-          const settings = await window.piApi.browserAdvancedSettings?.();
-          if (settings?.localLinkOpenTarget === 'system') {
-            await window.piApi.openWith({ path: raw, source: 'external' });
-            return;
-          }
-        } catch {
-          // Fall through to workbench / in-app preview.
-        }
-        if (/\.html?$/i.test(raw.split(/[?#]/)[0] || '')) {
-          markdownLinkRef.current(raw);
-          return;
-        }
-        void openFile(raw, undefined, 'external');
-      })();
-    },
+    openLocalFile: (path: string, cwd?: string) => { void openFile(path, undefined, 'external', { cwd }); },
     openLink: (url: string) => markdownLinkRef.current(url),
   }), [panelWorkspace, session?.id, handleOpenFile, openFile]);
 
@@ -526,15 +488,14 @@ export function App() {
           }
         } else if (target.startsWith('thread:')) {
           const threadId = target.slice('thread:'.length);
-          const cwd = action.cwd || workspace || workspaces[0]?.cwd;
-          if (threadId && cwd) navigateTeam({ view: 'thread', cwd, threadId });
+          if (threadId) setRequestedProject({ cwd: action.cwd || '', threadId });
         }
         return;
       }
       if (action.kind === 'file') return openFile(action.path, toolSessionId, 'external');
       if (action.kind === 'temporary') return openTemporaryChat(action.options);
       if (action.kind === 'prompt' && section === 'temporary') {
-        seedTemporaryChat(temporaryId, action.text, action.submit);
+        openTemporaryChat({ prompt: action.text, autoSubmit: action.submit });
         workbench.activate('chat');
       }
       if (action.kind === 'prompt' && section === 'conversations') {
@@ -542,7 +503,7 @@ export function App() {
         sendPromptFromExtension(action.text, action.submit);
       }
     });
-  }), [toolKey, toolSessionId, temporaryId, section, workspaces, conversation.openSession, selectSection, openTemporaryHistory, navigateTeam, openFile, openSettingsPage, openTemporaryChat, runInWorkbench, sendPromptFromExtension, workbench.activate]);
+  }), [toolKey, toolSessionId, temporaryId, section, conversation.openSession, selectSection, openTemporaryHistory, openFile, openSettingsPage, openTemporaryChat, runInWorkbench, sendPromptFromExtension, workbench.activate]);
   const navigationReady = useSessionNavigation(foundation, conversation, {
     pluginSection: settingsWorkspace.state.pluginSection,
     setPluginSection: settingsWorkspace.state.setPluginSection,
@@ -593,6 +554,8 @@ export function App() {
   const showDraft = (id: string) => {
     if (id !== temporaryId) void changeStudioPage('project', () => openTemporaryHistory(id));
   };
+  const newScratchpad = (prompt?: string) => void changeStudioPage('project', () =>
+    openTemporaryChat({ draftText: prompt }));
   return (
     <PanelProvider>
     <GitRepositoryContext.Provider value={repositories}>
@@ -607,7 +570,6 @@ export function App() {
     {/* 单层全窗口底层壁纸，不改变窗口布局与外框。 */}
     {preferences.backgroundMedia && <BackgroundLayer
       media={preferences.backgroundMedia}
-      opacity={preferences.backgroundOpacity}
       blur={preferences.backgroundBlur}
       onError={() => handleBackgroundUnavailable(preferences.backgroundMedia!.url)}
     />}
@@ -622,12 +584,25 @@ export function App() {
         onClose={() => setActionPaletteOpen(false)}
       />}
       <ModelPickerContext.Provider value={pickerContext}>
+      {foundation.modelPickerRequest && (
+        <CatalogModelDialog key={foundation.modelPickerRequest.id} selection={modelSelection}
+          focusThinking={foundation.modelPickerRequest.view === 'thinking'}
+          onClose={() => foundation.setModelPickerRequest(null)}
+          onChoose={(ref, level, adjusted) => conversation.selectModel(ref, session || adjusted ? level : undefined)} />
+      )}
+      <ReplyMetricsContext.Provider value={replyMetrics}>
+      <ConversationConfirmations>
+      <BotSettingsProvider visible={settingsOpen}
+        onOpen={() => openSettingsPage('agent-roles')}
+        onClose={enterChat => closeSettings(enterChat
+          ? { restoreFocus: false, navigate: () => selectSection('temporary') } : undefined)}
+        onChat={conversation.temporary.openBot}>
+      <ChatSpaceProvider history={conversation.temporary}>
       <SpatialStudioShell
         workspaces={workspaces}
         loadingProjects={stateLoading}
         onAddProject={chooseFile} onDropFolder={pickLocalWorkspace} covers={covers} onEditCover={setProjectLauncher}
         onRemoveProject={(cwd) => conversation.sidebarAction('workspace', cwd, 'remove')}
-        onReloadProjects={loadState}
         onOpenSettings={openSettingsPage}
         section={section}
         requestedProject={requestedProject}
@@ -638,23 +613,18 @@ export function App() {
         onLocationChange={setSpatialLocation}
         onWorkspaceChange={foundation.changeWorkspace}
         onCloseSettings={closeSettings}
-        onCloseScratchpad={closeScratchpad}
-        onNewScratchpad={() => void changeStudioPage('project', () => openTemporaryChat())}
+        onNewScratchpad={newScratchpad}
         theme={preferences.theme}
         onThemeChange={(nextTheme) => foundation.updatePreference('theme', nextTheme)}
         toolKey={toolKey}
         onOpenUpdateDialog={openUpdateDialog}
         scratchHistory={{ active: temporaryId, items: temporaryHistory, open: showDraft }}
-        scratchHistoryList={<TemporaryHistoryList scratchpad
-          activeId={temporaryId} history={temporaryHistory} archivedHistory={archivedTemporaryHistory}
-          loading={temporaryHistoryLoading} error={temporaryHistoryError} onRetry={refreshTemporaryHistory}
-          onOpen={showDraft} onRename={renameTemporaryHistory}
-          onArchive={archiveTemporaryHistory} onDelete={deleteTemporaryHistory}
-        />}
+        scratchHistoryList={<TemporaryHistoryList onOpen={showDraft} onNew={newScratchpad} />}
         updateEntry={!updateDialogOpen && <UpdateEntry state={updateSnapshot.state} progress={updateProgress} onOpen={openUpdateDialog} />}
         toolsExtensions={chatExtensions}
         placements={preferences.extensionPlacements}
         activeWorkspaceCwd={workspace}
+        activeSessionId={session?.id}
         onOpenRemoteControl={() => {
           setMobileView('devices');
           onSidebarSectionChange('mobile');
@@ -663,34 +633,21 @@ export function App() {
           handleSelectPluginSection('extensions');
           onSidebarSectionChange('plugins');
         }}
-        workspaceStatus={
-          <WorkspaceStatus
-            gitControls={showProjectGit && gitStatus ? (
-              <StatusBarGitChip
-                cwd={activeSpatialCwd}
-                status={gitStatus}
-                repositories={repositories}
-                onRefresh={refreshGitStatus}
-                onOpenWorktree={openRegisteredWorktree}
-                onOpenGitSettings={() => openSettingsPage('git')}
-                compact
-                topLayer
-              />
-            ) : undefined}
-            metricsItem={threadMetricsChip}
-            extensions={chatExtensions}
-            panel={statusBarMetricsOpen ? statusBarPanel : undefined}
-            workspaces={extensionWorkspaces}
-            sessionMessages={statusBarMetricsOpen && !activeThreadMetricsId ? messages : undefined}
-            turnActive={statusBarMetricsOpen && !activeThreadMetricsId ? turnActive : undefined}
-            onOpenRequestEvents={(cid) => openSessionRequestEvents(cid)}
-            onOpenTemporaryChat={options => { void runInWorkbench(() => openTemporaryChat(options)); }}
-            onClosePanel={closeStatusPanel}
+        gitControls={showProjectGit && gitStatus ? (
+          <StatusBarGitChip
+            cwd={activeSpatialCwd}
+            status={gitStatus}
+            repositories={repositories}
+            onRefresh={refreshGitStatus}
+            onOpenWorktree={openRegisteredWorktree}
+            onOpenWorkspace={page => openGit(page, activeSpatialCwd, repositories.selected)}
+            onOpenGitSettings={() => openSettingsPage('git')}
+            topLayer
           />
-        }
+        ) : undefined}
         renderSettingsNavigation={renderSettingsNavigation}
         settingsLinks={settingsOpen ? settingsPages.map(({ id, label, group, icon }) => ({
-          id, label, group, icon, active: settingsTab === id, select: () => void settingsWorkspace.controller.selectSettingsTab(id),
+          id, label, group, icon, active: settingsTab === id, select: () => selectSettingsPage(id),
         })) : []}
         capabilityPages={{
           plugins: { value: settingsWorkspace.state.pluginSection, select: handleSelectPluginSection },
@@ -749,14 +706,21 @@ export function App() {
         </>)}
       >
         {section === 'temporary' && !settingsOpen && (
-          <section className="spatial-scratch" aria-label="草稿纸">
-            <Suspense fallback={<main className="main shell-canvas temporary-main-canvas"><PageLoading>正在打开草稿纸…</PageLoading></main>}>
+          <section className="spatial-scratch" aria-label="聊天空间">
+            <Suspense fallback={<main className="main shell-canvas temporary-main-canvas"><PageLoading>正在打开聊天…</PageLoading></main>}>
               <TemporaryChatCanvas id={temporaryId} layout={workbench} stepDisplay={preferences.stepDisplay}
                 stepCollapse={preferences.stepCollapse} />
             </Suspense>
           </section>
         )}
 
+        {gitRequest && (gitTarget || repositories.ready) && (
+          <Suspense fallback={null}>
+            <GitWorkspaceDialog key={JSON.stringify([gitRequest.cwd || panelWorkspace, gitTarget?.id])}
+              cwd={gitRequest.cwd || panelWorkspace} repository={gitTarget}
+              page={gitRequest.page} onClose={workbench.closeGit} />
+          </Suspense>
+        )}
         {settingsOpen && (
           <div className="spatial-settings-page">
             <Suspense fallback={
@@ -767,9 +731,6 @@ export function App() {
               </section>
             }>
               <SettingsOverlay
-                onOpenWorktree={openRegisteredWorktree}
-                onOpenGitChanges={() => openGit('changes')}
-                onChooseWorkspace={chooseFile}
                 onOpenBrowser={(url) => openBrowserTab(url || '')}
                 onOpenMobileView={(view) => {
                   setMobileView(view);
@@ -824,6 +785,10 @@ export function App() {
           </div>
         )}
       </SpatialStudioShell>
+      </ChatSpaceProvider>
+      </BotSettingsProvider>
+      </ConversationConfirmations>
+      </ReplyMetricsContext.Provider>
       </ModelPickerContext.Provider>
 
       {settingsWorkspace.state.editor && (
@@ -838,12 +803,6 @@ export function App() {
             editorUnavailable={settingsWorkspace.state.editorUnavailable}
             editorRequestId={settingsWorkspace.state.editorRequestId}
             settingsData={settingsData}
-            mediaCandidates={[
-              ...(settingsWorkspace.state.providerDiscovery[settingsWorkspace.state.providerDraft.providerId]?.models ?? []),
-              ...(settingsData?.customModels ?? [])
-                .filter(model => model.providerId === settingsWorkspace.state.providerDraft.providerId)
-                .map(model => ({ id: model.modelId, name: model.name })),
-            ]}
             providerDraft={settingsWorkspace.state.providerDraft}
             setProviderDraft={settingsWorkspace.state.setProviderDraft}
             apiTypeOptions={apiTypeOptions}
@@ -920,8 +879,6 @@ export function App() {
         confirmation={{
           actionDialog: actionConfirmation.dialog,
           settingsLeaveDialog: settingsLeaveConfirmation.dialog,
-          request: confirmRequest,
-          setRequest: setConfirmRequest,
           fullPermissionOpen,
           fullPermissionAck,
           setFullPermissionAck,
@@ -992,7 +949,10 @@ export function App() {
       <ExtensionStatusDetailPopover
         placement="header"
         topLayer
-        panel={statusBarMetricsOpen ? undefined : statusBarPanel}
+        panel={statusBarPanel}
+        sessionMessages={!activeThreadMetricsId ? messages : undefined}
+        turnActive={!activeThreadMetricsId ? turnActive : undefined}
+        onOpenRequestEvents={openSessionRequestEvents}
         context={chatExtensions}
         workspaces={extensionWorkspaces}
         onOpenTemporaryChat={options => { void runInWorkbench(() => openTemporaryChat(options)); }}

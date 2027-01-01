@@ -147,9 +147,11 @@ try {
         await page.locator('#qa-start').evaluate(node => node.remove());
       }
       await page.setViewportSize(desktopViewport);
+      await page.waitForFunction(() => !document.querySelector('.docs-sidebar').inert);
       await page.waitForFunction(() => [...document.querySelectorAll('.table-wrap, .code-block pre')]
         .every(el => el.hasAttribute('tabindex') === (el.scrollWidth > el.clientWidth)));
       await page.setViewportSize({ width: 375, height: 750 });
+      await page.waitForFunction(() => document.querySelector('.docs-sidebar').inert);
     }
     const toggle = page.locator('#menuToggle');
     await toggle.focus();

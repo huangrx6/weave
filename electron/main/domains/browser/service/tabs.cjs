@@ -9,7 +9,7 @@ const { webContents } = require('electron');
 const { clearLocalHtmlRoot, isManagedBrowserSession } = require('./session.cjs');
 const { attachWebContentsTelemetry } = require('./telemetry.cjs');
 const { captureViewport, clearTabOutline } = require('./snapshot.cjs');
-const { releaseBrowserTabControl } = require('./queue.cjs');
+const { assertNotPaused, browserActionSignal, releaseBrowserTabControl } = require('./queue.cjs');
 
 /** @type {Map<string, object>} */
 const tabs = new Map();
@@ -17,8 +17,8 @@ const browserOwner = new AsyncLocalStorage();
 const agentActiveByOwner = new Map();
 const renderingLeases = new WeakMap();
 
-function withBrowserOwner(owner, action) {
-  const scope = { owner, guests: new Map(), finished: false };
+function withBrowserOwner(owner, action, invocation) {
+  const scope = { owner, invocation, guests: new Map(), finished: false };
   return browserOwner.run(scope, async () => {
     try {
       return await action();
@@ -36,6 +36,7 @@ function withBrowserOwner(owner, action) {
 }
 
 function currentBrowserOwner() { return browserOwner.getStore()?.owner; }
+function currentBrowserInvocation() { return browserOwner.getStore()?.invocation; }
 
 function keepGuestRendering(contents, frames) {
   const scope = browserOwner.getStore();
@@ -346,6 +347,7 @@ function setActiveBrowserTab(id) {
 
 async function navigateBrowserTab(id, url) {
   const entry = resolveBrowserTab(id);
+  assertNotPaused(entry.id);
   const target = String(url || '').trim();
   if (!/^https?:\/\//i.test(target) && target !== 'about:blank' && !/^file:\/\//i.test(target)) {
     throw new Error('只支持 http(s)、本地 HTML 或 about:blank');
@@ -356,31 +358,53 @@ async function navigateBrowserTab(id, url) {
   entry.loading = true;
   entry.url = target;
   emit('tab', entry);
+  const signal = browserActionSignal(entry.id);
+  const stop = () => { if (!contents.isDestroyed()) contents.stop(); };
+  signal?.addEventListener('abort', stop, { once: true });
   try {
+    assertNotPaused(entry.id);
     await contents.loadURL(target);
-    try {
-      entry.url = contents.getURL() || target;
-      entry.title = contents.getTitle() || entry.title;
-    } catch {
-      // Navigation may have replaced the guest.
-    }
+  } catch (error) {
+    assertNotPaused(entry.id);
+    throw error;
   } finally {
-    entry.loading = false;
-    entry.updatedAt = Date.now();
-    emit('tab', entry);
+    signal?.removeEventListener('abort', stop);
+    finishNavigation(entry, contents);
   }
   return projectTab(entry);
 }
 
+function finishNavigation(entry, contents) {
+  if (getBrowserTab(entry.id) !== entry || getTabWebContents(entry) !== contents) return;
+  entry.url = contents.getURL() || entry.url;
+  entry.title = contents.getTitle() || entry.title;
+  entry.loading = Boolean(contents.isLoadingMainFrame?.());
+  entry.updatedAt = Date.now();
+  emit('tab', entry);
+}
 
 async function controlBrowserTab(id, action) {
   const entry = resolveBrowserTab(id);
+  assertNotPaused(entry.id);
   const contents = getTabWebContents(entry);
   if (!contents) throw new Error('浏览器标签尚未就绪');
   const kind = String(action || '').toLowerCase();
   entry.loading = true;
   emit('tab', entry);
+  // A same-document navigation often settles in a single frame. Retain the
+  // previous 250 ms upper bound for pages that keep resources loading.
+  const { promise, resolve } = Promise.withResolvers();
+  const readyEvents = ['did-navigate-in-page', 'did-finish-load', 'did-stop-loading', 'destroyed'];
+  for (const event of readyEvents) contents.once(event, resolve);
+  const signal = browserActionSignal(entry.id);
+  const stop = () => {
+    if (!contents.isDestroyed()) contents.stop();
+    resolve();
+  };
+  signal?.addEventListener('abort', stop, { once: true });
+  const timer = setTimeout(resolve, 250);
   try {
+    assertNotPaused(entry.id);
     if (kind === 'back') {
       if (!contents.canGoBack()) throw new Error('无法后退');
       contents.goBack();
@@ -392,22 +416,14 @@ async function controlBrowserTab(id, action) {
     } else {
       throw new Error(`不支持的导航动作：${action}`);
     }
-  } catch (error) {
-    entry.loading = false;
-    emit('tab', entry);
-    throw error;
+    await promise;
+    assertNotPaused(entry.id);
+  } finally {
+    clearTimeout(timer);
+    for (const event of readyEvents) contents.off(event, resolve);
+    signal?.removeEventListener('abort', stop);
+    finishNavigation(entry, contents);
   }
-  // Give navigation a beat so URL/title settle for the tool result.
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  try {
-    entry.url = contents.getURL() || entry.url;
-    entry.title = contents.getTitle() || entry.title;
-  } catch {
-    // Guest may already be gone.
-  }
-  entry.loading = false;
-  entry.updatedAt = Date.now();
-  emit('tab', entry);
   return projectTab(entry);
 }
 
@@ -448,6 +464,7 @@ function installBrowserTabWatchers(app) {
 }
 
 module.exports = {
+  currentBrowserInvocation,
   currentBrowserOwner,
   withBrowserOwner,
   activeBrowserTab,

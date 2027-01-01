@@ -30,3 +30,11 @@ test('discovery import only contains explicitly selected not-yet-added models', 
   assert.equal(discoverySelection(discovered, [{ model: 'existing' }], ['new-a', 'new-b']).allMissingSelected, true);
   assert.equal(discoverySelection([{ id: 'existing' }], [{ model: 'existing' }], []).allMissingSelected, false);
 });
+
+test('provider search includes the configured capabilities, independent of the model name', () => {
+  const items = [{ id: 'abc', name: 'ABC', capabilities: { image: true, transcription: 'realtime' } }];
+  assert.equal(modelCatalogPage(items, '图片生成').total, 1);
+  assert.equal(modelCatalogPage(items, '语音转写').total, 1);
+  assert.equal(modelCatalogPage(items, '实时转写').total, 1);
+  assert.equal(modelCatalogPage(items, '聊天').total, 0);
+});

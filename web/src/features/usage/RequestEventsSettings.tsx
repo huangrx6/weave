@@ -1,3 +1,4 @@
+import { localMotionEnabled } from '../../shared/lib/motion';
 import { changePanelSelection } from '../../shared/lib/studio-transition';
 import { RequestEventList } from './RequestEventList';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -10,6 +11,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { ActionMenu } from '../../shared/ui/ActionMenu';
 import { DatePicker } from '../../shared/ui/DatePicker';
 import { LoadingState } from '../../shared/ui/LoadingState';
 import { Select } from '../../shared/ui/Select';
@@ -31,6 +33,7 @@ import { RequestEventDetailDrawer } from './RequestEventDetailDrawer';
 import {
   buildPaginationItems,
   formatExactTokens,
+  formatSourceKind,
 } from './request-events-presentation';
 import './styles/request-events.css';
 
@@ -38,7 +41,10 @@ export type RequestEventsInitialFilter = {
   conversationId?: string;
   modelKey?: string;
   day?: string;
+  sinceDay?: string;
+  untilDay?: string;
   workspace?: string;
+  includeRemoved?: boolean;
 };
 
 type TimePreset = 'all' | 'today' | '7d' | '30d' | 'custom';
@@ -53,8 +59,8 @@ const OUTCOME_OPTIONS: Array<{ value: RequestEventOutcome | 'all'; label: string
 
 const SOURCE_OPTIONS: Array<{ value: RequestEventSourceKind | 'all'; label: string }> = [
   { value: 'all', label: '全部来源' },
-  { value: 'conversation', label: '项目线程' },
-  { value: 'temporary', label: '临时对话' },
+  { value: 'conversation', label: formatSourceKind('conversation') },
+  { value: 'temporary', label: formatSourceKind('temporary') },
   { value: 'subagent', label: '子智能体' },
   { value: 'plan', label: '计划任务' },
   { value: 'compaction', label: '自动压缩' },
@@ -110,7 +116,8 @@ export function RequestEventsSettings({
   const [timePreset, setTimePreset] = useState<TimePreset>('all');
   const [customFrom, setCustomFrom] = useState(() => dayFromToday(-6));
   const [customTo, setCustomTo] = useState(() => dayFromToday(0));
-  const [selectedWorkspace, setSelectedWorkspace] = useState<string>('all');
+  const [selectedWorkspace, setSelectedWorkspace] = useState(initialFilter?.workspace ?? 'all');
+  const [includeRemoved, setIncludeRemoved] = useState(initialFilter?.includeRemoved !== false);
   const [selectedSource, setSelectedSource] = useState<RequestEventSourceKind | 'all'>('all');
   const [selectedPricingGroup, setSelectedPricingGroup] = useState<'all' | 'billed' | 'plan' | 'free' | 'unpriced'>('all');
   const [lowCacheOnly, setLowCacheOnly] = useState(false);
@@ -118,7 +125,7 @@ export function RequestEventsSettings({
   const [hasTraceOnly, setHasTraceOnly] = useState(false);
 
   // Export menu
-  const [exportOpen, setExportOpen] = useState(false);
+  const [exportAnchor, setExportAnchor] = useState<HTMLButtonElement | null>(null);
   const [exporting, setExporting] = useState(false);
 
   // Data state
@@ -135,7 +142,6 @@ export function RequestEventsSettings({
 
   const searchRef = useRef<HTMLInputElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
-  const exportRef = useRef<HTMLDivElement>(null);
   const listTopRef = useRef<HTMLDivElement>(null);
 
   // Consume external deep-link filter (e.g. from Usage page or a Conversation)
@@ -148,19 +154,20 @@ export function RequestEventsSettings({
     }
     if (initialFilter.modelKey) {
       setSelectedModel(initialFilter.modelKey);
-    } else if (initialFilter.conversationId || initialFilter.day) {
+    } else if (initialFilter.conversationId || initialFilter.day || initialFilter.sinceDay) {
       setSelectedModel(ALL_MODELS);
     }
-    if (initialFilter.day) {
+    const from = initialFilter.day ?? initialFilter.sinceDay;
+    const to = initialFilter.day ?? initialFilter.untilDay;
+    if (from && to) {
       setTimePreset('custom');
-      setCustomFrom(initialFilter.day);
-      setCustomTo(initialFilter.day);
+      setCustomFrom(from);
+      setCustomTo(to);
     } else if (initialFilter.conversationId) {
       setTimePreset('all');
     }
-    if (initialFilter.workspace) {
-      setSelectedWorkspace(initialFilter.workspace);
-    }
+    setSelectedWorkspace(initialFilter.workspace ?? 'all');
+    setIncludeRemoved(initialFilter.includeRemoved !== false);
     setSelectedOutcome('all');
     setSelectedRequestId(null);
     onInitialFilterConsumed?.();
@@ -174,21 +181,20 @@ export function RequestEventsSettings({
 
   // Dismiss popovers on outside click
   useEffect(() => {
-    if (!moreOpen && !exportOpen) return;
+    if (!moreOpen) return;
     const onPointer = (event: Event) => {
       const target = event.target as Node;
       // Select portals the listbox outside this panel. Its trigger still
       // owns the list, so keep the panel mounted until option click fires.
       const listId = target instanceof Element && target.closest('[role="listbox"]')?.id;
-      const inside = (panel: HTMLElement | null) => panel?.contains(target)
-        || (listId && panel?.querySelector(`[aria-controls="${CSS.escape(listId)}"]`));
-      if (moreOpen && !inside(moreRef.current)) setMoreOpen(false);
-      if (exportOpen && !inside(exportRef.current)) setExportOpen(false);
+      const panel = moreRef.current;
+      if (panel?.contains(target) || (listId && panel?.querySelector(`[aria-controls="${CSS.escape(listId)}"]`))) return;
+      setMoreOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !isComposingKey(event)) {
         setMoreOpen(false);
-        setExportOpen(false);
+        moreRef.current?.querySelector('button')?.focus();
       }
     };
     document.addEventListener('pointerdown', onPointer);
@@ -197,7 +203,7 @@ export function RequestEventsSettings({
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
     };
-  }, [moreOpen, exportOpen]);
+  }, [moreOpen]);
 
   // Subscribe to lightweight live request notifications
   useEffect(() => {
@@ -233,6 +239,7 @@ export function RequestEventsSettings({
     conversationId: selectedConversation !== '__all__' ? selectedConversation : undefined,
     outcome: selectedOutcome !== 'all' ? selectedOutcome : undefined,
     workspace: selectedWorkspace !== 'all' ? selectedWorkspace : undefined,
+    includeRemoved,
     sourceKind: selectedSource !== 'all' ? selectedSource : undefined,
     pricingGroup: selectedPricingGroup !== 'all' ? selectedPricingGroup : undefined,
     sinceDay: dateBounds.sinceDay,
@@ -246,6 +253,7 @@ export function RequestEventsSettings({
     selectedConversation,
     selectedOutcome,
     selectedWorkspace,
+    includeRemoved,
     selectedSource,
     selectedPricingGroup,
     dateBounds.sinceDay,
@@ -261,6 +269,7 @@ export function RequestEventsSettings({
   const secondaryFilterCount = (
     (timePreset !== 'all' ? 1 : 0)
     + (selectedWorkspace !== 'all' ? 1 : 0)
+    + (includeRemoved ? 0 : 1)
     + (selectedSource !== 'all' ? 1 : 0)
     + (selectedPricingGroup !== 'all' ? 1 : 0)
     + (lowCacheOnly ? 1 : 0)
@@ -282,12 +291,13 @@ export function RequestEventsSettings({
     let disposed = false;
     window.piApi.usageRequestEventFilters({
       workspace: selectedWorkspace !== 'all' ? selectedWorkspace : undefined,
+      includeRemoved,
     }).then((result) => {
       if (disposed) return;
       setFilters(result);
     }).catch(() => {});
     return () => { disposed = true; };
-  }, [active, selectedWorkspace, revision]);
+  }, [active, selectedWorkspace, includeRemoved, revision]);
 
   // Load active page when filters, page, pageSize, or revision change
   useEffect(() => {
@@ -326,7 +336,11 @@ export function RequestEventsSettings({
     if (bounded === currentPage) return;
     setSelectedRequestId(null);
     setPageState({ page: bounded, filterKey });
-    listTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const list = listTopRef.current;
+    if (list) list.scrollIntoView({
+      behavior: localMotionEnabled() && Math.abs(list.getBoundingClientRect().top) <= window.innerHeight ? 'smooth' : 'instant',
+      block: 'nearest', inline: 'nearest',
+    });
   }, [currentPage, filterKey, page?.totalCount, pageSize]);
 
   const changePageSize = useCallback((nextSize: number) => {
@@ -350,6 +364,7 @@ export function RequestEventsSettings({
     setSelectedOutcome('all');
     setTimePreset('all');
     setSelectedWorkspace('all');
+    setIncludeRemoved(true);
     setSelectedSource('all');
     setSelectedPricingGroup('all');
     setLowCacheOnly(false);
@@ -359,7 +374,6 @@ export function RequestEventsSettings({
   }
 
   async function handleExport(format: 'csv' | 'json') {
-    setExportOpen(false);
     if (exporting) return;
     setExporting(true);
     try {
@@ -430,7 +444,7 @@ export function RequestEventsSettings({
       <div className="request-events-shell">
         <div className="request-events-toolbar">
           <SettingsPageHeader className="request-events-toolbar-top" title="调用记录" actions={<>
-            <label className="request-events-search">
+            <div className="search-field request-events-search">
               <Search aria-hidden="true" />
               <input
                 ref={searchRef}
@@ -458,7 +472,7 @@ export function RequestEventsSettings({
                   <X aria-hidden="true" />
                 </button>
               )}
-            </label>
+            </div>
 
             <div className="request-events-actions">
               {hasAnyFilter && (
@@ -524,6 +538,17 @@ export function RequestEventsSettings({
                       />
                     </div>
                     <div className="req-popover-checks">
+                      {(!includeRemoved || filters?.projects.some(p => p.removed)) && (
+                        <label>
+                          <input type="checkbox" checked={includeRemoved} onChange={e => {
+                            if (!e.target.checked && filters?.projects.some(p => p.removed && p.workspace === selectedWorkspace)) {
+                              setSelectedWorkspace('all');
+                            }
+                            setIncludeRemoved(e.target.checked);
+                          }} />
+                          <span>包括已移除项目</span>
+                        </label>
+                      )}
                       <label>
                         <input type="checkbox" checked={lowCacheOnly} onChange={(e) => setLowCacheOnly(e.target.checked)} />
                         <span>仅看低缓存命中（&lt; 50%）</span>
@@ -546,24 +571,23 @@ export function RequestEventsSettings({
                 )}
               </div>
 
-              <div className="req-popover-anchor" ref={exportRef}>
-                <button
-                  type="button"
-                  className="secondary-button req-toolbar-pill"
-                  aria-expanded={exportOpen}
-                  disabled={exporting || !page || page.totalCount === 0}
-                  title="导出当前筛选结果"
-                  onClick={() => setExportOpen((v) => !v)}
-                >
-                  <Download aria-hidden="true" />
-                </button>
-                {exportOpen && (
-                  <div className="req-popover-panel is-export" role="menu">
-                    <button type="button" role="menuitem" onClick={() => void handleExport('csv')}>导出 CSV 表格</button>
-                    <button type="button" role="menuitem" onClick={() => void handleExport('json')}>导出 JSON 明细</button>
-                  </div>
-                )}
-              </div>
+              <button
+                type="button"
+                className="secondary-button req-toolbar-pill"
+                aria-expanded={Boolean(exportAnchor)}
+                aria-haspopup="menu"
+                disabled={exporting || !page || page.totalCount === 0}
+                aria-label="导出当前筛选结果"
+                title="导出当前筛选结果"
+                onClick={event => setExportAnchor(exportAnchor ? null : event.currentTarget)}
+              >
+                <Download aria-hidden="true" />
+              </button>
+              {exportAnchor && <ActionMenu anchor={exportAnchor} placement="below" align="end"
+                label="导出当前筛选结果" onClose={() => setExportAnchor(null)} items={[
+                  { label: '导出 CSV 表格', run: () => void handleExport('csv') },
+                  { label: '导出 JSON 明细', run: () => void handleExport('json') },
+                ]} />}
 
               <button
                 type="button"
@@ -627,14 +651,13 @@ export function RequestEventsSettings({
         )}
 
         <div className="request-events-workspace">
-          <div className="request-events-table-card">
+          <div className="request-events-table-card panel-block is-flush">
             {loading && !page ? (
               <div className="request-events-loading">
                 <LoadingState variant="section">正在读取调用记录…</LoadingState>
               </div>
             ) : !page ? null : isCompletelyEmpty ? (
               <SettingsEmptyState role="status" variant="panel"
-                scene="request-events"
                 title={page.collectionEnabled !== false ? '尚无调用记录' : '调用采集已关闭'}
                 description={page.collectionEnabled !== false
                   ? '发送消息后，调用记录会显示在这里。'
@@ -644,13 +667,14 @@ export function RequestEventsSettings({
                 )}
               />
             ) : items.length === 0 ? (
-              <SettingsEmptyState role="status" variant="panel" scene="search"
+              <SettingsEmptyState role="status" variant="panel"
                 title="没有符合条件的调用记录"
                 actions={<button type="button" className="settings-outline" onClick={resetAllFilters}>清除全部筛选</button>}
               />
             ) : (
               <>
-                <div ref={listTopRef} aria-busy={loading}>
+                <div aria-busy={loading}>
+                  <div ref={listTopRef} aria-hidden />
                   <RequestEventList items={items} lockedConversation={lockedConversation} selected={selectedRequestId}
                     onSelect={id => changePanelSelection(selectedRequestId, selectedRequestId === id ? null : id, setSelectedRequestId)} />
                 </div>

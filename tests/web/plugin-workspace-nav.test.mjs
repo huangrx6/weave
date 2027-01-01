@@ -1,41 +1,10 @@
 import { studioIcons } from '../../web/src/shared/ui/studio-icons.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
+import * as mod from '../../web/src/shell/layout/app-shell-config.ts';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
-
-const require = createRequire(import.meta.url);
-const sourcePath = new URL('../../web/src/shell/layout/app-shell-config.tsx', import.meta.url);
-
-function loadConfig() {
-  const source = fs.readFileSync(sourcePath, 'utf8');
-  const compiled = ts.transpileModule(source, {
-    compilerOptions: {
-      jsx: ts.JsxEmit.ReactJSX,
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-      esModuleInterop: true,
-    },
-  }).outputText;
-  const context = {
-    exports: {},
-    module: { exports: {} },
-    require(id) {
-      if (id.endsWith('.png') || id.endsWith('.css')) return 'data:image/png;base64,';
-      if (id === 'react/jsx-runtime' || id === 'react/jsx-dev-runtime') return require(id);
-      if (id === 'react') return require('react');
-      if (id === '../../shared/ui/studio-icons') return { studioIcons };
-      return require(id);
-    },
-  };
-  context.module.exports = context.exports;
-  vm.runInNewContext(compiled, context);
-  return context.module.exports;
-}
-
-const mod = loadConfig();
 
 test('settings and capability links share their icons with page headers and empty states', () => {
   for (const { id, icon } of [...mod.settingsPages, ...mod.pluginMenu, ...mod.mobileMenu]) {
@@ -68,6 +37,7 @@ test('settingsPages organize capabilities cleanly and move plugins ecosystem to 
   assert.equal(mod.settingsPages.find((page) => page.id === 'agents')?.group, '智能体与安全');
   assert.equal(mod.settingsPages.find((page) => page.id === 'agent-profiles')?.group, '智能体与安全');
   assert.equal(mod.settingsPages.find((page) => page.id === 'agent-roles')?.group, '智能体与安全');
+  assert.equal(mod.settingsPages.find((page) => page.id === 'agent-roles')?.label, 'Bot');
   assert.equal(mod.settingsPages.find((page) => page.id === 'secrets')?.group, '智能体与安全');
   assert.equal(ids.includes('team-engines'), false);
   assert.equal(ids.includes('subagents'), false);
@@ -262,7 +232,10 @@ test('plugin deep links route to sidebar hub while settings close resets transie
   assert.equal(h.settingsTab, 'agent-profiles');
   assert.equal(h.agentProfileSection, 'tools');
 
-  // Role templates deep link lands on agent-roles → templates tab.
+  // Both Bot destinations share the same page and can switch in place.
+  await h.selectSettingsTab('agent-roles');
+  assert.equal(h.settingsTab, 'agent-roles');
+  assert.equal(h.agentRolesSection, 'bots');
   await h.selectSettingsTab('agent-templates');
   assert.equal(h.settingsTab, 'agent-roles');
   assert.equal(h.agentRolesSection, 'templates');

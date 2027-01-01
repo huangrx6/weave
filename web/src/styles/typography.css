@@ -12,7 +12,9 @@
   --text-code: 12px;        /* 代码块、行内代码与等宽内容 */
   --text-metric: var(--text-title); /* 独立展示的数值 */
 
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  /* 让平台选择界面字体。手动指定字体缺字时也回到同一套系统字族。 */
+  --font-system: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+  --font: var(--font-system);
   --mono: "SF Mono", "JetBrains Mono", "Fira Code", Consolas, monospace;
   --font-mono: var(--mono); /* 扩展视图公开的等宽字体名 */
   --weight-regular: 400;
@@ -40,9 +42,18 @@
   --chat-text-detail: max(var(--text-description), round(nearest, calc(var(--chat-font-size) * .9), 1px));
   --chat-text-caption: max(var(--text-caption), round(nearest, calc(var(--chat-font-size) * .8), 1px));
   --chat-line-height: var(--leading-relaxed);
+  /* 阅读区独立于输入框和文件预览。气泡裁切与 Markdown 使用相同的整像素行盒。 */
+  --chat-prose-line: round(up, calc(var(--chat-font-size) * var(--leading-body)), 1px);
+  --chat-paragraph-gap: max(var(--space-3), var(--chat-font-size));
+  /* 顶层消息间至少留出一行悬浮操作的位置，正文段落另行控制。 */
+  --chat-message-gap: max(var(--space-7), var(--icon-button));
+  --chat-title-size: round(nearest, calc(var(--chat-font-size) * 1.3), 1px);
+  --chat-heading-size: round(nearest, calc(var(--chat-font-size) * 1.15), 1px);
+  --chat-prose: var(--weight-medium) var(--chat-font-size)/var(--chat-prose-line) var(--font);
+  --chat-activity: var(--weight-regular) var(--chat-font-size)/var(--chat-prose-line) var(--font);
 }
 
 :root[data-platform='win32'] {
-  --font: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-system: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
   --mono: "Cascadia Mono", Consolas, monospace;
 }

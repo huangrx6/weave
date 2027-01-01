@@ -1,12 +1,12 @@
 /* Shared actions. Containers can adjust density without changing interaction states. */
 :is(
   .primary-button, .settings-save, .settings-add-button, .spatial-primary-btn, .confirm-accept,
-  .secondary-button, .settings-outline, .settings-mini-button, .spatial-secondary-btn, .confirm-cancel
+  .reply-card-action, .secondary-button, .settings-outline, .spatial-secondary-btn, .confirm-cancel
 ) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: var(--button-icon-gap);
   box-sizing: border-box;
   flex: none;
   height: var(--control);
@@ -31,19 +31,19 @@
   }
 
   &:focus-visible {
-    outline: 2px solid var(--focus-color);
+    outline: 1.5px solid var(--focus-color);
     outline-offset: 2px;
   }
 
   &:disabled {
     border-color: var(--divider);
-    background: var(--surface-soft);
+    background: var(--button-disabled-bg);
     color: var(--button-disabled-text);
     opacity: 1;
   }
 }
 
-:is(.primary-button, .settings-save, .settings-add-button, .spatial-primary-btn, .confirm-accept):where(:not(.danger-button)) {
+:is(.reply-card-action:where(.is-primary), .primary-button, .settings-save, .settings-add-button, .spatial-primary-btn, .confirm-accept):where(:not(.danger-button)) {
   background: var(--button-bg);
   border-color: var(--button-border);
   color: var(--on-button);
@@ -52,7 +52,7 @@
   &:enabled:active { background: var(--button-pressed); }
 }
 
-:is(.secondary-button, .settings-outline, .settings-mini-button, .spatial-secondary-btn, .confirm-cancel):where(:not(.danger-button)) {
+:is(.reply-card-action:where(:not(.is-primary)), .secondary-button, .settings-outline, .spatial-secondary-btn, .confirm-cancel):where(:not(.danger-button)) {
   background: var(--control-bg);
   color: var(--button-secondary-text);
 
@@ -76,13 +76,13 @@
     &:active { background: var(--button-tint-pressed); }
   }
 
-  &.is-danger:enabled:is(:hover, :active) {
+  &:is(.is-danger, .is-danger-hover):enabled:is(:hover, :focus-visible, :active) {
     border-color: var(--error-border);
     background: var(--error-soft);
     color: var(--error);
   }
 
-  &.is-danger:enabled:active { background: var(--error-pressed-bg); }
+  &:is(.is-danger, .is-danger-hover):enabled:active { background: var(--error-pressed-bg); }
 }
 
 :is(.text-button, .settings-text-button):enabled:active:not(.danger-button, .is-danger, .is-danger-hover, .is-active, [aria-pressed="true"]) {
@@ -94,14 +94,14 @@
 /* Standalone actions use glyph colour and press opacity. Stateful icons
    keep their own semantic colour. Menu rows retain their selection fill. */
 button:is(
-  .icon-button, .window-nav-btn, .spatial-icon-btn, .project-nav-head > button, .sidebar-row-actions > button,
-  .rw-tab-add, .rw-tab-close, .message-action, .popover-close,
-  .tool-tab-close, .tool-titlebar-action, .terminal-toolbar-actions > button,
-  .t2-icon-btn, .tm-char-action-btn, .rh-icon-btn,
-  .speech-icon-btn, .log-viewer-tool-btn, .weave-composer-tool-btn,
+  .icon-button, .window-nav-btn, .project-nav-head > button, .sidebar-row-actions > button,
+  .rw-tab-add, .message-action, .popover-close,
+  .terminal-toolbar-actions > button,
+  .rh-icon-btn,
+  .weave-composer-tool-btn,
   .weave-composer-voice-btn, .composer-attach-button, .composer-mic-button,
-  .composer-model-hint-close, .spatial-folder-edit, .composer-more-button,
-  .cover-picker-bar > button:not(.cover-shuffle), .runtime-service-copy
+  .spatial-folder-edit,
+  .runtime-service-copy
 ) {
   background-color: var(--transparent);
   transition: color var(--transition-fast), opacity var(--motion-press);
@@ -112,9 +112,8 @@ button:is(
 
     &:enabled:not([aria-disabled="true"]) {
       &:is(:hover, :focus-visible) { color: var(--icon-hover); }
-      &:is(.is-danger, .browser-icon-danger, [data-destructive], [data-action="delete"],
-        .resource-delete, .browser-library-delete, .desktop-app-remove, .harness-note-remove,
-        .is-danger-hover:is(:hover, :focus-visible)) {
+      &:is(.is-danger, .is-danger-hover, .browser-icon-danger, [data-destructive], [data-action="delete"],
+        .resource-delete, .browser-library-delete, .desktop-app-remove, .harness-note-remove):is(:hover, :focus-visible, :active) {
         color: var(--error);
       }
     }
@@ -132,8 +131,26 @@ button:is(
   }
 }
 
+/* Keep the 24px hit area while painting a smaller circle inside the tab. */
+button.tab-close {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--icon-button-compact);
+  height: var(--icon-button-compact);
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: var(--radius-round);
+  background: transparent padding-box;
+  color: var(--icon);
+  transition: background-color var(--transition-fast);
+
+  & > svg { width: var(--icon-sm); height: var(--icon-sm); }
+  &:enabled:is(:hover, :focus-visible) { background-color: var(--tab-close-hover-bg); }
+}
+
 button:is(.t2-pop-item,
-  .t2-ctx-menu button, .action-menu > button, .sidebar-action-menu button):is(
+  .action-menu > button):is(
   .is-danger, .is-danger-hover, [data-destructive], [data-action="delete"],
   .resource-delete, .browser-icon-danger, .browser-library-delete, .desktop-app-remove, .harness-note-remove
 ):not(.primary-button, .danger-button, [aria-disabled="true"]):enabled {

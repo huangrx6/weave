@@ -4,23 +4,26 @@
  * CHANGELOG 条目。
  *
  *   node scripts/upgrades/check-durable.mjs           # 只报告
- *   node scripts/upgrades/check-durable.mjs --check   # 有更新时退出码 1
+ *   node scripts/upgrades/check-durable.mjs --check   # 有更新时退出码 1，检查不完整时 2
  *   node scripts/upgrades/check-durable.mjs --json    # 机器可读
  *
  * 上游按周发版且 minor 带破坏性变更，所以升级前必须先读这份摘要，再检查运行时集成与回归测试。
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PACKAGE_PREFIX = '@earendil-works/';
-const args = new Set(process.argv.slice(2));
-const asJson = args.has('--json');
-const strict = args.has('--check');
+const run = promisify(execFile);
+const HELP = `用法  node scripts/upgrades/check-durable.mjs [--check] [--json]
+  --check    无更新时退出码为 0，有更新时为 1，任一版本无法确认时为 2
+  --json     输出版本、更新数和无法确认的包数
+  -h, --help 显示帮助并退出`;
 
 function readPinnedVersions() {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
@@ -34,26 +37,18 @@ function readPinnedVersions() {
   return pinned;
 }
 
-function run(command, argv, options = {}) {
-  return execFileSync(command, argv, {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-    ...options,
-  }).trim();
-}
-
-function latestVersions(names) {
-  const out = {};
-  for (const name of names) {
-    try {
-      const tags = JSON.parse(run('npm', ['view', name, 'dist-tags', '--json']));
-      out[name] = typeof tags.latest === 'string' ? tags.latest : undefined;
-    } catch (error) {
-      out[name] = undefined;
-      out[`${name}#error`] = error instanceof Error ? error.message : String(error);
-    }
+async function latestVersion(name, cache, exec) {
+  try {
+    // A fresh metadata cache prevents npm falling back to stale tags offline.
+    const { stdout } = await exec('npm', [
+      'view', name, 'dist-tags', '--json', '--fetch-retries=0', '--fetch-timeout=5000', '--cache', cache,
+    ], { timeout: 8000, killSignal: 'SIGKILL' });
+    const { latest } = JSON.parse(stdout);
+    if (typeof latest === 'string' && /^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(latest)) return latest;
+  } catch {
+    // Raw npm errors can include private registry URLs and local paths.
   }
-  return out;
+  return null;
 }
 
 function compareVersions(left, right) {
@@ -83,15 +78,16 @@ function splitChangelog(text) {
   return sections;
 }
 
-function readChangelog(name, version) {
+async function readChangelog(name, version, exec) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-upgrade-'));
   try {
-    run('npm', ['pack', `${name}@${version}`, '--pack-destination', directory]);
+    await exec('npm', ['pack', `${name}@${version}`, '--pack-destination', directory,
+      '--ignore-scripts', '--fetch-retries=0', '--fetch-timeout=10000'], { timeout: 15000, killSignal: 'SIGKILL' });
     const tarball = fs.readdirSync(directory).find((file) => file.endsWith('.tgz'));
     if (!tarball) return undefined;
-    run('tar', ['-xzf', path.join(directory, tarball), '-C', directory]);
-    const changelog = path.join(directory, 'package', 'CHANGELOG.md');
-    return fs.existsSync(changelog) ? fs.readFileSync(changelog, 'utf8') : undefined;
+    const { stdout } = await exec('tar', ['-xOzf', path.join(directory, tarball), 'package/CHANGELOG.md'],
+      { timeout: 5000, maxBuffer: 4 * 1024 * 1024 });
+    return stdout;
   } catch {
     return undefined;
   } finally {
@@ -99,7 +95,7 @@ function readChangelog(name, version) {
   }
 }
 
-function summarize(name, pinned, latest) {
+async function summarize(name, pinned, latest, exec) {
   const entry = {
     package: name,
     pinned,
@@ -108,16 +104,16 @@ function summarize(name, pinned, latest) {
     sections: [],
     notes: [],
   };
-  if (latest === undefined) {
-    entry.notes.push('无法读取 npm dist-tags');
+  if (latest === null) {
+    entry.notes.push('未取得有效的 npm latest 版本，请检查网络和 registry 配置后重试');
     return entry;
   }
   if (compareVersions(latest, pinned) <= 0) return entry;
 
   entry.updated = true;
-  const changelog = readChangelog(name, latest);
+  const changelog = await readChangelog(name, latest, exec);
   if (changelog === undefined) {
-    entry.notes.push('包内没有 CHANGELOG.md');
+    entry.notes.push('无法读取包内 CHANGELOG.md');
     return entry;
   }
   for (const section of splitChangelog(changelog)) {
@@ -130,38 +126,56 @@ function summarize(name, pinned, latest) {
   return entry;
 }
 
-const pinned = readPinnedVersions();
-const names = Object.keys(pinned).sort();
-const latest = latestVersions(names);
-const results = names.map((name) => summarize(name, pinned[name], latest[name]));
-const updated = results.filter((entry) => entry.updated);
-
-if (asJson) {
-  console.log(JSON.stringify({ results, updatedCount: updated.length }, null, 2));
-} else {
-  console.log('Pi Durable 家族版本检查\n');
+function printReport(results, updated, unknownCount, log) {
+  log('Pi Durable 家族版本检查\n');
   for (const entry of results) {
-    const state = entry.updated ? `→ ${entry.latest}（有新版本）` : '已是最新';
-    console.log(`  ${entry.package.padEnd(34)} ${String(entry.pinned).padEnd(10)} ${state}`);
-    for (const note of entry.notes) console.log(`      ! ${note}`);
+    const state = entry.latest === null ? '无法确认'
+      : entry.updated ? `→ ${entry.latest}（有新版本）` : '已是最新';
+    log(`  ${entry.package.padEnd(34)} ${String(entry.pinned).padEnd(10)} ${state}`);
+    for (const note of entry.notes) log(`      ! ${note}`);
   }
 
+  if (unknownCount) log(`\n${unknownCount} 个包的最新版本无法确认，检查结果不完整。`);
   if (updated.length === 0) {
-    console.log('\n没有需要处理的更新。');
+    if (!unknownCount) log('\n没有需要处理的更新。');
   } else {
-    console.log(`\n${updated.length} 个包有更新。以下是 CHANGELOG 摘要：\n`);
+    log(`\n${updated.length} 个包有更新。以下是 CHANGELOG 摘要：\n`);
     for (const entry of updated) {
-      console.log('='.repeat(72));
-      console.log(`${entry.package}  ${entry.pinned} → ${entry.latest}`);
-      console.log('='.repeat(72));
+      log('='.repeat(72));
+      log(`${entry.package}  ${entry.pinned} → ${entry.latest}`);
+      log('='.repeat(72));
       for (const section of entry.sections) {
-        console.log(`\n${section.text}\n`);
+        log(`\n${section.text}\n`);
       }
     }
-    console.log('='.repeat(72));
-    console.log('\n下一步：核对变更记录与本地运行时的调用点，');
-    console.log('先在隔离副本里装配新版本量出失败面，再分阶段落地。');
+    log('='.repeat(72));
+    log('\n请核对变更记录与本地运行时的调用点，先在隔离副本中验证兼容性。');
   }
 }
 
-if (strict && updated.length > 0) process.exitCode = 1;
+export async function checkDurable(args, { exec = run, log = console.log } = {}) {
+  if (args.includes('--help') || args.includes('-h')) {
+    log(HELP);
+    return 0;
+  }
+  const pinned = readPinnedVersions();
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-upgrade-cache-'));
+  let results;
+  try {
+    results = await Promise.all(Object.keys(pinned).sort().map(async name =>
+      summarize(name, pinned[name], await latestVersion(name, cache, exec), exec)));
+  } finally {
+    fs.rmSync(cache, { recursive: true, force: true });
+  }
+  const updated = results.filter(entry => entry.updated);
+  const unknownCount = results.filter(entry => entry.latest === null).length;
+  if (args.includes('--json')) {
+    log(JSON.stringify({ results, updatedCount: updated.length, unknownCount }, null, 2));
+  } else {
+    printReport(results, updated, unknownCount, log);
+  }
+  if (!args.includes('--check')) return 0;
+  return unknownCount ? 2 : updated.length ? 1 : 0;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = await checkDurable(process.argv.slice(2));

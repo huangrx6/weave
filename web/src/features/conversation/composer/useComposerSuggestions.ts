@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { ComposerCapability, ComposerCommand, ComposerFile, ComposerMentionOption } from '../../../types/chat-types';
+import type { ChatResourceRequest, ComposerCapability, ComposerCommand, ComposerFile, ComposerMentionOption } from '../../../types/chat-types';
 import { refreshSubagentProfiles, useSubagentProfiles } from '../../subagents/useSubagentProfiles';
 import { errorText } from '../../../shared/lib/error-text';
+import { workspaceFilePath } from '../../../shell/session/session-layout';
 
 import type { ComposerMenuState } from './composer-menu';
 export type { ComposerMenuState } from './composer-menu';
-type Suggestions = { secrets?: string[]; key: string; commandScope: string; commands: ComposerCommand[]; files: ComposerFile[]; capabilities: ComposerCapability[]; loading: boolean; error: string | null };
+type Suggestions = { secrets?: string[]; key: string; commandScope: string; commands: ComposerCommand[]; files: ComposerFile[]; capabilities: ComposerCapability[]; reason?: string; loading: boolean; error: string | null };
 const EMPTY_COMMANDS: ComposerCommand[] = [];
 const EMPTY_FILES: ComposerFile[] = [];
 
@@ -14,16 +15,19 @@ export function useComposerSuggestions(
   menu: ComposerMenuState | null,
   cwd: string,
   sessionId?: string,
-  options?: { temporary?: boolean },
+  options?: { temporary?: boolean; botId?: string; chat?: ChatResourceRequest },
 ) {
-  const temporary = Boolean(options?.temporary);
+  const chat = options?.chat;
+  const temporary = Boolean(options?.temporary || chat);
+  const botId = temporary ? options?.botId : undefined;
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<Suggestions>({ key: '', commandScope: '', commands: [], files: [], capabilities: [], loading: false, error: null });
-  const scope = JSON.stringify([cwd, sessionId, temporary]);
-  const kind = menu?.kind === 'capability' && !menu.capabilityType ? undefined : menu?.kind;
+  const scope = JSON.stringify([cwd, sessionId, temporary, botId, chat]);
+  const kind = !chat && menu?.kind === 'capability' && !menu.capabilityType ? undefined : menu?.kind;
   const profiles = useSubagentProfiles(kind === 'agent');
   const query = kind === 'file' ? menu?.query || '' : '';
-  const key = kind ? JSON.stringify([scope, kind, query, revision]) : '';
+  const directory = kind === 'file' && !query ? menu?.directory || '' : '';
+  const key = kind ? JSON.stringify([scope, kind, query, directory, revision]) : '';
   useEffect(() => {
     let current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -36,23 +40,29 @@ export function useComposerSuggestions(
           const secrets = (await window.piApi.listSecrets()).map(item => item.name);
           if (current) setResult(previous => ({ ...previous, key, secrets, loading: false, error: null }));
         } else if (temporary && kind === 'capability') {
-          const data = await window.piApi.temporaryComposerResources();
-          if (current) setResult({ key, commandScope: scope, commands: [], files: [], capabilities: data.capabilities || [], loading: false, error: null });
+          const data = await window.piApi.temporaryComposerResources(chat ?? botId);
+          if (current) setResult({ key, commandScope: scope, commands: [], files: [], capabilities: data.capabilities || [], reason: data.reason, loading: false, error: null });
         } else if (kind === 'slash' || kind === 'capability') {
           const data = await window.piApi.composerResources({ cwd, sessionId, includeCapabilities: kind === 'capability' });
           if (current) setResult({ key, commandScope: scope, commands: [...data.commands, ...data.skills], files: [], capabilities: data.capabilities || [], loading: false, error: null });
-        } else {
+        } else if (query) {
           const data = await window.piApi.searchFiles({ cwd, query });
           if (current) setResult(previous => ({ ...previous, key, files: data.files, loading: false, error: null }));
+        } else {
+          // Browse one level with the same ordering and exclusions as the project tree.
+          const { entries } = await window.piApi.files(cwd, directory);
+          if (!current) return;
+          const files = entries.map(({ name, type, path }) => ({ name, type, path: workspaceFilePath(cwd, path) }));
+          setResult(previous => ({ ...previous, key, files, loading: false, error: null }));
         }
       } catch (cause) {
         if (current) setResult(previous => ({ ...previous, key, files: [], loading: false, error: errorText(cause) }));
       }
     };
-    if (kind === 'file') timer = setTimeout(() => void read(), 120);
+    if (query) timer = setTimeout(() => void read(), 120);
     else void read();
     return () => { current = false; if (timer) clearTimeout(timer); };
-  }, [key, kind, cwd, sessionId, scope, query, temporary]);
+  }, [key, kind, cwd, sessionId, scope, query, directory, temporary, botId]);
   const matches = result.key === key;
   const loading = Boolean(kind && kind !== 'agent' && (kind !== 'file' || cwd) && (!matches || result.loading));
   const error = matches ? result.error : null;
@@ -94,6 +104,8 @@ export function useComposerSuggestions(
     commands,
     commandOptions,
     mentions: mentionOptions,
+    capabilities: kind === 'capability' && matches && !loading && !error ? result.capabilities : [],
+    reason: kind === 'capability' && matches && !loading && !error ? result.reason : undefined,
     loading: loading || (kind === 'agent' && !profiles.ready && !profiles.error),
     error: error || (kind === 'agent' ? profiles.error : ''),
     retry: () => {

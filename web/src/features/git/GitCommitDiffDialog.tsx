@@ -1,40 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Copy, FileCode2, GitCommitHorizontal } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, FileCode2, GitCommitHorizontal } from 'lucide-react';
 import type { GitCommit, GitReadResult } from '../../types/git-types';
+import { PathLabel } from '../../shared/files/PathLabel';
 import { DetailDialog } from '../../shared/ui/DetailDialog';
 import { DiffView } from '../../shared/ui/DiffView';
 import { LoadingState } from '../../shared/ui/LoadingState';
 import { errorText } from '../../shared/lib/error-text';
-import { useToast } from '../../shared/ui/Toast';
-
-type CommitFile = GitCommit['files'][number];
-
-function commitStatusCode(code: string): { label: string; tone: 'add' | 'del' | 'mod' | 'rename' } {
-  const ch = (code || 'M')[0]?.toUpperCase() || 'M';
-  if (ch === 'A') return { label: 'A', tone: 'add' };
-  if (ch === 'D') return { label: 'D', tone: 'del' };
-  if (ch === 'R' || ch === 'C') return { label: ch, tone: 'rename' };
-  return { label: 'M', tone: 'mod' };
-}
-
-function splitFilePath(filePath: string): { name: string; dir: string } {
-  const idx = filePath.lastIndexOf('/');
-  if (idx < 0) return { name: filePath, dir: '' };
-  return { name: filePath.slice(idx + 1), dir: filePath.slice(0, idx) };
-}
-
-function formatCommitDateTime(iso: string): string {
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return iso;
-  return new Date(ms).toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-}
+import { CommitFileCode, CommitHashButton, formatExactDate, CommitFileLabel } from './GitCommitParts';
 
 export default function GitCommitDiffDialog({
   cwd,
@@ -49,7 +21,6 @@ export default function GitCommitDiffDialog({
   initialFilePath?: string;
   onClose: () => void;
 }) {
-  const toast = useToast();
   const [selectedPath, setSelectedPath] = useState(
     () => initialFilePath || commit.files[0]?.path || '',
   );
@@ -57,10 +28,13 @@ export default function GitCommitDiffDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const selectedFile = useMemo<CommitFile | undefined>(
-    () => commit.files.find((item) => item.path === selectedPath) || commit.files[0],
-    [commit.files, selectedPath],
-  );
+  const activeRow = useRef<HTMLButtonElement>(null);
+  const index = Math.max(0, commit.files.findIndex(file => file.path === selectedPath));
+  const selectedFile = commit.files[index];
+
+  useEffect(() => {
+    activeRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [selectedFile]);
 
   useEffect(() => {
     let current = true;
@@ -91,44 +65,28 @@ export default function GitCommitDiffDialog({
     <DetailDialog side layout="workspace" icon={GitCommitHorizontal} title={subject} itemKey={commit.hash}
       label={`提交差异 ${shortHash}`} onClose={onClose} className="git-commit-diff-dialog">
       <p className="git-commit-diff-meta">
-        <button
-          type="button"
-          className="git-commit-hash-copy"
-          title={`复制完整 Hash：${commit.hash}`}
-          onClick={() => {
-            void navigator.clipboard.writeText(commit.hash).catch(() => {});
-            toast.success(`已复制 ${shortHash}`);
-          }}
-        >
-          <GitCommitHorizontal size={12} aria-hidden="true" />
-          <code>{shortHash}</code>
-          <Copy size={11} aria-hidden="true" />
-        </button>
+        <CommitHashButton hash={commit.hash} className="git-commit-hash-copy" />
         <span>{commit.author}</span>
-        <span>{formatCommitDateTime(commit.date)}</span>
+        <span>{formatExactDate(commit.date)}</span>
         <span>{commit.files.length} 个文件</span>
       </p>
       <div className="git-commit-diff-body">
         {commit.files.length > 1 && (
           <aside className="git-commit-diff-sidebar" aria-label="提交改动文件">
             {commit.files.map((file) => {
-              const badge = commitStatusCode(file.code);
-              const { name, dir } = splitFilePath(file.path);
               const active = selectedFile?.path === file.path;
               return (
                 <button
                   key={file.path}
+                  ref={active ? activeRow : undefined}
                   type="button"
                   className={`git-commit-diff-file${active ? ' is-active' : ''}`}
                   title={file.previousPath ? `${file.previousPath} → ${file.path}` : file.path}
                   aria-current={active || undefined}
                   onClick={() => setSelectedPath(file.path)}
                 >
-                  <span className={`git-commit-code is-${badge.tone}`} aria-hidden="true">{badge.label}</span>
-                  <span className="git-commit-diff-file-copy">
-                    <span className="git-commit-diff-file-name">{name}</span>
-                    {dir && <span className="git-commit-diff-file-dir">{dir}</span>}
-                  </span>
+                  <CommitFileCode code={file.code} />
+                  <CommitFileLabel path={file.path} />
                 </button>
               );
             })}
@@ -139,14 +97,21 @@ export default function GitCommitDiffDialog({
           {selectedFile && (
             <div className="git-commit-diff-pathbar">
               <FileCode2 size={13} aria-hidden="true" />
-              <code title={selectedFile.path}>
-                {selectedFile.previousPath ? `${selectedFile.previousPath} → ${selectedFile.path}` : selectedFile.path}
-              </code>
+              <PathLabel path={selectedFile.previousPath ? `${selectedFile.previousPath} → ${selectedFile.path}` : selectedFile.path} />
               {diffFile && (diffFile.added > 0 || diffFile.removed > 0) && (
                 <span className="git-commit-diff-stats">
                   {diffFile.added > 0 && <span className="is-add">+{diffFile.added}</span>}
                   {diffFile.removed > 0 && <span className="is-del">−{diffFile.removed}</span>}
                 </span>
+              )}
+              {commit.files.length > 1 && (
+                <div className="git-commit-pager">
+                  <button type="button" className="icon-button" aria-label="上一个文件" disabled={!index}
+                    onClick={() => setSelectedPath(commit.files[index - 1].path)}><ChevronLeft aria-hidden /></button>
+                  <span aria-live="polite">{index + 1} / {commit.files.length}</span>
+                  <button type="button" className="icon-button" aria-label="下一个文件" disabled={index === commit.files.length - 1}
+                    onClick={() => setSelectedPath(commit.files[index + 1].path)}><ChevronRight aria-hidden /></button>
+                </div>
               )}
             </div>
           )}

@@ -1,9 +1,9 @@
 :is(.settings-segments, .settings-tabs) {
-  --segment-inset: 3px;
+  --segment-inset: calc((var(--settings-control-height) - var(--icon-button)) / 2 - var(--field-border-width));
   position: relative;
   max-width: 100%;
   padding: var(--segment-inset);
-  border: 1px solid var(--divider);
+  border: 1px solid var(--segment-border);
   border-radius: var(--radius-control);
   background: var(--segment-track-bg);
 }
@@ -12,11 +12,7 @@
   display: inline-flex;
   width: fit-content;
   flex-wrap: wrap;
-  gap: 2px;
-}
-
-/* 短标签用相同的点击宽度，长标签保留自身宽度。窄容器按完整选项换行。 */
-:where(.settings-segments:not(.panel-view-switcher)) {
+  gap: var(--space-half);
   --segment-min-width: calc(2 * var(--icon-button));
 }
 
@@ -29,7 +25,8 @@
   background: var(--segment-active-bg);
   box-shadow: var(--segment-active-shadow);
   pointer-events: none;
-  will-change: transform, width;
+  /* A zero duration alone leaves an in-flight transform running on resize. */
+  transition: none;
 }
 
 .settings-segments.is-animated > .settings-segments-thumb {
@@ -39,13 +36,13 @@
     height var(--settings-page-enter) var(--settings-motion-out);
 }
 
-:is(.settings-segments, .settings-tabs) > :where(button, label) {
+:is(.settings-segments, .settings-tabs) > :where(button) {
   position: relative;
   z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: var(--button-icon-gap);
   min-width: var(--segment-min-width, 0px);
   min-height: var(--icon-button);
   padding: 0 var(--space-3);
@@ -59,30 +56,24 @@
   transition: background-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
-:is(.settings-segments, .settings-tabs) > button:not(:disabled, [aria-pressed='true'], [aria-checked='true'], [aria-selected='true']):hover,
-.settings-segments > label:not(:has(> input:checked)):hover {
-  background: var(--nav-hover-bg);
+:is(.settings-segments, .settings-tabs) > button:not(:disabled, [aria-pressed='true'], [aria-checked='true'], [aria-selected='true']):hover {
+  background: var(--segment-hover-bg);
   color: var(--text);
 }
 
-.settings-segments:not(.is-sliding) > :is(button[aria-pressed='true'], button[aria-checked='true'], label:has(> input:checked)),
+.settings-segments:not(.is-sliding) > :is(button[aria-pressed='true'], button[aria-checked='true'], button[aria-selected='true']),
 .settings-tabs::before {
   background: var(--segment-active-bg);
   box-shadow: var(--segment-active-shadow);
 }
 
-.settings-segments > :is(button[aria-pressed='true'], button[aria-checked='true'], label:has(> input:checked)),
+.settings-segments > :is(button[aria-pressed='true'], button[aria-checked='true'], button[aria-selected='true']),
 .settings-tabs > button[aria-selected='true'] {
   color: var(--text);
   font-weight: var(--weight-medium);
 }
 
-.settings-segments > label:has(> input:focus-visible) {
-  outline: 1px solid var(--focus-color);
-  outline-offset: 2px;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  :is(.settings-segments, .settings-tabs) > :is(button, label),
+  :is(.settings-segments, .settings-tabs) > button,
   .settings-segments.is-animated > .settings-segments-thumb { transition: none; }
 }

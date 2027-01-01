@@ -47,6 +47,8 @@ const AI_STATE_PRIORITY: Record<SidebarAiTone, number> = {
 export function compactAgentStatusLabel(status?: AgentTabStateProjection, interrupted = false): { tone: SidebarAiTone; text: string } | undefined {
   if (status && status.state !== 'idle') {
     const state: Exclude<AgentTabStatusKind, 'idle'> = status.state;
+    if (status.takingOver) return { tone: 'paused', text: '正在接管' };
+    if (status.stopped) return { tone: 'paused', text: '本轮操作已停止' };
     if (state === 'paused') return { tone: 'paused', text: '已接管此页' };
     if (state === 'needs_you') return { tone: 'needs_you', text: (status.needsYou || status.label || '需要你处理').trim() };
     if (state === 'error') return { tone: 'error', text: (status.error || status.label || '任务出错').trim() };
@@ -81,6 +83,11 @@ function summarizeBrowserAiStatus(
   }
   if (candidates.length === 0) return undefined;
 
+  const canResume = (tab: ToolTab) => {
+    const state = agentTabStates?.[tab.id];
+    return state?.state === 'paused' && !state.takingOver && !state.stopped;
+  };
+
   // Prefer the currently active AI tab if it has a non-idle state; otherwise highest priority.
   const activeCandidate = candidates.find(item => item.tab.id === activeId);
   const runningCount = candidates.filter(item => item.tone === 'running').length;
@@ -92,7 +99,7 @@ function summarizeBrowserAiStatus(
       tone: activeCandidate.tone,
       text: activeCandidate.text,
       tabId: activeCandidate.tab.id,
-      canResume: activeCandidate.tone === 'paused',
+      canResume: canResume(activeCandidate.tab),
       count: candidates.length,
     };
   }
@@ -109,7 +116,7 @@ function summarizeBrowserAiStatus(
     tone: top.tone,
     text,
     tabId: top.tab.id,
-    canResume: top.tone === 'paused',
+    canResume: canResume(top.tab),
     count: candidates.length,
   };
 }

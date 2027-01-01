@@ -50,6 +50,7 @@ function deleteWorkspaceScopedSettings(cwd, sessionIds = []) {
     }
 
     deleteWorkspaceToolProfile(workspace, db);
+    require('../dev-studio/index.cjs').forgetDevStudioWorkspace(workspace, db);
     return true;
   });
 }

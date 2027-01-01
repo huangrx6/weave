@@ -2,7 +2,7 @@
   display: flex;
   align-items: stretch;
   flex-wrap: wrap;
-  column-gap: var(--space-6);
+  column-gap: var(--dialog-section-gap);
   border-bottom: 1px solid var(--divider);
 }
 .plan-template-choices label {
@@ -19,15 +19,17 @@
 .plan-template-choices label:has(:checked) { border-bottom-color: var(--accent); color: var(--text); }
 .plan-template-choices label:has(:focus-visible) { outline: 2px solid var(--focus-color); outline-offset: 2px; }
 .plan-template-choices svg { width: var(--icon-md); height: var(--icon-md); color: var(--text-2); }
-.plan-template-detail { display: grid; gap: var(--space-2); padding-top: var(--space-5); }
-.plan-template-detail dl { display: grid; gap: var(--space-3); margin: 0 0 var(--space-4); }
+.plan-template-detail { display: grid; gap: var(--space-2); padding-top: var(--dialog-gutter); overflow-wrap: anywhere; }
+.plan-template-detail dl { display: grid; gap: var(--space-2); margin: 0 0 var(--dialog-field-gap); }
 .plan-template-detail dl > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-4); }
 .plan-template-detail dt, .plan-template-detail h3 { margin: 0; color: var(--text-2); font-size: var(--text-label); font-weight: var(--weight-semibold); }
 .plan-template-detail dd { margin: 0; font-size: var(--text-body); font-variant-numeric: tabular-nums; }
 .plan-template-detail :is(dl, p, ul) { line-height: var(--leading-body); }
 .plan-template-detail ul { margin: 0; padding: 0; list-style: none; }
-.plan-template-detail li { display: grid; gap: var(--space-1); }
-.plan-template-detail li + li { margin-top: var(--space-3); }
-.plan-template-detail strong { font-size: var(--text-label); font-weight: var(--weight-semibold); }
-.plan-template-detail p { margin: 0; color: var(--text-2); font-size: var(--text-body); }
-.plan-template-dialog .dialog-footer-hint { color: var(--text-2); }
+.plan-template-detail li + li { border-top: 1px solid var(--divider); }
+.plan-template-detail .dialog-row-title { flex: 0 0 6em; }
+.plan-template-detail .dialog-row-meta { max-width: none; margin: 0; white-space: normal; overflow-wrap: anywhere; }
+@container settings-form (max-width: 440px) {
+  .plan-template-choices { column-gap: var(--dialog-field-gap); }
+  .plan-template-choices label { padding-block: var(--space-2); }
+}

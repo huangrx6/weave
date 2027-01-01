@@ -1,3 +1,4 @@
+import { isComposingKey } from '../../shared/lib/keyboard-navigation';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Globe, PanelsTopLeft, Plus, Search, Server, SlidersHorizontal, SquareTerminal, Star, ArrowUpRight, X } from 'lucide-react';
 import { type ControlAction, type ControlState } from '../../../menubar/scripts/controls.mjs';
@@ -13,12 +14,14 @@ import { useModalDialog } from '../../shared/ui/useModalDialog';
 import { ExtensionViewPanel } from '../../features/extensions/ExtensionViewPanel';
 import { controlCatalog, controlGroups, type ControlEntry } from './control-catalog';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
-import { PluginArtwork } from '../../features/plugins/PluginPreview';
+import { PluginMark } from '../../shared/ui/PluginMark';
 import { errorText } from '../../shared/lib/error-text';
 import type { Applications } from './ApplicationViews';
 import { awakeSummary, awakeActions } from './control-state';
 import '../styles/control-center.css';
 
+declare const __WEAVE_MENU_ICONS__: [string, string][];
+const menuBarIcons = new Map(__WEAVE_MENU_ICONS__);
 const favorites = ['studio.task-board', 'studio.notes-library', 'studio.excalidraw', 'studio.ppt-studio'];
 function priority(extensionId: string) {
   const index = favorites.findIndex(name => extensionId.endsWith(':' + name));
@@ -62,7 +65,8 @@ export function ControlCenter({ apps, toolsAllowed, pageKey, placements, extensi
   const state = useMemo<ControlState>(() => ({
     awake, services,
     apps: [...apps.items].sort((a, b) => priority(a.extensionId) - priority(b.extensionId)).map(item => ({
-      id: item.id, title: item.title, icon: item.iconDataUrl, open: apps.windows.includes(item.id),
+      id: item.id, title: item.title, open: apps.windows.includes(item.id),
+      icon: menuBarIcons.get(item.extensionId.split(':').at(-1)!) ?? item.iconDataUrl,
     })),
   }), [awake, services, apps.items, apps.windows]);
 
@@ -117,7 +121,9 @@ export function ControlCenter({ apps, toolsAllowed, pageKey, placements, extensi
 
 function EntryIcon({ entry }: { entry: ControlEntry }) {
   const Icon = entry.id === 'services' ? Server : entry.id === 'terminal' ? SquareTerminal : entry.id === 'browser' ? Globe : PanelsTopLeft;
-  return entry.panel?.iconDataUrl ? <img alt="" src={entry.panel.iconDataUrl} /> : <Icon aria-hidden />;
+  return entry.panel
+    ? <PluginMark id={entry.panel.extensionId.split(':').at(-1)} icon={entry.panel.iconDataUrl} name={entry.title} />
+    : <Icon aria-hidden />;
 }
 
 const pinsKey = 'weave.control-center.pins';
@@ -182,15 +188,15 @@ function CenterDialog({ apps, state, catalog, selected, select, close, setHost, 
       close();
     } catch (reason) { toast(errorText(reason), 'error'); }
   }
-  return <dialog className="cc-dialog" aria-label="控制中心" ref={dialogRef} onKeyDown={onKeyDown}
+  return <dialog className="native-dialog-motion modal-surface cc-dialog" data-dialog-size="lg" aria-label="控制中心" ref={dialogRef} onKeyDown={onKeyDown}
     onCancel={event => { event.preventDefault(); exit(); }} onClick={event => { if (event.target === event.currentTarget) exit(); }}>
     <div className="cc-inner">
-      <header><SlidersHorizontal />控制中心<button className="window-nav-btn" aria-label="关闭控制中心" onClick={exit}><X /></button></header>
+      <header className="dialog-frame-header"><SlidersHorizontal /><h2>控制中心</h2><button className="window-nav-btn" aria-label="关闭控制中心" onClick={exit}><X /></button></header>
       <div className="cc-body">
         <aside>
-          <label><Search /><input type="search" autoFocus aria-label="搜索控制中心" placeholder="搜索工具、应用、服务或端口" value={query} onChange={e => search(e.target.value)}
+          <label className="search-field"><Search aria-hidden="true" /><input type="search" autoFocus aria-label="搜索控制中心" placeholder="搜索工具、应用、服务或端口" value={query} onChange={e => search(e.target.value)}
             onKeyDown={event => {
-              if (event.nativeEvent.isComposing || !entry) return;
+              if (isComposingKey(event.nativeEvent) || !entry) return;
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
                 const index = rows.indexOf(current);
@@ -201,24 +207,25 @@ function CenterDialog({ apps, state, catalog, selected, select, close, setHost, 
             {groups.map(group => (
               <section key={group.kind} aria-label={group.title}>
                 <h3>{group.title}</h3>
-                {group.rows.map(row => <button key={row.entry.id} title={row.hint} aria-current={row === current}
-                  onClick={() => select(row.entry.id)}><EntryIcon entry={row.entry} /><span>{row.entry.title}</span>
+                {group.rows.map(row => <button key={row.entry.id} className="dialog-list-row" title={row.hint || row.entry.title} aria-current={row === current}
+                  onClick={() => select(row.entry.id)}><EntryIcon entry={row.entry} /><span className="dialog-row-title" title={row.entry.title}>{row.entry.title}</span>
                   {row.pinned && <Star className="cc-pin" aria-label="已固定" fill="currentColor" />}
-                  {row.short && <small>{row.short.replace(/m$/, ' 分钟')}</small>}
+                  {row.short && <small className="dialog-row-meta">{row.short.replace(/m$/, ' 分钟')}</small>}
                   {(row.alert || row.running) && <i aria-label={row.alert ? '需处理' : '运行中'} data-alert={row.alert} />}</button>)}
               </section>
             ))}
             {!term && children}
           </div>
-          {onOpenPluginsHub && <button className="cc-more" onClick={() => { close(); onOpenPluginsHub(); }}>管理插件 <ArrowUpRight /></button>}
+          {onOpenPluginsHub && <button className="cc-more dialog-text-action" onClick={() => { close(); onOpenPluginsHub(); }}>管理插件 <ArrowUpRight /></button>}
         </aside>
         {entry ? <section className="cc-detail" key={entry.id}>
           <div className="cc-hero">
             <EntryIcon entry={entry} />
-            <div><h2>{entry.title}<button className="window-nav-btn" aria-label={current.pinned ? '取消固定' : '固定'}
-              aria-pressed={current.pinned} onClick={() => togglePin(entry.id)}><Star fill={current.pinned ? 'currentColor' : 'none'} /></button></h2>
-              {current.hint && <small>{current.hint}</small>}</div>
-            {entry.kind !== 'service' && <button className="cc-open" onClick={() => launch()}>
+            <h2 title={entry.title}>{entry.title}</h2>
+            <button className="window-nav-btn" aria-label={current.pinned ? '取消固定' : '固定'}
+              aria-pressed={current.pinned} onClick={() => togglePin(entry.id)}><Star fill={current.pinned ? 'currentColor' : 'none'} /></button>
+            {current.hint && <small title={current.hint}>{current.hint}</small>}
+            {entry.kind !== 'service' && <button className="primary-button cc-open" onClick={() => launch()}>
               {apps.windows.includes(entry.id) ? '切换到应用' : apps.tabs.includes(entry.id) ? '移至悬浮窗' : '打开应用'}<ArrowUpRight /></button>}
           </div>
           {entry.id === 'services' ? <div className="cc-services" ref={setHost} /> :
@@ -227,11 +234,11 @@ function CenterDialog({ apps, state, catalog, selected, select, close, setHost, 
             <>
               <div className="cc-recent cc-sessions">
                 <h3>悬浮窗标签页</h3>
-                {floating.map((tab, index) => <button key={tab.tabId} onClick={() => focusTab(tab.tabId)}>
-                  <small>{index + 1}</small><span title={tab.title}>{tab.title}</span>
-                  {tab.active && <small>当前标签</small>}<ArrowUpRight />
+                {floating.map((tab, index) => <button key={tab.tabId} className="dialog-list-row" onClick={() => focusTab(tab.tabId)}>
+                  <small className="dialog-row-meta">{index + 1}</small><span className="dialog-row-title" title={tab.title}>{tab.title}</span>
+                  {tab.active && <small className="dialog-row-meta">当前标签</small>}<ArrowUpRight />
                 </button>)}
-                <button onClick={() => launch({ newTab: true })}><Plus />
+                <button className="dialog-list-row" onClick={() => launch({ newTab: true })}><Plus />
                   {entry.id === 'browser' ? '新建浏览器标签页' : entry.id === 'terminal' ? '新建终端' : '在新标签页打开'}
                 </button>
               </div>
@@ -240,7 +247,7 @@ function CenterDialog({ apps, state, catalog, selected, select, close, setHost, 
                 : <Guide entry={entry} />}
             </>}
         </section> : <div className="cc-empty">没有匹配的工具、应用或服务
-          <button onClick={() => search('')}>清空搜索</button></div>}
+          <button className="dialog-text-action" onClick={() => search('')}>清空搜索</button></div>}
       </div>
     </div>
   </dialog>;
@@ -260,7 +267,6 @@ function Guide({ entry }: { entry: ControlEntry }) {
     : guides[plugin] || entry.panel?.description || '在悬浮窗中使用应用，切换标签页时保留工作内容。';
   return <div className="cc-guide">
     <p>{copy}</p>
-    {plugin && <PluginArtwork id={plugin} icon={entry.panel?.iconDataUrl} name={entry.title} className="cc-guide-print" />}
   </div>;
 }
 
@@ -272,9 +278,10 @@ function Recent({ entry, sourceId, launch }: { entry: ControlEntry; sourceId: st
   return <div className="cc-recent">
     <h3>{typeof data?.heading === 'string' ? data.heading : '最近使用'}</h3>
     {typeof data?.summary === 'string' && <p>{data.summary}</p>}
-    {error ? <button onClick={retry}>读取失败，点击重试</button> : items.length ? items.map(row =>
-      <button key={row.id} onClick={() => launch({ itemId: row.id, title: row.title })}><span>{row.title}</span>
-        {typeof row.detail === 'string' && <small>{row.detail}</small>}<ArrowUpRight /></button>) :
+    {error ? <button className="dialog-text-action" onClick={retry}>读取失败，点击重试</button> : items.length ? items.map(row =>
+      <button key={row.id} className="dialog-list-row" data-overflow-hint="" onClick={() => launch({ itemId: row.id, title: row.title })}>
+        <span className="dialog-row-title" data-hint-text="">{row.title}</span>
+        {typeof row.detail === 'string' && <small className="dialog-row-meta" data-hint-text="">{row.detail}</small>}<ArrowUpRight /></button>) :
       loading ? <p>正在读取…</p> : <Guide entry={entry} />}
   </div>;
 }

@@ -27,6 +27,48 @@ const FIXED_TMUX_WAKE_LITERAL = 'check inbox';
 const SAFE_REQUEST_KEY_RE = /^rk_[a-f0-9]{8,40}$/;
 const MAX_STALE_BASE_COMMITS = 20;
 
+// CLI output is newline-delimited JSON. Keep one record in memory, including
+// when SSH splits an individual UTF-8 code point across several packets.
+function createOutputReader(acceptReceipt, ingestLine) {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let verified = false;
+  let chunks = [];
+  let length = 0;
+  function append(bytes) {
+    if (!bytes.length) return;
+    length += bytes.length;
+    if (length > (verified ? 16 * 1024 * 1024 : 16 * 1024)) {
+      throw Object.assign(new Error('远程输出单条记录过大。'), { code: 'OUTPUT_LIMIT' });
+    }
+    chunks.push(bytes);
+  }
+  function line() {
+    const text = decoder.decode(chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, length));
+    chunks = [];
+    length = 0;
+    if (verified) ingestLine(text);
+    else {
+      verified = acceptReceipt(safeJson(text));
+      if (!verified) throw Object.assign(new Error('远程回执与原派发不符。'), { code: 'RECEIPT_MISMATCH' });
+    }
+  }
+  return {
+    write(bytes) {
+      let start = 0;
+      for (let end = bytes.indexOf(10); end >= 0; end = bytes.indexOf(10, start)) {
+        append(bytes.subarray(start, end));
+        line();
+        start = end + 1;
+      }
+      append(bytes.subarray(start));
+    },
+    end() {
+      if (verified && length) line();
+      return verified;
+    },
+  };
+}
+
 function shQuote(value) {
   return `'${String(value).replace(/'/g, "'\\''")}'`;
 }
@@ -170,7 +212,7 @@ function buildWrapperLaunchCommand({
     '  fi',
     '  META_TMP="$1/meta.tmp.$$"',
     '  printf "{\\"requestKey\\":\\"%s\\",\\"ownerGeneration\\":%s,\\"hostBootId\\":\\"%s\\",\\"agentPid\\":%s,\\"agentProcStartTime\\":\\"%s\\",\\"consumerGeneration\\":%s,\\"launchTokenSha256\\":\\"%s\\",\\"startedAt\\":%s}\\n" "$2" "$3" "$4" "$AGENT_PID" "$AGENT_START" "$5" "$6" "$(date +%s)" > "$META_TMP"',
-    '  mv -f "$META_TMP" "$1/meta.json"',
+    '  [ -s "$META_TMP" ] && [ -n "$AGENT_START" ] && mv -f "$META_TMP" "$1/meta.json" || exit 125',
     '  unset PI_AGENT_LAUNCH_TOKEN',
     '  if [ -n "$8" ]; then cd "$8" || exit 126; fi',
     '  exec sh -c "$7"',
@@ -222,6 +264,7 @@ function buildInspectAndReconcileCommand({
     '  printf "__PI_FENCED__=%s\\n" "$CUR_GEN"',
     '  exit 0',
     'fi',
+    `[ "$CUR_GEN" = "${Number(expectedOwnerGen)}" ] || exit 1`,
     'if [ ! -f "$RUN_DIR/meta.json" ] && [ ' + (attemptCancelIfNoMeta ? '1' : '0') + ' -eq 1 ]; then',
     '  mkdir -p "$RUN_DIR" && chmod 700 "$RUN_DIR"',
     `  CANCEL_TMP="$RUN_DIR/slot.${nonce}.cancel.tmp"`,
@@ -272,13 +315,17 @@ function buildInspectAndReconcileCommand({
 function buildStopProcessCommand({
   pid,
   expectedOwnerGen,
+  expectedBootId,
+  expectedStart,
   runsBaseDir = remoteRunsBaseDir(),
 } = {}) {
   const numericPid = Number(pid);
-  if (!Number.isInteger(numericPid) || numericPid <= 0) {
-    throw new Error('无效的远端 PID');
+  if (!Number.isSafeInteger(numericPid) || numericPid <= 1 || !expectedBootId || !expectedStart) {
+    throw new Error('缺少远端进程标识');
   }
   return [
+    LIVE_BOOT_ID_SNIPPET,
+    PROC_START_FN_SNIPPET,
     `BASE=${runsBaseDir}`,
     'CUR_OWNER="$(cat "$BASE/owner.json" 2>/dev/null || true)"',
     'CUR_GEN="$(printf "%s" "$CUR_OWNER" | sed -n \'s/.*"ownerGeneration":\\([0-9]*\\).*/\\1/p\')"',
@@ -286,6 +333,10 @@ function buildStopProcessCommand({
     '  printf "__PI_FENCED__=%s\\n" "$CUR_GEN"',
     '  exit 0',
     'fi',
+    // PIDs can be recycled during an outage. Never signal by PID alone.
+    `[ "$CUR_GEN" = "${Number(expectedOwnerGen)}" ] || exit 1`,
+    `[ "$BOOT_ID" = ${shQuote(expectedBootId)} ] || exit 1`,
+    `[ "$(pi_proc_start ${numericPid})" = ${shQuote(expectedStart)} ] || exit 1`,
     `kill -TERM ${numericPid} 2>/dev/null || true`,
     'sleep 0.2',
     `if kill -0 ${numericPid} 2>/dev/null; then printf "__PI_ALIVE_AFTER_TERM__=1\\n"; else printf "__PI_ALIVE_AFTER_TERM__=0\\n"; fi`,
@@ -295,6 +346,7 @@ function buildStopProcessCommand({
 function buildWorktreeStaleCheckCommand(workdir) {
   if (!workdir) return 'printf "__PI_BEHIND__=0\\n"';
   return [
+    `if [ ! -d ${shQuote(workdir)} ] || [ ! -x ${shQuote(workdir)} ]; then printf "__PI_WORKDIR_INVALID__=1\\n"; exit 0; fi`,
     `if [ -d ${shQuote(workdir)} ] && command -v git >/dev/null 2>&1 && git -C ${shQuote(workdir)} rev-parse --is-inside-work-tree >/dev/null 2>&1; then`,
     `  BEHIND="$(git -C ${shQuote(workdir)} rev-list --count HEAD..@{u} 2>/dev/null || printf 0)"`,
     '  printf "__PI_BEHIND__=%s\\n" "$BEHIND"',
@@ -407,6 +459,14 @@ function createRemotePlacementsService({
   runsBaseDir = remoteRunsBaseDir(),
 } = {}) {
   const placementStore = createPlacementStore({ database, homeInstanceId });
+  const starting = new Map();
+
+  function targetChanged(hostId, hostRevision) {
+    const host = hostStore.getHost(hostId);
+    return !host || host.hostRevision !== hostRevision || host.lastStatus === 'fingerprint_mismatch';
+  }
+
+  const changed = () => ({ ok: false, code: 'TARGET_CHANGED', message: '远程目标已变化，请先核对原主机与工作目录。' });
 
   async function withHostExec(hostId, fn, connectOptions = {}) {
     let connection;
@@ -433,35 +493,51 @@ function createRemotePlacementsService({
     }
   }
 
-  async function launchPlacement(input = {}, { commandSummary, ...connectOptions } = {}) {
+  // A team turn supplies its pre-committed key via the *main-process only*
+  // second argument. The renderer can neither choose nor override that key.
+  async function launchPlacement(input = {}, options = {}) {
+    const { requestKey, expectedHostRevision } = options;
+    if (requestKey === undefined) return launchOnce(input, options);
+    assertSafeRequestKey(requestKey);
+    const prior = placementStore.getPlacement(requestKey);
+    if (prior) {
+      if (prior.hostId !== input.hostId || prior.hostRevision !== expectedHostRevision || prior.workdir !== input.workdir) {
+        return { ...changed(), placement: prior };
+      }
+      return { ok: true, placement: prior };
+    }
+    const active = starting.get(requestKey);
+    if (active) return active;
+    const launch = launchOnce(input, options);
+    starting.set(requestKey, launch);
+    try {
+      return await launch;
+    } finally {
+      starting.delete(requestKey);
+    }
+  }
+
+  async function launchOnce(input, { commandSummary, requestKey, expectedHostRevision, beforeDispatch, ...connectOptions }) {
     const hostRecord = hostStore.getHost(input.hostId);
     if (!hostRecord) {
       return { ok: false, code: 'HOST_NOT_FOUND', message: '远程主机不存在' };
     }
+    if (expectedHostRevision !== undefined && targetChanged(input.hostId, expectedHostRevision)) return changed();
     const command = typeof input.command === 'string' ? input.command.trim() : '';
     if (!command) {
       return { ok: false, code: 'FENCE_REJECTED', message: '请提供要执行的远端命令' };
-    }
-
-    let task;
-    try {
-      task = placementStore.createTask({
-        title: input.taskTitle || command.slice(0, 60),
-        description: input.description || '',
-        parentTaskId: input.parentTaskId || null,
-      });
-    } catch (err) {
-      return { ok: false, code: err?.code || 'FENCE_REJECTED', message: err.message };
     }
 
     return withHostExec(hostRecord.id, async (client) => {
       // Step 1: Read LIVE hostBootId (NEVER reuse cached capabilities_json!)
       const bootRes = await execFn(client, buildLiveBootIdCommand(), { timeoutMs: 5_000, maxBytes: 4096 });
       const liveBootId = parseKeyValues(bootRes.stdout).get('__PI_BOOT__') || '';
+      if (targetChanged(hostRecord.id, hostRecord.hostRevision)) return changed();
 
       // Step 2: Claim or validate single-Home ownership (`owner.json` atomic `ln`)
+      const ownerHomeId = placementStore.homeForHost(hostRecord.id);
       const claimRes = await execFn(client, buildClaimOwnerCommand({
-        homeInstanceId: placementStore.homeInstanceId,
+        homeInstanceId: ownerHomeId,
         forceTakeover: Boolean(input.forceTakeover),
         runsBaseDir,
       }), { timeoutMs: 5_000, maxBytes: 8192 });
@@ -488,12 +564,10 @@ function createRemotePlacementsService({
         };
       }
 
-      placementStore.recordOwnership(hostRecord.id, { ownerGeneration: ownerGen });
-
       // Step 3: Fail-closed Mutating Fence check
       try {
         assertMutateFence({
-          hostRecord,
+          hostRecord: hostStore.getHost(hostRecord.id),
           hostRevision: hostRecord.hostRevision,
           expectedHostBootId: liveBootId,
           ownerGeneration: ownerGen,
@@ -502,6 +576,7 @@ function createRemotePlacementsService({
       } catch (fenceErr) {
         return { ok: false, code: fenceErr.code || 'FENCE_REJECTED', message: fenceErr.message };
       }
+      placementStore.recordOwnership(hostRecord.id, { homeInstanceId: ownerHomeId, ownerGeneration: ownerGen });
 
       // Step 3b: Optional Git Worktree stale-base guardrail (> 20 commits behind upstream)
       const targetWorkdir = input.workdir || hostRecord.defaultWorkdir || '';
@@ -510,7 +585,11 @@ function createRemotePlacementsService({
           timeoutMs: 5_000,
           maxBytes: 2048,
         });
-        const behind = Number(parseKeyValues(staleRes.stdout).get('__PI_BEHIND__')) || 0;
+        const stale = parseKeyValues(staleRes.stdout);
+        if (staleRes.timedOut || staleRes.truncated || staleRes.code || !stale.has('__PI_BEHIND__')) {
+          return { ok: false, code: 'WORKDIR_UNAVAILABLE', message: '远程工作目录不存在或无法核验。' };
+        }
+        const behind = Number(stale.get('__PI_BEHIND__')) || 0;
         if (behind > MAX_STALE_BASE_COMMITS) {
           return {
             ok: false,
@@ -522,9 +601,22 @@ function createRemotePlacementsService({
       }
 
       // Step 4: Two-phase WAL-First reservation -> dispatching BEFORE sending SSH bytes
+      if (targetChanged(hostRecord.id, hostRecord.hostRevision)) return changed();
+      try {
+        beforeDispatch?.();
+      } catch (error) {
+        if (error?.code === 'CANCELLED') return { ok: false, code: 'CANCELLED', message: '远程任务未发出。' };
+        return changed();
+      }
       let reserved;
       try {
+        const task = placementStore.createTask({
+          title: input.taskTitle || commandSummary || '远程任务',
+          description: input.description || '',
+          parentTaskId: input.parentTaskId || null,
+        });
         reserved = placementStore.reservePlacement({
+          requestKey,
           taskId: task.id,
           hostId: hostRecord.id,
           workspaceId: input.workspaceId || null,
@@ -532,8 +624,8 @@ function createRemotePlacementsService({
           hostRevision: hostRecord.hostRevision,
           ownerGeneration: ownerGen,
           hostBootId: liveBootId,
-          workdir: input.workdir || hostRecord.defaultWorkdir || '',
-          commandSummary: commandSummary || command,
+          workdir: targetWorkdir,
+          commandSummary: commandSummary || '远程命令',
         });
       } catch (err) {
         return { ok: false, code: err?.code || 'CIRCUIT_BROKEN', message: err.message };
@@ -575,7 +667,7 @@ function createRemotePlacementsService({
           };
         }
         const meta = safeJson(kv.get('__PI_META__'));
-        if (!meta || !meta.agentPid) {
+        if (!placementStore.matchesReceipt(placement, meta)) {
           const unknown = placementStore.transitionPlacement(placement.requestKey, 'start_unknown', {
             wrapperPid: Number(kv.get('__PI_WRAPPER_PID__')) || null,
             wrapperProcStartTime: kv.get('__PI_WRAPPER_START__') || '',
@@ -593,10 +685,10 @@ function createRemotePlacementsService({
           wrapperProcStartTime: kv.get('__PI_WRAPPER_START__') || '',
         });
         return { ok: true, placement: accepted };
-      } catch (err) {
+      } catch {
         // Sent bytes may already have reached remote -> MUST go to start_unknown, never auto-retry!
         const unknown = placementStore.transitionPlacement(placement.requestKey, 'start_unknown', {
-          failureReason: `发送后连接中断：${err instanceof Error ? err.message : String(err)}`,
+          failureReason: '发送后连接中断，请核对原派发状态。',
         });
         return { ok: true, placement: unknown, note: '发送后连接异常，已转入 start_unknown 待对账' };
       }
@@ -611,16 +703,26 @@ function createRemotePlacementsService({
     if (isTerminalPlacementState(current.state)) {
       return { ok: true, placement: current, note: '已处于终态，无需对账' };
     }
+    if (['reserved', 'dispatching', 'stopping'].includes(current.state)) {
+      return { ok: true, placement: current, note: '请求正在处理中。' };
+    }
+    if (targetChanged(current.hostId, current.hostRevision)) return changed();
 
     return withHostExec(current.hostId, async (client) => {
       const cmd = buildInspectAndReconcileCommand({
         requestKey: current.requestKey,
         expectedOwnerGen: current.ownerGeneration,
         attemptCancelIfNoMeta: current.state === 'start_unknown',
-        homeInstanceId: placementStore.homeInstanceId,
+        homeInstanceId: placementStore.homeForHost(current.hostId),
         runsBaseDir,
       });
       const res = await execFn(client, cmd, { timeoutMs: 8_000, maxBytes: 16 * 1024 });
+      const latest = placementStore.getPlacement(requestKey);
+      if (!latest || targetChanged(current.hostId, current.hostRevision)) return changed();
+      if (latest.state !== current.state) return { ok: true, placement: latest };
+      if (res.timedOut || res.truncated || res.code !== 0) {
+        return { ok: false, code: 'INCOMPLETE_INSPECTION', message: '未能取得完整的远程状态，请稍后重查。' };
+      }
       const kv = parseKeyValues(res.stdout);
 
       if (kv.has('__PI_FENCED__')) {
@@ -660,12 +762,17 @@ function createRemotePlacementsService({
       }
 
       // Case B: Authoritative OS incarnation liveness check
-      const metaBootId = meta?.hostBootId || current.hostBootId;
-      const bootChanged = Boolean(liveBootId && metaBootId && liveBootId !== metaBootId);
+      if (!placementStore.matchesReceipt(current, meta) || !liveBootId
+          || !['0', '1'].includes(kv.get('__PI_AGENT_ALIVE__'))) {
+        return { ok: false, code: 'INCOMPLETE_INSPECTION', message: '未能核实原派发和进程标识，请检查主机记录。' };
+      }
+      const metaBootId = meta.hostBootId;
+      const bootChanged = liveBootId !== metaBootId;
       const agentAliveFlag = kv.get('__PI_AGENT_ALIVE__') === '1';
       const liveAgentStart = kv.get('__PI_AGENT_START__') || '';
-      const expectedAgentStart = meta?.agentProcStartTime || current.agentProcStartTime;
-      const startTimeMatches = !expectedAgentStart || !liveAgentStart || liveAgentStart === expectedAgentStart;
+      const expectedAgentStart = meta.agentProcStartTime;
+      if (agentAliveFlag && !liveAgentStart) return { ok: false, message: '无法确认进程启动时间。' };
+      const startTimeMatches = liveAgentStart === expectedAgentStart;
       const osProcessAlive = !bootChanged && agentAliveFlag && startTimeMatches;
 
       // Trust boundary rule: OS liveness is authoritative; ignore forged status.json while alive!
@@ -673,9 +780,10 @@ function createRemotePlacementsService({
         const advisoryConflict = Boolean(statusHint && statusHint.exitCode !== undefined);
         if (current.state === 'accepted' || current.state === 'start_unknown' || current.state === 'stop_unknown') {
           const running = placementStore.transitionPlacement(requestKey, 'running', {
-            agentPid: Number(meta?.agentPid || current.agentPid) || null,
+            agentPid: meta.agentPid,
             agentProcStartTime: expectedAgentStart,
             hostBootId: metaBootId,
+            failureReason: '',
             advisoryConflict,
           });
           return {
@@ -701,6 +809,7 @@ function createRemotePlacementsService({
       if (current.state === 'stopping' || current.state === 'stop_unknown') {
         const stopped = placementStore.transitionPlacement(requestKey, 'stopped', {
           exitCodeHint,
+          failureReason: '',
           advisoryConflict: false,
         });
         return { ok: true, placement: stopped, note: 'OS 复核确认进程已停止' };
@@ -715,13 +824,15 @@ function createRemotePlacementsService({
         return { ok: true, placement: failed, note: '检测到远端主机重启，任务已标记 failed' };
       }
 
-      // status.json exitCode === 0 only chooses display label (`exited` vs `failed`) AFTER OS confirms dead
+      // The wrapper commits status.json shortly after wait(2). An early pull
+      // in that window is not a failure, nor evidence that retrying is safe.
+      if (exitCodeHint === null) return { ok: false, message: '等待原派发的退出记录，请稍后重查。' };
       const nextTerminal = exitCodeHint === 0 ? 'exited' : 'failed';
       const done = placementStore.transitionPlacement(requestKey, nextTerminal, {
+        agentPid: meta.agentPid,
+        agentProcStartTime: expectedAgentStart,
         exitCodeHint,
-        failureReason: nextTerminal === 'failed'
-          ? (exitCodeHint !== null ? `远端进程退出（exitCode=${exitCodeHint}）` : 'OS 复核进程已消失且无正常退出提示')
-          : '',
+        failureReason: nextTerminal === 'failed' ? `远端进程退出（exitCode=${exitCodeHint}）` : '',
         advisoryConflict: false,
       });
       return { ok: true, placement: done, note: `OS 复核确认进程已结束（${nextTerminal}）` };
@@ -733,17 +844,24 @@ function createRemotePlacementsService({
     if (!current) {
       return { ok: false, code: 'PLACEMENT_NOT_FOUND', message: '找不到任务放置记录' };
     }
-    if (!current.agentPid) {
+    if (isTerminalPlacementState(current.state) || ['stopping', 'stop_unknown'].includes(current.state)) {
+      return { ok: true, placement: current };
+    }
+    if (targetChanged(current.hostId, current.hostRevision)) return changed();
+    if (!current.agentPid || !current.agentProcStartTime) {
       return { ok: false, code: 'ILLEGAL_TRANSITION', message: '尚无已确认的远端 agentPid，无法发送停止指令，请先对账或人工裁决' };
     }
 
     placementStore.transitionPlacement(requestKey, 'stopping');
 
-    return withHostExec(current.hostId, async (client) => {
+    const result = await withHostExec(current.hostId, async (client) => {
       try {
+        if (targetChanged(current.hostId, current.hostRevision)) return changed();
         const res = await execFn(client, buildStopProcessCommand({
           pid: current.agentPid,
           expectedOwnerGen: current.ownerGeneration,
+          expectedBootId: current.hostBootId,
+          expectedStart: current.agentProcStartTime,
           runsBaseDir,
         }), { timeoutMs: 8_000, maxBytes: 4096 });
         const kv = parseKeyValues(res.stdout);
@@ -751,21 +869,21 @@ function createRemotePlacementsService({
           placementStore.fenceHostPlacements(current.hostId, Number(kv.get('__PI_FENCED__')) || current.ownerGeneration + 1);
           return { ok: true, placement: placementStore.getPlacement(requestKey), note: '所有权已被接管，已标记 fenced' };
         }
-        if (kv.get('__PI_ALIVE_AFTER_TERM__') === '0') {
+        if (!res.timedOut && !res.truncated && res.code === 0 && kv.get('__PI_ALIVE_AFTER_TERM__') === '0') {
           const stopped = placementStore.transitionPlacement(requestKey, 'stopped');
           return { ok: true, placement: stopped, note: 'OS 复核确认进程已退出' };
         }
-        const unknown = placementStore.transitionPlacement(requestKey, 'stop_unknown', {
-          failureReason: '已发送 SIGTERM 但进程尚未退出，需再次对账或人工裁决',
-        });
-        return { ok: true, placement: unknown, note: '进程尚未退出，已转入 stop_unknown' };
-      } catch (err) {
-        const unknown = placementStore.transitionPlacement(requestKey, 'stop_unknown', {
-          failureReason: `停止指令发送后失联：${err instanceof Error ? err.message : String(err)}`,
-        });
-        return { ok: true, placement: unknown, note: '停止后失联，已转入 stop_unknown' };
-      }
+      } catch { /* Do not persist transport exception text or the command. */ }
+      return { ok: false };
     }, connectOptions);
+    if (result.ok) return result;
+    let placement = placementStore.getPlacement(requestKey);
+    if (placement?.state === 'stopping') {
+      placement = placementStore.transitionPlacement(requestKey, 'stop_unknown', {
+        failureReason: '尚未确认原进程停止，请再次核对。',
+      });
+    }
+    return { ok: true, placement, note: '停止待确认。' };
   }
 
   function adjudicatePlacement({ requestKey, decision, note = '' } = {}) {
@@ -783,6 +901,7 @@ function createRemotePlacementsService({
     if (isTerminalPlacementState(current.state)) {
       return { ok: false, message: `任务已处于终态（${current.state}），无法投递消息` };
     }
+    if (targetChanged(current.hostId, current.hostRevision)) return changed();
     const msg = placementStore.enqueueMessage({
       requestKey,
       direction: 'home_to_remote',
@@ -821,15 +940,28 @@ function createRemotePlacementsService({
 
   // Main process only. The UI log preview tails 200 lines and uses delimiters
   // that can appear inside a CLI answer, so it cannot serve as a transcript.
-  async function readPlacementOutput(requestKey) {
+  async function readPlacementOutput(requestKey, ingestLine) {
     assertSafeRequestKey(requestKey);
     const current = placementStore.getPlacement(requestKey);
     if (current?.state !== 'exited') return { ok: false, message: '远程任务未正常结束' };
+    if (targetChanged(current.hostId, current.hostRevision)) return changed();
     return withHostExec(current.hostId, async client => {
-      const command = `BASE=${runsBaseDir}; cat "$BASE/runs/${requestKey}/stdout.log"`;
-      const res = await execFn(client, command, { timeoutMs: 15_000, maxBytes: 4 * 1024 * 1024 });
-      if (res.timedOut || res.truncated || res.code) return { ok: false, message: '无法完整读取远程任务输出' };
-      return { ok: true, stdout: String(res.stdout || '') };
+      // The first line is the wrapper's original receipt. Check the immutable
+      // identity again on every reread, including an already terminal record.
+      const command = `BASE=${runsBaseDir}; RUN_DIR="$BASE/runs/${requestKey}"; cat "$RUN_DIR/meta.json" && cat "$RUN_DIR/stdout.log"`;
+      const lines = [];
+      const reader = createOutputReader(meta => placementStore.matchesReceipt(current, meta), ingestLine || (line => lines.push(line)));
+      const res = await execFn(client, command, {
+        timeoutMs: 90_000, maxBytes: 128 * 1024 * 1024, onStdoutChunk: reader.write,
+      });
+      if (targetChanged(current.hostId, current.hostRevision)) return changed();
+      if (res.timedOut || res.truncated || res.code !== 0) {
+        return { ok: false, message: '无法完整核验并读取远程任务输出' };
+      }
+      // Non-streaming transports return their bytes in stdout.
+      if (res.stdout) reader.write(Buffer.from(res.stdout));
+      if (!reader.end()) return { ok: false, message: '无法核实远程派发回执' };
+      return ingestLine ? { ok: true, streamed: true } : { ok: true, stdout: lines.join('\n') };
     });
   }
 
@@ -838,6 +970,7 @@ function createRemotePlacementsService({
     if (!current) {
       return { ok: false, code: 'PLACEMENT_NOT_FOUND', message: '找不到任务放置记录' };
     }
+    if (targetChanged(current.hostId, current.hostRevision)) return changed();
     return withHostExec(current.hostId, async (client) => {
       const res = await execFn(client, buildReadPlacementLogsCommand({
         requestKey: current.requestKey,
@@ -872,6 +1005,10 @@ function createRemotePlacementsService({
     if (!isTerminalPlacementState(current.state)) {
       return { ok: false, code: 'ILLEGAL_TRANSITION', message: `仅允许清理已处于终态的远端运行目录（当前状态：${current.state}）` };
     }
+    if (placementStore.hasUnsettledPlacements(current.hostId, requestKey)) {
+      return { ok: false, code: 'ILLEGAL_TRANSITION', message: '远程成员的答复仍待确认，请先在成员对话中核对结果。' };
+    }
+    if (targetChanged(current.hostId, current.hostRevision)) return changed();
     return withHostExec(current.hostId, async (client) => {
       const res = await execFn(client, buildGcPlacementCommand({
         requestKey: current.requestKey,

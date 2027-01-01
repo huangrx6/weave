@@ -36,7 +36,7 @@
 .capability-header-label { font: var(--font-heading); color: var(--text); }
 .capability-header-label, .capability-header-count > span, .capability-header-actions:empty { display: none; }
 .capability-header-count {
-  padding: 2px var(--space-2);
+  padding: var(--space-half) var(--space-2);
   border-radius: var(--radius-round);
   background: var(--surface-raised);
   color: var(--text-2);

@@ -15,7 +15,8 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { promisify } = require('node:util');
+const { isDeepStrictEqual, promisify } = require('node:util');
+const { setTimeout: sleep } = require('node:timers/promises');
 const { getStudioDatabase } = require('../../core/studio-db.cjs');
 const { normalizeSecureHttpUrl } = require('../../core/external-url.cjs');
 const { raceWithAbort, withTimeout } = require('../../core/abortable.cjs');
@@ -37,6 +38,7 @@ const MCP_STDIO_CLOSE_TIMEOUT_MS = 750;
 const MCP_RECONNECT_DELAY_MS = 1_000;
 const MCP_RECONNECT_MAX_DELAY_MS = 30_000;
 const MCP_RECONNECT_MAX_ATTEMPTS = 6;
+const MCP_STABLE_CONNECTION_MS = 30_000;
 const EXPOSURES = new Set(['direct', 'deferred', 'hidden']);
 const INHERITED_ENV_KEYS = new Set([
   'APPDATA',
@@ -128,6 +130,7 @@ function sortedMap(value) {
 
 function connectionSignature(server) {
   return JSON.stringify({
+    ownerPluginId: server.ownerPluginId || '',
     transport: server.transport,
     command: server.command,
     args: server.args,
@@ -406,15 +409,15 @@ function redactDiagnostic(value, secrets) {
   return text;
 }
 
-function diagnosticTail(transport, server, secrets = []) {
+function diagnosticTail(transport, secrets = []) {
   const text = typeof transport?.stderr === 'string' ? transport.stderr.trim() : '';
   if (!text) return '';
   return utf8Suffix(redactDiagnostic(text, secrets), MAX_MCP_DIAGNOSTIC_BYTES);
 }
 
-function failureWithDiagnostics(error, transport, server, secrets) {
+function failureWithDiagnostics(error, transport, secrets) {
   const message = redactDiagnostic(error instanceof Error ? error.message : String(error), secrets);
-  const diagnostics = diagnosticTail(transport, server, secrets);
+  const diagnostics = diagnosticTail(transport, secrets);
   return new Error(diagnostics ? `${message}\n\nstderr:\n${diagnostics}` : message);
 }
 
@@ -430,9 +433,31 @@ async function connectionCredentials(server) {
   return { configuredEnv, headers, secrets, redact };
 }
 
+// Context7 uses its own HTTP client outside Electron. Only the official
+// launcher and default upstream have a known destination for PAC evaluation.
+function usesContext7Route(server) {
+  if (server.transport !== 'stdio' || Object.keys(server.env || {}).some(key =>
+    /^(?:(?:https?|all|no)_proxy|context7_api_url)$/i.test(key))) return false;
+  const command = path.basename(server.command).replace(/\.(?:cmd|exe)$/i, '');
+  return command === 'context7-mcp' || (command === 'npx'
+    && /^@upstash\/context7-mcp(?:@[\w.-]+)?$/.test(server.args.find(arg => !arg.startsWith('-')) || ''));
+}
+
+async function context7Proxy(server, signal) {
+  if (!usesContext7Route(server)) return '';
+  const { networkService } = require('../network/index.cjs');
+  return withTimeout(networkService().proxyFor('https://context7.com/api/v2/libs/search'), 3500,
+    'Context7 代理检测超时，请检查网络设置', signal);
+}
+
 async function createClient(server, Mcp, signal) {
   const timeoutMs = Math.max(1, Number(server.timeoutSeconds) || 60) * 1_000;
   const { configuredEnv, headers, secrets, redact } = await connectionCredentials(server);
+  const proxy = await context7Proxy(server, signal);
+  if (proxy) {
+    configuredEnv.HTTPS_PROXY = proxy;
+    secrets.push(proxy);
+  }
   const command = server.transport === 'http' ? '' : expandHome(server.command);
   const loginShellPath = server.transport === 'http' ? '' : await resolveLoginShellPath();
   const env = server.transport === 'http'
@@ -481,14 +506,15 @@ async function createClient(server, Mcp, signal) {
     // A timed-out connect can still finish later. Close the client now so a
     // slow child process cannot remain attached to the Electron main process.
     await closeClientResources(client, transport);
-    throw failureWithDiagnostics(error, transport, server, secrets);
+    throw failureWithDiagnostics(error, transport, secrets);
   }
   return {
     client,
     transport,
+    proxy,
     redact,
-    failure: error => failureWithDiagnostics(error, transport, server, secrets),
-    diagnostics: () => diagnosticTail(transport, server, secrets),
+    failure: error => failureWithDiagnostics(error, transport, secrets),
+    diagnostics: () => diagnosticTail(transport, secrets),
   };
 }
 
@@ -597,9 +623,9 @@ async function boundedMcpOutput(content) {
   };
 }
 
-function mcpToolRegistration(entry, rawTool, registeredName, exposure, durable, piAi, Mcp) {
+function mcpToolRegistration(entry, rawTool, registeredName, exposure, durable, Mcp) {
   const { server } = entry;
-  return durable.defineTool({
+  const registration = durable.defineTool({
     name: registeredName,
     label: `${server.name}/${rawTool.name}`,
     description: rawTool.description?.trim()
@@ -614,6 +640,10 @@ function mcpToolRegistration(entry, rawTool, registeredName, exposure, durable, 
     ...(exposure === 'deferred' ? { deferred: true } : {}),
     ...(exposure === 'hidden' ? { callers: ['tools'] } : {}),
     async execute(args, api, context) {
+      if (entry.closing || entry.retired || entry.closed) throw new Error('MCP 连接已变化，请重新请求。');
+      if (entry.definitions && entry.definitions.get(registeredName)?.tool !== registration) {
+        throw new Error('MCP 方法已变化，请重新请求。');
+      }
       entry.activeCalls += 1;
       try {
         const response = await raceWithAbort(
@@ -658,6 +688,7 @@ function mcpToolRegistration(entry, rawTool, registeredName, exposure, durable, 
       }
     },
   });
+  return registration;
 }
 
 function serverSummary(entry) {
@@ -704,7 +735,14 @@ function catalogExtension(durable, entries) {
   });
 }
 
-function rebuildRegistry(current, durable, piAi, Mcp) {
+function loadRegistryModules() {
+  return Promise.all([
+    import('@earendil-works/pi-durable'),
+    import('@earendil-works/pi-mcp'),
+  ]);
+}
+
+function rebuildRegistry(current, durable, Mcp) {
   const priorExtensions = current.extensions;
   const extensions = new Map();
   const catalogTools = [];
@@ -713,7 +751,9 @@ function rebuildRegistry(current, durable, piAi, Mcp) {
   for (const entry of [...current.entries.values()].sort((left, right) => (
     left.server.name.localeCompare(right.server.name)
   ))) {
-    const registrations = [];
+    // A tool object is also the identity checked after permission approval.
+    // Reuse only within this live connection and for an identical declaration.
+    const definitions = new Map();
     entry.registeredTools = [];
     for (const tool of [...entry.tools].sort((left, right) => left.name.localeCompare(right.name))) {
       const exposure = toolExposureFor(entry.server, tool.name);
@@ -723,6 +763,8 @@ function rebuildRegistry(current, durable, piAi, Mcp) {
       catalogTools.push({
         name: registeredName,
         originalName: tool.name,
+        // Only an explicit server declaration is eligible for room review.
+        ...(tool.annotations?.readOnlyHint === true && { readOnlyHint: true }),
         description: tool.description || tool.title || tool.name,
         server: entry.server.name,
         ownerPluginId: entry.server.ownerPluginId || '',
@@ -731,21 +773,32 @@ function rebuildRegistry(current, durable, piAi, Mcp) {
       });
       // Keep disabled methods in server discovery so they can be re-enabled.
       if (enabledOverride === false) continue;
-      registrations.push(mcpToolRegistration(entry, tool, registeredName, exposure, durable, piAi, Mcp));
+      const previous = entry.definitions?.get(registeredName);
+      const same = previous && previous.exposure === exposure && isDeepStrictEqual(previous.raw, tool);
+      definitions.set(registeredName, same ? previous : {
+        raw: tool, exposure, tool: mcpToolRegistration(entry, tool, registeredName, exposure, durable, Mcp),
+      });
       entry.registeredTools.push({ name: registeredName, originalName: tool.name, exposure });
     }
-    const extension = durable.defineExtension({
-      name: runtimeName(entry.server.name),
-      tools: registrations,
+    const registrations = [...definitions.values()].map(item => item.tool);
+    const prior = priorExtensions.get(entry.server.name);
+    const unchanged = prior && prior.tools.length === registrations.length
+      && registrations.every((tool, i) => prior.tools[i] === tool);
+    const extension = unchanged ? prior : durable.defineExtension({
+      name: runtimeName(entry.server.name), tools: registrations,
     });
-    current.runtime.registry.install(extension);
+    if (!unchanged) current.runtime.registry.install(extension);
+    entry.definitions = definitions;
     extensions.set(entry.server.name, extension);
   }
 
-  const catalog = catalogExtension(durable, current.entries);
   if (renderMcpServersSection(current.entries)) {
-    current.runtime.registry.install(catalog);
-    current.catalogExtension = catalog;
+    // The section reads the live entries map for every generation.
+    if (!current.catalogExtension) {
+      const catalog = catalogExtension(durable, current.entries);
+      current.runtime.registry.install(catalog);
+      current.catalogExtension = catalog;
+    }
   } else {
     if (current.catalogExtension) {
       try { current.runtime.registry.uninstall(current.catalogExtension); } catch { /* already gone */ }
@@ -760,6 +813,14 @@ function rebuildRegistry(current, durable, piAi, Mcp) {
   }
   current.extensions = extensions;
   current.tools = catalogTools.sort((left, right) => left.name.localeCompare(right.name));
+  if (current.runtime.onMcpChange && (extensions.size !== priorExtensions.size
+    || [...extensions].some(([name, extension]) => extension !== priorExtensions.get(name)))) {
+    clearTimeout(current.notifyTimer);
+    current.notifyTimer = setTimeout(() => {
+      if (isCurrentState(current)) current.runtime.onMcpChange();
+    }, 100);
+    current.notifyTimer.unref?.();
+  }
 }
 
 function setServerError(current, serverName, message) {
@@ -799,28 +860,25 @@ async function retireEntry(current, entry) {
   }
 }
 
-async function updateServerTools(runtime, serverName, client, listed) {
+async function updateServerTools(runtime, serverName, client, listed, revision) {
   const current = state;
   const entry = current?.runtime === runtime ? current.entries.get(serverName) : undefined;
   if (!entry || entry.client !== client || entry.closing) return;
-  const redact = entry.redact ?? (value => value);
-  entry.tools = Array.isArray(listed) ? redact(listed) : [];
-  entry.instructions = redact(client.instructions?.trim() || entry.instructions);
-  const modules = await Promise.all([
-    import('@earendil-works/pi-durable'),
-    import('@earendil-works/pi-ai'),
-    import('@earendil-works/pi-mcp'),
-  ]);
+  const [durable, Mcp] = await loadRegistryModules();
   if (
     state !== current
     || current.closing
     || current.entries.get(serverName) !== entry
     || entry.client !== client
     || entry.closing
+    || (revision !== undefined && revision !== entry.refreshRevision)
   ) {
     return;
   }
-  rebuildRegistry(current, modules[0], modules[1], modules[2]);
+  const redact = entry.redact ?? (value => value);
+  entry.tools = Array.isArray(listed) ? redact(listed) : [];
+  entry.instructions = redact(client.instructions?.trim() || entry.instructions);
+  rebuildRegistry(current, durable, Mcp);
   setServerError(current, serverName, '');
   current.refreshedAt = Date.now();
 }
@@ -850,8 +908,10 @@ function scheduleReconnect(current, runtime, serverName) {
   );
   const timer = setTimeout(() => {
     current.reconnectTimers.delete(serverName);
-    if (!isCurrentState(current)) return;
-    void reloadMcpServers(runtime).catch(() => {});
+    const server = current.desired.get(serverName);
+    if (!server || !isCurrentState(current) || current.entries.has(serverName)) return;
+    // Retry only this connection. Other servers may still be initializing.
+    void openServer(current, server).catch(() => {});
   }, delay);
   timer.unref?.();
   current.reconnectTimers.set(serverName, timer);
@@ -868,21 +928,25 @@ function clearReconnect(current, serverName) {
   if (entry) entry.reconnectTimer = undefined;
 }
 
-function watchClient(current, runtime, serverName, client, Mcp) {
+function watchClient(current, runtime, serverName, client) {
   client.onNotification('notifications/tools/list_changed', () => {
     const entry = current.entries.get(serverName);
     if (!entry || entry.client !== client || entry.closing) return;
     clearTimeout(entry.refreshTimer);
+    const revision = entry.refreshRevision = (entry.refreshRevision ?? 0) + 1;
+    entry.refreshPending = true;
     entry.refreshTimer = setTimeout(() => {
       const active = state;
       if (!active || active !== current || entry.client !== client || entry.closing) return;
       const timeoutMs = Math.max(1, Number(entry.server.timeoutSeconds) || 60) * 1_000;
       void client.listTools({ timeoutMs })
-        .then((listed) => updateServerTools(runtime, serverName, client, listed))
+        .then((listed) => updateServerTools(runtime, serverName, client, listed, revision))
         .catch((error) => {
-          if (!isCurrentState(current) || !entryIsCurrent(current, serverName, client)) return;
+          if (revision !== entry.refreshRevision || !isCurrentState(current) || !entryIsCurrent(current, serverName, client)) return;
           const message = error instanceof Error ? error.message : String(error);
           setServerError(current, serverName, entry.redact ? entry.redact(message) : message);
+        }).finally(() => {
+          if (revision === entry.refreshRevision) entry.refreshPending = false;
         });
     }, 100);
     entry.refreshTimer.unref?.();
@@ -896,22 +960,19 @@ function watchClient(current, runtime, serverName, client, Mcp) {
     if (!entryIsCurrent(current, serverName, client) || current.closing) return;
     const entry = current.entries.get(serverName);
     if (!entry) return;
+    if (Date.now() - entry.connectedAt >= MCP_STABLE_CONNECTION_MS) {
+      current.reconnectAttempts.delete(serverName);
+    }
     entry.closed = true;
     current.entries.delete(serverName);
     current.closingEntries.add(entry);
     void closeEntry(entry).finally(() => current.closingEntries.delete(entry));
     setServerError(current, serverName, '连接已断开，正在重连');
-    const modulesPromise = Promise.all([
-      import('@earendil-works/pi-durable'),
-      import('@earendil-works/pi-ai'),
-      import('@earendil-works/pi-mcp'),
-    ]);
-    void modulesPromise.then(([durable, piAi, McpModule]) => {
+    if (current.desired.has(serverName)) scheduleReconnect(current, runtime, serverName);
+    void loadRegistryModules().then(([durable, Mcp]) => {
       if (!isCurrentState(current)) return;
-      rebuildRegistry(current, durable, piAi, McpModule);
-      if (!current.entries.has(serverName)) {
-        scheduleReconnect(current, runtime, serverName);
-      }
+      rebuildRegistry(current, durable, Mcp);
+      current.refreshedAt = Date.now();
     }).catch(() => {});
   });
 }
@@ -920,11 +981,11 @@ function entryIsCurrent(current, serverName, client) {
   return current?.entries.get(serverName)?.client === client;
 }
 
-async function connectServer(current, server, Mcp, signal) {
+async function connectServer(server, Mcp, signal) {
   const {
     client,
     transport,
-    diagnostics, redact, failure,
+    diagnostics, redact, failure, proxy,
   } = await createClient(server, Mcp, signal);
   try {
     const timeoutMs = Math.max(1, Number(server.timeoutSeconds) || 60) * 1_000;
@@ -936,6 +997,7 @@ async function connectServer(current, server, Mcp, signal) {
       client,
       transport,
       diagnostics,
+      proxy,
       tools: redact(tools),
       redact,
       instructions: redact(client.instructions?.trim() || ''),
@@ -956,21 +1018,59 @@ async function connectServer(current, server, Mcp, signal) {
   }
 }
 
+// Own each attempt independently, including retries that outlive the initial
+// reload. An obsolete attempt can close its own transport but cannot publish it.
+function openServer(current, server, parentSignal) {
+  const name = server.name;
+  const controller = new AbortController();
+  const signal = parentSignal ? AbortSignal.any([controller.signal, parentSignal]) : controller.signal;
+  const attempt = { controller };
+  current.connecting.set(name, attempt);
+  attempt.task = (async () => {
+    try {
+      const [durable, Mcp] = await loadRegistryModules();
+      signal.throwIfAborted();
+      const entry = await connectServer(server, Mcp, signal);
+      if (!isCurrentState(current) || signal.aborted || current.desired.get(name) !== server) {
+        await retireEntry(current, entry);
+        return;
+      }
+      if (entry.client.connectionState !== 'connected') {
+        await retireEntry(current, entry);
+        throw new Error('MCP 在初始化期间断开连接');
+      }
+      entry.connectedAt = Date.now();
+      current.entries.set(name, entry);
+      try {
+        watchClient(current, current.runtime, name, entry.client);
+        rebuildRegistry(current, durable, Mcp);
+      } catch (error) {
+        current.entries.delete(name);
+        await retireEntry(current, entry);
+        throw error;
+      }
+      setServerError(current, name, '');
+      current.refreshedAt = Date.now();
+    } catch (error) {
+      if (!isCurrentState(current) || signal.aborted || current.desired.get(name) !== server) return;
+      setServerError(current, name, error instanceof Error ? error.message : String(error));
+      if (!current.entries.has(name)) scheduleReconnect(current, current.runtime, name);
+    } finally {
+      if (current.connecting.get(name) === attempt) current.connecting.delete(name);
+    }
+  })();
+  return attempt.task;
+}
+
 async function performReload(runtime, changedSecret, startupSignal) {
-  const [
-    durable,
-    piAi,
-    Mcp,
-  ] = await Promise.all([
-    import('@earendil-works/pi-durable'),
-    import('@earendil-works/pi-ai'),
-    import('@earendil-works/pi-mcp'),
-  ]);
+  const [durable, Mcp] = await loadRegistryModules();
   if (state && state.runtime !== runtime) await disposeMcpState(state);
   if (!state) {
     state = {
       runtime,
       entries: new Map(),
+      desired: new Map(),
+      connecting: new Map(),
       extensions: new Map(),
       catalogExtension: undefined,
       tools: [],
@@ -1008,47 +1108,38 @@ async function performReload(runtime, changedSecret, startupSignal) {
   }
   const desired = new Map(servers.map((server) => [server.name, server]));
 
-  for (const [serverName, entry] of [...current.entries]) {
+  current.desired = desired;
+  const retiring = [];
+  for (const [name, attempt] of current.connecting) {
+    attempt.controller.abort();
+    retiring.push(attempt.task);
+    current.connecting.delete(name);
+  }
+  for (const name of current.reconnectAttempts.keys()) {
+    if (!current.entries.has(name)) clearReconnect(current, name);
+  }
+  current.errors = current.errors.filter(error => desired.has(error.server));
+  for (const [serverName, entry] of current.entries) {
     const next = desired.get(serverName);
     const rotated = changedSecret && next && connectionSecretNames(next).includes(changedSecret);
     if (next && !rotated && entry.signature === connectionSignature(next)) {
-      // Exposure, descriptions and per-tool overrides affect the registry but
-      // do not require reconnecting the MCP client.
       entry.server = next;
-      clearReconnect(current, serverName);
     } else {
       current.entries.delete(serverName);
       clearReconnect(current, serverName);
       setServerError(current, serverName, '');
-      await retireEntry(current, entry);
+      retiring.push(retireEntry(current, entry));
     }
   }
+  // Revoke removed methods immediately, even while another handshake is slow.
+  rebuildRegistry(current, durable, Mcp);
+  await Promise.all(retiring);
+  if (!isCurrentState(current) || startupSignal?.aborted) return mcpSnapshot();
+  await Promise.all(servers.filter(server => !current.entries.has(server.name)
+    && !current.connecting.has(server.name) && !current.reconnectTimers.has(server.name))
+    .map(server => openServer(current, server, startupSignal)));
 
-  const pending = servers.filter((server) => !current.entries.has(server.name));
-  let remaining = pending.length;
-  await Promise.all(pending.map(async (server) => {
-    try {
-      const entry = await connectServer(current, server, Mcp, startupSignal);
-      if (startupSignal?.aborted || entry.signature !== connectionSignature(server)) {
-        await retireEntry(current, entry);
-        return;
-      }
-      current.entries.set(server.name, entry);
-      clearReconnect(current, server.name);
-      setServerError(current, server.name, '');
-      watchClient(current, runtime, server.name, entry.client, Mcp);
-    } catch (error) {
-      setServerError(current, server.name, error instanceof Error ? error.message : String(error));
-    }
-    // During startup a slow server must not withhold already connected tools.
-    // Explicit settings reloads still publish their changes together.
-    if (startupSignal && !startupSignal.aborted && --remaining > 0 && current.entries.has(server.name)) {
-      rebuildRegistry(current, durable, piAi, Mcp);
-      current.refreshedAt = Date.now();
-    }
-  }));
-
-  if (startupSignal?.aborted) return mcpSnapshot();
+  if (!isCurrentState(current) || startupSignal?.aborted) return mcpSnapshot();
   for (const serverName of desired.keys()) {
     const error = current.errors.find((item) => item.server === serverName);
     if (!current.entries.has(serverName) && !error) {
@@ -1058,7 +1149,7 @@ async function performReload(runtime, changedSecret, startupSignal) {
   for (const [serverName, message] of invalid) {
     setServerError(current, serverName, message);
   }
-  rebuildRegistry(current, durable, piAi, Mcp);
+  rebuildRegistry(current, durable, Mcp);
   current.refreshedAt = Date.now();
   return mcpSnapshot();
 }
@@ -1095,6 +1186,38 @@ async function refreshMcpForSecret(name) {
   return task;
 }
 
+// A saved network route only affects clients that actually inherit it. Do
+// not restart unrelated servers, or carry an approval across a new client.
+async function refreshMcpNetwork() {
+  const current = state;
+  if (!current || current.closing) return;
+  const [durable, Mcp] = await loadRegistryModules();
+  await Promise.all([...current.desired].map(async ([name, server]) => {
+    if (!usesContext7Route(server)) return;
+    const entry = current.entries.get(name);
+    const proxy = await context7Proxy(server).catch(() => null);
+    if (!isCurrentState(current) || current.desired.get(name) !== server) return;
+    if (entry && current.entries.get(name) === entry && entry.proxy === proxy) return;
+    const attempt = current.connecting.get(name);
+    if (attempt) {
+      attempt.controller.abort();
+      await attempt.task;
+    }
+    if (!isCurrentState(current) || current.desired.get(name) !== server) return;
+    clearReconnect(current, name);
+    const previous = current.entries.get(name);
+    if (previous) {
+      current.entries.delete(name);
+      const retired = retireEntry(current, previous);
+      rebuildRegistry(current, durable, Mcp);
+      await retired;
+    }
+    if (isCurrentState(current) && current.desired.get(name) === server && !current.connecting.has(name)) {
+      await openServer(current, server);
+    }
+  }));
+}
+
 function reloadMcpServers(runtime, { startup = false } = {}) {
   const controller = startup ? new AbortController() : undefined;
   if (startup) startupConnections = controller;
@@ -1104,6 +1227,36 @@ function reloadMcpServers(runtime, { startup = false } = {}) {
     });
   reloadChain = task.catch(() => {});
   return task;
+}
+
+// Only submission waits for discovery. Never block the workspace, settings
+// previews, or an approval callback on an external server. Match both human
+// names and the sanitized MCP namespaces used by tool_search.
+async function waitForMcpRequest(text, allowed, signal) {
+  const started = performance.now();
+  const source = String(text).toLowerCase();
+  const general = /mcp|tool_search/i.test(source);
+  let waited = false;
+  while (true) {
+    signal?.throwIfAborted();
+    const current = state;
+    let budget = 0;
+    if (startupConnections && !current?.refreshedAt && !current?.desired.size) {
+      budget = 1500;
+    } else if (current && !current.closing) {
+      const names = [...current.desired.keys()].filter(allowed);
+      const mentioned = names.filter(name => source.includes(name.toLowerCase())
+        || source.includes(safeServerPart(name).toLowerCase()));
+      const pending = (mentioned.length ? mentioned : names).some(name =>
+        current.connecting.has(name) || current.reconnectTimers.has(name)
+        || current.entries.get(name)?.refreshPending);
+      if (pending) budget = mentioned.length || general ? 15_000 : 1500;
+    }
+    const remaining = budget - (performance.now() - started);
+    if (remaining <= 0) return waited;
+    waited = true;
+    await sleep(Math.min(75, remaining), undefined, { signal });
+  }
 }
 
 function mcpSnapshot() {
@@ -1137,9 +1290,16 @@ function mcpSnapshot() {
 async function invalidateMcpConnection(serverName) {
   const current = state;
   const entry = current?.entries.get(serverName);
-  if (!current || !entry) return false;
-  current.entries.delete(serverName);
+  if (!current) return false;
+  current.desired.delete(serverName);
   clearReconnect(current, serverName);
+  current.connecting.get(serverName)?.controller.abort();
+  if (!entry) return false;
+  current.entries.delete(serverName);
+  const previous = current.extensions.get(serverName);
+  if (previous) current.runtime.registry.uninstall(previous);
+  current.extensions.delete(serverName);
+  current.tools = current.tools.filter(item => item.server !== serverName);
   await retireEntry(current, entry);
   current.refreshedAt = Date.now();
   return true;
@@ -1149,6 +1309,7 @@ function disposeMcpState(current) {
   if (!current) return Promise.resolve();
   if (current.closePromise) return current.closePromise;
   current.closing = true;
+  clearTimeout(current.notifyTimer);
   if (state === current) state = undefined;
   pendingDisposals.add(current);
   current.closePromise = (async () => {
@@ -1161,6 +1322,9 @@ function disposeMcpState(current) {
     if (current.catalogExtension) {
       try { current.runtime.registry.uninstall(current.catalogExtension); } catch { /* already gone */ }
     }
+    const attempts = [...(current.connecting?.values() || [])];
+    for (const attempt of attempts) attempt.controller.abort();
+    await Promise.allSettled(attempts.map(attempt => attempt.task));
     const entries = new Set([
       ...current.entries.values(),
       ...current.retiredEntries,
@@ -1239,11 +1403,13 @@ async function testMcpConnection(server) {
 
 module.exports = {
   CATALOG_RUNTIME,
+  waitForMcpRequest,
   closeMcpRuntime,
   invalidateMcpConnection,
   mcpSnapshot,
   reloadMcpServers,
   refreshMcpForSecret,
+  refreshMcpNetwork,
   refreshMigratedMcp,
   runtimeName,
   testMcpConnection,
@@ -1269,5 +1435,6 @@ module.exports = {
     utf8Prefix,
     utf8Suffix,
     watchClient,
+    usesContext7Route,
   },
 };

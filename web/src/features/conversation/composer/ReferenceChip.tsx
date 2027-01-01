@@ -17,7 +17,7 @@ export function ReferenceChip({ reference, command }: { reference: Reference; co
     : reference.capabilityId ? capabilityLabels[reference.kind] + ' · ' + reference.label : reference.location || reference.token;
   return <span className={`ref-chip is-${kind}`} title={title}
     data-reference-token={reference.token} contentEditable={false}>
-    {reference.kind === 'agent' ? <SubagentAvatar id={reference.avatarId || ''} />
+    {reference.kind === 'agent' ? <SubagentAvatar id={reference.avatarId} name={reference.label} />
       : Icon ? <Icon aria-hidden="true" /> : <FileKindIcon path={reference.location || reference.label} />}
     <span className="ref-chip-label">{reference.label}</span>
   </span>;

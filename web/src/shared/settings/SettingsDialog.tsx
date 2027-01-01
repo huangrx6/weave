@@ -2,8 +2,7 @@
  * 设置类弹框的通用骨架：原生 <dialog> + showModal()。
  *
  * 统一提供：标题/说明、loading 占位、错误条、取消/提交按钮、保存中禁用整个
- * 表单（fieldset disabled），以及关闭时的焦点归还。所有设置表单和
- * SidebarActions 的重命名/确认弹窗都复用它。
+ * 表单（fieldset disabled），以及关闭时的焦点归还。
  *
  * 与主进程的关系：本组件只负责弹框交互与提交时机；实际的 IPC 调用（保存设置、
  * 重命名、删除等）由父组件在 onSubmit / onClose 里执行，错误通过 error 回传。
@@ -13,7 +12,7 @@ import { X } from 'lucide-react';
 import { useActionConfirmation } from '../ui/ConfirmDialog';
 import { LoadingIndicator, LoadingState } from '../ui/LoadingState';
 import { InfoHint } from '../ui/InfoHint';
-import { useModalDialog, type ModalDismiss } from '../ui/useModalDialog';
+import { useModalDialog, type DialogSize, type ModalDismiss } from '../ui/useModalDialog';
 import {
   buildDiscardConfirmCopy,
   buildSaveConfirmCopy,
@@ -39,14 +38,15 @@ import '../styles/settings-form.css';
  */
 export function SettingsDialog({
   className = '',
-  wide = false,
   layout = 'dialog',
+  size = layout === 'page' ? 'lg' : 'sm',
   sheetAnchor,
   focusOnExpand,
   title,
   hint,
   description,
   action,
+  destructive = false,
   closeLabel = '取消',
   busyAction = '正在保存…',
   busy,
@@ -66,7 +66,7 @@ export function SettingsDialog({
   confirmSave,
 }: {
   className?: string;
-  wide?: boolean;
+  size?: DialogSize;
   layout?: 'dialog' | 'page' | 'sheet';
   sheetAnchor?: string;
   focusOnExpand?: string;
@@ -74,6 +74,7 @@ export function SettingsDialog({
   hint?: string;
   description?: string;
   action: string;
+  destructive?: boolean;
   closeLabel?: string;
   busyAction?: string;
   busy: boolean;
@@ -86,6 +87,7 @@ export function SettingsDialog({
   children: ReactNode;
   autoFocusFirstField?: boolean;
   scrollResetKey?: unknown;
+  /** 文字说明独占一行，按钮等自定义控件和提交操作同行。 */
   footerHint?: ReactNode | ((dismiss: ModalDismiss) => ReactNode);
   /** A committed write may need only a projection retry; its inputs are read-only. */
   fieldsDisabled?: boolean;
@@ -211,8 +213,10 @@ export function SettingsDialog({
     onSubmit(dismiss);
   }
 
+  const footerContent = typeof footerHint === 'function' ? footerHint(dismiss) : footerHint;
   return <>
-    <dialog ref={dialogRef} className={`settings-dialog native-dialog-motion ${className}`.trim()} data-layout={layout} data-size={layout === 'dialog' && wide ? 'wide' : undefined} aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined}
+    <dialog ref={dialogRef} className={`settings-dialog native-dialog-motion ${className}`.trim()} data-layout={layout}
+      data-dialog-size={layout === 'sheet' ? undefined : size} aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined}
       // 阻止 Esc 冒泡到全局快捷键，并在统一组件内维持完整的焦点闭环。
       onKeyDown={onKeyDown}
       onCancel={(event) => { event.preventDefault(); void requestClose(); }}
@@ -230,26 +234,25 @@ export function SettingsDialog({
         onSubmit={(event) => { event.preventDefault(); void handleFormSubmit(); }}
       >
         <header className="dialog-header">
-          <div>
-            <div className="dialog-title-row">
-              <h2 id={titleId}>{title}</h2>
-              {hint && <InfoHint label={hint} />}
-            </div>
-            {description && <p id={descriptionId}>{description}</p>}
+          <div className="dialog-title-row">
+            <h2 id={titleId} title={title}>{title}</h2>
+            {hint && <InfoHint label={hint} />}
           </div>
           <button className="icon-button" type="button" disabled={busy} aria-label="关闭弹框" onClick={() => void requestClose()}><X /></button>
         </header>
         <div className="dialog-body" ref={bodyRef}>
+          {description && <p className="dialog-description" id={descriptionId}>{description}</p>}
           {/* loading 时不渲染 children：部分字段可能依赖异步配置，提前挂载会闪空值。 */}
           {loading ? <LoadingState variant="section">正在读取配置…</LoadingState> : <fieldset disabled={busy || fieldsDisabled}>{children}</fieldset>}
         </div>
+        {typeof footerContent === 'string' && footerContent && (
+          <div className="dialog-footer-hint dialog-footer-note" role="status" aria-live="polite">{footerContent}</div>
+        )}
         {error && <div className="dialog-error" role="alert">{error}</div>}
         <footer className="dialog-footer">
-          {footerHint && (typeof footerHint === 'function'
-            ? <div className="dialog-footer-hint">{footerHint(dismiss)}</div>
-            : <div className="dialog-footer-hint" role="status" aria-live="polite">{footerHint}</div>)}
+          {footerContent && typeof footerContent !== 'string' && <div className="dialog-footer-hint dialog-footer-start">{footerContent}</div>}
           <button type="button" className="settings-outline" disabled={busy} onClick={() => void requestClose()}>{closeLabel}</button>
-          <button type="submit" className="settings-save" disabled={busy || loading || unavailable}>{busy && <LoadingIndicator />}{busy ? busyAction : action}</button>
+          <button type="submit" className={destructive ? 'settings-save danger-button' : 'settings-save'} disabled={busy || loading || unavailable}>{busy && <LoadingIndicator />}{busy ? busyAction : action}</button>
         </footer>
       </form>
     </dialog>

@@ -1,6 +1,6 @@
 /**
  * Web Audio API 麦克风采集与设备枚举工具。
- * - 使用同源 AudioWorklet 采集 16kHz Int16 PCM，回退支持 ScriptProcessor 以防极少数旧环境异常
+ * - 使用同源 AudioWorklet 采集单声道 Int16 PCM，回退支持 ScriptProcessor 以防极少数旧环境异常
  * - 支持实时音量回调、静音计时探测与外设热插拔断开事件
  */
 
@@ -36,11 +36,13 @@ export async function listAudioInputDevices(): Promise<AudioInputDeviceOption[]>
 
 export async function startMicrophoneCapture({
   deviceId = 'default',
+  targetRate = 16_000,
   onPcmChunk,
   onLevel,
   onDeviceEnded,
 }: {
   deviceId?: string;
+  targetRate?: number;
   onPcmChunk?: (chunk: Uint8Array) => void;
   onLevel?: (rms: number) => void;
   onDeviceEnded?: () => void;
@@ -97,7 +99,7 @@ export async function startMicrophoneCapture({
   try {
     const workletUrl = new URL('./pcm-worklet.ts', import.meta.url);
     await audioContext.audioWorklet.addModule(workletUrl);
-    workletNode = new AudioWorkletNode(audioContext, 'pi-speech-pcm-processor');
+    workletNode = new AudioWorkletNode(audioContext, 'pi-speech-pcm-processor', { processorOptions: { targetRate } });
     workletNode.port.onmessage = (event: MessageEvent) => {
       const msg = event.data;
       if (msg?.type === 'flushed') {
@@ -116,8 +118,7 @@ export async function startMicrophoneCapture({
     workletNode.connect(silentGain);
     silentGain.connect(audioContext.destination);
   } catch {
-    // 回退路径：若 AudioWorklet 不可用则使用 ScriptProcessor 线性插值重采样到 16kHz（兼容 8kHz 蓝牙 HFP 与 48kHz 设备）
-    const targetRate = 16_000;
+    // 回退路径：若 AudioWorklet 不可用则使用 ScriptProcessor 线性插值重采样（兼容 8kHz 蓝牙 HFP 与 48kHz 设备）
     const ratio = Math.min(16, Math.max(0.125, audioContext.sampleRate / targetRate));
     scriptNode = audioContext.createScriptProcessor(4096, 1, 1);
     scriptNode.onaudioprocess = (event) => {
@@ -145,7 +146,7 @@ export async function startMicrophoneCapture({
   }
 
   return {
-    sampleRate: 16_000,
+    sampleRate: targetRate,
     stop: async () => {
       if (stopped) return;
       stopped = true;

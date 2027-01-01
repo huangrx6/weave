@@ -49,11 +49,6 @@ function assertSafePlanEntityId(value, label = '标识') {
   return value;
 }
 
-function ensurePlanDirectory(planId, { root = studioDataDirectory() } = {}) {
-  const safePlanId = assertSafePlanEntityId(planId, ' ID');
-  return managedDataSubdirectory(root, [STUDIO_MANAGED_DATA_DIR, 'plans', safePlanId], { create: true });
-}
-
 function ensurePlanWorkdir(planId, { root = studioDataDirectory() } = {}) {
   const safePlanId = assertSafePlanEntityId(planId, ' ID');
   return managedDataSubdirectory(
@@ -438,7 +433,6 @@ module.exports = {
   assertSafePlanEntityId,
   collectRunArtifacts,
   directorySizeBytes,
-  ensurePlanDirectory,
   ensurePlanRunDirectories,
   ensurePlanWorkdir,
   isManagedPlanPath,

@@ -6,7 +6,7 @@
   box-sizing: border-box;
   height: 1.65em;
   max-width: min(100%, 34ch);
-  gap: .35em;
+  gap: var(--reference-gap);
   padding-inline: .5em;
   border-radius: var(--radius-control);
   background: var(--tint-neutral);
@@ -18,7 +18,7 @@
   white-space: nowrap;
 }
 
-.ref-chip > :is(img, svg) {
+.ref-chip > :is(img, svg, .porcelain-avatar) {
   display: block;
   flex: none;
   width: max(var(--icon-md), 1.15em);
@@ -28,6 +28,17 @@
 
 .ref-chip > .subagent-avatar { border-radius: var(--radius-tag); }
 .ref-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.ref-chip.is-mention {
+  height: 1.35em;
+  max-width: min(100%, 24ch);
+  padding-inline: .25em;
+  border-radius: var(--radius-tag);
+  background: var(--mention-bg);
+  color: var(--mention-text);
+  font-weight: var(--weight-medium);
+  vertical-align: baseline;
+}
 
 @media (forced-colors: active) {
   .ref-chip { outline: 1px solid GrayText; outline-offset: -1px; }

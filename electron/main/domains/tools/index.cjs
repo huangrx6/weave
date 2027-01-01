@@ -159,6 +159,7 @@ const exported = defineLazyFacade({
     'temporaryCapabilitiesSnapshot',
     'readAgentToolSelection',
     'runtimeSelection',
+    'waitForRequestTools',
     'saveInstalledToolSelection',
     'temporaryRuntimeSelection',
   ]],
@@ -176,6 +177,7 @@ const exported = defineLazyFacade({
   ]],
   [() => require('./builtin-tool-contributions.cjs'), [
     'builtinToolContributions',
+    'isRoomPlanTool',
   ]],
 ]);
 

@@ -44,7 +44,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rh-job-title > span { flex: none; gap: 6px; }
+.rh-job-title > span { flex: none; gap: var(--space-1-5); }
 .rh-job-title .remote-status-dot { width: 6px; height: 6px; }
 .rh-job-meta { flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
 .rh-job-meta > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -63,7 +63,7 @@
   color: var(--accent);
   border-color: var(--accent-border);
 }
-.rh-job-card .remote-inbox-row input { height: var(--control); background: var(--studio-surface); }
+.rh-job-card .remote-inbox-row input { height: var(--control); }
 @container remote-hosts (max-width: 590px) {
   .rh-job-card .remote-placement-head { display: grid; grid-template-columns: minmax(0, 1fr); }
   .rh-job-card .rh-row-actions { margin-left: auto; }
@@ -74,7 +74,6 @@
 .pi-side-drawer[data-page] .remote-drawer-header { flex: none; padding: 0; background: transparent; }
 .pi-side-drawer[data-page] .remote-drawer-sub { padding: var(--space-3) var(--panel-inset); }
 .pi-side-drawer[data-page] .remote-drawer-body {
-  .remote-detail-card { background: var(--studio-surface); padding: var(--space-5); gap: var(--space-4); border-color: var(--divider); }
   .remote-detail-card h3 { font: var(--font-subtitle); }
   .remote-kv-grid { gap: var(--space-5); }
   :is(.remote-kv-grid dt, .remote-detail-muted) { font-size: var(--text-label); }
@@ -86,7 +85,6 @@
   background: transparent;
 }
 .pi-side-drawer[data-page] .remote-drawer-actions { border-bottom: none; }
-.pi-side-drawer[data-page] .remote-drawer-tab { font-size: var(--text-body); }
 .pi-side-drawer .remote-drawer-body { padding: var(--drawer-gutter) var(--panel-inset); }
 .pi-side-drawer[data-page] .remote-drawer-body :is(.remote-detail-card, .remote-env-group, .remote-placement-card) {
   min-width: 0;
@@ -110,11 +108,9 @@
     padding-inline: var(--panel-inset);
     background: transparent;
   }
-  .remote-drawer-actions { border-bottom: none; gap: 6px; }
+  .remote-drawer-actions { border-bottom: none; gap: var(--space-1-5); }
   .remote-drawer-actions > button { padding-inline: var(--space-2); gap: var(--space-1); }
-  .remote-drawer-actions .is-danger-outline { margin-inline-start: auto; }
-  .remote-drawer-sections { gap: var(--drawer-gap); }
-  .remote-detail-card { padding: var(--drawer-gutter); background: var(--studio-surface); border-color: var(--divider); }
+  .remote-drawer-actions .is-danger-hover { margin-inline-start: auto; }
   .remote-kv-grid > div:has(.studio-path) { grid-column: 1 / -1; }
   .remote-kv-grid > div { min-width: 0; }
   .remote-kv-grid dt { font-size: var(--text-description); }

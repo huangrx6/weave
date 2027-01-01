@@ -1,0 +1,108 @@
+.dev-studio .ds-inspector > header {
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4-5);
+  border-bottom: 0;
+}
+.ds-inspector > header strong { font: var(--font-item); }
+.ds-inspector .ds-scroll { padding-inline: var(--space-4-5); }
+.ds-inspector .ds-scroll > section {
+  padding: var(--space-3-5) 0 var(--space-4);
+  border: 0;
+  border-top: 1px solid var(--divider);
+}
+.ds-inspector .ds-scroll h4 {
+  display: flex;
+  margin: 0 0 var(--space-2);
+  font: var(--font-label);
+  font-weight: var(--weight-semibold);
+}
+.ds-inspector .ds-scroll small {
+  font: var(--font-description);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ds-inspector .ds-scroll p { margin: var(--space-1) 0 var(--space-2); font: var(--font-label); line-height: var(--leading-body); }
+.ds-inspector .ds-scroll kbd { font: var(--font-code); color: var(--text); }
+.ds-inspector .ds-debug-window { padding: 0 var(--space-3-5) var(--space-2); border: 0; flex-wrap: wrap; }
+.ds-inspector .ds-debug-window .pi-select-trigger { min-height: 30px; }
+
+.ds-status { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; }
+.ds-status::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-round);
+  background: currentColor;
+}
+.ds-inspector .ds-controls {
+  padding: var(--space-1) var(--space-2-5) var(--space-1) var(--space-4-5);
+  gap: 0;
+  border: 0;
+  min-height: 36px;
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+.ds-inspector .ds-controls strong { font: var(--font-label); }
+.ds-inspector .ds-controls strong::before { width: 8px; height: 8px; }
+.ds-inspector .ds-controls[data-paused=true] { color: var(--warning); background: var(--warning-soft); }
+.ds-inspector .ds-controls[data-state=running] strong, .ds-inspector small[data-state=running] { color: var(--success); }
+.ds-inspector small[data-state=paused] { color: var(--warning); }
+.ds-inspector .ds-controls[data-state=failed] strong, .ds-inspector small[data-state=failed] { color: var(--error); }
+.ds-inspector .ds-controls + .ds-debug-sections { padding-top: var(--space-4); }
+.ds-inspector .ds-controls button svg, .ds-inspector .ds-breakpoint button:last-child svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+.ds-inspector .ds-variable-list { margin: 0; }
+.ds-inspector .ds-var {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--space-3);
+  padding: var(--space-1-5) 0;
+  font: var(--font-code);
+  overflow-wrap: anywhere;
+  user-select: text;
+  align-items: baseline;
+}
+.ds-inspector .ds-var dd { margin: 0; min-width: 0; text-align: end; }
+.ds-inspector .ds-var code {
+  color: var(--syntax-string);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+}
+.ds-inspector .ds-scroll button.ds-frame {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-inline: var(--space-1-5);
+  margin-inline: calc(-1 * var(--space-1-5));
+  width: calc(100% + 12px);
+  gap: var(--space-3);
+}
+.dev-studio .ds-inspector button.ds-frame[aria-pressed=true] { background: var(--surface-hover); color: var(--text); }
+.dev-studio .ds-inspector .ds-stack .ds-frame:only-of-type:not(:hover) { background: transparent; }
+.ds-inspector .ds-frame-source {
+  max-width: 56%;
+  min-width: 0;
+  flex: none;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.ds-frame-source::before { content: attr(data-file); }
+.ds-inspector .ds-scroll button.ds-point { padding-inline: 0 var(--space-1); gap: var(--space-2-5); font: var(--font-label); }
+.ds-inspector .ds-breakpoint .ds-point svg { width: var(--icon-xs); height: var(--icon-xs); color: var(--muted); }
+.ds-inspector .ds-breakpoint .ds-point svg[data-verified=true] { color: var(--error); }
+.ds-inspector .ds-breakpoint button:last-child { color: var(--muted); }
+.ds-inspector .ds-service { padding-block: var(--space-half); }
+.ds-inspector .ds-service .ds-line { padding-left: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.ds-inspector .ds-service .ds-line button:enabled:hover { color: var(--error); }
+.dev-studio .ds-inspector > footer {
+  flex: none; display: flex; align-items: center; height: var(--ds-footer-height);
+  padding: 0 var(--space-3); background: var(--surface-section);
+}
+.dev-studio .ds-inspector > footer button.ds-draft { background: transparent; color: var(--text); justify-content: flex-start; }
+.dev-studio .ds-inspector > footer button.ds-draft:enabled:hover { background: var(--surface-hover); }

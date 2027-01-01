@@ -55,6 +55,15 @@ export type GitWorkspaceStatus = {
 };
 
 export type GitTab = 'changes' | 'history' | 'sync';
+export type GitWorkspacePage = 'changes' | GitSyncKind;
+export type GitWorkspaceAction =
+  | { kind: 'stage' | 'unstage'; paths: string[]; markResolved?: boolean }
+  | { kind: 'resolveConflict'; path: string; mergeHead: string; expectedText: string; text: string }
+  | { kind: 'commit'; message: string; indexVersion: string; mergeHead: string }
+  | { kind: 'abortMerge'; mergeHead: string }
+  | { kind: 'abortRebase' }
+  | { kind: 'continueRebase'; rebaseHead: string; indexVersion: string }
+  | { kind: GitSyncKind; remote: string; version: string; targetIndex?: number };
 export type GitHead = { branch: string; head: string };
 export type GitBranchRef = {
   name: string;
@@ -76,10 +85,9 @@ export type GitCheckoutAction =
   | { kind: 'branchRename'; oldName: string; newName: string }
   | { kind: 'branchDelete'; name: string; force?: boolean }
   | { kind: 'merge' | 'rebase'; name: string; remoteBranch?: boolean }
-  | { kind: 'abortRebase' | 'quickPull' | 'quickPush' }
   | { kind: 'fetch'; remote?: string }
   | { kind: 'stashPush'; message?: string; paths?: string[] };
-export type GitCheckout = GitHead & { repository: string } & GitCheckoutAction;
+export type GitCheckout = GitHead & { repository: string } & (GitCheckoutAction | GitWorkspaceAction);
 export type GitFile = { path: string; previousPath?: string; index: string; worktree: string; conflict: boolean };
 export type GitState = GitHead & {
   root: string;
@@ -89,6 +97,7 @@ export type GitState = GitHead & {
   merging: boolean;
   mergeHead: string;
   rebasing?: boolean;
+  rebaseHead?: string;
   stashCount?: number;
   lastCommitMessage?: string;
   indexVersion: string;
@@ -128,6 +137,9 @@ export type GitReadResult = {
   syncCommits: { hash: string; subject: string }[];
   diff: import('./chat-types').TurnDiffFile & { sides: GitFileSide[]; beforeStage?: 1 | 2 | 3; previewVersion: string };
   preview: import('./file-preview-types').FilePreviewResult;
+};
+export type GitWorkspaceReads = Pick<GitReadResult, 'history' | 'detail' | 'diff' | 'state' | 'syncPreview' | 'syncCommits' | 'preview'> & {
+  remoteInfo: Pick<GitRemoteInfo, 'pushUrls' | 'version'>;
 };
 export type GitAction =
   | { kind: 'stage' | 'unstage' | 'rollback' | 'addToGitignore'; paths: string[] }

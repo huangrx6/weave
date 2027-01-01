@@ -57,6 +57,10 @@ export type ToolWindowGroup = {
 export type AgentStageMountState = 'slot' | 'parked';
 export type AgentTabStatusKind = 'idle' | 'running' | 'paused' | 'needs_you' | 'done' | 'error';
 export type AgentTabStateProjection = {
+  takingOver?: boolean;
+  stopped?: boolean;
+  previewRevision?: number;
+  toolCallId?: string;
   state: AgentTabStatusKind;
   step: number;
   total: number;
@@ -117,6 +121,7 @@ export type QuitConfirmActivity = {
   panelVisible: boolean;
   terminals: QuitConfirmTerminalItem[];
   totalRunningTerminals: number;
+  devStudio?: string[];
   busyTerminalCount: number;
   tunnelCount: number;
 };

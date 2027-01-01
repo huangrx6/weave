@@ -9,7 +9,7 @@
   pointer-events: none;
   background: var(--studio-chrome);
 }
-.background-layer-media {
+.background-layer-media, .background-media-preview-content {
   /* Extend the image by the blur kernel's radius so edges blend with the image. */
   --background-media-bleed: calc(3 * var(--background-media-blur));
   position: absolute;
@@ -35,79 +35,177 @@
 .app > .sidebar,
 .app > .content-region { z-index: 1; }
 
-/* 单套界面布局：设置壁纸时不外裹画框、不叠多余白色蒙版；
- * 外壳与间隙完全透明，侧边栏、主内容区和卡片均统一跟随 --background-surface-opacity 可调透明。 */
-.app.has-custom-background,
-.app.has-custom-background .spatial-shell,
-.app.has-custom-background .spatial-stage,
-.app.has-custom-background .spatial-cap-shell,
-.app.has-custom-background .spatial-settings-page,
-.app.has-custom-background .spatial-scratch {
-  background: var(--transparent);
+/* OS material stays in the rail. Custom media has its own opaque backing. */
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  :root:is([data-platform=darwin], [data-platform=win32]) body:has(.app > .spatial-shell),
+  :root:is([data-platform=darwin], [data-platform=win32]) .app:has(> .spatial-shell),
+  .app.has-custom-background {
+    background: var(--transparent);
+  }
+  :root:is([data-platform=darwin], [data-platform=win32]) .app > .spatial-shell {
+    background: var(--window-material);
+  }
+  .app > .spatial-shell .studio-sidebar { background: var(--transparent); }
+  :root .app.has-custom-background > .spatial-shell {
+    background: var(--wallpaper-base);
+  }
+  .app.has-custom-background > .spatial-shell > .studio-sidebar {
+    background: var(--wallpaper-chrome);
+  }
+  .app.has-custom-background .studio-sidebar :is(.temp-history-row.is-active, .t2-thread-tabs button[aria-selected=true]) {
+    box-shadow: var(--nav-shadow);
+  }
+  /* Continue the rail wash into just the two outside corners. Clipping a
+     radius-wide strip avoids putting a mask on the scrolling workspace. */
+  .app.has-custom-background > .spatial-shell[data-has-sidebar]:not([data-sidebar-closed])::after {
+    content: '';
+    position: absolute;
+    grid-area: 1 / 2 / -1 / -1;
+    inset: 0 auto 0 0;
+    width: var(--radius-panel);
+    border-radius: var(--radius-panel) 0 0 var(--radius-panel);
+    box-shadow: 0 0 0 var(--radius-panel) var(--wallpaper-chrome);
+    clip-path: inset(0);
+    pointer-events: none;
+  }
+  /* Apply the content wash once, behind the scrolling pages. */
+  .app.has-custom-background > .spatial-shell > .spatial-stage {
+    --studio-scroll-overlap: 0px;
+    background: var(--wallpaper-canvas);
+  }
+  .app.has-custom-background .spatial-stage > .spatial-header,
+  .app.has-custom-background .studio-panel-outlet > .studio-panel-frame :is(.rw-tabbar, .studio-panel-heading) {
+    background: var(--transparent);
+    backdrop-filter: none;
+  }
+  /* A split inspector shares the workspace wallpaper. Give it one wash,
+     including the title and footer. Standalone and modal drawers stay solid. */
+  .app.has-custom-background .studio-panel-outlet > .studio-panel-frame:not([data-mode="source"]) > :is(.rw-shell, .pi-side-drawer) {
+    background: var(--wallpaper-inspector);
+  }
+  .app.has-custom-background .rw-body > .pi-side-drawer.is-workbench-tab {
+    background: var(--transparent);
+  }
+  .app.has-custom-background .spatial-stage > .spatial-workspace {
+    --spatial-paper: var(--transparent);
+  }
+  .app.has-custom-background .spatial-workspace :is(.t2-chat-shell, .temporary-chat:not(.is-empty)) {
+    background-image: var(--wallpaper-reading);
+  }
+  .app.has-custom-background .spatial-workspace {
+    /* Retaining the final opacity keyframe keeps a backdrop boundary in
+       Chromium even after the page has finished fading in. */
+    :is(.t2-chat-shell, .temporary-chat, .spatial-canvas-scroll, .settings-page-frame) {
+      animation-fill-mode: backwards;
+    }
+    :is(.weave-composer--chat, .temporary-composer) {
+      background-color: var(--composer-surface);
+    }
+    /* A filter on the form itself stops its suggestion menu from blurring the
+       transcript behind it. Keep the filter on a sibling of the floating UI. */
+    .weave-composer--chat {
+      isolation: isolate;
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        border-radius: inherit;
+        pointer-events: none;
+      }
+    }
+    .weave-composer--chat::before, .temporary-composer {
+      backdrop-filter: blur(18px);
+    }
+  }
+  /* Include portals under body and the native top layer. Only filter floating
+     panels, never their full-window wrappers or the text and icons inside. */
+  body:has(.app.has-custom-background) {
+    --wallpaper-float-filter: blur(20px) saturate(1.15);
+    :is(
+      .req-popover-panel, .browser-timeline, .source-locations,
+      .activity-stage, .outline-preview, .file-preview-find,
+      .hint-surface, .pi-toast
+    ) {
+      --dialog-surface: var(--wallpaper-popover);
+      --text-2: var(--wallpaper-float-secondary);
+      --muted: var(--wallpaper-float-secondary);
+      --faint: var(--wallpaper-float-secondary);
+      background: var(--dialog-surface);
+      backdrop-filter: var(--wallpaper-float-filter);
+    }
+    :is(
+      [data-dialog-size], dialog.settings-dialog[data-layout="sheet"],
+      .spatial-drawer:not([data-switch], .command-palette), .tmc-modal
+    ) {
+      --dialog-surface: var(--wallpaper-dialog);
+      --text-2: var(--wallpaper-float-secondary);
+      --muted: var(--wallpaper-float-secondary);
+      --faint: var(--wallpaper-float-secondary);
+      backdrop-filter: var(--wallpaper-float-filter);
+    }
+    /* These sections are already backed by their containing dialog. */
+    dialog.settings-dialog :is(.dialog-header, .dialog-footer),
+    .thread-picker > .thread-picker-content,
+    .thread-picker :is(.catalog-model-pane, .catalog-usage),
+    .log-viewer-dialog :is(.log-viewer-header, .log-viewer-empty-stage, .log-viewer-split,
+      .log-viewer-stream, .log-viewer-footer) {
+      background: var(--transparent);
+    }
+  }
+  /* Keep moving text off the translucent backing, including in macOS windows
+     created before the material fix. Custom wallpaper already has an opaque base. */
+  :root[data-platform=darwin] .app:not(.has-custom-background) > .spatial-shell .studio-sidebar[data-rail=settings] {
+    &, & .settings-navigation-pages { background-color: var(--settings-nav-bg); }
+  }
 }
-.app.has-custom-background .spatial-shell {
-  --spatial-paper: var(--wallpaper-paper);
-  --studio-inspector: var(--wallpaper-inspector);
-  --spatial-card: var(--wallpaper-card);
-  --board-canvas: var(--transparent);
-  --settings-page-bg: var(--transparent);
-}
-/* A single translucent backing covers the navigation and its status area. */
-.app.has-custom-background .spatial-shell::before {
-  content: "";
-  grid-area: 2 / 1 / 3 / -1;
-  background: var(--wallpaper-chrome);
-  pointer-events: none;
-}
-.app.has-custom-background .spatial-shell[data-has-sidebar]:not([data-sidebar-closed])::before {
-  grid-area: 1 / 1 / -1 / 2;
-}
-.app.has-custom-background .studio-sidebar {
-  background: var(--transparent);
-}
-.app.has-custom-background .spatial-stage > .spatial-header {
-  background: var(--wallpaper-paper);
-}
-.app.has-custom-background :is(.settings-preference-card, .settings-card) {
-  background: var(--wallpaper-card);
-}
-.app.has-custom-background :is(
-  .spatial-canvas-scroll,
-  .spatial-settings-page .content-region > .settings-content,
-  .spatial-cap-content > .team-canvas,
-  .spatial-cap-content > .main,
-  .spatial-cap-stage > .team-canvas,
-  .spatial-cap-stage > .main,
-  .spatial-cap-content .tm-workspace,
-  .spatial-cap-content .ps-workspace,
-  .spatial-cap-content .plg-workspace,
-  .spatial-cap-content .rh-workspace,
-  .spatial-cap-content .rh-stage,
-  .spatial-cap-content .ps-stage,
-  .spatial-cap-content .settings-content,
-  .spatial-cap-content .mobile-canvas-scroll,
-  .spatial-cap-content .plans-scroll,
-  .spatial-body .t2-thread-page,
-  .spatial-body .t2-thread-body,
-  .spatial-body .t2-terminal-wrap,
-  .spatial-files-tree,
-  .spatial-scratch .temporary-chat,
-  .spatial-scratch .temporary-scroll,
-  .spatial-scratch .temporary-composer-dock
-) {
-  background: var(--transparent);
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .background-layer { display: none; }
 }
 
-/* Shared media preview and errors; the appearance feature owns its layout. */
+/* The preview uses the same three washes as the window, without a second
+   player for comparing the unmodified source. */
 .background-media-preview {
+  container-type: inline-size;
   position: relative;
   width: 100%;
-  aspect-ratio: 21 / 9;
-  min-height: 0;
+  aspect-ratio: 16 / 10;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface-soft);
+  border-radius: var(--radius-card);
+  background: var(--studio-chrome);
 }
-.background-media-preview-content { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center center; }
-.background-media-preview-kind { position: absolute; right: var(--space-2); bottom: var(--space-2); padding: 3px 7px; border: 1px solid var(--border); border-radius: var(--radius-tag); background: var(--overlay-surface); color: var(--muted); font-size: var(--text-caption); }
+.background-media-original { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.wallpaper-window {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 22% 1fr;
+  background: var(--wallpaper-base);
+}
+.wallpaper-rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 5cqw 3cqw;
+  background: var(--wallpaper-chrome);
+}
+.wallpaper-rail i {
+  height: var(--space-1);
+  border-radius: var(--radius-round);
+  background: var(--text);
+  opacity: .2;
+}
+.wallpaper-rail i:first-child { width: 50%; margin-bottom: var(--space-2); opacity: .5; }
+.wallpaper-rail i:last-child { width: 70%; }
+.wallpaper-canvas {
+  border-radius: var(--radius-tag) 0 0 var(--radius-tag);
+  box-shadow: 0 0 0 var(--radius-tag) var(--wallpaper-chrome);
+  clip-path: inset(0);
+  border-inline-start: 1px solid var(--divider);
+  background: var(--wallpaper-canvas);
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .wallpaper-rail { background: var(--studio-chrome); }
+  .wallpaper-canvas { background: var(--studio-background); }
+}

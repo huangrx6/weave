@@ -1,4 +1,4 @@
-import type { ThinkingSliderPalette, ThinkingSliderStyle } from '../../shared/lib/preferences';
+import type { ThinkingSliderStyle } from '../../shared/lib/preferences';
 
 export type ThinkingEffectVisualTier = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'max';
 export type AnimatedThinkingStyle = Exclude<ThinkingSliderStyle, 'none'>;
@@ -7,7 +7,6 @@ export type Rgb = [number, number, number];
 
 export type ThinkingEffectRamp = {
   dark: boolean;
-  multiTone: boolean;
   trackBg: Rgb;
   c1: Rgb;
   c2: Rgb;
@@ -18,8 +17,6 @@ export type ThinkingEffectRamp = {
   vignette: Rgb;
   specular: Rgb;
   guide: Rgb;
-  /** 多色渐变色板的三段核心色；单色主题时三段一致。 */
-  tones: [Rgb, Rgb, Rgb];
 };
 
 type TierFxConfig = {
@@ -179,122 +176,49 @@ function hash2d(a: number, b: number): number {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
 }
 
-function sampleTriTone(tones: [Rgb, Rgb, Rgb], u: number): Rgb {
-  const k = Math.max(0, Math.min(1, u));
-  if (k < 0.5) return mixRgb(tones[0], tones[1], k * 2);
-  return mixRgb(tones[1], tones[2], (k - 0.5) * 2);
-}
-
-/** 从根元素实时读取计算样式，并根据所选配色派生亮/暗双模式色阶。 */
-export function readThinkingEffectRamp(paletteChoice: ThinkingSliderPalette): ThinkingEffectRamp {
+export function readThinkingEffectRamp(host?: Element): ThinkingEffectRamp {
   const root = document.documentElement;
-  const style = getComputedStyle(root);
+  const style = getComputedStyle(host ?? root);
   const dark = root.dataset.theme === 'dark';
 
   const read = (token: string, fallback: Rgb) => parseCssColorToRgb(style.getPropertyValue(token), fallback);
 
-  const accent = read('--accent', [59, 110, 211]);
   const bg = read('--bg', dark ? [20, 20, 22] : [255, 255, 255]);
   const surfaceHover = read('--surface-hover', dark ? [34, 35, 39] : [242, 242, 244]);
   const text = read('--text', dark ? [242, 242, 245] : [32, 32, 34]);
+  const accent = read('--thinking-ink', read('--accent', text));
   const bright = read('--paper-white', [255, 255, 255]);
-
-  const readTriad = (
-    name: string,
-    f1: Rgb,
-    f2: Rgb,
-    f3: Rgb,
-  ): [Rgb, Rgb, Rgb] => [
-    read(`--glow-${name}-1`, f1),
-    read(`--glow-${name}-2`, f2),
-    read(`--glow-${name}-3`, f3),
-  ];
-
-  const effectiveChoice: ThinkingSliderPalette = paletteChoice === 'glow'
-    ? ((root.dataset.glowPalette === 'accent' ? 'theme' : root.dataset.glowPalette) as ThinkingSliderPalette || 'theme')
-    : paletteChoice;
-
-  let tones: [Rgb, Rgb, Rgb] = [accent, accent, accent];
-  let multiTone = false;
-
-  switch (effectiveChoice) {
-    case 'aurora':
-      tones = readTriad('aurora', [56, 189, 248], [45, 212, 191], [167, 139, 250]);
-      multiTone = true;
-      break;
-    case 'glacier':
-      tones = readTriad('glacier', [96, 165, 250], [186, 230, 253], [240, 249, 255]);
-      multiTone = true;
-      break;
-    case 'emerald':
-      tones = readTriad('emerald', [16, 185, 129], [52, 211, 153], [190, 242, 100]);
-      multiTone = true;
-      break;
-    case 'warm':
-      tones = readTriad('warm', [245, 158, 11], [251, 146, 60], [253, 230, 138]);
-      multiTone = true;
-      break;
-    case 'sakura':
-      tones = readTriad('sakura', [251, 113, 133], [249, 168, 212], [254, 215, 170]);
-      multiTone = true;
-      break;
-    case 'dusk':
-      tones = readTriad('dusk', [99, 102, 241], [168, 85, 247], [232, 121, 249]);
-      multiTone = true;
-      break;
-    case 'prism':
-      tones = readTriad('prism', [56, 189, 248], [192, 132, 252], [251, 113, 133]);
-      multiTone = true;
-      break;
-    case 'mono':
-      tones = readTriad('mono', [148, 163, 184], [203, 213, 225], [241, 245, 249]);
-      multiTone = false;
-      break;
-    case 'theme':
-    default:
-      tones = [accent, accent, accent];
-      multiTone = false;
-      break;
-  }
-
-  const coreA = tones[0];
-  const coreB = tones[1];
-  const coreC = tones[2];
 
   if (dark) {
     const trackBg = mixRgb(bg, surfaceHover, 0.34);
     return {
       dark: true,
-      multiTone,
       trackBg,
-      c1: mixRgb(trackBg, coreA, 0.09),
-      c2: mixRgb(trackBg, coreA, 0.36),
-      c3: mixRgb(coreB, bright, 0.10),
-      c4: mixRgb(coreC, bright, 0.56),
-      c5: mixRgb(coreC, bright, 0.92),
-      bloom: mixRgb(coreC, bright, 0.40),
+      c1: mixRgb(trackBg, accent, 0.09),
+      c2: mixRgb(trackBg, accent, 0.36),
+      c3: mixRgb(accent, bright, 0.10),
+      c4: mixRgb(accent, bright, 0.56),
+      c5: mixRgb(accent, bright, 0.92),
+      bloom: mixRgb(accent, bright, 0.40),
       vignette: bg,
       specular: bright,
       guide: bright,
-      tones,
     };
   }
 
   const trackBg = mixRgb(bg, surfaceHover, 0.88);
   return {
     dark: false,
-    multiTone,
     trackBg,
-    c1: mixRgb(trackBg, coreA, 0.07),
-    c2: mixRgb(trackBg, coreA, 0.26),
-    c3: mixRgb(coreB, bg, 0.10),
-    c4: mixRgb(coreC, text, 0.14),
-    c5: mixRgb(coreC, bright, 0.88),
-    bloom: coreC,
+    c1: mixRgb(trackBg, accent, 0.07),
+    c2: mixRgb(trackBg, accent, 0.26),
+    c3: mixRgb(accent, bg, 0.10),
+    c4: mixRgb(accent, text, 0.14),
+    c5: mixRgb(accent, bright, 0.88),
+    bloom: accent,
     vignette: mixRgb(surfaceHover, text, 0.10),
     specular: bright,
-    guide: coreB,
-    tones,
+    guide: accent,
   };
 }
 
@@ -498,7 +422,7 @@ function drawBands(
     const pulse = reducedMotion ? 0 : Math.sin(t * fx.speed * 2.6 + profile.phase * 1.4) * fx.pulseAmp;
     const lumaFactor = Math.max(0.75, Math.min(1.18, 1 + profile.luma + pulse * 0.32));
 
-    const bandTone = ramp.multiTone ? sampleTriTone(ramp.tones, i / Math.max(1, bandCount - 1)) : ramp.c3;
+    const bandTone = ramp.c3;
     const bandC3 = ramp.dark ? mixRgb(bandTone, ramp.specular, 0.10) : mixRgb(bandTone, ramp.trackBg, 0.08);
     const bandC4 = ramp.dark ? mixRgb(bandTone, ramp.specular, 0.56) : mixRgb(bandTone, ramp.c4, 0.38);
 
@@ -608,7 +532,7 @@ function drawThreads(
     const edgeX = Math.max(0, Math.min(width - 1, baseFill * width + stagger + osc));
     if (edgeX <= 2) continue;
 
-    const tone = ramp.multiTone ? sampleTriTone(ramp.tones, i / Math.max(1, count - 1)) : ramp.c3;
+    const tone = ramp.c3;
     const tipColor = mixRgb(tone, ramp.specular, ramp.dark ? 0.86 : 0.72);
     const midColor = ramp.dark ? mixRgb(tone, ramp.specular, 0.18) : tone;
     const span = Math.max(18, edgeX * 0.72);
@@ -700,7 +624,7 @@ function drawHex(
       const pulse = reducedMotion
         ? 0.5
         : 0.5 + 0.5 * Math.sin(t * fx.speed * 2.8 + h * 6.28 - col * 0.28);
-      const tone = ramp.multiTone ? sampleTriTone(ramp.tones, Math.max(0, Math.min(1, cx / Math.max(1, width)))) : ramp.c3;
+      const tone = ramp.c3;
 
       if (dist > 0) {
         // 前缘外侧渐隐光晕六边形
@@ -762,9 +686,7 @@ function drawDiamond(
         ? 0.5
         : 0.5 + 0.5 * Math.sin(t * fx.speed * 2.4 + h1 * 6.28 + col * 0.25);
       const edgeProx = Math.max(0, 1 - Math.abs(dist) / (fadeBand * 1.35));
-      const baseTone = ramp.multiTone
-        ? sampleTriTone(ramp.tones, Math.max(0, Math.min(1, cx / Math.max(1, width))))
-        : ramp.c3;
+      const baseTone = ramp.c3;
 
       let alpha = 0;
       if (dist > 0) {
@@ -823,8 +745,7 @@ function drawDrops(
     const dist = x - frontX;
     if (dist > scatterSpan) break;
 
-    const u = Math.max(0, Math.min(1, x / Math.max(1, width)));
-    const tone = ramp.multiTone ? sampleTriTone(ramp.tones, u) : ramp.c3;
+    const tone = ramp.c3;
 
     for (let row = 0; row < rows; row += 1) {
       const h1 = hash2d(col * 3 + 5, row * 7 + 11);
@@ -896,7 +817,7 @@ function drawGrain(
     if (dist > scatter) continue;
     const fade = dist > 0 ? Math.pow(1 - dist / scatter, 1.5) : 1;
     const sparkle = reducedMotion ? 0.7 : 0.4 + 0.6 * Math.sin(t * fx.speed * 3.8 + i * 0.73);
-    const tone = ramp.multiTone ? sampleTriTone(ramp.tones, Math.max(0, Math.min(1, px / Math.max(1, width)))) : ramp.c4;
+    const tone = ramp.c4;
     const col = mixRgb(tone, ramp.c5, h3 * 0.65 + (1 - Math.min(1, Math.abs(dist) / 20)) * 0.35);
     const size = h3 > 0.82 ? 1.8 : 1.15;
     ctx.fillStyle = cssRgba(col, fade * sparkle * (ramp.dark ? 0.9 : 0.75));
@@ -1107,7 +1028,7 @@ function drawSmoke(
     const cy = (0.14 + h2 * 0.72) * height + driftY;
     const rad = Math.max(14, height * (0.42 + h2 * 0.46));
 
-    const tone = ramp.multiTone ? sampleTriTone(ramp.tones, h1) : ramp.c3;
+    const tone = ramp.c3;
     const nearFront = Math.max(0, 1 - Math.abs(cx - frontX) / Math.max(24, plumeSpread * 1.2));
     const coreColor = mixRgb(tone, ramp.c5, nearFront * (ramp.dark ? 0.78 : 0.56));
     const alpha = (0.16 + 0.34 * nearFront + 0.16 * fx.density) * (ramp.dark ? 0.9 : 0.62);

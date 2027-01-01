@@ -15,41 +15,26 @@ import { applyWindowTheme } from './theme-transition.ts';
 
 /** 主题偏好；system 表示跟随 macOS 外观。 */
 export type ThemePreference = 'light' | 'dark' | 'system';
-/** ID 用于主窗口和菜单栏的持久化偏好。更新色板时沿用已有 ID。 */
-export const PALETTE_PRESETS = [
-  { id: 'ocean', label: '电光蓝', description: '明快的电光蓝' },
-  { id: 'teal', label: '湖水青', description: '清透的湖水青' },
-  { id: 'jade', label: '薄荷绿', description: '清新的薄荷绿' },
-  { id: 'gold', label: '日落橙', description: '明亮的日落橙' },
-  { id: 'amber', label: '珊瑚红', description: '偏暖的珊瑚红' },
-  { id: 'rose', label: '玫瑰粉', description: '鲜明的玫瑰粉' },
-  { id: 'berry', label: '极光紫', description: '偏蓝的极光紫' },
-  { id: 'slate', label: '银灰', description: '冷调银灰' },
-] as const;
-export type PalettePreference = typeof PALETTE_PRESETS[number]['id'];
+// The stored field is shared with native windows. Normalize all earlier accents on read.
+export const WEAVE_PALETTE = 'weave';
+export type PalettePreference = typeof WEAVE_PALETTE;
 /** 工作步骤（工具调用/思考）的展示密度。 */
 export type StepDisplay = 'compact' | 'standard' | 'detailed';
 /** 工作步骤的自动收起时机。 */
 export type StepCollapse = 'after-answer' | 'keep-open' | 'manual';
 /** 对话内网页链接的打开方式：系统浏览器或应用内窗口。 */
 export type LinkPreference = 'external' | 'window';
-/** 会话进展浮卡的默认展示状态：隐藏 / 收起为胶囊 / 展开。 */
-export type InspectorDefaultMode = 'hidden' | 'compact' | 'expanded';
 export type ExtensionPlacement = 'header' | 'above' | 'below' | 'tools' | 'hidden';
 /** 全局圆角风格，映射到 RADIUS_PRESETS。 */
 export type RadiusStyle = keyof typeof RADIUS_PRESETS;
-/** 工作流光配色：跟随主题强调色及 7 套独立校准的高清渐变色板。 */
-export const GLOW_PALETTES = [
-  { id: 'accent', label: '主题色', description: '跟随当前强调色，最克制耐看' },
-  { id: 'aurora', label: '极光青紫', description: '晴空冰蓝、冷翠青与星云淡紫的北极光渐层' },
-  { id: 'glacier', label: '霜蓝月白', description: '冷湛蓝过渡到清澈月白的霜雪冷光' },
-  { id: 'emerald', label: '翡翠流萤', description: '通透翠绿与嫩玉萤光的清新自然光晕' },
-  { id: 'warm', label: '鎏金落日', description: '琥珀金、暖橘与香槟高光的温润暖光' },
-  { id: 'sakura', label: '浅樱蜜桃', description: '浅樱粉过渡到柔和蜜桃奶油的轻盈粉调' },
-  { id: 'dusk', label: '深空电紫', description: '深空靛蓝、电光紫罗兰与星云品红的夜幕流光' },
-  { id: 'prism', label: '星云幻彩', description: '天青、星紫与晚霞珊瑚交织的丝滑虹光' },
+/** 套装只切换展示方式，保留用户分别选过的加载、成功、输入框和滑块样式。 */
+export const MOTION_SUITES = [
+  { id: 'custom', label: '自定义', description: '分别设置加载、成功提示、输入框和思考滑块的动效' },
+  { id: 'sakura', label: '樱庭纸鹤', description: '樱花庭院里，纸鹤随折扇飞起' },
+  { id: 'pikachu', label: '皮卡丘', description: '在关都的草坡上蓄电，放出十万伏特' },
+  { id: 'gojo', label: '五条悟', description: '涩谷夜色里，苍与赫汇成虚式「茈」' },
 ] as const;
-export type GlowPalette = typeof GLOW_PALETTES[number]['id'];
+export type MotionSuite = typeof MOTION_SUITES[number]['id'];
 /** 思考强度滑块视觉样式：简洁（无特效）+ 9 种 MetalForge 风格光效。 */
 export const THINKING_SLIDER_STYLES = [
   { id: 'none', label: '简洁', description: '关闭光效，采用原生纯色进度条' },
@@ -64,20 +49,6 @@ export const THINKING_SLIDER_STYLES = [
   { id: 'smoke', label: '轻烟流雾', description: '丝绒光雾与飘散烟缕，边缘柔和扩散' },
 ] as const;
 export type ThinkingSliderStyle = typeof THINKING_SLIDER_STYLES[number]['id'];
-/** 思考强度滑块配色：默认跟随主题，亦可跟随工作流光或指定专属色板。 */
-export const THINKING_SLIDER_PALETTES = [
-  { id: 'theme', label: '跟随主题', description: '默认不单独配色，随界面强调色实时变化' },
-  { id: 'glow', label: '跟随流光', description: '与工作流光配色保持一致' },
-  { id: 'aurora', label: '极光青紫', description: '晴空冰蓝 × 冷翠青 × 星云淡紫' },
-  { id: 'glacier', label: '霜蓝月白', description: '冷湛蓝与清澈月白霜光' },
-  { id: 'emerald', label: '翡翠流萤', description: '通透翠绿与微光萤绿' },
-  { id: 'warm', label: '鎏金落日', description: '琥珀金、暖橘与香槟高光' },
-  { id: 'sakura', label: '浅樱蜜桃', description: '浅樱粉与柔和蜜桃奶油光' },
-  { id: 'dusk', label: '深空电紫', description: '深空靛蓝、电光紫与品红高光' },
-  { id: 'prism', label: '星云幻彩', description: '天青 × 星紫 × 晚霞珊瑚丝滑虹光' },
-  { id: 'mono', label: '钛银单色', description: '无彩感高级冷银金属单色' },
-] as const;
-export type ThinkingSliderPalette = typeof THINKING_SLIDER_PALETTES[number]['id'];
 /** 兼容历史视觉风格设置。 */
 export const VISUAL_STYLES = [
   { id: 'sculpture', label: '3D 雕塑风', description: '黑曜石钛金属与磨砂水晶工业雕塑，端正克制' },
@@ -94,6 +65,16 @@ export const LIVE_INDICATOR_STYLES = [
   { id: 'ring', label: '极细微弧', description: '极淡静态底环与渐隐尾迹弧线匀速旋转，经典克制' },
 ] as const;
 export type LiveIndicatorStyle = typeof LIVE_INDICATOR_STYLES[number]['id'];
+/** Only for explicit milestone successes. Ordinary notifications keep their icon. */
+export const CELEBRATION_STYLES = [
+  { id: 'none', label: '无效果', description: '只显示成功提示' },
+  { id: 'confetti', label: '彩纸礼花', description: '彩纸从对勾四周弹开，翻转落下' },
+  { id: 'sparkles', label: '星光闪烁', description: '金色四芒星依次亮起' },
+  { id: 'comets', label: '星轨交织', description: '两颗彗星交错绕过对勾，尾光渐隐' },
+  { id: 'petals', label: '花瓣飞舞', description: '粉色花瓣旋转飘落' },
+  { id: 'pixels', label: '像素烟花', description: '像素方块沿八个方向逐格绽开' },
+] as const;
+export type CelebrationStyle = typeof CELEBRATION_STYLES[number]['id'];
 /** 欢迎页氛围背景风格：微光点阵 / 丝绸光纹 / 穹顶光幕 / 流动暗光 / 极简纯色。 */
 export const WELCOME_BACKDROP_STYLES = [
   { id: 'spotlight', label: '微光点阵', description: '活体呼吸点阵叠加指针磁吸微膨胀与主题柔光，精致极客感' },
@@ -103,12 +84,16 @@ export const WELCOME_BACKDROP_STYLES = [
   { id: 'minimal', label: '极简纯色', description: '关闭氛围背景，仅保留纯色画布与问候语' },
 ] as const;
 export type WelcomeBackdropStyle = typeof WELCOME_BACKDROP_STYLES[number]['id'];
-/** 输入框上方与内部联动的氛围动效风格：关闭 / 飘雪 / 樱花 / 细雨。 */
+/** 输入时沿编辑框上沿显示的装饰。 */
 export const COMPOSER_ATMOSPHERE_STYLES = [
-  { id: 'off', label: '关闭', hideLabel: '', description: '不显示输入框氛围动效，保持纯粹克制' },
-  { id: 'snow', label: '飘雪', hideLabel: '隐藏飘雪', description: '轻雪飘落，框沿堆起柔和起伏的薄雪' },
-  { id: 'sakura', label: '樱花', hideLabel: '隐藏樱花', description: '薄透的樱瓣缓缓翻面，淡粉色光影落在框沿' },
-  { id: 'rain', label: '细雨', hideLabel: '隐藏细雨', description: '细雨斜落，水面折光随涟漪向两侧散开' },
+  { id: 'off', label: '无效果', description: '输入时保持静态' },
+  { id: 'silk', label: '光弦', description: '几缕细光沿上缘交织起伏' },
+  { id: 'stars', label: '星图', description: '星点沿星座连线依次亮起' },
+  { id: 'snow', label: '飘雪', description: '雪晶在远近的微光间缓缓落下' },
+  { id: 'sakura', label: '樱花', description: '粉色花瓣随风翻转' },
+  { id: 'rain', label: '细雨', description: '雨丝斜落，在框沿溅起水纹' },
+  { id: 'leaves', label: '秋叶', description: '金黄的叶片打着旋儿落下' },
+  { id: 'meteors', label: '流星', description: '星光拖着细长的尾迹划过' },
 ] as const;
 export type ComposerAtmosphereStyle = typeof COMPOSER_ATMOSPHERE_STYLES[number]['id'];
 /** 全局 Toast 提示的展示位置。 */
@@ -137,15 +122,6 @@ export const TYPOGRAPHY_ROLES: readonly {
   { id: 'body', cssVar: '--text-body', label: '正文与对话', description: '对话内容、输入框与文档正文默认字号', defaultSize: 14, min: 12, max: 18 },
   { id: 'code', cssVar: '--text-code', label: '代码与等宽', description: '代码块、行内代码、源码视图与结构化日志', defaultSize: 12, min: 11, max: 16 },
   { id: 'description', cssVar: '--text-description', label: '说明与摘要', description: '设置说明、辅助提示与卡片摘要文字', defaultSize: 11, min: 11, max: 13 },
-] as const;
-
-/** 由系统锁定的结构性字号，仅用于通用设置展示，确保固定高度控件与对齐结构稳定。 */
-export const LOCKED_TYPOGRAPHY_ROLES = [
-  { id: 'title', label: '页面标题', size: 21 },
-  { id: 'heading', label: '区块标题', size: 17 },
-  { id: 'subtitle', label: '小标题', size: 15 },
-  { id: 'label', label: '控件与导航', size: 12 },
-  { id: 'caption', label: '标注与时间', size: 10 },
 ] as const;
 
 export const DEFAULT_TYPOGRAPHY: TypographySizes = {
@@ -323,8 +299,6 @@ export type Preferences = {
   stepCollapse: StepCollapse;
   /** 是否展示「代码工作视图」文件清单。 */
   showCodeView: boolean;
-  /** 打开会话时右上角会话进展浮卡的默认状态。 */
-  inspectorDefaultMode: InspectorDefaultMode;
   gitDiffLayout: 'auto' | 'unified' | 'split';
   gitDiffWrap: boolean;
   usageIncludeRemovedProjects: boolean;
@@ -332,27 +306,23 @@ export type Preferences = {
   linkOpen: LinkPreference;
   /** 全局 Toast 提示位置。 */
   toastPosition: ToastPosition;
+  motionSuite: MotionSuite;
+  celebrationStyle: CelebrationStyle;
   /** 圆角风格。 */
   radiusStyle: RadiusStyle;
   /** 智能体工作时输入框是否显示微光流光边。 */
   composerGlow: boolean;
-  /** 输入框上方与内部联动的氛围动效风格（关闭 / 飘雪 / 樱花 / 萤火虫 / 细雨 / 极光）。 */
+  /** 输入框氛围动效。 */
   composerAtmosphere: ComposerAtmosphereStyle;
-  /** 侧栏运行中会话是否显示底部柔扫光。 */
-  sidebarGlow: boolean;
-  /** 工作流光配色。 */
-  glowPalette: GlowPalette;
   /** 思考强度滑块视觉风格；none 表示简洁无特效。 */
   thinkingSliderStyle: ThinkingSliderStyle;
-  /** 思考强度滑块配色；theme 表示默认跟随主题强调色。 */
-  thinkingSliderPalette: ThinkingSliderPalette;
   /** 是否减少界面装饰与过渡动效。 */
   reducedMotion: boolean;
   /** 全局视觉风格（历史兼容字段）。 */
   visualStyle: VisualStyle;
   /** 回复处理中的实时加载指示样式。 */
   liveIndicatorStyle: LiveIndicatorStyle;
-  /** 新聊天与临时聊天欢迎页的氛围背景风格。 */
+  /** 新聊天欢迎页的氛围背景风格。 */
   welcomeBackdrop: WelcomeBackdropStyle;
   /** 当前背景媒体；null 表示使用纯色背景。 */
   backgroundMedia: BackgroundMedia | null;
@@ -360,9 +330,9 @@ export type Preferences = {
   backgroundOpacity: number;
   /** 背景媒体柔化强度，0–100%；渲染时映射为有上限的模糊像素值。 */
   backgroundBlur: number;
-  /** 窗口四周留白的壁纸遮罩强度，0–100%。 */
+  /** 侧栏遮罩，沿用已保存的数值。界面以 100 减去此值显示侧栏可见度。 */
   backgroundSurfaceOpacity: number;
-  /** 窗口内的壁纸可见度，0–100；0 表示窗口内完全用纯色，只在四周留白看到壁纸。 */
+  /** 主内容区的壁纸可见度，0–100。0 表示纯色，不影响侧栏。 */
   backgroundInsideVisibility: number;
   /** 可配置的快捷键：动作 id → 规范化的按键组合。 */
   shortcuts: Record<string, string>;
@@ -374,14 +344,14 @@ export type Preferences = {
 export type GitDiffPreferences = Pick<Preferences, 'gitDiffLayout' | 'gitDiffWrap'>;
 
 /** localStorage 键名；改动会导致旧用户偏好失效，需谨慎。 */
-const STORAGE_KEY = 'pi-studio:preferences';
+export const PREFERENCES_STORAGE_KEY = 'pi-studio:preferences';
 export const CHAT_FONT_SIZE_RANGE = { min: 10, max: 20 } as const;
 
 /** 首次启动或存储损坏时使用的默认偏好。 */
 export const DEFAULT_PREFERENCES: Preferences = {
   schemaVersion: 1,
-  theme: 'light',
-  palette: 'ocean',
+  theme: 'system',
+  palette: WEAVE_PALETTE,
   typography: { ...DEFAULT_TYPOGRAPHY },
   uiFontFamily: '',
   codeFontFamily: '',
@@ -427,7 +397,6 @@ export const DEFAULT_PREFERENCES: Preferences = {
   stepDisplay: 'standard',
   stepCollapse: 'after-answer',
   showCodeView: false,
-  inspectorDefaultMode: 'compact',
   gitDiffLayout: 'auto',
   gitDiffWrap: false,
   usageIncludeRemovedProjects: true,
@@ -435,12 +404,11 @@ export const DEFAULT_PREFERENCES: Preferences = {
   toastPosition: 'bottom-right',
   radiusStyle: 'standard',
   reducedMotion: false,
+  motionSuite: 'custom',
+  celebrationStyle: 'confetti',
   composerGlow: false,
   composerAtmosphere: 'off',
-  sidebarGlow: false,
-  glowPalette: 'accent',
   thinkingSliderStyle: 'none',
-  thinkingSliderPalette: 'theme',
   visualStyle: 'sculpture',
   liveIndicatorStyle: 'matrix',
   welcomeBackdrop: 'minimal',
@@ -457,12 +425,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
 const THEMES = new Set<ThemePreference>(['light', 'dark', 'system']);
 const STEP_DISPLAYS = new Set<StepDisplay>(['compact', 'standard', 'detailed']);
 const STEP_COLLAPSES = new Set<StepCollapse>(['after-answer', 'keep-open', 'manual']);
-const INSPECTOR_DEFAULT_MODES = new Set<InspectorDefaultMode>(['hidden', 'compact', 'expanded']);
 const LINK_PREFERENCES = new Set<LinkPreference>(['external', 'window']);
 const TOAST_POSITION_IDS = new Set<ToastPosition>(TOAST_POSITIONS.map((item) => item.id));
-const GLOW_PALETTE_IDS = new Set<GlowPalette>(GLOW_PALETTES.map((item) => item.id));
 const THINKING_SLIDER_STYLE_IDS = new Set<ThinkingSliderStyle>(THINKING_SLIDER_STYLES.map((item) => item.id));
-const THINKING_SLIDER_PALETTE_IDS = new Set<ThinkingSliderPalette>(THINKING_SLIDER_PALETTES.map((item) => item.id));
 const VISUAL_STYLE_IDS = new Set<VisualStyle>(VISUAL_STYLES.map((item) => item.id));
 const LIVE_INDICATOR_STYLE_IDS = new Set<LiveIndicatorStyle>(LIVE_INDICATOR_STYLES.map((item) => item.id));
 const WELCOME_BACKDROP_STYLE_IDS = new Set<WelcomeBackdropStyle>(WELCOME_BACKDROP_STYLES.map((item) => item.id));
@@ -568,10 +533,9 @@ function clampDecimal(
   return Math.min(max, Math.max(min, Math.round(value * 100) / 100));
 }
 
-function normalizePalette(value: unknown): PalettePreference {
-  return PALETTE_PRESETS.some((preset) => preset.id === value)
-    ? value as PalettePreference
-    : DEFAULT_PREFERENCES.palette;
+function normalizeCelebrationStyle(value: unknown): CelebrationStyle {
+  if (value === 'ripple') return 'comets';
+  return CELEBRATION_STYLES.find(style => style.id === value)?.id ?? DEFAULT_PREFERENCES.celebrationStyle;
 }
 
 function normalizeBackgroundMedia(value: unknown): BackgroundMedia | null {
@@ -614,7 +578,7 @@ export function normalizePreferences(value: unknown): Preferences {
     theme: THEMES.has(source.theme as ThemePreference)
       ? source.theme as ThemePreference
       : DEFAULT_PREFERENCES.theme,
-    palette: normalizePalette(source.palette),
+    palette: WEAVE_PALETTE,
     typography: normalizeTypography(source.typography),
     uiFontFamily: typeof source.uiFontFamily === 'string' && source.uiFontFamily.length <= 120
       ? source.uiFontFamily.trim()
@@ -769,9 +733,6 @@ export function normalizePreferences(value: unknown): Preferences {
     showCodeView: typeof source.showCodeView === 'boolean'
       ? source.showCodeView
       : DEFAULT_PREFERENCES.showCodeView,
-    inspectorDefaultMode: INSPECTOR_DEFAULT_MODES.has(source.inspectorDefaultMode as InspectorDefaultMode)
-      ? source.inspectorDefaultMode as InspectorDefaultMode
-      : DEFAULT_PREFERENCES.inspectorDefaultMode,
     gitDiffLayout: source.gitDiffLayout === 'split' || source.gitDiffLayout === 'unified'
       ? source.gitDiffLayout : DEFAULT_PREFERENCES.gitDiffLayout,
     usageIncludeRemovedProjects: source.usageIncludeRemovedProjects !== false,
@@ -785,6 +746,8 @@ export function normalizePreferences(value: unknown): Preferences {
     radiusStyle: typeof source.radiusStyle === 'string' && Object.hasOwn(RADIUS_PRESETS, source.radiusStyle)
       ? source.radiusStyle as RadiusStyle
       : DEFAULT_PREFERENCES.radiusStyle,
+    motionSuite: MOTION_SUITES.find(item => item.id === source.motionSuite)?.id ?? DEFAULT_PREFERENCES.motionSuite,
+    celebrationStyle: normalizeCelebrationStyle(source.celebrationStyle),
     reducedMotion: typeof source.reducedMotion === 'boolean'
       ? source.reducedMotion
       : DEFAULT_PREFERENCES.reducedMotion,
@@ -794,18 +757,9 @@ export function normalizePreferences(value: unknown): Preferences {
     composerAtmosphere: COMPOSER_ATMOSPHERE_STYLE_IDS.has(source.composerAtmosphere as ComposerAtmosphereStyle)
       ? source.composerAtmosphere as ComposerAtmosphereStyle
       : DEFAULT_PREFERENCES.composerAtmosphere,
-    sidebarGlow: typeof source.sidebarGlow === 'boolean'
-      ? source.sidebarGlow
-      : DEFAULT_PREFERENCES.sidebarGlow,
-    glowPalette: GLOW_PALETTE_IDS.has(source.glowPalette as GlowPalette)
-      ? source.glowPalette as GlowPalette
-      : DEFAULT_PREFERENCES.glowPalette,
     thinkingSliderStyle: THINKING_SLIDER_STYLE_IDS.has(source.thinkingSliderStyle as ThinkingSliderStyle)
       ? source.thinkingSliderStyle as ThinkingSliderStyle
       : DEFAULT_PREFERENCES.thinkingSliderStyle,
-    thinkingSliderPalette: THINKING_SLIDER_PALETTE_IDS.has(source.thinkingSliderPalette as ThinkingSliderPalette)
-      ? source.thinkingSliderPalette as ThinkingSliderPalette
-      : DEFAULT_PREFERENCES.thinkingSliderPalette,
     visualStyle: VISUAL_STYLE_IDS.has(source.visualStyle as VisualStyle)
       ? source.visualStyle as VisualStyle
       : DEFAULT_PREFERENCES.visualStyle,
@@ -897,7 +851,7 @@ export function loadPreferences(
   if (!storage) return cloneDefaults();
   let raw: string | null;
   try {
-    raw = storage.getItem(STORAGE_KEY);
+    raw = storage.getItem(PREFERENCES_STORAGE_KEY);
   } catch {
     return cloneDefaults();
   }
@@ -912,7 +866,7 @@ export function loadPreferences(
   const normalized = normalizePreferences(parsed);
   const canonical = JSON.stringify(normalized);
   if (canonical !== raw) {
-    try { storage.setItem(STORAGE_KEY, canonical); } catch {
+    try { storage.setItem(PREFERENCES_STORAGE_KEY, canonical); } catch {
       // Corrupt storage still degrades safely when the browser refuses writes.
     }
   }
@@ -929,7 +883,7 @@ export function savePreferences(
 ): boolean {
   if (!storage) return false;
   try {
-    storage.setItem(STORAGE_KEY, JSON.stringify(normalizePreferences(preferences)));
+    storage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(normalizePreferences(preferences)));
     return true;
   } catch {
     return false;
@@ -962,11 +916,11 @@ export function getActivePreferences(): Preferences {
  * system 通过 matchMedia 读取当前系统外观；返回的只可能是 light / dark。
  */
 export function resolveTheme(theme: ThemePreference): 'light' | 'dark' {
-  if (theme === 'system') return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  if (theme === 'system') return globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   return theme;
 }
 
-const SYSTEM_UI_FONT_FALLBACK = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+const SYSTEM_UI_FONT_FALLBACK = 'var(--font-system)';
 const SYSTEM_CODE_FONT_FALLBACK = '"SF Mono", "JetBrains Mono", "Fira Code", Consolas, monospace';
 
 export function buildUiFontStack(fontFamily: string): string {
@@ -988,18 +942,18 @@ export function requestPreferenceUpdate<K extends keyof Preferences>(key: K, val
 
 export function applyWindowAppearance(preferences: Preferences, root = document.documentElement) {
   root.dataset.palette = preferences.palette;
+  root.dataset.motionSuite = preferences.motionSuite;
   root.dataset.reducedMotion = preferences.reducedMotion ? 'true' : 'false';
   root.dataset.composerGlow = preferences.composerGlow ? 'on' : 'off';
   root.dataset.composerAtmosphere = preferences.composerAtmosphere;
-  root.dataset.sidebarGlow = preferences.sidebarGlow ? 'on' : 'off';
-  root.dataset.glowPalette = preferences.glowPalette;
   root.dataset.thinkingStyle = preferences.thinkingSliderStyle;
-  root.dataset.thinkingPalette = preferences.thinkingSliderPalette;
   root.dataset.visualStyle = preferences.visualStyle;
   root.dataset.liveIndicatorStyle = preferences.liveIndicatorStyle;
   root.dataset.welcomeBackdrop = preferences.welcomeBackdrop;
   root.dataset.toastPosition = preferences.toastPosition;
+  root.style.setProperty('--background-media-opacity', `${preferences.backgroundOpacity}%`);
   root.style.setProperty('--background-surface-opacity', String(preferences.backgroundSurfaceOpacity / 100));
+  root.style.setProperty('--wallpaper-inside', String(preferences.backgroundInsideVisibility / 100));
   const radii = RADIUS_PRESETS[preferences.radiusStyle] || RADIUS_PRESETS.standard;
   for (const [role, radius] of Object.entries(radii)) {
     root.style.setProperty(`--radius-${role}`, `${radius}px`);

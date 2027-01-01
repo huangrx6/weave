@@ -64,3 +64,28 @@ test('frozen prefix stays stable while the live tail grows a little', () => {
   assert.equal(second.frozen, first.frozen);
   assert.equal(second.live, `${first.live} more`);
 });
+
+test('paragraph-heavy replies only advance the settled prefix in batches', () => {
+  const source = ('逐项核对退款金额，记录测试结果。'.repeat(4) + '\n\n').repeat(320);
+  let previous = '';
+  let revisions = 0;
+  for (let size = 4_000; size <= 20_000; size += 64) {
+    const text = source.slice(0, size);
+    const { frozen, live } = splitStreamingMarkdown(text);
+    assert.equal(frozen + live, text);
+    assert.ok(frozen.startsWith(previous));
+    assert.ok(live.length > 0 && live.length <= STREAMING_MARKDOWN_LIVE_CHARS + 66);
+    if (previous !== frozen) revisions++;
+    previous = frozen;
+  }
+  assert.ok(revisions <= 15, `settled prefix changed ${revisions} times over 251 updates`);
+});
+
+test('growing a long code fence does not move an already settled paragraph back into the live tail', () => {
+  const lead = '已核对。'.repeat(250) + '\n\n';
+  const code = '```js\n' + 'line();\n\n'.repeat(1000);
+  for (const length of [3_200, 8_000]) {
+    const live = code.slice(0, length);
+    assert.deepEqual(splitStreamingMarkdown(lead + live), { frozen: lead, live });
+  }
+});

@@ -46,19 +46,19 @@ const MODE_CATALOG = Object.freeze([
   {
     id: 'ask',
     label: '请求批准',
-    description: '所有工具调用逐次确认；可保存精确到文件、命令或会话的规则。',
+    description: '默认逐次确认工具调用，可按文件、命令或会话保存规则。',
     defaultDecision: 'ask',
   },
   {
     id: 'smart',
     label: '帮我批准',
-    description: '只自动允许明确的只读工具；风险或未知工具仍会确认。',
+    description: '自动批准已知的低风险工具，其他工具默认需要确认。',
     defaultDecision: 'ask',
   },
   {
     id: 'full',
     label: '完全权限',
-    description: '普通工具、跨工作区操作和无法静态确认的脚本直接执行；显式“询问/拒绝”与明显删除、系统破坏命令仍会拦截。',
+    description: '默认允许普通工具、跨工作区操作和无法静态确认的脚本。询问与拒绝规则仍生效，部分高危命令仍会被拦截。',
     defaultDecision: 'allow',
   },
 ]);
@@ -286,6 +286,7 @@ async function evaluatePolicy(input, context, layers, extra = {}) {
 
 async function evaluateToolCall(input = {}) {
   const context = resolveContext(input);
+  if (input.roomPlanProposal === true) context.roomPlanProposal = true;
   const { layers } = policyLayers(context);
   if (input.profileId) {
     const profile = getPermissionProfileById(input.profileId);
@@ -295,7 +296,7 @@ async function evaluateToolCall(input = {}) {
 }
 
 async function evaluateTemporaryToolCall(call, options = {}) {
-  const policy = getTemporaryPermissionPolicy();
+  const policy = getTemporaryPermissionPolicy(options.room === true);
   const context = {
     cwd: options.cwd || require('node:os').tmpdir(),
     sessionId: '',

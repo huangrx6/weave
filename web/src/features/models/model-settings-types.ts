@@ -1,11 +1,18 @@
-import type { ConcreteThinkingLevel, ModelOption, ModelSelection, ThinkingLevel, ThinkingSource } from '../../types/model-types';
-import { modelPricingDraft } from './model-pricing-draft';
-import { concreteThinkingLevels } from '../../types/model-types';
+import type { ModelCapabilities, ConcreteThinkingLevel, DiscoveredModel, ModelOption, ModelSelection, ThinkingLevel, ThinkingSource } from '../../types/model-types';
+import { emptyProviderQuota } from '../../types/provider-quota.ts';
+import type { ProviderEditorDraft } from './ProviderEditorFields';
+import { modelPricingDraft } from './model-pricing-draft.ts';
+import { concreteThinkingLevels } from '../../types/model-types.ts';
 import type { EffectiveModelPricing, ModelPricingConfig } from '../../types/usage-types';
 
-export type MediaModelCandidate = { id: string; name: string };
-export type ProviderMediaModels = { speech: string[]; image: string[] };
-export const emptyMediaModels = (): ProviderMediaModels => ({ speech: [], image: [] });
+
+export function emptyProviderDraft(): ProviderEditorDraft {
+  return {
+    providerId: '', name: '', baseUrl: '', api: 'openai-completions', apiKey: '', icon: '', modelsUrl: '',
+    quota: emptyProviderQuota(),
+    billingMode: 'auto', pricingMultiplier: '1', pricingCurrency: '', allowInferredPricing: true,
+  };
+}
 
 export type ModelOrigin = 'builtin' | 'configured' | 'override';
 export type ModelProvider = {
@@ -20,7 +27,6 @@ export type ModelProvider = {
   envAvailable?: boolean;
   icon?: string;
   models: number;
-  mediaModelCount?: number;
   modelsUrl?: string;
   billingMode?: 'auto' | 'plan' | 'free';
   pricingMultiplier?: number;
@@ -29,11 +35,12 @@ export type ModelProvider = {
   enabled: boolean;
   builtin: boolean;
 };
-export type ProviderModelInfo = { id: string; model: string; name: string; enabled: boolean; contextWindow?: number; maxTokens?: number; supportsImages?: boolean; reasoning?: boolean; thinkingSource?: ThinkingSource; thinkingLevels?: ConcreteThinkingLevel[]; pricing?: ModelPricingConfig | null; effectivePricing?: EffectiveModelPricing; origin: ModelOrigin; deletable?: boolean };
-export type DiscoveredModel = { id: string; name: string; contextWindow?: number; maxTokens?: number; supportsImages: boolean; reasoning: boolean; thinkingSource?: ThinkingSource; syncThinking?: boolean; thinkingLevels: ConcreteThinkingLevel[] };
+export type ProviderModelInfo = { capabilities: ModelCapabilities; id: string; model: string; name: string; enabled: boolean; contextWindow?: number; maxTokens?: number; supportsImages?: boolean; reasoning?: boolean; thinkingSource?: ThinkingSource; thinkingLevels?: ConcreteThinkingLevel[]; pricing?: ModelPricingConfig | null; effectivePricing?: EffectiveModelPricing; origin: ModelOrigin; deletable?: boolean };
+export type { DiscoveredModel };
 export type ProviderDiscoveryState = { loading?: boolean; importing?: boolean; endpoint?: string; models?: DiscoveredModel[]; selected?: string[]; error?: string };
 export type ProviderCatalogState = { loading: boolean; error?: string };
 export type CustomModelConfig = {
+  capabilities: ModelCapabilities;
   providerId: string;
   modelId: string;
   name: string;
@@ -57,6 +64,7 @@ export function emptyCustomModelConfig() {
     name: '',
     contextWindow: '',
     maxTokens: '',
+    capabilities: {} as ModelCapabilities,
     supportsImages: false,
     reasoning: false,
     thinkingSource: 'auto' as ThinkingSource,
@@ -65,8 +73,6 @@ export function emptyCustomModelConfig() {
     pricing: modelPricingDraft(),
   };
 }
-
-export type ModelSettingsGlobalView = 'enabled' | 'pricing';
 export type ModelSettingsFocus =
   | { view: 'enabled' }
   | { view: 'pricing'; modelRef?: string }
@@ -76,7 +82,7 @@ export type ModelSettingsActions = {
   onModelViewChange: (view: 'all' | 'provider') => void;
   onModelQueryChange: (query: string) => void;
   onSelectDefaultModel: (id: string) => Promise<void>;
-  onSelectDefaultThinking: (level: ThinkingLevel) => Promise<void>;
+  onApplyDefault: (id: string, level?: ThinkingLevel) => Promise<void>;
   onAddProvider: () => void;
   onEditProvider: (id: string) => void;
   onSaveProviderInline?: (draft: import('./ProviderEditorFields').ProviderEditorDraft) => Promise<void>;
@@ -84,7 +90,7 @@ export type ModelSettingsActions = {
   onManageProvider: (id: string) => void;
   onReloadProvider: (id: string) => void;
   onDiscoverProvider: (id: string) => void;
-  onOpenModelEditor: (providerId: string, item?: ProviderModelInfo) => void;
+  onOpenModelEditor: (providerId: string, modelId?: string) => void;
   onDeleteModel: (providerId: string, item: ProviderModelInfo) => void;
   onToggleProvider: (provider: ModelProvider, enabled: boolean) => void;
   onDeleteProvider: (provider: ModelProvider) => void;
@@ -96,6 +102,7 @@ export type ModelSettingsActions = {
 export type ModelSettingsProps = {
   providers: ModelProvider[];
   models: ModelOption[];
+  configuredModels: CustomModelConfig[];
   enabledModels: string[];
   defaultModelSelection: ModelSelection;
   defaultModelBusy: boolean;

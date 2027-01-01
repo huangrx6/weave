@@ -9,31 +9,32 @@ const output = fileURLToPath(new URL('../../.qa/select/', import.meta.url));
 await mkdir(output, { recursive: true });
 const profile = await mkdtemp(path.join(output, 'profile-'));
 const workspace = path.join(profile, 'demo');
-const model = 'Example/short-name-with-a-very-long-suffix-**literal**-2026-12';
+const provider = 'Example/short-name-with-a-very-long-suffix-**literal**-2026-12';
 let app, page;
 try {
   await mkdir(workspace);
   ({ app, page } = await launchTestDesktop(workspace, profile, 1360, 860));
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await app.evaluate(({ ipcMain, BrowserWindow }, modelRef) => {
+  const speech = await page.evaluate(workspacePath => window.piApi.speechState({ workspacePath }), workspace);
+  await app.evaluate(({ ipcMain, BrowserWindow }, { speech, provider }) => {
     // Keep desktop pointer movement out of this isolated window. Playwright drives Chromium directly.
     BrowserWindow.getAllWindows()[0].setIgnoreMouseEvents(true);
-    ipcMain.removeHandler('pi:conversation-title-settings');
-    ipcMain.handle('pi:conversation-title-settings', () => ({ enabled: true, modelRef, customPrompt: '' }));
-  }, model);
+    speech.settings.engine = 'cloud';
+    speech.settings.cloudProviderId = 'example';
+    speech.cloudProviders = [{ id: 'example', name: provider, ready: true }];
+    ipcMain.removeHandler('pi:speech-state');
+    ipcMain.handle('pi:speech-state', () => speech);
+  }, { speech, provider });
   await page.locator('.spatial-shell').waitFor();
   await page.locator('.launch-screen').waitFor({ state: 'hidden' });
   await page.waitForTimeout(800);
   await page.getByRole('button', { name: '切换空间' }).click();
   await page.getByRole('menuitemradio', { name: '系统设置' }).click();
-  await page.locator('[data-settings-page=general]').click();
   const hint = page.locator('.title-hint:popover-open');
   const picker = label => page.getByRole('button', { name: label + '，' });
-  const button = picker('会话命名模型');
-  await button.getByText(model, { exact: false }).waitFor();
-  await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
-  const menu = page.getByRole('listbox', { name: '会话命名模型' });
+  const button = picker('云端语音服务来源');
+  const menu = page.getByRole('listbox', { name: '云端语音服务来源' });
   const checkWidth = async (trigger, list) => {
     await list.waitFor();
     await page.waitForTimeout(250);
@@ -67,11 +68,14 @@ try {
     focusChecks.push(await page.evaluate(() => window.focusCheck));
   }
   for (const theme of ['light', 'dark']) {
+    await page.locator('[data-settings-page=speech]').click();
+    await button.getByText(provider, { exact: true }).waitFor();
+    await page.waitForFunction(() => !document.documentElement.dataset.pageTransition);
     await page.evaluate(mode => { document.documentElement.dataset.theme = mode; }, theme);
     await page.waitForTimeout(300);
     await button.hover();
     await hint.waitFor();
-    assert.equal(await hint.textContent(), model + '（不可用）');
+    assert.equal(await hint.textContent(), provider);
     await button.click();
     await checkWidth(button, menu);
     const first = menu.getByRole('option').first();
@@ -85,7 +89,7 @@ try {
       clip: { x: rect.x - 76, y: rect.y - 18, width: rect.width + 152, height: 182 } });
     await menu.getByRole('option', { selected: true }).hover();
     await page.waitForTimeout(600);
-    assert.ok((await hint.textContent()).includes(model));
+    assert.ok((await hint.textContent()).includes(provider));
     await page.mouse.move(0, 0);
     await button.evaluate(node => { node.style.width = '126.5px'; });
     await checkWidth(button, menu);
@@ -93,7 +97,7 @@ try {
     for (let repeat = 1; repeat < 5; repeat++) {
       await button.hover();
       await hint.waitFor();
-      assert.equal(await hint.textContent(), model + '（不可用）');
+      assert.equal(await hint.textContent(), provider);
       await button.click();
       await menu.locator(':focus').waitFor();
       await page.mouse.move(0, 0);
@@ -101,6 +105,7 @@ try {
     }
     await button.evaluate(node => node.style.removeProperty('width'));
 
+    await page.locator('[data-settings-page=general]').click();
     const short = picker('工作步骤收起时机');
     await short.click();
     const list = page.getByRole('listbox', { name: '工作步骤收起时机' });

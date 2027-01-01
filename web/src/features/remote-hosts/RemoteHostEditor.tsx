@@ -1,14 +1,14 @@
 import { ChoiceGroup } from '../../shared/ui/ChoiceGroup';
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
   FileKey2,
-  FolderOpen,
   ImagePlus,
   KeyRound,
   Lock,
   Sparkles,
+  Server,
 } from 'lucide-react';
 import { SettingsDialog } from '../../shared/settings/SettingsDialog';
 import { useSettingsDraftGuard } from '../../shared/settings/SettingsDraftGuard';
@@ -28,7 +28,6 @@ import {
 } from './remote-hosts-model';
 import {
   customCoverSrc,
-  defaultPresetForHost,
   getHostCover,
   isManagedHostCoverUrl,
   readCustomCoverFile,
@@ -127,15 +126,12 @@ export function RemoteHostEditor({
   ));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [coverChoice, setCoverChoice] = useState<HostCoverChoice>(() => {
-    const existing = host?.id ? getHostCover(host.id) : null;
-    if (existing) return existing;
-    return { kind: 'preset', id: defaultPresetForHost(host?.id || '', hosts.length).id };
-  });
+  const [coverChoice, setCoverChoice] = useState<HostCoverChoice | null>(() => getHostCover(host?.id));
   const initialCustomUrlRef = useRef<string>(
     customCoverSrc(host?.id ? getHostCover(host.id) : null),
   );
   const stagedCustomUrlsRef = useRef<string[]>([]);
+  const keyFileId = useId();
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleChooseCover = async () => {
@@ -309,11 +305,13 @@ export function RemoteHostEditor({
 
   return (
     <SettingsDialog
-      layout="page"
       className="remote-host-editor-dialog"
       title={host ? '编辑远程主机' : '添加远程主机'}
-      description="支持直接粘贴 root@IP:端口 或 ssh 命令自动识别。"
       action={probeAfterSave ? '保存并测试连接' : '保存'}
+      footerHint={<label className="dialog-footer-option">
+        <input type="checkbox" disabled={busy} checked={probeAfterSave} onChange={event => setProbeAfterSave(event.target.checked)} />
+        <span>保存后测试连接并检查环境</span>
+      </label>}
       confirmSave={!!host && (host.host !== hostAddr.trim() || host.username !== username.trim()
         || host.port !== Number(portText) || authMethod !== initialAuth || !!password || !!passphrase || !!privateKeyContent) && {
         title: '更新远程连接？',
@@ -329,10 +327,13 @@ export function RemoteHostEditor({
       onClose={handleCancelClose}
       onSubmit={() => { void handleSubmit(); }}
     >
-      <div className="remote-form-sections">
-        <section className="remote-form-section">
-          <h3>连接信息</h3>
-          <div className="remote-editor-grid">
+      <div className="remote-host-form">
+        <section className="remote-editor-stack">
+          <div className="studio-form-section-head">
+            <h3>连接信息</h3>
+            <small>在地址栏粘贴 SSH 命令可自动填充</small>
+          </div>
+          <div className="remote-editor-grid remote-editor-identity">
             <label className="remote-field">
               <span>主机名称</span>
               <input
@@ -357,7 +358,7 @@ export function RemoteHostEditor({
 
           <div className="remote-editor-endpoint-row">
             <label className="remote-field">
-              <span>服务器地址（可粘贴 user@IP:端口）</span>
+              <span>服务器地址</span>
               <input
                 type="text"
                 required
@@ -392,9 +393,9 @@ export function RemoteHostEditor({
           </div>
         </section>
 
-        <section className="remote-form-section">
+        <section className="remote-editor-stack">
           <h3>登录方式</h3>
-          <ChoiceGroup className="remote-auth-tiles" role="radiogroup" aria-label="登录方式">
+          <ChoiceGroup className="settings-segments remote-auth-methods" role="radiogroup" aria-label="登录方式">
             {AUTH_TILES.map((tile) => {
               const Icon = tile.icon;
               const disabled = tile.value === 'agent' && !agentSupported;
@@ -406,19 +407,18 @@ export function RemoteHostEditor({
                   role="radio"
                   aria-checked={active}
                   disabled={disabled}
-                  className={`remote-auth-tile${active ? ' is-active' : ''}`}
+                  title={disabled ? 'Windows 暂不支持本机免密' : tile.hint}
                   onClick={() => setAuthMethod(tile.value)}
                 >
                   <Icon aria-hidden="true" />
-                  <strong>{tile.title}</strong>
-                  <span>{disabled ? 'Windows 暂不支持' : tile.hint}</span>
+                  {tile.title}
                 </button>
               );
             })}
           </ChoiceGroup>
 
           {authMethod === 'password' && (
-            <label className="remote-field">
+            <label className="remote-field remote-editor-password">
               <span>登录密码</span>
               <input
                 type="password"
@@ -427,34 +427,34 @@ export function RemoteHostEditor({
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
-              <small>密码将加密保存在本机钥匙串中；暂不支持需要手机动态验证码的双重认证。</small>
+              <small>密码加密保存在本机钥匙串中。暂不支持手机动态验证码。</small>
             </label>
           )}
 
           {authMethod === 'agent' && (
             <p className="remote-detail-muted">
-              会自动复用你电脑里已登录的免密密钥（如 macOS 钥匙串 / 1Password），无需重复输入密码；如果不确定，选「账号密码」即可。
+              使用本机 SSH 代理中已解锁的密钥，无需输入密码。
             </p>
           )}
 
           {authMethod === 'key-file' && (
-            <div className="remote-editor-grid">
-              <label className="remote-field">
-                <span>本机密钥文件</span>
+            <div className="remote-editor-grid remote-editor-key">
+              <div className="remote-field">
+                <label htmlFor={keyFileId}>本机密钥文件</label>
                 <div className="remote-file-input-row">
                   <input
-                    type="text"
+                    id={keyFileId} type="text"
                     required
                     placeholder="~/.ssh/id_ed25519"
                     value={privateKeyPath}
                     onChange={(event) => setPrivateKeyPath(event.target.value)}
                   />
-                  <button type="button" className="settings-outline" onClick={() => { void pickKeyFile(); }}>
-                    <FolderOpen aria-hidden="true" /> 选择
+                  <button type="button" className="dialog-text-action" onClick={() => { void pickKeyFile(); }}>
+                    选择
                   </button>
                 </div>
-              </label>
-              <label className="remote-field">
+              </div>
+              <label className="remote-field remote-editor-password">
                 <span>密钥解锁密码（可选）</span>
                 <input
                   type="password"
@@ -468,7 +468,7 @@ export function RemoteHostEditor({
           )}
 
           {authMethod === 'key-vault' && (
-            <div className="remote-editor-stack">
+            <div className="remote-editor-stack remote-editor-key">
               <label className="remote-field">
                 <span>密钥文本内容（加密保存到本机钥匙串）</span>
                 <textarea
@@ -478,7 +478,7 @@ export function RemoteHostEditor({
                   onChange={(event) => setPrivateKeyContent(event.target.value)}
                 />
               </label>
-              <label className="remote-field">
+              <label className="remote-field remote-editor-password">
                 <span>密钥解锁密码（可选）</span>
                 <input
                   type="password"
@@ -492,21 +492,30 @@ export function RemoteHostEditor({
           )}
         </section>
 
-        <section className="remote-form-section">
-          <details open className="remote-advanced-disclosure">
+        <div className="remote-host-options">
+          <details className="remote-advanced-disclosure">
             <summary>
               <ChevronDown aria-hidden="true" />
-              <span>外观 · 卡片封面</span>
+              <span>卡片封面</span>
               <small>
-                {coverChoice.kind === 'custom'
+                {coverChoice?.kind === 'custom'
                   ? '自定义封面'
-                  : (HOST_COVER_PRESETS.find((preset) => preset.id === coverChoice.id)?.label || HOST_COVER_PRESETS[0].label)}
+                  : (HOST_COVER_PRESETS.find((preset) => preset.id === coverChoice?.id)?.label || '无封面')}
               </small>
             </summary>
             <div className="remote-advanced-body">
               <ChoiceGroup className="rh-cover-picker" role="radiogroup" aria-label="选择主机卡片封面">
+                <button type="button" role="radio" aria-checked={!coverChoice}
+                  className={`rh-cover-tile${!coverChoice ? ' is-selected' : ''}`}
+                  onClick={() => setCoverChoice(null)}>
+                  <span className="rh-cover-thumb">
+                    <Server aria-hidden="true" />
+                    {!coverChoice && <span className="rh-cover-check" aria-hidden="true"><Check /></span>}
+                  </span>
+                  <span className="rh-cover-label">无封面</span>
+                </button>
                 {HOST_COVER_PRESETS.map((preset) => {
-                  const selected = coverChoice.kind === 'preset' && coverChoice.id === preset.id;
+                  const selected = coverChoice?.kind === 'preset' && coverChoice.id === preset.id;
                   return (
                     <button
                       key={preset.id}
@@ -518,7 +527,7 @@ export function RemoteHostEditor({
                     >
                       <span className="rh-cover-thumb">
                         <img src={preset.src} alt="" className="rh-cover-thumb-img" />
-                      {selected && (
+                        {selected && (
                           <span className="rh-cover-check" aria-hidden="true">
                             <Check />
                           </span>
@@ -531,11 +540,11 @@ export function RemoteHostEditor({
 
                 <button
                   type="button"
-                  className={`rh-cover-tile is-upload${coverChoice.kind === 'custom' ? ' is-selected' : ''}`}
+                  className={`rh-cover-tile is-upload${coverChoice?.kind === 'custom' ? ' is-selected' : ''}`}
                   onClick={() => { void handleChooseCover(); }}
                 >
                   <span className="rh-cover-thumb">
-                    {coverChoice.kind === 'custom' && customCoverSrc(coverChoice) ? (
+                    {coverChoice?.kind === 'custom' && customCoverSrc(coverChoice) ? (
                       <>
                         <img src={customCoverSrc(coverChoice)} alt="" className="rh-cover-thumb-img is-custom-art" />
                         <span className="rh-cover-check" aria-hidden="true">
@@ -549,7 +558,7 @@ export function RemoteHostEditor({
                     )}
                   </span>
                   <span className="rh-cover-label">
-                    {coverChoice.kind === 'custom' ? '更换自定义图' : '自定义上传'}
+                    {coverChoice?.kind === 'custom' ? '更换自定义图' : '自定义上传'}
                   </span>
                 </button>
                 <input
@@ -567,9 +576,7 @@ export function RemoteHostEditor({
               <MediaUploadHint variant="cover" compact />
             </div>
           </details>
-        </section>
 
-        <section className="remote-form-section">
           <details
             className="remote-advanced-disclosure"
             open={advancedOpen}
@@ -605,7 +612,7 @@ export function RemoteHostEditor({
               </div>
 
               {jumpHostOptions.length > 1 && (
-                <label className="remote-field">
+                <label className="remote-field remote-editor-jump">
                   <span>中转服务器 / 跳板机（可选）</span>
                   <Select
                     value={jumpHostId}
@@ -665,16 +672,7 @@ export function RemoteHostEditor({
               </small>
             </div>
           </details>
-
-          <label className="remote-fp-checkbox">
-            <input
-              type="checkbox"
-              checked={probeAfterSave}
-              onChange={(event) => setProbeAfterSave(event.target.checked)}
-            />
-            <span>保存后立即测试连接并检查服务器环境</span>
-          </label>
-        </section>
+        </div>
       </div>
     </SettingsDialog>
   );

@@ -1,3 +1,4 @@
+import { isComposingKey } from '../../shared/lib/keyboard-navigation';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motionEnabled } from '../../shared/lib/motion';
 import { Bot, Globe, X } from 'lucide-react';
@@ -125,7 +126,7 @@ export function ToolTabList({
           event.currentTarget.classList.remove('is-entering');
           if (enteringAgentId === tab.id) setEnteringAgentId(null);
         }}>
-        <div className={`tool-tab${editing ? ' is-editing' : ''}`} data-active={current} data-agent-tab={tab.agentOwnerKey ? 'true' : undefined} data-agent-state={agentDotState}
+        <div className={`tool-tab workbench-tab${editing ? ' is-editing' : ''}`} data-active={current} data-agent-tab={tab.agentOwnerKey ? 'true' : undefined} data-agent-state={agentDotState}
           onMouseDown={event => { if (event.button === 1) event.preventDefault(); }}
           onAuxClick={event => { if (event.button === 1 && !editing) { event.preventDefault(); onClose(tab.id); } }}
           onContextMenu={event => {
@@ -140,7 +141,7 @@ export function ToolTabList({
               <input
                 ref={inputRef}
                 type="text"
-                className="tool-tab-input"
+                className="field-inner tool-tab-input"
                 aria-label="重命名标签页"
                 maxLength={80}
                 value={draft}
@@ -149,7 +150,7 @@ export function ToolTabList({
                 onBlur={() => finishRename(tab.id, draft)}
                 onKeyDown={event => {
                   event.stopPropagation();
-                  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                  if (isComposingKey(event.nativeEvent)) return;
                   if (event.key === 'Enter') {
                     event.preventDefault();
                     finishRename(tab.id, draft);
@@ -161,7 +162,7 @@ export function ToolTabList({
               />
             </div>
           ) : (
-            <button type="button" title={hint} aria-label={tab.agentOwnerKey ? `${label}${originNote}` : undefined} aria-current={current ? 'page' : undefined} aria-keyshortcuts="Shift+F10"
+            <button type="button" className="workbench-tab-hit" title={hint} aria-label={tab.agentOwnerKey ? `${label}${originNote}` : undefined} aria-current={current ? 'page' : undefined} aria-keyshortcuts="Shift+F10"
               onClick={() => onSelect(tab)}
               onDoubleClick={event => {
                 event.stopPropagation();
@@ -176,7 +177,7 @@ export function ToolTabList({
               }}>
               <Icon aria-hidden="true" />
               {agentDotState && <span className="tool-tab-agent-dot" data-state={agentDotState} aria-hidden="true" />}
-              <span className="tool-tab-title">{displayTitle}</span>
+              <span className="tool-tab-title workbench-tab-label">{displayTitle}</span>
               {showInterrupted && <span className="tool-tab-interrupted">上次中断</span>}
               {originBadge && (
                 <span className="tool-tab-origin" aria-hidden="true">
@@ -185,7 +186,7 @@ export function ToolTabList({
               )}
             </button>
           )}
-          {!editing && <button type="button" className="tool-tab-close" aria-label={'关闭 ' + displayTitle} onClick={() => onClose(tab.id)}><X /></button>}
+          {!editing && <button type="button" className="tool-tab-close tab-close" aria-label={'关闭 ' + displayTitle} onClick={() => onClose(tab.id)}><X /></button>}
         </div>
       </div>;
     })}

@@ -1,7 +1,7 @@
 import { BookOpen, Columns3, Images, MonitorPlay, PenLine, Coffee, type LucideIcon } from 'lucide-react';
 import { PackageIcon } from './PackageIcon';
 
-const pluginGlyphs = new Map([
+export const pluginGlyphs: ReadonlyMap<string, LucideIcon> = new Map([
   ['studio.task-board', Columns3],
   ['studio.notes-library', BookOpen],
   ['studio.asset-library', Images],

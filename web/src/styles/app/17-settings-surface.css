@@ -4,7 +4,7 @@
   --bg: var(--settings-page-bg);
   --surface: var(--settings-card-bg);
   --surface-raised: var(--settings-card-bg);
-  --surface-soft: var(--settings-control-bg);
+  --surface-soft: var(--surface-subtle);
   --surface-hover: var(--settings-hover-bg);
   --selected-bg: var(--settings-selected-bg);
   --sidebar-bg: var(--settings-nav-bg);
@@ -17,9 +17,6 @@
   --icon: var(--settings-muted);
   --accent-soft: var(--settings-accent-soft);
   --accent-border: var(--settings-accent-border);
-  --switch-off: var(--settings-switch-off);
-  --switch-thumb: var(--settings-switch-thumb);
-  --focus-ring: 0 0 0 1px var(--settings-focus-halo);
   --data-accent-muted: var(--settings-text);
   --data-cell-border: var(--settings-divider);
   /* 圆角跟随 tokens.css 的全局阶梯：设置页自成一档时，
@@ -30,7 +27,7 @@
 
 /* 暗色下卡片、弹窗与侧滑抽屉本身已是抬升表面，内部嵌块不再回落到
    画布纯黑，统一改用浅一层、自然融合的全局 --surface-inset。 */
-:root[data-theme="dark"] :is(.pi-side-drawer, .detail-dialog, .settings-dialog, .settings-card, .settings-preference-card) {
+:root[data-theme="dark"] :is(.pi-side-drawer, .detail-dialog, .settings-dialog, .settings-preference-card) {
   --settings-page-bg: var(--surface-inset);
 }
 
@@ -73,18 +70,6 @@
 
 .settings-content .settings-sections { gap: var(--settings-section-gap); }
 
-.settings-card {
-  margin-bottom: 0;
-  padding: var(--settings-panel-padding);
-  border: 1px solid var(--studio-panel-border);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-}
-
-.settings-card + .settings-card { margin-top: var(--settings-group-gap); }
-
-.settings-content .settings-card-head { margin-bottom: var(--settings-heading-gap); }
-
 .settings-content :is(
   .subagent-settings,
   .extensions-settings
@@ -96,13 +81,11 @@
 .settings-content :is(
   .settings-sections, .subagent-settings,
   .extensions-settings
-) > :is(.settings-page-header, .settings-card) { margin-block: 0; }
+) > .settings-page-header { margin-block: 0; }
 
 /* Resource rows and cards use the same content edges as preference groups. */
 .settings-content .mcp-server-list {
   border-color: var(--studio-panel-border);
-  border-radius: var(--radius-card);
-  background: var(--surface);
 }
 
 .settings-content .settings-resource-card {
@@ -112,16 +95,15 @@
   box-shadow: none;
 }
 
-.settings-content .settings-resource-card:hover {
+.settings-content .settings-resource-card:where(:not(.is-disabled, .is-selected)):hover {
   border-color: var(--studio-panel-border);
-  background: var(--surface);
+  background: var(--surface-hover);
   box-shadow: none;
   transform: none;
 }
 
-.settings-content .settings-resource-card.is-selected { border-color: var(--settings-accent-border); }
+.settings-content .settings-resource-card.is-selected { border-color: var(--selected-border); background: var(--selected-bg); }
 
-.settings-content .settings-resource-card-icon,
 .settings-content .publisher-trust-heading-copy > span {
   width: var(--settings-control-height);
   height: var(--settings-control-height);
@@ -130,41 +112,12 @@
   background: var(--settings-page-bg);
 }
 
-.settings-content .settings-resource-card-icon > svg { width: var(--icon-md); height: var(--icon-md); }
+/* Page density ends at a dialog, including dialogs rendered in place. */
 
-.settings-save-status { border-color: var(--border); }
-
-/* Form fields and actions. */
-
-.settings-content :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"]), select, .pi-select-trigger) {
-  min-width: 0;
+.settings-content :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"]), select, .pi-select-trigger):not(:where(dialog *, .field-inner, .search-field > *, .field-frame > *)) {
   height: var(--settings-control-height);
-  border-radius: var(--radius-field);
   color: var(--text);
   font: var(--font-label);
-}
-
-.settings-content .pi-select-trigger {
-  padding-inline: var(--space-3);
-  border-color: var(--border);
-  background: var(--field-bg);
-}
-
-:root[data-theme="dark"] .settings-content :is(.settings-preference-card, .settings-card, .settings-dialog, .detail-dialog, .pi-side-drawer) :is(.settings-segments, .settings-tabs) {
-  border-color: var(--divider);
-  background: var(--surface-inset);
-}
-
-.settings-content .pi-select-trigger:hover:not(:disabled, .is-open, :focus-visible) {
-  border-color: var(--border-hover);
-  background: var(--field-hover-bg);
-}
-
-.settings-content .pi-select-trigger.is-open,
-.settings-content .pi-select-trigger:focus-visible {
-  border-color: var(--focus-color);
-  background: var(--field-focus-bg);
-  box-shadow: none;
 }
 
 .settings-content .pi-select-menu {
@@ -173,18 +126,17 @@
   background: var(--dialog-surface);
 }
 
-.settings-content :is(.settings-add-button, .settings-outline, .primary-button, .secondary-button, .settings-save, .settings-mini-button) {
+.settings-content :is(.settings-add-button, .settings-outline, .primary-button, .secondary-button, .settings-save):not(:where(dialog *)) {
   min-height: var(--control-sm);
   height: auto;
   padding: var(--space-1) var(--space-3);
 }
 
-.settings-content .icon-button {
+.settings-content .icon-button:not(:where(dialog *)) {
   width: var(--settings-icon-hit);
   height: var(--settings-icon-hit);
   border-radius: var(--radius-control);
 }
-
 
 .settings-content input[type="checkbox"] { width: 16px; height: 16px; border-radius: var(--radius-tag); }
 
@@ -192,7 +144,7 @@
   position: relative;
   width: 40px;
   height: 24px;
-  padding: 3px;
+  padding: var(--switch-inset);
   border: 0;
   border-radius: var(--radius-round);
   transition: background-color var(--motion-switch);
@@ -259,7 +211,7 @@
 }
 
 /* 卡片在浅色下一页不再是纯白，靠 1px 极轻阴影浮起；深色不给阴影。 */
-.settings-content :is(.settings-card, .mcp-server-list, .settings-resource-card) {
+.settings-content :is(.mcp-server-list, .settings-resource-card) {
   box-shadow: var(--settings-card-shadow);
 }
 
@@ -336,10 +288,6 @@
 .settings-overlay [role="switch"]:focus-visible {
   outline: 1.5px solid var(--focus-color);
   outline-offset: 1px;
-}
-
-.settings-overlay :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea):focus {
-  border-color: var(--focus-color);
 }
 
 /* Form dialogs share the same opaque card surface within settings. */

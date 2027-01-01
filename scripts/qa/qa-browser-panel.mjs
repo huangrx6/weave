@@ -549,7 +549,7 @@ async function runBrowserPanelQa() {
     const state = await window.toolWindowApi.state();
     return state.groups.find(group => group.context.key === state.key).context;
   });
-  await main.evaluate(() => window.piApi.setToolWindowContext({key:'temporary:browser-qa', title:'QA 临时对话'}));
+  await main.evaluate(() => window.piApi.setToolWindowContext({key:'temporary:browser-qa', title:'QA 聊天空间'}));
   await page.getByRole('button', {name:'新终端', exact:true}).waitFor();
   assert.equal(await page.locator('.tool-group:visible .tool-rail-btn').count(), 0);
   await main.evaluate(initial => window.piApi.setToolWindowContext(initial), initialOwner);

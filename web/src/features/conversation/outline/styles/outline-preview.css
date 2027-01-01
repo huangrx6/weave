@@ -1,0 +1,24 @@
+@media (hover: none) {
+  .conversation-outline { display: none; }
+}
+.conversation-outline[aria-hidden] { visibility: hidden; }
+
+.outline-preview-origin,
+.outline-preview-answer {
+  display: -webkit-box;
+  margin-top: var(--space-1-5);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: var(--text-label);
+  line-height: var(--leading-normal);
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.outline-preview-origin {
+  font-size: var(--text-description);
+  -webkit-line-clamp: 1;
+}
+
+.outline-preview[data-compact] .outline-preview-text { -webkit-line-clamp: 1; }
+.outline-cluster-row[aria-current] { background: var(--selected-bg); }

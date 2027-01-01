@@ -1,0 +1,19 @@
+.workspace-stage:not([hidden]) {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.workspace-transfer {
+  display: grid;
+  gap: var(--dialog-field-gap);
+}
+
+.workspace-transfer p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

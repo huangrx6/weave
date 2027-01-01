@@ -4,7 +4,8 @@ import { mkdtemp, mkdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { configureTestModel, launchTestDesktop, selectTestSession } from './fixtures/isolated-desktop.mjs';
+import { launchProjectDesktop } from './fixtures/isolated-desktop.mjs';
+import { seedSpatialPages } from './fixtures/spatial-pages.mjs';
 const output = fileURLToPath(new URL('../../.qa/statusbar-budget/', import.meta.url));
 await mkdir(output, { recursive: true });
 const root = await realpath(await mkdtemp(path.join(tmpdir(), 'pi-statusbar-qa-')));
@@ -12,7 +13,7 @@ let app;
 try {
   const cwd = path.join(root, 'workspace');
   await mkdir(cwd);
-  const desktop = await launchTestDesktop(cwd, path.join(root, 'profile'), 1120, 760);
+  const desktop = await launchProjectDesktop(cwd, path.join(root, 'profile'), 1120, 760);
   app = desktop.app;
   const main = desktop.page;
   await app.evaluate(({ ipcMain }) => {
@@ -25,31 +26,37 @@ try {
         summary: { related: 0, total: 0, agent: 0, workspace: 0, other: 0 } };
     });
   });
+  const other = path.join(root, 'other');
+  await mkdir(other);
+  await seedSpatialPages(main, path.join(root, 'profile', 'studio.sqlite'), cwd, other);
   await main.reload();
-  await main.locator('.app').waitFor();
+  await main.locator('.spatial-shell').waitFor();
+  await main.locator('.launch-screen').waitFor({ state: 'hidden' });
   const trigger = main.locator('.cc-launcher');
-  await trigger.waitFor();
-  await configureTestModel(main, cwd, 'http://127.0.0.1:9/v1');
-  const ids = await main.evaluate(async cwd => {
-    const created = await Promise.all(Array.from({ length: 5 }, (_, index) => (
-      window.piApi.createConversation({ cwd, title: '状态栏验收 ' + (index + 1) })
-    )));
-    return created.map(item => item.id);
-  }, cwd);
+  async function switchSpace(name) {
+    const expand = main.getByRole('button', { name: '展开侧边栏', exact: true });
+    if (await expand.isVisible()) await expand.click();
+    await main.getByRole('button', { name: '切换空间，Weave', exact: true }).click();
+    await main.getByRole('menuitemradio', { name, exact: true }).click();
+  }
+  async function openThread(title) {
+    await main.locator('.spatial-folder-open').filter({ hasText: 'pi-studio-demo' }).click();
+    await main.locator('.spatial-board-card').filter({ hasText: title }).click();
+    await main.locator('.t2-thread-tabs').waitFor();
+    const expand = main.getByRole('button', { name: '展开侧边栏', exact: true });
+    if (await expand.isVisible()) await expand.click();
+    await trigger.waitFor();
+  }
   const readCalls = () => app.evaluate(() => globalThis.statusbarQa.scans);
-  const nav = main.getByRole('navigation', { name: '主导航' });
-  const plugins = nav.getByRole('button', { name: '插件', exact: true });
-  const conversations = nav.getByRole('button', { name: '对话', exact: true });
-  await selectTestSession(main, cwd, ids[0]);
+  await openThread('检查工作区磁盘占用');
   const count = (await readCalls()).length;
-  for (const id of ids.slice(1)) {
-    await selectTestSession(main, cwd, id);
-    if (!await plugins.isVisible()) await nav.getByRole('button', { name: '更多', exact: true }).click();
-    await plugins.click();
+  for (const title of ['优化空间桌面的导航体验', '补充打包说明', '验证账号支持的模型', '了解应用架构']) {
+    await switchSpace('能力中心');
+    await main.locator('.spatial-subnav').waitFor();
     assert.ok(await trigger.isVisible());
     assert.equal(await trigger.getAttribute('aria-label'), '控制中心');
-    await conversations.click();
-    assert.ok(await trigger.isVisible());
+    await switchSpace('项目空间');
+    await openThread(title);
   }
   assert.equal((await readCalls()).length, count);
   console.log('Four menu round trips across five conversations in one workspace produced zero additional scan requests');

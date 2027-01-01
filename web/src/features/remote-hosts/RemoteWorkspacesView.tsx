@@ -339,7 +339,7 @@ export function RemoteWorkspacesView({
 
       {workspaces.length === 0 ? (
         <SettingsEmptyState
-          variant="inline" scene="files"
+          variant="inline"
           title="暂无远程文件夹"
         />
       ) : compactListNode}

@@ -1,7 +1,7 @@
-import { TabIndicator } from '../../shared/ui/TabIndicator';
-import { changePanelSelection } from '../../shared/lib/studio-transition';
+import { SettingsTabs } from '../../shared/settings/SettingsTabs';
+import { Disclosure } from '../../shared/ui/useDisclosure';
 import { PathLabel } from '../../shared/files/PathLabel';
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
   ChevronDown,
   Pencil,
@@ -59,6 +59,8 @@ export function RemoteHostDrawer({
 }) {
   const [tab, setTab] = useState<DrawerTab>('overview');
   const [showMissingClis, setShowMissingClis] = useState(false);
+  const tabId = useId();
+  const missingClisId = useId();
   const caps = host.capabilities || {};
   const clis = caps.detectedClis || [];
   const jumpHost = host.jumpHostId ? hosts.find((item) => item.id === host.jumpHostId) : null;
@@ -109,61 +111,22 @@ export function RemoteHostDrawer({
           <button type="button" className="settings-outline" onClick={() => onEdit(host)}>
             <Pencil aria-hidden="true" /> 编辑
           </button>
-          <button type="button" className="settings-outline is-danger-outline" onClick={() => onDelete(host)}>
+          <button type="button" className="settings-outline is-danger-hover" onClick={() => onDelete(host)}>
             <Trash2 aria-hidden="true" /> 删除
           </button>
         </div>
 
-        <div className="remote-drawer-tabs panel-tabs" role="tablist" aria-label="主机详情标签">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'overview'}
-            className={`remote-drawer-tab${tab === 'overview' ? ' is-active' : ''}`}
-            onClick={() => changePanelSelection(tab, 'overview', setTab)}
-          >
-            概览
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'clis'}
-            className={`remote-drawer-tab${tab === 'clis' ? ' is-active' : ''}`}
-            onClick={() => changePanelSelection(tab, 'clis', setTab)}
-          >
-            环境{installedClis.length > 0 ? ` (${installedClis.length})` : ''}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'workspaces'}
-            className={`remote-drawer-tab${tab === 'workspaces' ? ' is-active' : ''}`}
-            onClick={() => changePanelSelection(tab, 'workspaces', setTab)}
-          >
-            文件
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'tunnels'}
-            className={`remote-drawer-tab${tab === 'tunnels' ? ' is-active' : ''}`}
-            onClick={() => changePanelSelection(tab, 'tunnels', setTab)}
-          >
-            端口
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'placements'}
-            className={`remote-drawer-tab${tab === 'placements' ? ' is-active' : ''}`}
-            onClick={() => changePanelSelection(tab, 'placements', setTab)}
-          >
-            任务
-          </button>
-          <TabIndicator />
-        </div>
+        <SettingsTabs panel className="remote-drawer-tabs" id={tabId} label="主机详情标签"
+          value={tab} onChange={setTab} tabs={[
+            { value: 'overview', label: '概览' },
+            { value: 'clis', label: installedClis.length ? `环境 (${installedClis.length})` : '环境' },
+            { value: 'workspaces', label: '文件' },
+            { value: 'tunnels', label: '端口' },
+            { value: 'placements', label: '任务' },
+          ]} />
 
-        <div className="remote-drawer-body" data-panel-content="">
+        <div className="remote-drawer-body" data-panel-content=""
+          role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${tab}`} tabIndex={0}>
           {tab === 'overview' && (
             <div className="remote-drawer-sections">
               {host.lastStatus !== 'reachable' && caps.lastError && (
@@ -176,7 +139,7 @@ export function RemoteHostDrawer({
                 </div>
               )}
 
-              <section className="remote-detail-card">
+              <section className="remote-detail-card panel-block">
                 <h3>连接信息</h3>
                 <dl className="remote-kv-grid">
                   <div>
@@ -211,7 +174,7 @@ export function RemoteHostDrawer({
                 </dl>
               </section>
 
-              <section className="remote-detail-card">
+              <section className="remote-detail-card panel-block">
                 <h3>服务器安全指纹</h3>
                 {host.hostKeyFingerprint ? (
                   <div className={`remote-fp-status${host.lastStatus === 'fingerprint_mismatch' ? ' is-danger' : ''}`}>
@@ -228,7 +191,7 @@ export function RemoteHostDrawer({
                 )}
               </section>
 
-              <section className="remote-detail-card">
+              <section className="remote-detail-card panel-block">
                 <h3>系统与硬件信息</h3>
                 {caps.probedAt ? (
                   <dl className="remote-kv-grid">
@@ -294,7 +257,7 @@ export function RemoteHostDrawer({
                   ) : (
                     <div className="remote-env-groups">
                       {detectedGroups.map((group) => (
-                        <section key={group.id} className="remote-env-group">
+                        <section key={group.id} className="remote-env-group panel-block">
                           <h3 className="remote-env-group-title">
                             {group.label}
                             <span>{group.items.length}</span>
@@ -331,6 +294,7 @@ export function RemoteHostDrawer({
                       <button
                         type="button"
                         className="remote-env-missing-toggle"
+                        aria-controls={missingClisId}
                         aria-expanded={showMissingClis}
                         onClick={() => setShowMissingClis((prev) => !prev)}
                       >
@@ -338,7 +302,7 @@ export function RemoteHostDrawer({
                         <span>未检测到（{missingClis.length} 项常见预设工具）</span>
                       </button>
 
-                      {showMissingClis && (
+                      <Disclosure open={showMissingClis} id={missingClisId}>{() => (
                         <div className="remote-env-missing-body">
                           {missingGroups.map((group) => (
                             <div key={group.id} className="remote-env-missing-group">
@@ -367,7 +331,7 @@ export function RemoteHostDrawer({
                             仅列出本次自动检测的常见预设工具；如需检测其他命令，可点上方「自定义检测项」添加，或直接打开终端自行安装。
                           </p>
                         </div>
-                      )}
+                      )}</Disclosure>
                     </div>
                   )}
                 </>

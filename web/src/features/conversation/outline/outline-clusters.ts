@@ -30,6 +30,21 @@ export type OutlineClusterSlot = {
 
 export type OutlineSlot = OutlineDotSlot | OutlineClusterSlot;
 
+type RailItem = { id: string } | { sourceIndex: number };
+
+export function outlineItemId(item: RailItem) {
+  return 'id' in item ? item.id : item.sourceIndex;
+}
+
+/** Repartitioning the rail must not retarget a preview. Only retain the same contiguous events. */
+export function previewStart(items: readonly RailItem[], start: number, ids: readonly (string | number)[]) {
+  if (!ids.length) return -1;
+  const index = items[start] && outlineItemId(items[start]) === ids[0]
+    ? start : items.findIndex(item => outlineItemId(item) === ids[0]);
+  if (index < 0 || index + ids.length > items.length) return -1;
+  return ids.every((id, offset) => outlineItemId(items[index + offset]) === id) ? index : -1;
+}
+
 function partitionIntoClusters(
   start: number,
   endExclusive: number,
@@ -87,15 +102,15 @@ export function buildOutlineSlots(
   const overflow = total - maxSlots;
 
   // 先根据溢出量决定期望的胶囊数量；单侧溢出一律最多 4 段，双侧溢出最多 6 段。
-  const maxSingleBars = Math.min(MAX_SINGLE_SIDE_CLUSTERS, Math.max(1, maxSlots - 2));
-  const maxBothBars = Math.min(MAX_BOTH_SIDE_CLUSTERS, Math.max(2, maxSlots - 2));
+  const maxSingleBars = Math.min(MAX_SINGLE_SIDE_CLUSTERS, Math.max(1, maxSlots - 3));
+  const maxBothBars = Math.min(MAX_BOTH_SIDE_CLUSTERS, Math.max(2, maxSlots - 3));
 
   // 用初步单侧预算试探焦点是否贴近两端。
   const singleBars = Math.min(maxSingleBars, Math.max(1, Math.ceil(overflow / 5)));
   const singleDots = maxSlots - singleBars;
 
-  // 若焦点落在末尾单点窗口内（最常见：正在底部继续追问），仅顶部聚合。
-  if (active >= total - singleDots) {
+  // 仅在相邻提问也能逐条显示时才单侧聚合，避免窗口边界的前一轮或后一轮落入胶囊。
+  if (active > total - singleDots) {
     const dotStart = total - singleDots;
     const topBars = Math.min(singleBars, Math.floor(dotStart / 2));
     const adjustedDotStart = topBars < singleBars ? total - (maxSlots - topBars) : dotStart;
@@ -110,7 +125,7 @@ export function buildOutlineSlots(
   }
 
   // 若焦点落在开头单点窗口内，仅底部聚合。
-  if (active < singleDots) {
+  if (active < singleDots - 1) {
     const dotEnd = singleDots;
     const bottomBars = Math.min(singleBars, Math.floor((total - dotEnd) / 2));
     const adjustedDotEnd = bottomBars < singleBars ? maxSlots - bottomBars : dotEnd;

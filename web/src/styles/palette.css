@@ -1,51 +1,53 @@
 /* Weave 的唯一颜色来源。
  *
- * 组织方式：先定义每套配色的色样及深浅模式下的文字、按钮颜色，
- * 再在同一层定义页面、文字、边框、语义状态、浮层与语法高亮等语义令牌；文件
- * 末尾的共享角色块把组件真正消费的别名（图标、链接、代码、消息、阴影、渐变等）
- * 映射到当前主题的语义令牌。组件只使用语义令牌，不写局部颜色。
- *
- * 主题通过根节点的 data-theme 切换；暗色块只覆盖需要随主题变化的颜色，未覆盖
- * 的共享角色会自动继承当前生效的值。亮暗两套都要满足文字对比度，页面背景保持
- * 中性，强调色只用于小面积强调。
- *
- * 维护规则：变量名和值被主题测试直接读取，修改前先跑测试；本文件之外不允许
- * 出现颜色字面量，本文件的注释也不要写具体颜色写法，避免被静态检查误判。
+ * 明暗主题共用一个品牌。前景、实心操作、表单控件分别校验对比度。
+ * 页面、菜单及独立窗口只消费语义令牌。首帧和原生窗体使用同一份外框底色。
  */
 
-/* The single source of color for Weave.
- * Swatches preserve the chosen hue. Text, solid actions and graphical controls have separate contrast targets.
- * Components consume semantic tokens; do not introduce local color literals.
- */
-/* 亮色主题块：先声明 color-scheme 让表单控件和滚动条使用亮色外观，再定义原始
-品牌锚点与语义令牌。主题色大多是不透明值，浮层与阴影才使用带透明度的值；
-测试对不透明颜色及同色混合后的配对计算对比度。
- */
+/* Sample the launch silk from the same two surfaces as the first frame. */
+.launch-screen {
+  --launch-tone-1: color-mix(in srgb, var(--brand) 10%, var(--surface-chrome));
+  --launch-tone-2: color-mix(in srgb, var(--brand) 20%, var(--surface-chrome));
+  --launch-tone-3: color-mix(in srgb, var(--brand) 30%, var(--surface-chrome));
+  --launch-tone-4: color-mix(in srgb, var(--brand) 40%, var(--surface-chrome));
+  --launch-tone-5: color-mix(in srgb, var(--brand) 50%, var(--surface-chrome));
+  --launch-tone-6: color-mix(in srgb, var(--brand) 60%, var(--surface-chrome));
+  --launch-tone-7: color-mix(in srgb, var(--brand) 70%, var(--surface-chrome));
+  --launch-tone-8: color-mix(in srgb, var(--brand) 80%, var(--surface-chrome));
+  --launch-tone-9: color-mix(in srgb, var(--brand) 90%, var(--surface-chrome));
+}
 
 /* The board, its menus and the theme previews can each have their own mode. */
 :where(.canvas-appearance-light, .canvas-appearance-dark, .theme-sample-stage),
 :root {
   color-scheme: light;
-  /* 色样保留原色，前景和实心按钮分别适配当前表面。 */
-  --scheme-ocean: #2f6eff;
-  --scheme-teal: #16b8c4;
-  --scheme-jade: #24b881;
-  --scheme-gold: #ff9f32;
-  --scheme-amber: #ff6259;
-  --scheme-rose: #f05298;
-  --scheme-berry: #9665ff;
-  --scheme-slate: #9299a6;
+  /* 文件类型和用量图例保留各自的分类色。 */
+  --scheme-ocean: #5878a6;
+  --scheme-amber: #b96b50;
+  --scheme-berry: #8971a6;
 
+  /* 窗口、文字和交互保持中性。运行与待处理的底色只用于对应的状态。 */
+  --accent-light: #303030;
+  --accent-dark: #e1e1e1;
   --theme-accent: var(--accent-light);
+  --theme-swatch: var(--theme-accent);
+  --action-fill: #1c1c1c;
+  --control-accent: var(--theme-accent);
+  --navigation-text: #414141;
+  --running: #305c9c;
+  --shell-material: rgb(246 246 246 / 74%);
+  --nav-shadow: inset 0 0 0 1px rgb(30 30 30 / 4%), 0 1px 3px rgb(30 30 30 / 8%);
+  --surface-depth: 0 1px 3px rgb(30 30 30 / 3%), 0 5px 15px -8px rgb(27 27 27 / 13%);
   /* 设置页会局部映射 --disabled-text，操作按钮和挂载到 body 的弹窗保持同一层级。 */
   --button-disabled-text: var(--disabled-text);
+  --button-disabled-bg: var(--surface-subtle);
   --button-secondary-text: color-mix(in srgb, var(--text-1) 68%, var(--text-2));
   --control-pressed-bg: color-mix(in srgb, var(--control-hover-bg) 93%, var(--text-1));
   --error-pressed-bg: color-mix(in srgb, var(--error-soft) 55%, var(--error-border));
-  /* 白字按钮需要 4.5:1，开关、勾选和选中框使用更亮的图形色。 */
+  /* 主按钮前景和背景随主题反转，开关和勾选使用独立的控件色。 */
   --button-bg: var(--action-fill);
-  --button-hover: color-mix(in srgb, var(--button-bg) 93%, #000000);
-  --button-pressed: color-mix(in srgb, var(--button-bg) 83%, #000000);
+  --button-hover: color-mix(in srgb, var(--button-bg) 92%, var(--on-button));
+  --button-pressed: color-mix(in srgb, var(--button-bg) 84%, var(--on-button));
   --button-border: var(--button-bg);
   /* 重复出现的卡片操作使用轻底色，按下时仍需保证主题色文字的对比度。 */
   --button-tint: color-mix(in srgb, var(--theme-accent) 8%, var(--surface-raised));
@@ -59,77 +61,75 @@
   --selection: color-mix(in srgb, var(--theme-accent) 30%, var(--surface));
 
   /* 存储分类和 Harness 图标使用的独立色。 */
-  --scheme-lime: #00818a;
+  --scheme-lime: #478488;
 
-  /* 亮色表面阶梯（参考 Notion：暖石白壳层 < 纯白纸面画布 / 微暖检查器 < 卡片 / 凹槽输入 < 纯白浮层）。 */
-  --surface-chrome: #f7f7f5;
+  /* 浅灰画布承载白色卡片，输入区由背景明度区分。 */
+  --surface-chrome: #f2f2f2;
   --application-frame: #e9ebee;
-  --application-tab: #ffffff;
-  --surface-canvas: #ffffff;
-  --surface-inspector: #fbfbfa;
-  --surface-raised: #f7f7f5;
+  --surface-canvas: #fafafa;
+  --surface-inspector: #f6f6f6;
+  --surface-raised: #ffffff;
   --surface-floating: #ffffff;
-  --surface-popover: #ffffff;
-  --popover-border: rgb(55 53 47 / 8%);
+  --surface-popover: var(--surface-floating);
+  --popover-border: rgb(28 28 28 / 8%);
   --popover-shadow-main: rgb(15 15 15 / 7%);
   --popover-shadow-edge: rgb(15 15 15 / 3%);
-  --surface-section: #f7f7f5;
-  --surface-inset: #f4f4f1;
-  --field-bg: #f7f7f5;
-  --field-hover-bg: #f1f1ee;
+  --surface-section: #fcfcfc;
+  --surface-inset: #efefef;
+  --field-bg: #f6f6f6;
+  --field-hover-bg: #eeeeee;
   --field-focus-bg: var(--field-bg);
-  /* 暖灰卡片内用白底，白色画布和浮层内用浅暖灰。 */
-  --field-elevated-bg: #ffffff;
-  --field-elevated-hover-bg: #fcfcfa;
-  --field-floating-bg: var(--field-bg);
-  --field-floating-hover-bg: var(--field-hover-bg);
-  --field-group-bg: var(--field-elevated-bg);
-  --field-group-hover-bg: var(--field-elevated-hover-bg);
   --composer-surface: var(--surface-raised);
   --composer-highlight: rgb(255 255 255 / 78%);
   --launcher-card-bg: var(--surface-raised);
-  /* 亮色中性交互阶梯（暖墨低透明叠层，避免冷灰发脏）：
+  /* 亮色中性交互阶梯（墨色低透明叠层，避免冷灰发脏）：
      subtle（底槽/弹窗内嵌区块） < hover（悬停） < active/selected（选中） */
-  --surface-subtle: rgb(55 53 47 / 2.8%);
-  --surface-hover: #f0f0ed;
-  --surface-active: #e9e9e5;
-  --nav-hover-bg: rgb(55 53 47 / 4.5%);
-  --nav-selected-bg: rgb(55 53 47 / 7.5%);
-  --nav-selected-hover-bg: rgb(55 53 47 / 10.5%);
-  /* 全局次级控件与分段开关统一底色，亮色保持洁净白面配柔和暖灰描边。 */
+  --surface-subtle: rgb(28 28 28 / 2.8%);
+  --surface-hover: #ededed;
+  --surface-active: #e8e8e8;
+  /* 行高亮叠在实际底色上，兼容画布、卡片、弹窗和半透明菜单。 */
+  --nav-hover-bg: rgb(28 28 28 / 8%);
+  --selected-bg: rgb(28 28 28 / 12%);
+  --nav-selected-bg: var(--selected-bg);
+  --nav-selected-hover-bg: rgb(28 28 28 / 15%);
+  /* 右侧标签栏与正文同底，选中项需要向深色区分。 */
+  --panel-tab-active-bg: color-mix(in srgb, var(--text-1) 8%, transparent);
+  /* 全局次级控件与分段开关统一底色，亮色保持洁净白面配柔和中性灰描边。 */
   --control-bg: #ffffff;
-  --control-hover-bg: #f3f3f0;
-  --segment-track-bg: #f1f1ee;
+  --control-hover-bg: #ededed;
+  --segment-track-bg: #f5f5f5;
   --segment-active-bg: #ffffff;
-  --segment-active-shadow: 0 1px 2px rgb(15 15 15 / 7%), inset 0 0 0 1px rgb(55 53 47 / 8%);
+  --segment-active-shadow: 0 1px 2px rgb(15 15 15 / 7%), inset 0 0 0 1px rgb(28 28 28 / 8%);
+  --role-card-selected: rgb(28 28 28 / 54%);
   --accent-soft: color-mix(in srgb, var(--theme-swatch) 12%, var(--surface-canvas));
   --accent-soft-border: color-mix(in srgb, var(--theme-swatch) 30%, var(--divider));
   --accent-tint: color-mix(in srgb, var(--theme-swatch) 10%, transparent);
+  --studio-run-tint: color-mix(in srgb, var(--success) 7%, var(--success-soft));
+  --studio-debug-line: color-mix(in srgb, var(--warning) 6%, var(--warning-soft));
   /* 中性弱填充别名：统一指向全局 subtle 阶梯，不再独立制造额外灰阶。 */
   --tint-neutral: var(--surface-subtle);
-  --inline-code-bg: var(--surface-raised);
+  --inline-code-bg: var(--field-bg);
   --add: #1f8a4c;
   --del: #c0392b;
 
   /* 画板阅读视图：画布底色对齐外层画板（亮色纯白、暗色中性深黑） */
   --board-canvas: var(--surface-canvas);
   --board-surface: #ffffff;
-  --board-border: rgb(15 23 42 / 9%);
-  --board-border-strong: rgb(15 23 42 / 16%);
-  --board-shadow: 0 1px 2px rgb(15 23 42 / 4%), 0 4px 12px rgb(15 23 42 / 3%);
+  --board-border: rgb(25 25 25 / 9%);
+  --board-border-strong: rgb(25 25 25 / 16%);
+  --board-shadow: 0 1px 2px rgb(25 25 25 / 4%), 0 4px 12px rgb(25 25 25 / 3%);
 
   --bg: var(--surface-canvas);
   --surface: var(--surface-raised);
   --sidebar-bg: var(--surface-chrome);
   --surface-soft: var(--surface-raised);
-  --selected-bg: var(--accent-tint);
   /* 文字层级：正文、次要说明、弱提示、禁用文字。muted 用于卡片说明，faint 用于
   时间戳和占位符，disabled 只用于不可用控件；对比度由测试按配对校验。
    */
 
-  --text-1: #232321;
-  --text-2: #666560;
-  --text-3: #8f8d87;
+  --text-1: #1c1c1c;
+  --text-2: #646464;
+  --text-3: #8e8e8e;
 
   --text: var(--text-1);
   --muted: var(--text-2);
@@ -139,17 +139,18 @@
   divider 只做弱分隔，border-hover 表示可交互元素悬停时的加深。
    */
 
-  --border: rgb(55 53 47 / 10%);
-  --border-strong: rgb(55 53 47 / 16%);
-  --divider: rgb(55 53 47 / 7%);
-  --border-hover: rgb(55 53 47 / 24%);
+  --border: rgb(28 28 28 / 10%);
+  --border-strong: rgb(28 28 28 / 16%);
+  --divider: rgb(28 28 28 / 7%);
+  --border-hover: rgb(28 28 28 / 24%);
 
   /* 强调色与按钮：accent 用于主操作与内容区焦点，侧栏选中项使用中性灰阶。
-  accent-border 用于选中描边；button-bg/hover 与 on-button 组成主按钮的前景背景
+  selected-border 用于常驻选中描边，accent-border 保留高对比度；button-bg/hover 与 on-button 组成主按钮的前景背景
   配对；focus-color 与 focus-halo 组成焦点环，selection 定义文本选区。
    */
 
   --paper-white: #ffffff;
+  --attachment-ink: #161616;
   --qr-ink: #111214;
   --on-button: var(--paper-white);
   --on-accent: var(--paper-white);
@@ -171,12 +172,14 @@
   --error-button-text: #ffffff;
   --error-button-hover: #92272d;
   --error-button-active: #7c2126;
-  --warning: #a64e07;
+  --warning: #904910;
   --warning-soft: #fff9f3;
   --warning-border: #efdcc8;
   --info: #46617c;
   --info-soft: #f0f4f8;
   --info-border: #cad7e3;
+  --mention-text: #006de0;
+  --mention-bg: #eef8ff;
   --badge-ocean: #2563eb;
   --badge-ocean-soft: #eaf1ff;
   --badge-teal: #0f766e;
@@ -192,34 +195,26 @@
   --badge-slate: #475569;
   --badge-slate-soft: #eef2f6;
   /* 对话内容区：执行步骤明亮填色图标（对齐 material-icon-theme 的通透质感）与清透行内代码/文件引用。 */
-  --step-icon-thinking: #d97706;
-  --step-icon-read: #0284c7;
-  --step-icon-search: #2563eb;
   --step-icon-edit: #059669;
-  --step-icon-command: #ea580c;
-  --step-icon-web: #0891b2;
-  --step-icon-verify: #0d9488;
   --step-icon-agent: #2563eb;
-  --step-icon-other: #0f766e;
-  --step-icon-summary: #0284c7;
   --step-icon-cutout: #ffffff;
   --permission-full-icon: #f59e0b;
   --permission-full-glow: color-mix(in srgb, var(--permission-full-icon) 28%, transparent);
   --transcript-code-bg: color-mix(in srgb, var(--text-1) 4.5%, transparent);
+  --md-inline-code-bg: var(--surface-subtle);
   --transcript-code-fg: color-mix(in srgb, var(--text-1) 88%, var(--accent-foreground));
   --transcript-code-border: transparent;
-  --md-path-bg: color-mix(in srgb, var(--text-1) 3.8%, transparent);
+  --md-path-bg: color-mix(in srgb, var(--text-1) 1.4%, transparent);
   --md-path-hover-bg: color-mix(in srgb, var(--accent) 10%, transparent);
-  --md-path-border: color-mix(in srgb, var(--text-1) 10%, transparent);
+  --md-path-border: color-mix(in srgb, var(--text-1) 6%, transparent);
   --md-path-hover-border: color-mix(in srgb, var(--accent) 30%, transparent);
-  --narration-text: color-mix(in srgb, var(--text-1) 52%, var(--text-2));
+  --chat-activity-text: #707070;
   --narration-code-bg: color-mix(in srgb, var(--text-1) 3.5%, transparent);
   --narration-code-fg: color-mix(in srgb, var(--text-1) 68%, var(--text-2));
   --workstream-pill-bg: transparent;
   --workstream-pill-hover-bg: color-mix(in srgb, var(--text-1) 4.5%, transparent);
   --workstream-diff-bg: transparent;
   /* 官方外部 CLI 引擎品牌原色（与各官网主标识保持一致） */
-  --engine-tile-bg: #ffffff;
   --engine-claude: #d97757;
   --engine-codex-start: #b1a7ff;
   --engine-codex-mid: #7a9dff;
@@ -234,15 +229,11 @@
   --engine-codebuddy-end: #6c4dff;
   --engine-kiro: #9046ff;
   --engine-aider: #16a34a;
-  --engine-cursor-bg: #14120b;
   --engine-cursor-face-bottom: #72716d;
   --engine-cursor-face-left: #55544f;
   --engine-cursor-face-right: #43413c;
   --engine-cursor-bevel: #d6d5d2;
-  --engine-opencode-bg: #131010;
   --engine-opencode-core: #5a5858;
-  --engine-factory-bg: #020202;
-  --engine-factory-fg: #fafafa;
   --engine-on-badge: #ffffff;
   --engine-kiro-eye: #000000;
   /* scrim 负责对话框背后的遮罩，shadow-color/deep 提供两档阴影强度。
@@ -260,21 +251,21 @@
   --shadow-shell: 0 20px 60px rgb(15 15 15 / 16%);
   --shadow-deep: rgb(15 15 15 / 10%);
   /* 语法高亮：关键字、字符串、数字、函数四类前景色，注释色由共享角色映射到弱
-  文字色。只用于 Markdown 代码块的 hljs 类，不用于普通正文。
+  文字色。Markdown 代码块与 Monaco 源码共用同一套语法色。
    */
 
   --syntax-keyword: #634b85;
   --syntax-string: #3e662c;
   --syntax-number: #82551e;
   --syntax-function: #365a7d;
-  --editor-keyword: #0000ad;
-  --editor-flow: #af00db;
-  --editor-string: #a31515;
-  --editor-function: #795e26;
-  --editor-type: #26736e;
-  --editor-variable: #001080;
-  --editor-comment: #087408;
-  --editor-number: #075c45;
+  --editor-keyword: var(--syntax-keyword);
+  --editor-flow: #914470;
+  --editor-string: #236346;
+  --editor-function: var(--syntax-function);
+  --editor-type: #226768;
+  --editor-variable: #274c75;
+  --editor-comment: #6d726f;
+  --editor-number: var(--syntax-number);
   /* Terminal ANSI colors stay inside the theme source so xterm follows the
   active light/dark palette instead of shipping its own hard-coded scheme. */
   /* xterm uses half this ratio for text marked dim by the shell. */
@@ -304,24 +295,21 @@
   --settings-text: var(--text-1);
   --settings-title: var(--text-1);
   --settings-muted: var(--text-2);
-  --settings-control-bg: var(--surface-raised);
+  --settings-control-bg: var(--field-bg);
   --settings-hover-bg: var(--surface-hover);
-  --settings-selected-bg: var(--accent-tint);
-  /* 浅色下选中底与卡片同色，靠 1px 描边加轻阴影浮起；深色改为纯色块。 */
-  --settings-selected-shadow: inset 0 0 0 1px rgb(55 53 47 / 9%), 0 1px 2px rgb(15 15 15 / 6%);
+  --settings-selected-bg: var(--selected-bg);
+  /* 浅色选中项保留轻描边和投影，深色只用底色区分。 */
+  --settings-selected-shadow: inset 0 0 0 1px rgb(28 28 28 / 9%), 0 1px 2px rgb(15 15 15 / 6%);
   /* 浅色卡片用轻阴影勾出边缘。 */
   --settings-card-shadow: none;
   --settings-thumb-shadow: 0 1px 2px rgb(0 0 0 / 20%);
-  --settings-switch-off: #d9d8d3;
-  --settings-switch-thumb: #ffffff;
-  --settings-chart-idle: #e5e4df;
-  /* 空间桌面与画板语义令牌（亮色：壳层与侧栏用柔和暖灰，主画布纯白，检查器微暖白，卡片淡暖灰） */
+  /* 空间桌面与画板语义令牌（亮色：壳层与侧栏用柔和中性灰，主画布纯白，检查器微暖白，卡片淡中性灰） */
   --studio-chrome: var(--surface-chrome);
   --studio-background: var(--surface-canvas);
   --studio-inspector: var(--surface-inspector);
   --studio-surface: var(--surface-raised);
-  --studio-line: rgb(55 53 47 / 10%);
-  --studio-panel-border: rgb(55 53 47 / 8%);
+  --studio-line: rgb(28 28 28 / 10%);
+  --studio-panel-border: rgb(28 28 28 / 8%);
   --studio-muted: var(--text-2);
   /* 热力图需要两档中间灰，规范只定义了当前柱与非当前柱两种。 */
   --settings-chart-soft: #dcdcdc;
@@ -337,53 +325,60 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --theme-accent: var(--accent-dark);
-  --button-border: var(--control-accent);
+  --action-fill: #f2f2f2;
+  --on-button: #1c1c1c;
+  --switch-on-thumb: var(--on-button);
+  --navigation-text: #cfcfcf;
+  --running: #9fc3ff;
+  --shell-material: rgb(24 24 24 / 76%);
+  --nav-shadow: inset 0 1px rgb(255 255 255 / 5%);
+  --surface-depth: 0 3px 7px rgb(0 0 0 / 15%);
+  --button-border: var(--button-bg);
   --button-tint: color-mix(in srgb, var(--action-fill) 13%, var(--surface-raised));
   --button-tint-hover: color-mix(in srgb, var(--action-fill) 19%, var(--surface-raised));
   --button-tint-pressed: color-mix(in srgb, var(--action-fill) 24%, var(--surface-raised));
   --button-tint-border: color-mix(in srgb, var(--control-accent) 34%, var(--surface-raised));
   --button-tint-border-hover: color-mix(in srgb, var(--control-accent) 52%, var(--surface-raised));
-  --on-accent: #101114;
+  --on-accent: #141414;
   --accent-border: var(--theme-accent);
 
-  /* 暗色表面阶梯（画布/右侧栏/弹框统一深黑底，卡片与弹框分组块统一中性石墨，侧栏独立锚定）。 */
+  --scheme-ocean: #8aadd9;
+  --scheme-amber: #d99879;
+  --scheme-berry: #b39acb;
+  --scheme-lime: #78b4b9;
+
+  /* 暗色下弹窗分组介于卡片与浮层之间。 */
   --surface-chrome: #1e1e1e;
   --application-frame: #141517;
-  --application-tab: #313235;
-  --surface-canvas: #181818;
-  --surface-inspector: #181818;
-  --surface-raised: #1f1f1f;
-  --surface-floating: #181818;
-  --surface-popover: #222222;
-  --popover-border: rgb(255 255 255 / 8%);
+  --surface-canvas: #171717;
+  --surface-inspector: #171717;
+  --surface-raised: #222222;
+  --surface-floating: #262626;
+  --surface-popover: var(--surface-floating);
+  --popover-border: rgb(255 255 255 / 11%);
   --popover-shadow-main: rgb(0 0 0 / 26%);
   --popover-shadow-edge: rgb(0 0 0 / 10%);
-  --surface-section: #1f1f1f;
-  --surface-inset: #1a1a1a;
-  --composer-surface: #242424;
-  --field-bg: #222222;
-  --field-hover-bg: #282828;
+  --surface-section: #242424;
+  --surface-inset: #1c1c1c;
+  --composer-surface: #252525;
+  --field-bg: #303030;
+  --field-hover-bg: #393939;
   --field-focus-bg: var(--field-bg);
-  /* 暗色输入框与下拉控件按所在容器柔和提亮，避免在深色卡片/分组内发黑成坑。 */
-  --field-elevated-bg: #262626;
-  --field-elevated-hover-bg: #2d2d2d;
-  --field-floating-bg: #222222;
-  --field-floating-hover-bg: #282828;
-  --field-group-bg: #262626;
-  --field-group-hover-bg: #2d2d2d;
   --composer-highlight: rgb(255 255 255 / 6%);
   /* 暗色中性交互阶梯：与亮色保持相同的 3 级语义顺序，按深底感知独立校准。 */
   --surface-subtle: rgb(255 255 255 / 3.5%);
-  --surface-hover: #292929;
-  --surface-active: #323232;
-  --nav-hover-bg: rgb(255 255 255 / 5.5%);
-  --nav-selected-bg: rgb(255 255 255 / 9.5%);
-  --nav-selected-hover-bg: rgb(255 255 255 / 12.5%);
-  --control-bg: #272727;
-  --control-hover-bg: #303030;
-  --segment-track-bg: #202020;
-  --segment-active-bg: #2f2f2f;
+  --surface-hover: #393939;
+  --surface-active: #414141;
+  --nav-hover-bg: rgb(255 255 255 / 8%);
+  --selected-bg: rgb(255 255 255 / 12%);
+  --panel-tab-active-bg: var(--nav-selected-bg);
+  --nav-selected-hover-bg: rgb(255 255 255 / 15%);
+  --control-bg: #303030;
+  --control-hover-bg: #3e3e3e;
+  --segment-track-bg: #282828;
+  --segment-active-bg: #3b3b3b;
   --segment-active-shadow: inset 0 1px 0 rgb(255 255 255 / 8%), 0 1px 2px rgb(0 0 0 / 32%);
+  --role-card-selected: rgb(255 255 255 / 48%);
   --accent-soft: color-mix(in srgb, var(--control-accent) 18%, var(--surface-canvas));
   --accent-soft-border: color-mix(in srgb, var(--control-accent) 36%, var(--divider));
   --accent-tint: color-mix(in srgb, var(--control-accent) 10%, transparent);
@@ -402,11 +397,10 @@
   --surface: var(--surface-raised);
   --sidebar-bg: var(--surface-chrome);
   --surface-soft: var(--surface-raised);
-  --selected-bg: var(--accent-tint);
 
-  --text-1: #ececec;
-  --text-2: #9e9e9e;
-  --text-3: #707070;
+  --text-1: #f2f2f2;
+  --text-2: #b1b1b1;
+  --text-3: #7e7e7e;
   --text: var(--text-1);
   --muted: var(--text-2);
   --faint: var(--text-2);
@@ -429,12 +423,14 @@
   --error-button-bg: #be434d;
   --error-button-hover: #c54a55;
   --error-button-active: #a5333d;
-  --warning: #ffb565;
+  --warning: #f2bd88;
   --warning-soft: #262423;
   --warning-border: #483c32;
   --info: #9ebfe2;
   --info-soft: #1b2630;
   --info-border: #384f65;
+  --mention-text: #68beff;
+  --mention-bg: #143451;
   --badge-ocean: #4f8cff;
   --badge-ocean-soft: #16233e;
   --badge-teal: #5eead4;
@@ -457,36 +453,28 @@
   --studio-muted: var(--text-2);
   --badge-slate: #cbd5e1;
   --badge-slate-soft: #242930;
-  --step-icon-thinking: #f7ca59;
-  --step-icon-read: #58b8ff;
-  --step-icon-search: #60a5fa;
   --step-icon-edit: #4ade80;
-  --step-icon-command: #ff8a5b;
-  --step-icon-web: #38d9f5;
-  --step-icon-verify: #38e0c4;
   --step-icon-agent: #60a5fa;
-  --step-icon-other: #5eead4;
-  --step-icon-summary: #4dc4ff;
   --step-icon-cutout: #141414;
   --permission-full-icon: #ffd13b;
   --permission-full-glow: color-mix(in srgb, var(--permission-full-icon) 42%, transparent);
   --transcript-code-bg: color-mix(in srgb, var(--text-1) 6%, transparent);
+  --md-inline-code-bg: var(--transcript-code-bg);
   --transcript-code-fg: color-mix(in srgb, var(--text-1) 86%, var(--accent-foreground));
   --transcript-code-border: transparent;
   --md-path-bg: color-mix(in srgb, var(--text-1) 5%, transparent);
   --md-path-hover-bg: color-mix(in srgb, var(--accent) 14%, transparent);
   --md-path-border: color-mix(in srgb, var(--text-1) 10%, transparent);
   --md-path-hover-border: color-mix(in srgb, var(--accent) 36%, transparent);
-  --narration-text: color-mix(in srgb, var(--text-1) 45%, var(--text-2));
+  --chat-activity-text: #929292;
   --narration-code-bg: color-mix(in srgb, var(--text-1) 4.5%, transparent);
   --narration-code-fg: color-mix(in srgb, var(--text-1) 66%, var(--text-2));
   --workstream-pill-bg: transparent;
   --workstream-pill-hover-bg: color-mix(in srgb, var(--text-1) 5.5%, transparent);
   --workstream-diff-bg: transparent;
-  --engine-tile-bg: #2a2a2d;
   --engine-qwen: #7c68ff;
   --engine-aider: #22c55e;
-  --scrim: rgb(0 0 0 / 58%);
+  --scrim: rgb(0 0 0 / 48%);
   --image-preview-scrim: rgb(12 14 18 / 76%);
   --image-preview-thumbnails-bg: rgb(22 25 31 / 88%);
   --image-preview-title-fg: var(--text);
@@ -499,14 +487,14 @@
   --syntax-string: #b4d48f;
   --syntax-number: #dfbd88;
   --syntax-function: #a3c3df;
-  --editor-keyword: #569cd6;
-  --editor-flow: #c586c0;
-  --editor-string: #ce9178;
-  --editor-function: #dcdcaa;
-  --editor-type: #4ec9b0;
-  --editor-variable: #9cdcfe;
-  --editor-comment: #79a967;
-  --editor-number: #b5cea8;
+  --editor-keyword: var(--syntax-keyword);
+  --editor-flow: #e4a2c8;
+  --editor-string: #9bd5b3;
+  --editor-function: var(--syntax-function);
+  --editor-type: #83cfca;
+  --editor-variable: #acccec;
+  --editor-comment: #979f9b;
+  --editor-number: var(--syntax-number);
   --terminal-minimum-contrast: 1;
   --terminal-ansi-black: #181818;
   --terminal-ansi-red: #ff989e;
@@ -526,7 +514,7 @@
   --terminal-ansi-bright-white: #ffffff;
   --shadow-shell: 0 20px 60px rgb(0 0 0 / 45%);
   /* 深色底上同一个占比太淡，选区需要更多强调色才看得见。 */
-  --selection: color-mix(in srgb, var(--theme-accent) 44%, var(--surface));
+  --selection: color-mix(in srgb, var(--theme-accent) 32%, var(--surface));
   --settings-page-bg: var(--studio-background);
   --settings-nav-bg: var(--studio-chrome);
   --settings-card-bg: var(--studio-surface);
@@ -535,79 +523,12 @@
   --settings-text: var(--text-1);
   --settings-title: var(--text-1);
   --settings-muted: var(--text-2);
-  --settings-hover-bg: var(--surface-hover);
-  --settings-selected-bg: var(--accent-tint);
   --settings-selected-shadow: none;
   --settings-card-shadow: none;
   --settings-thumb-shadow: none;
-  --settings-switch-off: #3a3a3a;
-  --settings-switch-thumb: #d4d4d4;
   /* 深色热力图需要与纯黑页面底拉开足够明度差，避免低/中使用量整块消失。 */
-  --settings-chart-idle: #3a3a3a;
   --settings-chart-soft: #686868;
   --settings-chart-mid: #929292;
-}
-
-/* 配色方案：只替换品牌强调、交互表面、焦点与选区。页面中性表面和
-success/warning/error 等语义状态保持不变，避免配色切换改变状态含义。
-*/
-
-/* 色样、深浅主题的文字色、控件填色和按钮底色一起继承给主题预览。 */
-:root {
-  --theme-swatch: var(--scheme-ocean);
-  --accent-light: #1b54d9;
-  --accent-dark: #5e98ff;
-  --control-accent: #3673f8;
-  --action-fill: #2e6aef;
-}
-:root[data-palette="teal"] {
-  --theme-swatch: var(--scheme-teal);
-  --accent-light: #086b73;
-  --accent-dark: #51c2cd;
-  --control-accent: #25909f;
-  --action-fill: #137f89;
-}
-:root[data-palette="jade"] {
-  --theme-swatch: var(--scheme-jade);
-  --accent-light: #106c50;
-  --accent-dark: #54c69a;
-  --control-accent: #259366;
-  --action-fill: #20825c;
-}
-:root[data-palette="gold"] {
-  --theme-swatch: var(--scheme-gold);
-  --accent-light: #954b0c;
-  --accent-dark: #efa556;
-  --control-accent: #d0631c;
-  --action-fill: #b55814;
-}
-:root[data-palette="amber"] {
-  --theme-swatch: var(--scheme-amber);
-  --accent-light: #b12e32;
-  --accent-dark: #f78c85;
-  --control-accent: #e45254;
-  --action-fill: #cd3e45;
-}
-:root[data-palette="rose"] {
-  --theme-swatch: var(--scheme-rose);
-  --accent-light: #ae2364;
-  --accent-dark: #f583b7;
-  --control-accent: #dc4989;
-  --action-fill: #ce3679;
-}
-:root[data-palette="berry"] {
-  --theme-swatch: var(--scheme-berry);
-  --accent-light: #6834ca;
-  --accent-dark: #b397fc;
-  --control-accent: #9069e8;
-  --action-fill: #8159e0;
-}
-:root[data-palette="slate"] {
-  --theme-swatch: var(--scheme-slate);
-  --accent-light: #506073;
-  --accent-dark: #a5b4ca;
-  --control-accent: #798699;
-  --action-fill: #657386;
 }
 
 /* 共享角色：在主题切换之后统一派生，组件消费这些别名而不是原始色值。涵盖
@@ -621,6 +542,27 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
 :root {
   --transparent: transparent;
   --dialog-surface: var(--surface-floating);
+  --command-orb: radial-gradient(circle at 34% 27%, #ecffff, #82e5ef 23%, #42b9cb 53%, #4375ab 84%, #414b80);
+
+  /* Model directory and provider usage. Keep the same contrast for every accent. */
+  --model-blue: #416bda;
+  --model-violet: #7357c2;
+  --model-coral: #cf5a46;
+  --model-meter-fill: linear-gradient(90deg, #8497ec, #7e70d3);
+  --usage-heat-ink: #5865c0;
+  --usage-input-ink: #398785;
+  --usage-output-ink: #bb7b35;
+  --usage-write-ink: #9e75b9;
+  --model-ink: #20252f;
+  --model-subtle: #616877;
+  --model-selected: #e4e7f4;
+  --model-meter-ink: #485baa;
+  --model-meter-tint: #547fd017;
+  --quota-art-1: #517be5;
+  --quota-art-2: #8b62db;
+  --quota-art-3: #f08a6c;
+  --quota-art-muted: #726da22b;
+  --quota-foot: #ffffff66;
   --studio-titlebar-bg: color-mix(in srgb, var(--studio-background) 89%, transparent);
   --overlay-surface: var(--surface-floating);
   --diff-change-bg: color-mix(in srgb, var(--text) 12%, transparent);
@@ -630,6 +572,8 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
   --image-dismiss-bg: #ffffff;
   --image-dismiss-fg: #202020;
   --accent: var(--theme-accent);
+  --prompt-image-edge: drop-shadow(0 0 1px rgb(0 0 0 / 14%));
+  --thread-prompt: color-mix(in srgb, var(--theme-swatch) 9%, var(--surface-canvas));
   --profile-icon-background: #c9daf0;
   /* Status icons keep the workspace palette in the monochrome settings preview. */
   --extension-icon-neutral: var(--text-2);
@@ -640,24 +584,24 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
   --extension-icon-error: var(--error);
   --accent-foreground: var(--accent);
   --accent-hover: var(--button-hover);
-  --focus-color: var(--accent-border);
-  --focus-halo: var(--accent-border);
-  --settings-focus-halo: color-mix(in srgb, var(--focus-color) 40%, transparent);
+  --selected-border: var(--border-hover);
+  /* 输入焦点只描一层边。键盘导航保留清晰的中性轮廓，外晕不叠加实色。 */
+  --field-hover-border: color-mix(in srgb, var(--text) 18%, transparent);
+  --field-focus-border: color-mix(in srgb, var(--text) 42%, var(--field-bg));
+  --focus-halo: color-mix(in srgb, var(--text) 8%, transparent);
+  --field-focus-shadow: 0 0 0 1px var(--focus-halo);
+  --focus-color: color-mix(in srgb, var(--text) 65%, var(--field-bg));
+  --segment-border: color-mix(in srgb, var(--text) 4%, transparent);
+  --segment-hover-bg: color-mix(in srgb, var(--text) 4%, transparent);
   --settings-accent-border: color-mix(in srgb, var(--accent-border) 42%, var(--settings-border));
   --settings-accent-soft: var(--accent-soft);
   --settings-range-track: color-mix(in srgb, var(--settings-muted) 80%, var(--settings-card-bg));
   --settings-art-surface: color-mix(in srgb, var(--theme-accent) 5%, var(--settings-card-bg));
   /* 旗舰卡片与展示舞台共享氛围层：保持克制中性，避免暗色预览框泛紫蓝。 */
-  --project-cover-grid: color-mix(in srgb, var(--theme-accent) 9%, transparent);
-  --project-cover-bg: color-mix(in srgb, var(--theme-accent) 4%, var(--surface-raised));
   --card-stage-bg: color-mix(in srgb, var(--theme-accent) 2%, var(--surface-raised));
   --card-stage-glow: radial-gradient(ellipse 78% 72% at 50% 18%, color-mix(in srgb, var(--theme-accent) 13%, transparent), transparent 74%);
   --card-stage-grid: radial-gradient(circle, color-mix(in srgb, var(--text) 14%, transparent) 1px, transparent 1px);
   --card-watermark: color-mix(in srgb, var(--text) 5.5%, transparent);
-  --card-wash-accent: radial-gradient(ellipse 92% 76% at 100% 0%, color-mix(in srgb, var(--theme-accent) 11%, transparent), transparent 70%);
-  --card-wash-success: radial-gradient(ellipse 92% 76% at 100% 0%, color-mix(in srgb, var(--success) 11%, transparent), transparent 70%);
-  --card-wash-warning: radial-gradient(ellipse 92% 76% at 100% 0%, color-mix(in srgb, var(--warning) 12%, transparent), transparent 70%);
-  --card-wash-error: radial-gradient(ellipse 92% 76% at 100% 0%, color-mix(in srgb, var(--error) 11%, transparent), transparent 70%);
   --card-floating-chip-bg: color-mix(in srgb, var(--surface-canvas) 82%, transparent);
   --card-floating-chip-border: color-mix(in srgb, var(--border-strong) 80%, transparent);
   --selection-text: var(--text);
@@ -665,10 +609,14 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
   --on-brand: var(--bg);
   --icon: var(--muted);
   --icon-hover: var(--text);
+  --tab-close-hover-bg: color-mix(in srgb, var(--text-1) 11%, transparent);
   --link: var(--text);
   --secondary: var(--muted);
   --tertiary: var(--faint);
-  --live: var(--accent);
+  --live: var(--running);
+  --live-soft: color-mix(in srgb, var(--live) 9%, var(--surface-canvas));
+  --live-border: color-mix(in srgb, var(--live) 26%, transparent);
+  --window-material: linear-gradient(166deg, color-mix(in srgb, var(--surface-chrome) 30%, transparent), transparent 75%), var(--shell-material);
   --loading: var(--muted);
   --thinking: var(--muted);
   --thinking-soft: var(--surface-soft);
@@ -677,16 +625,26 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
   --syntax-comment: var(--faint);
   --message-bg: var(--surface-soft);
   --message-border: var(--border);
-  /* 壁纸直接平铺于窗口底层，不改变布局结构；侧边栏与内容面板的透明度由 --background-surface-opacity 统一控制。 */
+  /* One common contrast floor, then independent rail and canvas washes.
+     The combined rail opacity remains 68% + 32% × the stored mask. */
+  --background-surface-opacity: .76;
+  --wallpaper-inside: .08;
+  --wallpaper-base: color-mix(in srgb, var(--studio-chrome) 68%, transparent);
   --wallpaper-chrome: color-mix(in srgb, var(--studio-chrome) calc(var(--background-surface-opacity) * 100%), transparent);
-  --wallpaper-paper: color-mix(in srgb, var(--studio-background) calc(var(--background-surface-opacity) * 100%), transparent);
-  --wallpaper-inspector: color-mix(in srgb, var(--studio-inspector) calc(var(--background-surface-opacity) * 100%), transparent);
-  --wallpaper-card: color-mix(in srgb, var(--studio-surface) calc(var(--background-surface-opacity) * 100%), transparent);
-  --background-shell-wash: var(--bg);
-  /* 外壳遮挡层：直接画在滚动容器背景上，避免 ::before 只覆盖第一个视口。 */
-  --background-shell-veil: color-mix(in srgb, var(--background-shell-wash) calc(var(--background-surface-opacity) * 100%), transparent);
-  --background-settings-veil: color-mix(in srgb, var(--background-shell-wash) calc(var(--background-surface-opacity) * 60%), transparent);
-  --background-sidebar-wash: var(--sidebar-bg);
+  /* Keep the rounded edge distinguishable even at maximum visibility in both regions. */
+  --wallpaper-canvas: color-mix(in srgb, var(--studio-background) calc(100% - var(--wallpaper-inside) * 88%), transparent);
+  --wallpaper-inspector: color-mix(in srgb, var(--studio-background) calc(var(--wallpaper-inside) * 18%), transparent);
+  /* The canvas already limits the image to 28% of the final pixel. Let nearby
+     surfaces retain that hue, with a little more backing for editable text. */
+  --wallpaper-card: color-mix(in srgb, var(--studio-surface) calc(100% - var(--wallpaper-inside) * 73%), transparent);
+  --wallpaper-input: color-mix(in srgb, var(--studio-surface) calc(100% - var(--wallpaper-inside) * 62%), transparent);
+  --wallpaper-input-focus: color-mix(in srgb, var(--studio-surface) calc(100% - var(--wallpaper-inside) * 46%), transparent);
+  --wallpaper-card-secondary: color-mix(in srgb, var(--text) calc(var(--wallpaper-inside) * 44%), var(--studio-muted));
+  --wallpaper-art-mask: linear-gradient(to right, transparent, var(--mask-opaque) 22%);
+  --wallpaper-reading: radial-gradient(ellipse 62% 50%, color-mix(in srgb, var(--studio-background) calc(var(--wallpaper-inside) * 28%), transparent) 24%, transparent);
+  --wallpaper-secondary: color-mix(in srgb, var(--text) clamp(0%, calc(86% - var(--background-surface-opacity) * 108%), 86%), var(--text-2));
+  --wallpaper-navigation: color-mix(in srgb, var(--text) clamp(0%, calc(95% - var(--background-surface-opacity) * 210%), 95%), var(--navigation-text));
+  --wallpaper-canvas-secondary: color-mix(in srgb, var(--text) clamp(0%, calc(var(--wallpaper-inside) * 86% - 14%), 72%), var(--text-2));
   /* Data visualization roles: heat levels derive from the active accent, while
    * borders and secondary labels retain enough contrast in both themes. */
   --data-accent-muted: var(--text);
@@ -698,12 +656,46 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
   --data-level-3: color-mix(in srgb, var(--accent) 68%, var(--surface-soft));
   --data-level-4: var(--accent);
   --data-model-fill: var(--theme-accent);
-  --background-surface-opacity: .76;
   /* 只用于 mask-image 的 alpha 通道：折叠内容的渐隐需要一个完全不透明的起点，
      颜色本身不会被看到。 */
   --mask-opaque: #000;
-  --focus-ring: 0 0 0 2px var(--focus-color);
-  --composer-focus-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-color) 16%, transparent);
+  --dictation-tail-mask: linear-gradient(to right, transparent, var(--mask-opaque) 1.5em);
+  --dictation-glint: linear-gradient(to right, transparent, currentColor 78%, transparent);
+  --celebration-sky: #6599f1;
+  --celebration-apricot: #ff9966;
+  --celebration-lilac: #ae88e8;
+  --celebration-gold: #e8ad34;
+  --celebration-mint: #44af91;
+  --comet-trail: conic-gradient(transparent 49%, var(--celebration-mint) 75%, currentColor 96%);
+  --comet-taper: radial-gradient(closest-side, transparent 89%, var(--mask-opaque) 95% 97%, transparent);
+  --comet-star: radial-gradient(closest-side, var(--paper-white), currentColor 54%);
+  /* Fade particles before the first character, leaving the arcs above and below it intact. */
+  --celebration-mask:
+    linear-gradient(to right, var(--mask-opaque) calc(50% + 17px), transparent calc(50% + 25px)),
+    linear-gradient(to bottom, var(--mask-opaque) calc(50% - 19px), transparent calc(50% - 10px),
+      transparent calc(50% + 10px), var(--mask-opaque) calc(50% + 19px));
+  --petal-fill: linear-gradient(125deg, #f9b2b4, #de7095 72%);
+  --leaf-fill: linear-gradient(135deg, #efb34d 48%, #d9823b 50%);
+  --snow-ink: #71a4c1;
+  --rain-ink: #5886b8;
+  --meteor-ink: #8871cc;
+  --meteor-tail: linear-gradient(to right, transparent, var(--meteor-ink));
+  --atmosphere-edge: linear-gradient(to bottom, var(--mask-opaque), transparent 14px);
+  --companion-reflection: linear-gradient(to bottom, var(--mask-opaque) 44px, transparent 73px);
+  --atmosphere-silk: linear-gradient(90deg, var(--rain-ink), var(--celebration-mint) 24%, var(--meteor-ink) 60%, var(--snow-ink));
+  --atmosphere-glint:
+    radial-gradient(ellipse 12% 21% at 62% 50%, var(--paper-white), transparent),
+    radial-gradient(ellipse 44% 50% at 55% 50%, color-mix(in srgb, var(--snow-ink) 82%, transparent), transparent);
+  --atmosphere-silk-veil:
+    radial-gradient(ellipse 46% 19px at 18% 0, rgb(73 192 183 / 19%), transparent),
+    radial-gradient(ellipse 54% 24px at 78% 0, rgb(135 126 231 / 22%), transparent);
+  --atmosphere-sheen: linear-gradient(to right, transparent, var(--mask-opaque) 7% 93%, transparent);
+  --atmosphere-stardust:
+    radial-gradient(circle at 11px 27px, var(--snow-ink) .6px, transparent 1.2px) 0 0 / 93px 34px,
+    radial-gradient(circle at 56px 7px, var(--meteor-ink) .5px, transparent 1px) 0 0 / 117px 34px;
+  --round-end-mask: linear-gradient(to bottom, var(--mask-opaque) calc(100% - 14px), transparent);
+  --focus-ring: 0 0 0 1.5px var(--focus-color);
+  --composer-focus-shadow: var(--field-focus-shadow);
   /* 贴在一起的内容表面只靠 1px 边框分界，不再叠投影：输入框、选择器、按钮、
      气泡、卡片都是如此。投影只留给真正浮起来的层——菜单、tooltip、对话框、
      抽屉与窗口外壳，那是「离开平面」的语义，而不是装饰。 */
@@ -713,49 +705,16 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
   --shadow-thumb: none;
   --shadow-float: 0 1px 2px var(--shadow-color);
   --shadow-popover: 0 6px 18px var(--popover-shadow-main), 0 1px 4px var(--popover-shadow-edge);
-  --shadow-dialog: 0 18px 46px var(--shadow-deep), 0 4px 12px var(--shadow-color);
+  --shadow-dialog: 0 24px 64px -12px var(--shadow-deep), 0 6px 18px -4px var(--shadow-color);
   --shadow-drawer: -12px 0 40px var(--shadow-color);
   --loading-gradient: linear-gradient(90deg, var(--transparent), var(--loading), var(--transparent));
   --track-gradient: linear-gradient(180deg, var(--transparent), var(--border) 12%, var(--border) 88%, var(--transparent));
   --link-decoration: var(--theme-accent);
 
-  /* 专属发光色板：独立于按钮深色强调色，亮暗双模式分别校准明度与色相区分度。 */
-  --glow-aurora-1: #0284c7;
-  --glow-aurora-2: #0d9488;
-  --glow-aurora-3: #7c3aed;
-
-  --glow-glacier-1: #2563eb;
-  --glow-glacier-2: #38bdf8;
-  --glow-glacier-3: #bae6fd;
-
-  --glow-emerald-1: #059669;
-  --glow-emerald-2: #10b981;
-  --glow-emerald-3: #84cc16;
-
-  --glow-warm-1: #d97706;
-  --glow-warm-2: #f97316;
-  --glow-warm-3: #facc15;
-
-  --glow-sakura-1: #e11d48;
-  --glow-sakura-2: #f472b6;
-  --glow-sakura-3: #fb923c;
-
-  --glow-dusk-1: #4f46e5;
-  --glow-dusk-2: #7c3aed;
-  --glow-dusk-3: #c026d3;
-
-  --glow-prism-1: #0ea5e9;
-  --glow-prism-2: #8b5cf6;
-  --glow-prism-3: #f43f5e;
-
-  --glow-mono-1: #64748b;
-  --glow-mono-2: #94a3b8;
-  --glow-mono-3: #cbd5e1;
-
   /* 克制工作流光与思考强度拖杆默认色板（跟随主题强调色并提亮高光过渡）。 */
   --glow-c1: var(--theme-accent);
   --glow-c2: color-mix(in srgb, var(--theme-accent) 72%, var(--paper-white));
-  --glow-c3: color-mix(in srgb, var(--theme-accent) 78%, var(--glow-aurora-3));
+  --glow-c3: color-mix(in srgb, var(--theme-accent) 78%, var(--muted));
   --glow-halo: color-mix(in srgb, var(--theme-accent) 22%, transparent);
   --glow-wash: color-mix(in srgb, var(--theme-accent) 6%, transparent);
 
@@ -765,24 +724,6 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
   --thinking-stage-glow: color-mix(in srgb, var(--theme-accent) 22%, transparent);
   --thinking-stage-glow-max: color-mix(in srgb, var(--theme-accent) 36%, transparent);
 
-  /* 侧栏会话与群聊激活卡片（空闲保持洁净玻璃态）与运行中底边流光令牌。 */
-  --session-active-bg: linear-gradient(180deg, rgb(255 255 255 / 98%) 0%, rgb(255 255 255 / 92%) 100%);
-  --session-active-hover-bg: linear-gradient(180deg, rgb(255 255 255 / 100%) 0%, rgb(255 255 255 / 96%) 100%);
-  --session-active-shadow:
-    inset 0 0 0 1px rgb(0 0 0 / 8%),
-    inset 0 1px 0 rgb(255 255 255 / 94%),
-    0 1px 2px rgb(0 0 0 / 5%);
-  --session-active-hover-shadow:
-    inset 0 0 0 1px rgb(0 0 0 / 11%),
-    inset 0 1px 0 rgb(255 255 255 / 98%),
-    0 2px 5px rgb(0 0 0 / 6%);
-  --session-hover-surface: color-mix(in srgb, var(--text-1) 3.5%, transparent);
-  --session-glow-core: color-mix(in srgb, var(--glow-c1) 18%, transparent);
-  --session-glow-mid: color-mix(in srgb, var(--glow-c3) 8%, transparent);
-  --session-glow-bounce: color-mix(in srgb, var(--glow-c2) 24%, transparent);
-  --session-edge-core: color-mix(in srgb, var(--glow-c2) 94%, transparent);
-  --session-edge-mid: color-mix(in srgb, var(--glow-c1) 62%, transparent);
-  --session-edge-soft: color-mix(in srgb, var(--glow-c3) 22%, transparent);
   /* 输入框氛围动效在内沿的薄光（克制通透，不冲淡输入框本体） */
   --atmosphere-snow-veil:
     radial-gradient(ellipse 38% 30px at 80% -8px, rgb(145 193 213 / 18%), transparent),
@@ -793,26 +734,32 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
   --atmosphere-rain-veil:
     radial-gradient(ellipse 32% 24px at 51% -9px, rgb(147 186 204 / 12%), transparent),
     linear-gradient(to bottom, rgb(194 217 224 / 14%), transparent 12px);
+  --atmosphere-leaves-veil: radial-gradient(ellipse 36% 30px at 62% -6px, rgb(231 153 65 / 13%), transparent);
+  --atmosphere-meteors-veil: radial-gradient(ellipse 35% 26px at 34% -4px, rgb(143 132 242 / 14%), transparent);
 }
 
 :root[data-theme="dark"] {
-  --session-active-bg: linear-gradient(180deg, rgb(255 255 255 / 7%) 0%, rgb(255 255 255 / 3.5%) 100%);
-  --session-active-hover-bg: linear-gradient(180deg, rgb(255 255 255 / 9.5%) 0%, rgb(255 255 255 / 5%) 100%);
-  --session-active-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 10%),
-    inset 0 1px 0 rgb(255 255 255 / 7%),
-    0 2px 8px -4px rgb(0 0 0 / 48%);
-  --session-active-hover-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 14%),
-    inset 0 1px 0 rgb(255 255 255 / 10%),
-    0 3px 10px -4px rgb(0 0 0 / 54%);
-  --session-hover-surface: color-mix(in srgb, var(--text-1) 4%, transparent);
-  --session-glow-core: color-mix(in srgb, var(--glow-c1) 34%, transparent);
-  --session-glow-mid: color-mix(in srgb, var(--glow-c3) 14%, transparent);
-  --session-glow-bounce: color-mix(in srgb, color-mix(in srgb, var(--glow-c2) 84%, #ffffff) 44%, transparent);
-  --session-edge-core: color-mix(in srgb, var(--glow-c2) 68%, #ffffff);
-  --session-edge-mid: color-mix(in srgb, var(--glow-c1) 86%, transparent);
-  --session-edge-soft: color-mix(in srgb, var(--glow-c3) 28%, transparent);
+  --snow-ink: #bee6ff;
+  --rain-ink: #86c6ff;
+  --meteor-ink: #c3adff;
+  --model-blue: #90b3ff;
+  --model-violet: #baa7ff;
+  --model-coral: #ff9c82;
+  --model-meter-fill: linear-gradient(90deg, #7b96e7, #b29aef);
+  --usage-heat-ink: #a4acff;
+  --usage-input-ink: #7dc5bc;
+  --usage-output-ink: #e4bb80;
+  --usage-write-ink: #c8a4df;
+  --model-ink: #f3f5fc;
+  --model-subtle: #a9abb5;
+  --model-selected: #303446;
+  --model-meter-ink: #b5cefa;
+  --model-meter-tint: #adc8ff18;
+  --quota-art-1: #91baff;
+  --quota-art-2: #d3afff;
+  --quota-art-3: #ffb498;
+  --quota-art-muted: #dcd4ff38;
+  --quota-foot: #181a2540;
   --atmosphere-snow-veil:
     radial-gradient(ellipse 36% 30px at 80% -8px, rgb(160 197 219 / 12%), transparent),
     linear-gradient(to bottom, rgb(208 228 243 / 6%), transparent 14px);
@@ -822,93 +769,6 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
   --atmosphere-rain-veil:
     radial-gradient(ellipse 30% 24px at 51% -9px, rgb(157 197 219 / 11%), transparent),
     linear-gradient(to bottom, rgb(157 202 223 / 6%), transparent 12px);
-  --glow-aurora-1: #38bdf8;
-  --glow-aurora-2: #2dd4bf;
-  --glow-aurora-3: #a78bfa;
-
-  --glow-glacier-1: #60a5fa;
-  --glow-glacier-2: #bae6fd;
-  --glow-glacier-3: #f0f9ff;
-
-  --glow-emerald-1: #10b981;
-  --glow-emerald-2: #34d399;
-  --glow-emerald-3: #bef264;
-
-  --glow-warm-1: #f59e0b;
-  --glow-warm-2: #fb923c;
-  --glow-warm-3: #fde68a;
-
-  --glow-sakura-1: #fb7185;
-  --glow-sakura-2: #f9a8d4;
-  --glow-sakura-3: #fed7aa;
-
-  --glow-dusk-1: #6366f1;
-  --glow-dusk-2: #a855f7;
-  --glow-dusk-3: #e879f9;
-
-  --glow-prism-1: #38bdf8;
-  --glow-prism-2: #c084fc;
-  --glow-prism-3: #fb7185;
-
-  --glow-mono-1: #94a3b8;
-  --glow-mono-2: #cbd5e1;
-  --glow-mono-3: #f1f5f9;
-}
-
-:root[data-glow-palette="aurora"] {
-  --glow-c1: var(--glow-aurora-1);
-  --glow-c2: var(--glow-aurora-2);
-  --glow-c3: var(--glow-aurora-3);
-  --glow-halo: color-mix(in srgb, var(--glow-aurora-2) 24%, transparent);
-  --glow-wash: color-mix(in srgb, var(--glow-aurora-1) 8%, transparent);
-}
-
-:root[data-glow-palette="glacier"] {
-  --glow-c1: var(--glow-glacier-1);
-  --glow-c2: var(--glow-glacier-2);
-  --glow-c3: var(--glow-glacier-3);
-  --glow-halo: color-mix(in srgb, var(--glow-glacier-1) 24%, transparent);
-  --glow-wash: color-mix(in srgb, var(--glow-glacier-2) 7%, transparent);
-}
-
-:root[data-glow-palette="emerald"] {
-  --glow-c1: var(--glow-emerald-1);
-  --glow-c2: var(--glow-emerald-2);
-  --glow-c3: var(--glow-emerald-3);
-  --glow-halo: color-mix(in srgb, var(--glow-emerald-2) 24%, transparent);
-  --glow-wash: color-mix(in srgb, var(--glow-emerald-1) 8%, transparent);
-}
-
-:root[data-glow-palette="warm"] {
-  --glow-c1: var(--glow-warm-1);
-  --glow-c2: var(--glow-warm-2);
-  --glow-c3: var(--glow-warm-3);
-  --glow-halo: color-mix(in srgb, var(--glow-warm-1) 24%, transparent);
-  --glow-wash: color-mix(in srgb, var(--glow-warm-2) 7%, transparent);
-}
-
-:root[data-glow-palette="sakura"] {
-  --glow-c1: var(--glow-sakura-1);
-  --glow-c2: var(--glow-sakura-2);
-  --glow-c3: var(--glow-sakura-3);
-  --glow-halo: color-mix(in srgb, var(--glow-sakura-1) 24%, transparent);
-  --glow-wash: color-mix(in srgb, var(--glow-sakura-2) 7%, transparent);
-}
-
-:root[data-glow-palette="dusk"] {
-  --glow-c1: var(--glow-dusk-1);
-  --glow-c2: var(--glow-dusk-2);
-  --glow-c3: var(--glow-dusk-3);
-  --glow-halo: color-mix(in srgb, var(--glow-dusk-2) 24%, transparent);
-  --glow-wash: color-mix(in srgb, var(--glow-dusk-1) 8%, transparent);
-}
-
-:root[data-glow-palette="prism"] {
-  --glow-c1: var(--glow-prism-1);
-  --glow-c2: var(--glow-prism-2);
-  --glow-c3: var(--glow-prism-3);
-  --glow-halo: color-mix(in srgb, var(--glow-prism-2) 22%, transparent);
-  --glow-wash: color-mix(in srgb, var(--glow-prism-1) 7%, transparent);
 }
 
 /* Trace lanes have stable identities across accent schemes. */
@@ -1327,11 +1187,6 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
 
 /* Paper cutouts in the capability library. Keep ink legible independently of the accent. */
 :root {
-  --library-pencil: #dc542d;
-  --library-paper: #f7ecdc;
-  --library-ink: #28231f;
-  --library-print: #fffaf2;
-  --library-rule: color-mix(in srgb, var(--library-ink) 18%, transparent);
   --library-wash: color-mix(in srgb, var(--accent) 5%, var(--surface-raised));
 }
 
@@ -1356,23 +1211,15 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
   --mix-error-18: color-mix(in srgb, var(--error) 18%, transparent);
   --mix-error-28: color-mix(in srgb, var(--error) 28%, transparent);
   --mix-error-30: color-mix(in srgb, var(--error) 30%, transparent);
-  --mix-error-soft-86-error: color-mix(in srgb, var(--error-soft) 86%, var(--error));
   --mix-scrim-26: color-mix(in srgb, var(--scrim) 26%, transparent);
   --mix-scrim-60: color-mix(in srgb, var(--scrim) 60%, transparent);
   --mix-studio-surface-93: color-mix(in srgb, var(--studio-surface) 93%, transparent);
-  --mix-success-26: color-mix(in srgb, var(--success) 26%, transparent);
   --mix-success-82-text-2: color-mix(in srgb, var(--success) 82%, var(--text-2));
   --mix-surface-subtle-58: color-mix(in srgb, var(--surface-subtle) 58%, transparent);
   --mix-surface-subtle-65: color-mix(in srgb, var(--surface-subtle) 65%, transparent);
-  --mix-warning-14: color-mix(in srgb, var(--warning) 14%, transparent);
   --mix-warning-18: color-mix(in srgb, var(--warning) 18%, transparent);
   --mix-warning-28: color-mix(in srgb, var(--warning) 28%, transparent);
   --mix-warning-30: color-mix(in srgb, var(--warning) 30%, transparent);
-}
-
-/* 壁纸越透，分组标题的局部衬底越实。默认透明度下无需额外衬底。 */
-.has-custom-background {
-  --sidebar-group-wash: color-mix(in srgb, var(--studio-chrome) clamp(0%, (0.76 - var(--background-surface-opacity)) * 400%, 76%), transparent);
 }
 
 .terminal-settings-preview {
@@ -1389,31 +1236,12 @@ success/warning/error 等语义状态保持不变，避免配色切换改变状�
 .page-mask {
   --mix-veil-69: color-mix(in srgb, var(--veil) 69%, transparent);
 }
-.studio-artwork {
-  --mix-accent-70-text: color-mix(in srgb, var(--accent) 70%, var(--text));
-  --mix-art-ink-18-studio-line: color-mix(in srgb, var(--art-ink) 18%, var(--studio-line));
-}
-.studio-artwork .studio-artwork-paper {
-  --mix-art-ink-9-art-paper: color-mix(in srgb, var(--art-ink) 9%, var(--art-paper));
-}
-.studio-artwork .studio-artwork-paper rect + rect {
-  --mix-art-ink-8: color-mix(in srgb, var(--art-ink) 8%, transparent);
-}
-textarea:is(:hover, :focus)::-webkit-resizer {
-  --mix-muted-45: color-mix(in srgb, var(--muted) 45%, transparent);
+textarea::-webkit-resizer {
+  --textarea-grip: radial-gradient(circle farthest-side at top left,
+    transparent 75%, currentColor 81% 94%, transparent);
 }
 .settings-row-link:not(:disabled):is(:hover, :focus-visible) {
   --mix-accent-55-text: color-mix(in srgb, var(--accent) 55%, var(--text));
-}
-.general-palette-swatch,
-.general-thinking-swatch {
-  --mix-text-18: color-mix(in srgb, var(--text) 18%, transparent);
-}
-.general-live-indicator-swatch {
-  --mix-live-78-text: color-mix(in srgb, var(--live) 78%, var(--text));
-}
-.general-thinking-style-card.is-selected .general-live-indicator-swatch {
-  --mix-accent-42-divider: color-mix(in srgb, var(--accent) 42%, var(--divider));
 }
 .browser-viewport-pill {
   --mix-accent-40-border: color-mix(in srgb, var(--accent) 40%, var(--border));
@@ -1431,12 +1259,13 @@ textarea:is(:hover, :focus)::-webkit-resizer {
 .browser-chrome-permission-notice {
   --mix-warning-35-border: color-mix(in srgb, var(--warning) 35%, var(--border));
 }
-.attachment-strip .attachment-icon {
-  --mix-attachment-ink-70-text: color-mix(in srgb, var(--attachment-ink) 70%, var(--text));
+.attachment-format {
+  --attachment-ink: var(--muted);
 }
-:root[data-theme="light"] .attachment-strip .attachment-icon {
-  --mix-attachment-light-ink-72-text: color-mix(in srgb, var(--attachment-light-ink) 72%, var(--text));
-}
+.attachment-format[data-file-icon="pdf"] { --attachment-ink: light-dark(#cd3839, #ff948c); }
+.attachment-format[data-file-icon="table"] { --attachment-ink: light-dark(#138054, #73d9ae); }
+.attachment-format[data-file-icon="word"] { --attachment-ink: light-dark(#2965ca, #8cbcff); }
+.attachment-format[data-file-icon="powerpoint"] { --attachment-ink: light-dark(#ba5128, #ffad7b); }
 .narrative-step-body.is-thought-surface::before {
   --mix-accent-46-divider: color-mix(in srgb, var(--accent) 46%, var(--divider));
 }
@@ -1451,11 +1280,13 @@ textarea:is(:hover, :focus)::-webkit-resizer {
 .narrative-live-duration {
   --mix-live-tone-54-muted: color-mix(in srgb, var(--live-tone) 54%, var(--muted));
 }
+.reply-card {
+  --reply-light: color-mix(in srgb, var(--reply-tone) 10%, transparent);
+  --reply-action-face: color-mix(in srgb, var(--text-1) 6%, var(--surface-raised));
+  --reply-action-hover: color-mix(in srgb, var(--text-1) 10%, var(--surface-raised));
+}
 .turn-todo-card.is-live {
   --mix-border-82-accent: color-mix(in srgb, var(--border) 82%, var(--accent));
-}
-.turn-todo-card.is-all-done .turn-todo-rail-fill {
-  --mix-success-80-accent: color-mix(in srgb, var(--success) 80%, var(--accent));
 }
 .turn-todo-item.is-active {
   --mix-accent-soft-45: color-mix(in srgb, var(--accent-soft) 45%, transparent);
@@ -1466,52 +1297,11 @@ textarea:is(:hover, :focus)::-webkit-resizer {
 .mcp-detail-dialog .mcp-detail-section > summary:is(:hover, :focus-visible) {
   --mix-accent-55-text: color-mix(in srgb, var(--accent) 55%, var(--text));
 }
-.model-picker-banner.is-pending {
-  --mix-accent-soft-55: color-mix(in srgb, var(--accent-soft) 55%, transparent);
-}
-.model-picker-right {
-  --mix-surface-soft-45: color-mix(in srgb, var(--surface-soft) 45%, transparent);
-}
 .shortcut-settings .shortcut-keys kbd {
   --mix-text-4: color-mix(in srgb, var(--text) 4%, transparent);
 }
 .shortcut-key.is-custom:hover kbd {
   --mix-accent-14-settings-card-bg: color-mix(in srgb, var(--accent) 14%, var(--settings-card-bg));
-}
-.tm-workspace[data-visual-theme='anime'] .tm-char-stage {
-  --mix-char-accent-22: color-mix(in srgb, var(--char-accent) 22%, transparent);
-  --mix-char-accent-12: color-mix(in srgb, var(--char-accent) 12%, transparent);
-}
-.tm-workspace[data-visual-theme='anime'] .tm-char-halo {
-  --mix-char-accent-34: color-mix(in srgb, var(--char-accent) 34%, transparent);
-  --mix-char-accent-14: color-mix(in srgb, var(--char-accent) 14%, transparent);
-}
-.tm-workspace[data-visual-theme='anime'] .tm-char-portrait {
-  --mix-char-accent-28: color-mix(in srgb, var(--char-accent) 28%, transparent);
-}
-.tm-workspace[data-visual-theme='anime'] .tm-char-card:hover {
-  --mix-char-accent-44-border: color-mix(in srgb, var(--char-accent) 44%, var(--border));
-}
-.t2-quick-backdrop {
-  --mix-surface-canvas-55: color-mix(in srgb, var(--surface-canvas) 55%, transparent);
-}
-.t2-ready-card:hover {
-  --mix-surface-raised-92-accent-soft: color-mix(in srgb, var(--surface-raised) 92%, var(--accent-soft));
-}
-.t2-worker-float {
-  --mix-spatial-card-92: color-mix(in srgb, var(--spatial-card) 92%, transparent);
-}
-.t2-msg-error-card {
-  --mix-error-soft-52-spatial-card: color-mix(in srgb, var(--error-soft) 52%, var(--spatial-card));
-}
-.t2-msg-error-card[data-tone="warning"] {
-  --mix-warning-soft-48-spatial-card: color-mix(in srgb, var(--warning-soft) 48%, var(--spatial-card));
-}
-.t2-msg-error-details {
-  --mix-divider-90: color-mix(in srgb, var(--divider) 90%, transparent);
-}
-.t2-receipt-card.is-danger {
-  --mix-error-40-divider: color-mix(in srgb, var(--error) 40%, var(--divider));
 }
 .terminal-panel.has-custom-theme .terminal-toolbar,
 .terminal-panel.has-custom-theme .terminal-search {
@@ -1523,7 +1313,7 @@ textarea:is(:hover, :focus)::-webkit-resizer {
 .terminal-panel.has-custom-theme .terminal-toolbar-actions > button {
   --mix-terminal-fg-68: color-mix(in srgb, var(--terminal-fg) 68%, transparent);
 }
-.terminal-panel.has-custom-theme .terminal-search input {
+.terminal-panel.has-custom-theme .terminal-search .search-field {
   --mix-terminal-fg-22: color-mix(in srgb, var(--terminal-fg) 22%, transparent);
   --mix-terminal-fg-8: color-mix(in srgb, var(--terminal-fg) 8%, transparent);
 }
@@ -1553,6 +1343,180 @@ textarea:is(:hover, :focus)::-webkit-resizer {
 .usage-token-split .is-cache {
   --mix-muted-42-settings-card-bg: color-mix(in srgb, var(--muted) 42%, var(--settings-card-bg));
 }
+.usage-heatmap-layout {
+  --data-level-1: color-mix(in srgb, var(--usage-heat-ink) 24%, var(--settings-card-bg));
+  --data-level-2: color-mix(in srgb, var(--usage-heat-ink) 46%, var(--settings-card-bg));
+  --data-level-3: color-mix(in srgb, var(--usage-heat-ink) 71%, var(--settings-card-bg));
+  --data-level-4: var(--usage-heat-ink);
+}
 .usage-heat-cell, .usage-legend-scale i {
   --mix-muted-12-settings-card-bg: color-mix(in srgb, var(--muted) 12%, var(--settings-card-bg));
+}
+
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  /* Floating panels can span both regions or be portaled to body. Scale
+     their combined visibility by media strength, reversing the rail mask. */
+  body:has(.app.has-custom-background) {
+    --wallpaper-float-visibility: calc(var(--background-media-opacity) * (.6 * var(--wallpaper-inside) + .4 * (1 - var(--background-surface-opacity))));
+    --wallpaper-popover: color-mix(in srgb, var(--surface-popover) calc(100% - var(--wallpaper-float-visibility) * .46), transparent);
+    --wallpaper-dialog: color-mix(in srgb, var(--surface-floating) calc(100% - var(--wallpaper-float-visibility) * .30), transparent);
+    --wallpaper-float-secondary: color-mix(in srgb, var(--text) calc(var(--wallpaper-float-visibility) * .50), var(--studio-muted));
+  }
+  .app.has-custom-background .studio-sidebar {
+    --text-2: var(--wallpaper-secondary);
+    --muted: var(--wallpaper-secondary);
+    --navigation-text: var(--wallpaper-navigation);
+  }
+  :root[data-theme="light"] .app.has-custom-background .studio-sidebar {
+    --nav-selected-bg: color-mix(in srgb, var(--studio-surface) calc(32% + var(--background-surface-opacity) * 54%), transparent);
+    --nav-selected-hover-bg: var(--studio-surface);
+  }
+  :root[data-theme="dark"] .app.has-custom-background .studio-sidebar {
+    --nav-selected-bg: color-mix(in srgb, var(--surface-active) 76%, transparent);
+    --nav-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent);
+  }
+  .app.has-custom-background .spatial-stage {
+    --settings-card-bg: var(--wallpaper-card);
+  }
+  .app.has-custom-background .spatial-workspace :is(.spatial-folder-card, .spatial-board-card) {
+    --spatial-card: var(--wallpaper-card);
+  }
+  .app.has-custom-background .spatial-workspace :is(.weave-composer, .temporary-composer) {
+    --composer-surface: var(--wallpaper-input);
+    &:focus-within {
+      --composer-surface: var(--wallpaper-input-focus);
+    }
+  }
+  .app.has-custom-background :is(.plg-workspace, .gallery-controls, .gallery-search) {
+    --control-bg: var(--wallpaper-input);
+    --field-bg: var(--wallpaper-input);
+    --field-focus-bg: var(--wallpaper-input-focus);
+  }
+  .app.has-custom-background .plg-workspace .plugin-catalog {
+    --button-tint: var(--wallpaper-input);
+  }
+  .app.has-custom-background .studio-panel-outlet .plugin-detail-page {
+    --surface-raised: var(--wallpaper-card);
+    --control-bg: var(--wallpaper-input);
+    --field-bg: var(--wallpaper-input);
+  }
+  .app.has-custom-background .spatial-stage dialog { --settings-card-bg: var(--studio-surface); }
+  .app.has-custom-background .resource-item[data-panel-trigger] {
+    --accent-soft-border: var(--border-strong);
+    --accent-tint: color-mix(in srgb, var(--text) 7%, transparent);
+  }
+  .app.has-custom-background :is(.spatial-workspace, .spatial-header, .studio-panel-outlet) {
+    --chat-activity-text: var(--wallpaper-canvas-secondary);
+    --text-2: var(--wallpaper-canvas-secondary);
+    --muted: var(--wallpaper-canvas-secondary);
+    --faint: var(--wallpaper-canvas-secondary);
+  }
+  /* Secondary text needs less reinforcement over a card than over the bare canvas. */
+  .app.has-custom-background :is(
+    .spatial-folder-card, .spatial-board-card, .weave-composer, .composer, .temporary-composer,
+    .settings-preference-card, .panel-block, .installed-skill-group, .installed-extension-card,
+    .extension-disclosure-card, .skill-hub-empty, .skill-hub-overview-row,
+    .catalog-spotlight,
+    .extension-detail-hero, .extension-display-panels,
+    .extension-detail-disclosures, .skill-detail-body
+  ) {
+    --muted: var(--wallpaper-card-secondary);
+    --text-2: var(--wallpaper-card-secondary);
+    --faint: var(--wallpaper-card-secondary);
+  }
+  .app.has-custom-background dialog {
+    --muted: var(--studio-muted);
+    --text-2: var(--studio-muted);
+    --faint: var(--studio-muted);
+  }
+}
+
+/* Tab 导航时加深单线描边，鼠标输入时只留浅色外晕。 */
+:root[data-focus-modality="keyboard"] {
+  --field-focus-border: var(--focus-color);
+}
+
+/* 动效原画的索引色板。每个色组从深到浅排列，角色各部位与技能共用相同的色阶。 */
+:root {
+  --companion-coral: #713427 #7d3423 #a24328 #a54918 #b9531a #ae582c #b85624 #ca541a #af5e36 #fe4812 #b76544 #b57765 #d46e51 #f48257 #f18870 #ff8767 #fe9063 #dba387 #ff9773 #fe9a84 #ffa878 #ffb38d #ffb8a3 #f2c6b1 #f9d5c9 #ffdfd8 #ffe9dd;
+  --companion-lemon: #ffcf0d #ffda1c #ffe71d #ffdb44 #ffe431 #ffea49 #ffea65 #ffe889 #fff879 #fff796 #fff6a0 #fff9b3 #fff9bc #fff7c9 #fffedd #fffce6;
+  --companion-lime: #ffffed;
+  --companion-rose: #29111d #301627 #481727 #551436 #64132b #492036 #641c34 #7a1734 #582847 #931638 #842246 #8f213c #a31d39 #b51b43 #a02b44 #bf1b47 #cc294f #835966 #e6365c #e3436a #de6687 #bc8798 #ff7490 #ff8fa7 #ffadc3 #ffc6d5;
+  --companion-honey: #faad14 #ffb900 #ffbc12 #ffbf1c #f4c536 #ffcf11 #ffce29 #f5c063 #ffcd3f #ffcf64 #ffd477 #ffe690 #ffe19e #ffe4ac #ffeab7 #fff2c4 #fff2cd #fff3da #fff8e3 #fffcf1;
+  --companion-amber: #64523b #9e541a #a85626 #c96720 #d96711 #a17548 #b87330 #db681a #d67913 #e08113 #eb831a #ef8b0e #f59512 #e99721 #ee982b #e89443 #f4a318 #ffa327 #f6aa6e #ffb657 #fcbd60 #ffb47c #ffc972 #ffc684 #ffcf8d #ddd6cb #ffd9a1 #f9dbc4;
+  --companion-cherry: #732223 #863746 #e3111d #8f3740 #ac293b #bc3144 #cf2644 #af3c49 #a5434e #bf3d4a #de3544 #df334e #cd4053 #d63e4f #e93f51 #ff3256 #e94648 #c55c63 #b16c6e #ed5471 #f4656a #ff5f72 #f66977 #ff718b #fb7c86 #ed8193 #fc8694 #ff879f #f691a4 #ff939d #ffb2b3;
+  --companion-indigo: #070616 #0b0820 #17121f #17114d #211933 #290d64 #2c2445 #4c1a99 #4357d3 #646586 #914aff #7f7f99;
+  --companion-lilac: #190f21 #251328 #302031 #302041 #45243d #42303d #530aa6 #5f4a73 #827183 #b042eb #bb59fe #cf5bff #dc63ff #cb6eff #db87ff #ea9dff #deb3ff #f4deff #ffedff;
+  --companion-red: #ac1e1a #9f2b23 #ee2719 #9b574c #a85858 #bc6154 #ff4e33 #ff5141 #f46955 #eda79e #ffaba1 #ffb1af #ffcfc9 #ffdfdf;
+  --companion-snow: #221e28 #f5f5ff #fffafa #f6ffff;
+  --companion-frost: #55dcff #74ddff #7bf2ff #8eeeff #94f7ff #a9faff #cefcff #edffff;
+  --companion-blue: #0a1538 #0d267e #29386e #3a4162 #1875ee #669aff #57aaff #9acfff #c2cada #d7ddee #ecf6ff;
+  --companion-glaze: #5100ff00 #8122eaab #8a27ff00 #9a22fe98;
+}
+
+/* 钧瓷的色样与头像共用底色。底部沿同一色相降低明度，保留鲜亮的反光。 */
+:root {
+  --porcelain-ink: #252529;
+  --porcelain-ivory: #fff;
+  --porcelain-mist: #91ccff;
+  --porcelain-lake: #78d9db;
+  --porcelain-pine: #86e2c0;
+  --porcelain-olive: #bce389;
+  --porcelain-honey: #ffd470;
+  --porcelain-clay: #ffa579;
+  --porcelain-rose: #ffa8c1;
+  --porcelain-iris: #cca6fa;
+  --porcelain-indigo: #98acff;
+  --porcelain-cocoa: #e6b186;
+  --porcelain-eye: #30243c;
+  --porcelain-glint: #fff;
+  --porcelain-pink: #ffabb5;
+  --porcelain-blush: #ff7087;
+  --porcelain-cream: #fff6df;
+  --porcelain-leaf: #54ce81;
+  --porcelain-leaf-light: #a6e963;
+  --porcelain-peach: #ffcbaf;
+  --porcelain-aqua: #94fffb;
+  --porcelain-lilac: #d292ff;
+}
+.porcelain-avatar {
+  --porcelain-pupil: var(--porcelain-glint);
+  --porcelain-tone: var(--porcelain-ink);
+  --porcelain-key: color-mix(in srgb, var(--porcelain-tone) 42%, var(--porcelain-glint));
+  --porcelain-light: color-mix(in srgb, var(--porcelain-tone) 77%, var(--porcelain-glint));
+  --porcelain-shadow: oklch(from var(--porcelain-tone) calc(l - .155) calc(c + .018) h);
+  --porcelain-edge: color-mix(in srgb, var(--porcelain-tone) 85%, var(--porcelain-glint));
+}
+.porcelain-avatar[data-color="honey"] {
+  --porcelain-shadow: color-mix(in srgb, var(--porcelain-tone) 38%, var(--porcelain-clay));
+}
+.porcelain-avatar[data-material="jelly"] {
+  --porcelain-key: var(--porcelain-glint);
+  --porcelain-edge: color-mix(in srgb, var(--porcelain-tone) 45%, var(--porcelain-glint));
+}
+.porcelain-avatar[data-color="ink"] {
+  --porcelain-sparkle: #f8c878;
+  --porcelain-sheen: .25;
+  --porcelain-eye: #fff8eb;
+  --porcelain-cream: #797980;
+  --porcelain-key: #686870;
+  --porcelain-light: #424247;
+  --porcelain-shadow: #17171b;
+  --porcelain-edge: #47474e;
+}
+.porcelain-avatar[data-color="ivory"] {
+  --porcelain-shadow: #c7c7cd;
+}
+.porcelain-avatar[data-material="plush"] {
+  --porcelain-key: var(--porcelain-light);
+  --porcelain-edge: var(--porcelain-shadow);
+}
+.agent-face-row {
+  --porcelain-pupil: var(--dialog-surface);
+  --porcelain-cream: color-mix(in srgb, currentColor 60%, var(--dialog-surface));
+  --porcelain-pink: var(--dialog-surface);
+  --porcelain-shadow: color-mix(in srgb, currentColor 45%, var(--dialog-surface));
+  --porcelain-light: var(--muted);
+  --porcelain-leaf: currentColor;
+  --porcelain-leaf-light: currentColor;
 }

@@ -4,6 +4,7 @@
 const { defineLazyFacade } = require('../../core/domain-facade.cjs');
 
 module.exports = defineLazyFacade({}, [
+  [() => require('./image-clipboard.cjs'), ['inlineImagePng']],
   [() => require('./conversation-title.cjs'), [
     'generateConversationTitleAsync',
     'temporaryTitle',

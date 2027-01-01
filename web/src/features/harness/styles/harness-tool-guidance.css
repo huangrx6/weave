@@ -25,10 +25,11 @@
 .harness-note-toolbar .icon-button, .harness-tool-search .icon-button { width: var(--icon-button); height: var(--icon-button); }
 .harness-note-remove:hover svg { color: var(--error); }
 :is(.harness-settings, .harness-profile-dialog) .harness-note-editor .harness-note-text {
-  display: block; width: 100%; min-height: calc(var(--space-8) * 2); padding: 10px var(--space-3);
+  --input-focus-shadow: none;
+  display: block; width: 100%; min-height: calc(var(--space-8) * 2); padding: var(--space-2-5) var(--space-3);
   border: 0; border-radius: 0 0 var(--radius-control) var(--radius-control); font: var(--font-body);
 }
-.harness-note-editor:has(.harness-note-text:focus-visible) { border-color: var(--focus-color); }
+.harness-note-editor:has(.harness-note-text:focus) { border-color: var(--field-focus-border); box-shadow: var(--field-focus-shadow); }
 .harness-guidance-list .harness-add-guidance {
   justify-self: start; gap: var(--space-1); min-height: var(--settings-control-height); height: auto;
   padding: 0 var(--space-1) 0 0; color: var(--muted); font-weight: var(--weight-regular);
@@ -38,17 +39,13 @@
 
 .harness-tool-picker { padding: var(--space-2); }
 .harness-note-editor > .harness-tool-picker { margin: var(--space-2); }
-.harness-tool-search { position: relative; }
-.harness-tool-search > svg, .harness-tool-search > button { position: absolute; top: 50%; transform: translateY(-50%); }
-.harness-tool-search > svg { inset-inline-start: var(--space-2); pointer-events: none; }
-.harness-tool-search > button { inset-inline-end: var(--space-1); }
-.harness-tool-search input { width: 100%; padding-inline: var(--space-8); font: var(--font-label); }
-.harness-tool-options { display: grid; gap: 2px; max-height: calc(var(--settings-control-height) * 5); overflow-y: auto; overscroll-behavior: contain; }
+.harness-tool-picker .harness-tool-search { padding-inline: var(--space-2) var(--space-1); }
+.harness-tool-options { display: grid; gap: var(--space-half); max-height: calc(var(--settings-control-height) * 5); overflow-y: auto; overscroll-behavior: contain; }
 .harness-tool-options:not(:empty) { margin-top: var(--space-1); }
 .harness-tool-options button {
   display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--settings-control-height);
   padding: var(--space-1) var(--space-2); border-radius: var(--radius-tag); text-align: start;
 }
-.harness-tool-options [aria-selected="true"] { background: var(--surface-hover); }
+.harness-tool-options [aria-selected="true"] { background: var(--selected-bg); }
 .harness-tool-options button > span { flex: none; color: var(--muted); }
 .harness-tool-picker .harness-picker-hint { margin: var(--space-2); color: var(--muted); }

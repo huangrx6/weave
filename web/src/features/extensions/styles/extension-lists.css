@@ -36,11 +36,11 @@
   margin-inline-start: auto;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--action-gap);
 }
 .extension-library-tool {
   justify-content: center;
-  gap: var(--space-2);
+  gap: var(--button-icon-gap);
   box-sizing: border-box;
   height: var(--settings-control-height);
   min-height: var(--settings-control-height);
@@ -88,7 +88,7 @@
 .installed-extension-card {
   --resource-highlight-inset: 0;
   display: grid;
-  background: var(--surface-raised);
+  background: var(--settings-card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   overflow: hidden;
@@ -130,19 +130,12 @@
   .extension-library-items { grid-template-columns: minmax(0, 1fr); }
 }
 
-.extension-library-empty {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--surface-raised);
-  background-image: var(--card-stage-glow);
-}
-
 /* The “All” view owns the disclosure. Filtered built-ins sit directly under the tabs. */
 .extension-disclosure-card {
   margin-block-start: var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
-  background: var(--surface-raised);
+  background: var(--settings-card-bg);
   overflow: hidden;
 }
 .extension-disclosure-card.is-compact > .pi-accordion-trigger {
@@ -224,15 +217,12 @@
 .detail-dialog.publisher-trust-dialog { width: min(600px, 92vw); }
 .publisher-trust-dialog .publisher-trust-list { grid-template-columns: minmax(0, 1fr); }
 .extension-order-trigger { width: var(--control); padding: 0; }
-.extension-order-trigger[aria-expanded=true] { color: var(--accent); border-color: var(--accent-border); background: var(--accent-tint); }
+.extension-order-trigger[aria-expanded=true] { color: var(--accent); border-color: var(--selected-border); background: var(--accent-tint); }
 .extension-display-order > p { color: var(--muted); margin: 0 0 var(--space-3); font: var(--font-label); }
 .extension-order-list {
   margin: 0;
-  padding: 0 var(--space-3);
+  padding: 0 var(--block-inset);
   list-style: none;
-  background: var(--studio-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
 }
 .extension-order-row {
   display: flex;
@@ -273,7 +263,7 @@
   .extension-library-items:has(> :nth-child(9)) {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
-    background: var(--surface-raised);
+    background: var(--settings-card-bg);
     border-radius: var(--radius-card);
     border: 1px solid var(--border);
     overflow: hidden;

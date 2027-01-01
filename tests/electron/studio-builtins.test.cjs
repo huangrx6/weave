@@ -958,6 +958,8 @@ test('consecutive background reporters do not read task tables after the registr
 
   const registry = documents.inspect({ kind: 'studio.subagents' }, 501);
   assert.equal(registry.agents.zhengzhou.lastStatus, 'running');
+  assert.match(registry.agents.zhengzhou.avatarId, /^porcelain-/);
+  assert.match(registry.agents.beijing.avatarId, /^porcelain-/);
   assert.notEqual(registry.agents.zhengzhou.avatarId, registry.agents.beijing.avatarId);
   assert.equal(registry.agents.beijing.lastStatus, 'running');
   assert.equal(
@@ -1069,6 +1071,15 @@ test('filesystem discovery keeps symlink targets inside the workspace', async (t
   );
 });
 
+test('ls counts the actual directory entries without counting links as directories', async () => {
+  const extension = createFilesystemTools(fakeDurable([]));
+  const ls = extension.tools.find(tool => tool.name === 'ls');
+  const list = async value => (await ls.execute({}, { env: { listDir: async () => ({ ok: true, value }) } }, {})).output[0].text;
+  assert.equal(await list([]), '(empty)');
+  assert.equal(await list([{ name: 'file', kind: 'file' }, { name: 'src', kind: 'directory' },
+    { name: 'alias', kind: 'symlink' }]), 'd src\nl alias\n- file\n(Direct entries: 3, directories: 1, symlinks: 1, other: 1)');
+});
+
 test('filesystem find and grep handle filters, binary files, regex errors and limits', async () => {
   const workspace = path.join(temporary, 'filesystem-tools');
   fs.mkdirSync(path.join(workspace, 'later'), { recursive: true });
@@ -1081,7 +1092,7 @@ test('filesystem find and grep handle filters, binary files, regex errors and li
   );
 
   const durable = fakeDurable([]);
-  const extension = createFilesystemTools(durable, { Type: schemaFactory() });
+  const extension = createFilesystemTools(durable);
   const find = extension.tools.find((item) => item.name === 'find');
   const grep = extension.tools.find((item) => item.name === 'grep');
   const api = {
@@ -1094,6 +1105,15 @@ test('filesystem find and grep handle filters, binary files, regex errors and li
   const searched = await grep.execute({ pattern: 'alpha', maxResults: 1 }, api, {});
   assert.equal(searched.output[0].text, '.hidden.txt:1:alpha in hidden file');
   assert.doesNotMatch(searched.output[0].text, /binary\.bin/);
+
+  const filtered = async (glob, dir = '.') =>
+    (await grep.execute({ pattern: 'alpha', glob, path: dir }, api, {})).output[0].text;
+  for (const glob of ['*.TXT', 'later/**/*.txt', 'needle']) {
+    assert.match(await filtered(glob), /needle\.txt:1:alpha in nested file/);
+  }
+  assert.match(await filtered('**/*.txt', 'later'), /needle\.txt:1/);
+  assert.match(await filtered('*.cjs'), /No text files searched/);
+  assert.equal(await filtered('first.txt'), 'No matches.');
 
   fs.writeFileSync(
     path.join(workspace, 'many.txt'),
@@ -1137,11 +1157,7 @@ test('grep interrupts catastrophic regular expressions in an isolated worker', a
     `${'a'.repeat(4_000)}!`,
     'utf8',
   );
-  const extension = createFilesystemTools(
-    fakeDurable([]),
-    { Type: schemaFactory() },
-    { grepTimeoutMs: 100 },
-  );
+  const extension = createFilesystemTools(fakeDurable([]), { grepTimeoutMs: 100 });
   const grep = extension.tools.find((item) => item.name === 'grep');
   const started = Date.now();
   await assert.rejects(

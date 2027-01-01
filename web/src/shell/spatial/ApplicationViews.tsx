@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { useSettingsToast } from '../../shared/settings/SettingsToast';
 import { errorText } from '../../shared/lib/error-text';
 import { useExtensionUiSnapshot } from '../../features/extensions/use-extension-ui';
-import { useModalDialog } from '../../shared/ui/useModalDialog';
+import { DetailDialog, DetailHeader } from '../../shared/ui/DetailDialog';
 import type { ApplicationState } from '../../types/global';
 import type { TeamThread } from '../../types/team';
 import type { SpatialRoute } from './spatial-types';
@@ -79,22 +79,25 @@ export function DestinationPicker({ threads, transfer, cancel, select }: {
   cancel: () => void;
   select: (route: Destination) => void;
 }) {
-  const { dialogRef, onKeyDown } = useModalDialog();
   const [query, setQuery] = useState('');
   const matches = threads.filter(t => (t.title + ' ' + t.workspace).toLowerCase().includes(query.trim().toLowerCase()));
-  return <dialog ref={dialogRef} className="rw-picker rw-destination" aria-label="选择对话" onKeyDown={onKeyDown}
-    onCancel={e => { e.preventDefault(); cancel(); }} onClick={e => { if (e.target === e.currentTarget) cancel(); }}>
-    <div className="rw-start-inner">
-      <header><strong>{transfer.text ? '引用到草稿' : '打开对话'}</strong>
-        <button className="window-nav-btn" aria-label="取消" onClick={cancel}><X /></button></header>
+  return <DetailDialog size={threads.length ? 'md' : 'sm'} className="rw-destination" label="选择对话" onClose={cancel}>{close => <>
+    <DetailHeader title={transfer.text ? '引用到草稿' : '打开对话'} closeLabel="取消" onClose={close} />
+    <div className="rw-destination-tools">
       {transfer.text && <p>{transfer.text}</p>}
-      <button className="rw-start-card" onClick={() => select({ level: 'scratchpad' })}>临时对话</button>
-      {threads.length > 0 && <input aria-label="搜索对话" type="search" placeholder="搜索对话" value={query} onChange={e => setQuery(e.target.value)} />}
-      {matches.map(t => <button className="rw-start-card" key={t.id}
-        onClick={() => select({ level: 'board', threadId: t.id, cwd: t.workspace, tab: 'chat' })}>
-        <span className="rw-start-copy"><strong>{t.title}</strong><small>{t.workspace}</small></span>
-      </button>)}
-      {query && !matches.length && <button onClick={() => setQuery('')}>没有匹配的对话，清除搜索</button>}
+      {threads.length > 0 && <label className="search-field">
+        <Search aria-hidden="true" />
+        <input aria-label="搜索对话" type="search" placeholder="搜索对话" value={query} onChange={e => setQuery(e.target.value)} />
+      </label>}
     </div>
-  </dialog>;
+    <div className="detail-body">
+      <button className="dialog-list-row" onClick={() => select({ level: 'scratchpad' })}><span className="dialog-row-title">聊天空间</span></button>
+      {matches.map(t => <button key={t.id} className="dialog-list-row" data-overflow-hint=""
+        onClick={() => select({ level: 'board', threadId: t.id, cwd: t.workspace, tab: 'chat' })}>
+        <strong className="dialog-row-title" data-hint-text="">{t.title}</strong>
+        <small className="dialog-row-meta" data-hint-text="">{t.workspace}</small>
+      </button>)}
+      {query && !matches.length && <button className="dialog-text-action" onClick={() => setQuery('')}>没有匹配的对话，清除搜索</button>}
+    </div>
+  </>}</DetailDialog>;
 }

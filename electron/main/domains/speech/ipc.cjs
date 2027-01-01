@@ -102,6 +102,9 @@ function registerSpeechIpc() {
     const started = startSpeechSession({
       ...(payload || {}),
       ownerWindowId: event.sender.id,
+    }, (sessionId, text) => {
+      // Transcript text is private to the originating window, unlike progress events.
+      event.senderFrame?.send('pi:speech-event', { type: 'session-preview', sessionId, text });
     });
     // 若所属渲染进程在录音中途意外关闭/刷新，立即清零并释放主进程 PCM 缓冲
     event.sender.once('destroyed', () => {

@@ -413,7 +413,7 @@ export const IconBadgePicker = memo(function IconBadgePicker({
             </div>
           </ChoiceGroup>
 
-          <div className="ibp-search-bar">
+          <div className="search-field ibp-search-bar">
             <Search size={13} aria-hidden="true" />
             <input
               type="search"
@@ -477,6 +477,7 @@ export const IconBadgePicker = memo(function IconBadgePicker({
                     onClick={() => selectLucide(name)}
                   >
                     <Glyph size={16} aria-hidden="true" />
+                    {selected && <Check className="ibp-lucide-check" size={10} aria-hidden="true" />}
                   </button>
                 );
               })}

@@ -7,6 +7,7 @@ import {
 } from '../tasks/execution-flow-model.ts';
 import { taskToolLabel } from '../tasks/todo-status.ts';
 import { normalizePathKey, toolResultDiff, writtenLineCount } from '../diff-and-trace/file-changes.ts';
+import { interactionAction } from './interaction-history.ts';
 import { activityKind, type ActivityEntry, type BuiltTurnContent } from './turn-content.ts';
 
 type TurnSegment = BuiltTurnContent['segments'][number];
@@ -24,6 +25,7 @@ export type StepIconKind =
   | 'edit'
   | 'command'
   | 'web'
+  | 'desktop'
   | 'verify'
   | 'agent'
   | 'other';
@@ -322,18 +324,19 @@ function buildStepItem(
     };
   }
 
-  if (call.name === 'browser_type') {
+  const action = interactionAction(call.name);
+  if (action) {
     return {
       key: entry.key,
       entry,
-      icon: 'web',
-      prefix: running ? '正在填写网页表单' : '已填写网页表单',
+      icon: call.name.startsWith('desktop_') ? 'desktop' : call.name === 'browser_screenshot' ? 'verify' : 'web',
+      prefix: (running ? '正在' : status === 'done' ? '已' : '') + action,
       images,
       status,
     };
   }
 
-  if (images.length > 0 || call.name === 'browser_screenshot' || call.name.endsWith('take_screenshot')) {
+  if (images.length > 0 || call.name.endsWith('take_screenshot')) {
     return {
       key: entry.key,
       entry,
@@ -420,32 +423,16 @@ function isTrivialGluePhase(phase: ExecutionPhase): boolean {
   return /^(?:tool_search|todo|ls)$/.test(tool.call.name);
 }
 
-function mergeTwoPhases(base: ExecutionPhase, next: ExecutionPhase, category: PhaseCategory): ExecutionPhase {
-  const entries = [...base.entries, ...next.entries];
-  const images = [...base.images, ...next.images];
-  const errorCount = base.errorCount + next.errorCount;
-  const incompleteCount = base.incompleteCount + next.incompleteCount;
-  const toolCount = base.toolCount + next.toolCount;
-  const thoughtCount = base.thoughtCount + next.thoughtCount;
-  const status = next.status === 'running' || base.status === 'running'
-    ? 'running'
-    : errorCount > 0
-      ? 'error'
-      : incompleteCount > 0
-        ? 'incomplete'
-        : 'done';
-  return {
-    ...base,
-    category,
-    entries,
-    images,
-    errorCount,
-    incompleteCount,
-    toolCount,
-    thoughtCount,
-    status,
-    activeLabel: next.activeLabel ?? base.activeLabel,
-  };
+// buildExecutionPhases allocates each bucket and its arrays for this render.
+// Append to those private buckets so long verify loops don't recopy their entire history.
+function appendPhase(base: ExecutionPhase, next: ExecutionPhase) {
+  for (const entry of next.entries) base.entries.push(entry);
+  for (const image of next.images) base.images.push(image);
+  base.toolCount += next.toolCount;
+  base.errorCount += next.errorCount;
+  base.incompleteCount += next.incompleteCount;
+  base.status = base.status === 'running' || next.status === 'running' ? 'running'
+    : base.errorCount ? 'error' : base.incompleteCount ? 'incomplete' : 'done';
 }
 
 /**
@@ -454,14 +441,14 @@ function mergeTwoPhases(base: ExecutionPhase, next: ExecutionPhase, category: Ph
  * 2) Merge visual QA loops (`verify -> brief command/explore -> verify`) into one `verify` group.
  * 3) Merge adjacent read/web/command research bursts so completed work never explodes into 20 rows.
  */
-function consolidateExecutionPhases(raw: readonly ExecutionPhase[]): ExecutionPhase[] {
-  if (raw.length <= 1) return [...raw];
+function consolidateExecutionPhases(raw: ExecutionPhase[]): ExecutionPhase[] {
+  if (raw.length <= 1) return raw;
 
   const withoutGlue: ExecutionPhase[] = [];
   for (const phase of raw) {
     const prev = withoutGlue.at(-1);
     if (prev && isTrivialGluePhase(phase) && phase.status !== 'running') {
-      withoutGlue[withoutGlue.length - 1] = mergeTwoPhases(prev, phase, prev.category);
+      appendPhase(prev, phase);
     } else {
       withoutGlue.push(phase);
     }
@@ -470,12 +457,12 @@ function consolidateExecutionPhases(raw: readonly ExecutionPhase[]): ExecutionPh
   const mergedVerify: ExecutionPhase[] = [];
   let i = 0;
   while (i < withoutGlue.length) {
-    let current = withoutGlue[i];
+    const current = withoutGlue[i];
     if (current.category === 'verify') {
       while (i + 1 < withoutGlue.length) {
         const next = withoutGlue[i + 1];
         if (next.category === 'verify') {
-          current = mergeTwoPhases(current, next, 'verify');
+          appendPhase(current, next);
           i += 1;
           continue;
         }
@@ -485,7 +472,8 @@ function consolidateExecutionPhases(raw: readonly ExecutionPhase[]): ExecutionPh
           && (next.category === 'command' || next.category === 'explore' || next.category === 'other')
           && next.toolCount <= 6
         ) {
-          current = mergeTwoPhases(mergeTwoPhases(current, next, 'verify'), afterNext, 'verify');
+          appendPhase(current, next);
+          appendPhase(current, afterNext);
           i += 2;
           continue;
         }
@@ -510,12 +498,12 @@ function consolidateExecutionPhases(raw: readonly ExecutionPhase[]): ExecutionPh
       && isResearch(prev.category)
       && isResearch(phase.category)
     ) {
-      const keptCategory: PhaseCategory = prev.category === 'explore' || phase.category === 'explore'
+      prev.category = prev.category === 'explore' || phase.category === 'explore'
         ? 'explore'
         : prev.category === 'web' || phase.category === 'web'
           ? 'web'
           : 'command';
-      coarse[coarse.length - 1] = mergeTwoPhases(prev, phase, keptCategory);
+      appendPhase(prev, phase);
     } else {
       coarse.push(phase);
     }
@@ -531,6 +519,10 @@ function buildPhaseHeadline(
   const running = phase.status === 'running';
   const fileNames = [...new Set(toolSteps.map((step) => step.fileLabel).filter((name): name is string => Boolean(name)))];
 
+  if (toolSteps.length && toolSteps.every(step => step.entry.kind === 'tool' && interactionAction(step.entry.call.name))) {
+    const current = toolSteps.find(step => step.status === 'running') ?? toolSteps[toolSteps.length - 1];
+    return current.prefix + (current.status === 'error' ? '失败' : '');
+  }
   if (phase.category === 'plan') {
     return running ? '正在思考' : '已思考';
   }
@@ -577,6 +569,7 @@ function buildPhaseHeadline(
  */
 export function buildNarrativeBlocks(
   segments: readonly TurnSegment[],
+  checklistResults?: ReadonlyMap<string, ChatMessage>,
 ): NarrativeBlock[] {
   const generatedImageCalls = new Set<string>();
   for (const segment of segments) {
@@ -592,13 +585,20 @@ export function buildNarrativeBlocks(
   for (const segment of segments) {
     const previous = output.at(-1);
     if (segment.kind === 'activity') {
+      // Once a checklist represents this update, keep only failures and pending calls in the journal.
+      const entries = checklistResults ? segment.entries.filter(entry => {
+        if (entry.kind !== 'tool' || entry.call.name !== 'todo') return true;
+        const result = checklistResults.get(entry.call.id);
+        return !result || result.isError;
+      }) : segment.entries;
+      if (!entries.length) continue;
       if (previous?.kind === 'work') {
-        previous.entries.push(...segment.entries);
+        previous.entries.push(...entries);
       } else {
         output.push({
           kind: 'work',
           key: segment.key,
-          entries: [...segment.entries],
+          entries: [...entries],
           toolImages: new Map(),
         });
       }
@@ -704,6 +704,7 @@ function summarizeStepBreakdown(
   let commandCalls = 0;
   let verifyCalls = 0;
   let browserCalls = 0;
+  let desktopCalls = 0;
   let webCalls = 0;
   let agentCalls = 0;
   let todoCalls = 0;
@@ -732,6 +733,8 @@ function summarizeStepBreakdown(
       commandCalls += 1;
     } else if (step.icon === 'verify') {
       verifyCalls += 1;
+    } else if (step.icon === 'desktop') {
+      desktopCalls += 1;
     } else if (step.icon === 'web') {
       if (rawKind === 'browser') browserCalls += 1;
       else webCalls += 1;
@@ -771,6 +774,10 @@ function summarizeStepBreakdown(
     distinctToolKinds.push('verify');
     parts.push(`页面验证 ${verifyCalls} 次`);
   }
+  if (desktopCalls > 0) {
+    distinctToolKinds.push('desktop');
+    parts.push(`电脑操控 ${desktopCalls} 次`);
+  }
   if (browserCalls > 0) {
     distinctToolKinds.push('web');
     parts.push(`浏览器 ${browserCalls} 次`);
@@ -799,7 +806,7 @@ function summarizeStepBreakdown(
     parts.push(`思考 ${thinkingCount} 次`);
   }
 
-  const totalToolCalls = editCalls + readCalls + searchCalls + commandCalls + verifyCalls + browserCalls + webCalls + agentCalls + todoCalls + otherCalls;
+  const totalToolCalls = editCalls + readCalls + searchCalls + commandCalls + verifyCalls + browserCalls + desktopCalls + webCalls + agentCalls + todoCalls + otherCalls;
   return { parts, distinctToolKinds, totalToolCalls, thinkingCount };
 }
 
@@ -886,6 +893,16 @@ export function summarizeNarrativeJournal(
   };
 }
 
+// The whole-turn journal renders a flat timeline and never consumes phase headings.
+export function buildNarrativeSteps(
+  entries: readonly ActivityEntry[],
+  results: Map<string, ChatMessage>,
+  toolImages?: ReadonlyMap<string, ConversationImage[]>,
+  cwd?: string,
+) {
+  return entries.map(entry => buildStepItem(entry, results, toolImages, cwd));
+}
+
 export function buildNarrativePhases(
   entries: ActivityEntry[],
   results: Map<string, ChatMessage>,
@@ -895,7 +912,7 @@ export function buildNarrativePhases(
   const rawPhases = consolidateExecutionPhases(buildExecutionPhases(entries, results, toolImages));
 
   return rawPhases.map((phase) => {
-    const steps = phase.entries.map((entry) => buildStepItem(entry, results, toolImages, cwd));
+    const steps = buildNarrativeSteps(phase.entries, results, toolImages, cwd);
     let added = 0;
     let removed = 0;
     for (const step of steps) {

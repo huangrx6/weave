@@ -1,49 +1,20 @@
 html[data-application-bar], html[data-application-bar] :is(body, #root) { background: transparent; }
-.app-strip, .app-strip-rail, .app-strip nav, .app-strip nav div, .app-strip button { display: flex; align-items: center; min-width: 0; }
-.app-strip { height: 44px; padding: 0 10px; background: var(--application-frame); color: var(--muted); user-select: none; -webkit-app-region: drag; }
+.app-strip {
+  display: flex; align-items: center; min-width: 0; height: 44px; padding: 0 var(--space-2-5);
+  background: var(--application-frame); color: var(--muted); user-select: none; -webkit-app-region: drag;
+}
 .app-strip[data-traffic-lights=true] { padding-left: 84px; }
-.app-strip-rail { height: 100%; margin-right: 4px; }
-.app-strip-rail > button { flex: none; }
-.app-strip-rail > button:disabled { opacity: .35; }
-.app-strip nav { height: 100%; gap: 4px; padding: 6px 2px; scroll-padding-inline: 2px; overscroll-behavior-x: contain; overflow-x: auto; scrollbar-width: none; -webkit-app-region: no-drag; }
-.app-strip nav div {
-  position: relative;
-  height: 100%;
-  flex: none;
-  padding-inline: 10px 4px;
-  border-radius: var(--radius-card);
+.app-strip > .scrollable-tab-strip { height: 100%; margin-right: var(--space-1); }
+.app-strip-rail { height: 100%; padding-inline: var(--space-half); }
+.app-strip .workbench-tab { min-width: 92px; max-width: 176px; }
+.app-strip > button {
+  display: flex; align-items: center; justify-content: center; height: 30px;
+  padding: 0; min-width: 28px; color: inherit; border-radius: var(--radius-inner); -webkit-app-region: no-drag;
 }
-.app-strip nav div:not([aria-current=true]):hover {
-  background: var(--nav-hover-bg);
-  color: var(--text);
-}
-.app-strip nav div[aria-current=true] {
-  background: var(--application-tab);
-  box-shadow: inset 0 0 0 1px var(--border), 0 1px 2px var(--shadow-color);
-  color: var(--text);
-  font-weight: var(--weight-semibold);
-}
-.app-strip nav div:not(:hover,[aria-current=true]) + div:not(:hover,[aria-current=true])::before {
-  content: "";
-  position: absolute;
-  left: -2px;
-  height: 16px;
-  border-left: 1px solid var(--border);
-}
-.app-strip nav button:first-child { min-width: 76px; justify-content: flex-start; }
-.app-strip nav button + button { min-width: 24px; height: 24px; color: var(--muted); }
-.app-strip button { justify-content: center; height: 30px; padding: 0; min-width: 28px; gap: 7px; color: inherit; font-size: var(--text-item); border-radius: var(--radius-inner); -webkit-app-region: no-drag; }
-.app-strip button:hover:enabled { color: var(--text); }
-.app-strip button:focus-visible { outline: 2px solid var(--focus-color); outline-offset: -2px; }
-.app-strip > button:is(:hover, [aria-expanded=true], [aria-pressed=true]),
-.app-strip-rail > button:enabled:hover,
-.app-strip nav button + button:hover { background: var(--nav-hover-bg); color: var(--text); }
-.app-strip :is(svg,img) { width: 16px; height: 16px; }
-.app-strip img { object-fit: contain; width: 22px; height: 22px; }
+.app-strip > button:focus-visible { outline: 2px solid var(--focus-color); outline-offset: -2px; }
+.app-strip > button:is(:hover, [aria-expanded=true], [aria-pressed=true]) { background: var(--nav-hover-bg); color: var(--text); }
+.app-strip > button svg { width: 16px; height: 16px; }
 html[data-application-bar] .action-menu img { width: 22px; height: 22px; object-fit: contain; }
 html[data-application-bar] .action-menu > button.is-danger:enabled:not(:hover, :focus-visible) { color: var(--text); }
-.app-strip span { max-width: 150px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
-.app-strip nav button + button svg { width: 13px; }
-.app-strip nav div:not(:hover,:focus-within,[aria-current=true]) button + button { opacity: 0; }
 .app-strip > button:last-child { margin-left: auto; }
-.app-strip > button[aria-label="新建标签页"] { margin-right: 22px; }
+.app-strip > button[aria-label="新建标签页"] { margin-right: var(--space-5); }

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Globe, Laptop, RefreshCw, SlidersHorizontal, Sparkles, Wifi, X } from 'lucide-react';
-import { PreferenceGroup } from '../../shared/settings/PreferenceGroup';
+import { PreferenceGroup, PreferenceRow } from '../../shared/settings/PreferenceGroup';
 import { SettingsPageHeader } from '../../shared/settings/SettingsPageHeader';
 import { PageLoading } from '../../shared/ui/PageLoading';
 import { useActionConfirmation } from '../../shared/ui/ConfirmDialog';
@@ -80,7 +80,7 @@ export function NetworkSettings() {
   }
 
   async function act(action: 'save' | 'detect' | 'test') {
-    if (busy || !draft) return;
+    if (busy || !draft || (action === 'save' && !dirty)) return;
     if (action === 'save') {
       const ok = await confirmation.confirm({
         title: '确认保存网络代理设置？',
@@ -196,7 +196,9 @@ export function NetworkSettings() {
           </fieldset>}
 
           <div className="network-actions">
-            <span className="network-help">{dirty ? '有未保存的更改' : ''}</span>
+            <span className="network-help" role="status">
+              {dirty ? '有未保存的更改' : modes.find(mode => mode.value === draft.mode)?.description}
+            </span>
             <div className="network-action-buttons">
               {dirty && (
                 <button
@@ -228,29 +230,19 @@ export function NetworkSettings() {
       </PreferenceGroup>
 
       <PreferenceGroup title="连接诊断">
-        <div className="network-diagnostics-grid">
-          <div className="network-diagnostic-tile">
-            <div className="network-diagnostic-copy">
-              <h3>本机代理</h3>
-              {detected && !detectError && <code className="network-route">{detected.route === 'DIRECT' ? '直接连接' : detected.route}</code>}
-              {detectError && <p className="network-field-error" role="alert">{detectError}</p>}
-            </div>
-            <button type="button" className="settings-outline" disabled={Boolean(busy)} onClick={() => void act('detect')}>
-              <RefreshCw className={busy === 'detect' ? 'spin' : undefined} aria-hidden="true" />
-              {busy === 'detect' ? '正在识别…' : '重新识别'}
-            </button>
-          </div>
-          <div className="network-diagnostic-tile">
-            <div className="network-diagnostic-copy">
-              <h3>连接测试</h3>
-              <p>测试不会发送会话内容。</p>
-            </div>
-            <button type="button" className="settings-outline" disabled={Boolean(busy)} onClick={() => void act('test')}>
-              <Wifi aria-hidden="true" />
-              {busy === 'test' ? '正在测试…' : '测试连接'}
-            </button>
-          </div>
-        </div>
+        <PreferenceRow title="本机代理"
+          description={detectError
+            ? <span className="network-field-error" role="alert">{detectError}</span>
+            : detected && <code className="network-route">{detected.route === 'DIRECT' ? '直接连接' : detected.route}</code>}
+          control={<button type="button" className="settings-outline" disabled={Boolean(busy)} onClick={() => void act('detect')}>
+            <RefreshCw className={busy === 'detect' ? 'spin' : undefined} aria-hidden="true" />
+            {busy === 'detect' ? '正在识别…' : '重新识别'}
+          </button>} />
+        <PreferenceRow title="连接测试" description={dirty ? '使用当前未保存的设置测试，不会发送会话内容。' : '测试不会发送会话内容。'}
+          control={<button type="button" className="settings-outline" disabled={Boolean(busy)} onClick={() => void act('test')}>
+            <Wifi aria-hidden="true" />
+            {busy === 'test' ? '正在测试…' : '测试连接'}
+          </button>} />
       </PreferenceGroup>
     </div>}
     {confirmation.dialog}

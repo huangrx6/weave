@@ -5,17 +5,22 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { launchTestDesktop } from './fixtures/isolated-desktop.mjs';
 import { composerValue } from './fixtures/composer-editor.mjs';
+import { assertRoomEntry, enterNewRoom } from './fixtures/room-launch.mjs';
 
-const output = fileURLToPath(new URL('../../.qa/composer-motion/', import.meta.url));
+const capture = !process.argv.includes('--no-capture');
+const development = process.argv.includes('--dev');
+const output = fileURLToPath(new URL(capture ? '../../.qa/composer-motion/' : '../../.qa/', import.meta.url));
 await mkdir(output, { recursive: true });
-const profile = await mkdtemp(output + 'profile-');
+const profile = await mkdtemp(output + 'composer-motion-');
 const cwd = profile + '/studio';
 await mkdir(cwd);
-const { app, page } = await launchTestDesktop(cwd, profile, 1396, 872);
+let app, page;
 const errors = [];
-page.on('pageerror', error => errors.push(error.message));
 try {
-  await page.locator('.spatial-shell').waitFor({ timeout: 20000 });
+  ({ app, page } = await launchTestDesktop(cwd, profile, 1396, 872, { development, extraArgs: ['--weave-qa-hidden'] }));
+  page.setDefaultTimeout(development ? 35000 : 10000);
+  page.on('pageerror', error => errors.push(error.message));
+  await page.locator('.spatial-shell').waitFor({ timeout: development ? 240000 : 20000 });
   const db = new DatabaseSync(profile + '/studio.sqlite');
   db.prepare('INSERT OR REPLACE INTO weave_workspaces(cwd,name,hidden,position,created_at,updated_at) VALUES(?,?,0,0,?,?)')
     .run(cwd, 'studio', Date.now(), Date.now());
@@ -27,19 +32,21 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.locator('.spatial-folder-open').first().click();
 
-  async function sample(box, reduced, opening) {
+  // Moving focus inside the manager's composer must not displace its toolbar
+  // or remount the editor during IME composition.
+  async function sample(box, reduced, focus) {
     await box.evaluate((root, reduced) => {
       document.documentElement.dataset.reducedMotion = String(reduced);
       const editor = root.querySelector('[contenteditable]');
-      const row = document.querySelector('.spatial-board-card');
-      const shell = root.querySelector('.weave-composer-shell');
+      const row = root.querySelector('.weave-composer-footer');
+      const shell = root.querySelector('.weave-composer-editor');
       const frames = [];
       let id;
       const tick = () => {
         const { width, height } = shell.getBoundingClientRect();
         frames.push({
           formWidth: root.offsetWidth, formHeight: root.offsetHeight, editorWidth: editor.offsetWidth,
-          rowTop: row?.offsetTop, y: row?.getBoundingClientRect().y, width, height,
+          rowTop: row.offsetTop, y: row.getBoundingClientRect().y, width, height,
           stable: editor === root.querySelector('[contenteditable]'), focused: document.activeElement === editor,
         });
         id = requestAnimationFrame(tick);
@@ -47,48 +54,68 @@ try {
       tick();
       window.stopTrace = () => { cancelAnimationFrame(id); return frames; };
     }, reduced);
-    if (opening) await box.locator('[contenteditable]').click();
-    else await page.mouse.click(650, 30);
+    if (focus) await box.locator('[contenteditable]').click();
+    else await tools.focus();
     await page.waitForTimeout(380);
     const frames = await page.evaluate(() => window.stopTrace());
-    const label = ['launch', reduced ? 'reduced' : 'normal', opening ? 'open' : 'close'].join('-');
-    await writeFile(output + label + '.json', JSON.stringify(frames));
+    const label = ['workspace', reduced ? 'reduced' : 'normal', focus ? 'focus' : 'blur'].join('-');
+    if (capture) await writeFile(output + label + '.json', JSON.stringify(frames));
     const count = key => new Set(frames.map(frame => frame[key])).size;
-    for (const key of ['formWidth', 'formHeight', 'editorWidth', 'rowTop']) {
-      assert.ok(count(key) <= 2, label + ' intermediate layout ' + key);
-    }
-    for (const key of ['width', 'height', 'y']) {
-      if (reduced) assert.ok(count(key) <= 2, label + ' reduced ' + key);
-      if (frames[0][key] === undefined) continue;
-      for (let i = 1; i < frames.length; i++) {
-        const delta = frames[i][key] - frames[i - 1][key];
-        assert.ok(opening ? delta >= -1 : delta <= 1, label + ' reversed ' + key + ' at frame ' + i);
-      }
+    for (const key of ['formWidth', 'formHeight', 'editorWidth', 'rowTop', 'width', 'height', 'y']) {
+      assert.equal(count(key), 1, label + ' unexpected layout shift ' + key);
     }
     assert.ok(frames.every(f => f.stable));
-    assert.equal(frames.at(-1).focused, opening);
-    assert.equal(count('formHeight'), 2);
-    if (!reduced) assert.ok(count('height') > 2, label + ' missing motion');
+    assert.equal(frames.at(-1).focused, focus);
     console.log(label, count('editorWidth'), 'editor widths,', count('height'), 'surface heights');
   }
 
-  async function checkComposerTools(form) {
+  const addButton = form => form.getByRole('button', { name: '添加与更多', exact: true });
+  const menu = page.getByRole('menu').filter({ has: page.getByRole('menuitem', { name: /^添加附件/ }) });
+  const files = menu.getByRole('menuitem', { name: /^引用项目文件/ });
+  async function checkComposerTools(form, workspace = false) {
     assert.equal(await form.getByText('图解设置', { exact: true }).count(), 0);
-    assert.equal(await form.locator('.weave-composer-shortcuts button').count(), 2);
+    assert.equal(await form.locator('.weave-composer-tools button:visible').count(), 1);
+    assert.equal(await form.getByRole('button', { name: /添加附件|引用项目文件|引用技能|跳过项目经验|自动交付/ }).count(), 0);
     assert.equal(await form.locator('.weave-composer-actions .thread-model-trigger').count(), 1);
+    const add = addButton(form);
+    await add.click();
+    await menu.waitFor();
+    assert.equal(await files.count(), 1);
+    assert.equal(await menu.getByRole('menuitem', { name: /^引用技能、MCP 或插件/ }).count(), 1);
+    assert.equal(await menu.getByRole('menuitem', { name: /^自动交付/ }).count(), workspace ? 1 : 0);
+    const skip = menu.getByRole('menuitemcheckbox', { name: /^本次跳过记忆/ });
+    assert.equal(await skip.count(), workspace ? 1 : 0);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    await add.and(page.locator(':focus')).waitFor();
+    if (workspace) {
+      await add.click();
+      await skip.click();
+      await menu.waitFor({ state: 'hidden' });
+      const cancel = form.getByRole('button', { name: /^取消本次跳过/ });
+      await cancel.click();
+      await cancel.waitFor({ state: 'hidden' });
+      await add.click();
+      await skip.waitFor();
+      assert.equal(await skip.getAttribute('aria-checked'), 'false');
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'hidden' });
+    }
   }
-  const box = page.locator('.weave-composer--launch');
-  await box.waitFor();
+  const editor = await enterNewRoom(page, '输入与焦点');
+  const box = page.locator('.weave-composer--chat:visible');
+  const tools = addButton(box);
+  await editor.focus();
   await page.waitForTimeout(500);
+  assert.ok(await box.locator('[contenteditable]').evaluate(node => document.activeElement === node));
   for (const reduced of [false, true]) {
-    await sample(box, reduced, true);
     await sample(box, reduced, false);
+    await sample(box, reduced, true);
   }
   await page.evaluate(() => document.documentElement.dataset.reducedMotion = 'false');
-  const editor = box.locator('[contenteditable]');
   await editor.focus();
   await page.waitForTimeout(60);
-  await page.mouse.click(650, 30);
+  await tools.focus();
   await page.waitForTimeout(45);
   await editor.focus();
   const cdp = await page.context().newCDPSession(page);
@@ -96,41 +123,107 @@ try {
   await cdp.send('Input.insertText', { text: '草稿' });
   await cdp.detach();
   await page.waitForTimeout(270);
-  await page.mouse.click(650, 30);
-  assert.equal(await box.getAttribute('data-expanded'), 'true');
+  await tools.focus();
+  assert.ok(await box.locator('.weave-composer-footer').isVisible());
   assert.match(await editor.innerText(), /草稿/);
-  assert.equal(await box.locator('.weave-composer-shell').evaluate(el => getComputedStyle(el).transform), 'none');
-  await checkComposerTools(box);
-  await box.screenshot({ path: output + 'launch.png', scale: 'css' });
+  assert.equal(await box.locator('.weave-composer-editor').evaluate(el => getComputedStyle(el).transform), 'none');
+  const original = await editor.elementHandle();
+  await checkComposerTools(box, true);
+  assert.equal(await editor.evaluate((node, previous) => node === previous, original), true, 'opening tools remounted the editor');
+  assert.match(await editor.innerText(), /草稿/);
+  if (capture) await box.screenshot({ path: output + 'workspace.png', scale: 'css' });
+
+  // The shared board belongs to a workspace. Returning to chat restores its draft.
+  await page.getByRole('tab', { name: '画板', exact: true }).click();
+  await page.locator('.t2-thread-body[data-view="board"]').waitFor();
+  await page.locator('.collab-leader[data-thread-id]').click();
+  await page.locator('.t2-thread-body[data-view="chat"]').waitFor();
+  await editor.waitFor();
+  assert.match(await editor.innerText(), /草稿/);
+  assert.equal(await box.count(), 1);
   await editor.focus();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Backspace');
-  await page.keyboard.press('Escape');
+  await page.locator('.spatial-boards-switch').click();
+  await page.getByRole('button', { name: '返回项目', exact: true }).click();
+  await assertRoomEntry(page);
 
-  // Both views keep the same editor and draft when switching during a conversation.
-  await page.locator('.spatial-board-card').first().click();
+  // Historical standalone conversations omit workspace-specific tools.
+  await page.getByRole('button', { name: '打开对话 演示', exact: true }).click();
   await page.locator('.t2-thread-body[data-view="chat"]').waitFor();
-  const composer = page.locator('.weave-composer--chat');
+  const composer = page.locator('.weave-composer--chat:visible');
   const draft = composer.locator('[contenteditable]');
   await draft.fill('草稿');
-  const original = await draft.elementHandle();
-  for (const [tab, view] of [['画板', 'board'], ['对话', 'chat']]) {
-    await page.getByRole('tab', { name: tab, exact: true }).click();
-    await page.locator('.t2-thread-body[data-view="' + view + '"]').waitFor();
-    assert.equal(await draft.evaluate((node, previous) => node === previous, original), true, 'switching views remounted the editor');
-    assert.match(await draft.innerText(), /草稿/);
-    await checkComposerTools(composer);
-    assert.equal(await composer.locator('.weave-composer-tools > *').count(), 1);
-    assert.equal(await composer.locator('.weave-composer-shortcuts').evaluate(el => getComputedStyle(el, '::after').content), 'none');
-    assert.equal(await composer.count(), 1);
-    assert.equal(await composer.getAttribute('data-expanded'), 'true');
+  await checkComposerTools(composer);
+  assert.match(await draft.innerText(), /草稿/);
+  assert.equal(await composer.count(), 1);
+
+  // A bare @ browses one level. Only a confirmed reference may replace draft text.
+  const choices = composer.getByRole('listbox', { name: '引用建议' });
+  const folder = name => choices.getByRole('option', { name: '进入文件夹 ' + name, exact: true });
+  const picker = composer.locator('.composer-picker');
+  await mkdir(cwd + '/src/测试 资料', { recursive: true });
+  await writeFile(cwd + '/src/duration.cjs', '');
+  await writeFile(cwd + '/src/duration.test.cjs', '');
+  await draft.fill('检查 @');
+  await folder('src').waitFor();
+  assert.equal(await choices.getByText('duration.cjs').count(), 0);
+  await folder('src').click();
+  const nested = folder('src/测试 资料');
+  await nested.waitFor();
+  assert.equal(await choices.getByRole('option').count(), 3);
+  assert.equal(await composerValue(draft), '检查 @');
+  if (capture) {
+    const theme = await page.locator('html').getAttribute('data-theme');
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await picker.screenshot({ path: output + 'folder.png', scale: 'css', animations: 'disabled' });
+    await page.evaluate(original => {
+      if (original === null) document.documentElement.removeAttribute('data-theme');
+      else document.documentElement.dataset.theme = original;
+    }, theme);
   }
+  await draft.press('ArrowRight');
+  await picker.getByText('此目录下没有可引用的文件').waitFor();
+  await draft.press('Enter');
+  assert.equal(await composerValue(draft), '检查 @');
+  await draft.press('ArrowLeft');
+  await nested.waitFor();
+  await draft.press('Enter');
+  await picker.getByText('此目录下没有可引用的文件').waitFor();
+  await draft.press('Backspace');
+  await nested.waitFor();
+  await draft.press('Tab');
+  await choices.waitFor({ state: 'hidden' });
+  assert.equal((await composerValue(draft)).trim(), '检查 @"src/测试 资料/"');
+  await draft.fill('@');
+  await folder('src').waitFor();
+  assert.equal(await choices.getByRole('button', { name: /引用文件夹/ }).count(), 0);
+  await folder('src').hover();
+  await draft.press('Tab');
+  assert.equal((await composerValue(draft)).trim(), '@src/');
+  await draft.fill('@src');
+  await folder('src').waitFor();
+  await draft.press('Enter');
+  await nested.waitFor();
+  await picker.getByRole('button', { name: '返回搜索结果' }).click();
+  await folder('src').waitFor();
+  assert.equal(await composerValue(draft), '@src');
+  await draft.fill('@duration');
+  await choices.getByText('duration.test.cjs', { exact: true }).click();
+  assert.equal((await composerValue(draft)).trim(), '@src/duration.test.cjs');
 
   // Use the desktop file search, including its asynchronous initial result.
   await Promise.all(Array.from({ length: 20 }, (_, i) => writeFile(`${cwd}/reference-${i}.md`, '')));
+  await draft.fill('检查 后文');
+  await draft.press('End');
+  await draft.press('ArrowLeft');
+  await draft.press('ArrowLeft');
+  await addButton(composer).click();
+  await files.click();
+  assert.equal(await composerValue(draft), '检查 @后文', 'reference should be inserted at the caret');
+  await draft.press('Escape');
   await draft.fill('');
-  const files = composer.getByRole('button', { name: '引用项目文件' });
-  const choices = composer.getByRole('listbox', { name: '引用建议' });
+  await addButton(composer).click();
   await files.click();
   await choices.getByRole('option').nth(19).waitFor();
   assert.equal(await draft.getAttribute('aria-controls'), await choices.getAttribute('id'));
@@ -145,14 +238,24 @@ try {
   }), 'wrapping to the last reference must scroll it into view');
   await draft.press('Escape');
   await choices.waitFor({ state: 'detached' });
+  await addButton(composer).click();
+  await files.click();
+  await choices.getByRole('option').first().waitFor();
+  await addButton(composer).click();
+  await choices.waitFor({ state: 'detached' });
   await files.click();
   await choices.getByRole('option').first().waitFor();
   assert.equal(await composerValue(draft), '@', 'reopening a reference does not append a duplicate marker');
   await draft.press('Shift+Enter');
   assert.equal(await composerValue(draft), '@\n', 'newline must not select a reference');
   assert.equal(await draft.getAttribute('aria-activedescendant'), null);
+  await draft.fill('');
   assert.deepEqual(errors, []);
+  console.log('Workspace composer, IME, history and file picker checks passed');
 } finally {
-  await app.close();
-  await rm(profile, { recursive: true, force: true });
+  // The hidden window cannot answer a quit prompt after an assertion failure.
+  await app?.evaluate(({ BrowserWindow }) => {
+    for (const win of BrowserWindow.getAllWindows()) win.destroy();
+  }).catch(() => {});
+  try { await app?.close(); } finally { await rm(profile, { recursive: true, force: true }); }
 }

@@ -365,9 +365,8 @@ try {
       hasArt: Boolean(art),
       sectionsAligned: groups.every(group => Math.abs(rect(group.querySelector('h2')).left - innerLeft) < 1),
       labelsAligned: [...first.querySelectorAll('.general-setting-label')].every(label => Math.abs(rect(label).left - innerLeft) < 1),
-      optionsAligned: colors.length === 8 && corners.length === 4
-        && Math.abs(colors.at(-1).right - rect(first.querySelector('.general-radius-options')).right) < 1
-        && colors.every(box => Math.abs(box.width - colors[0].width) < 1 && Math.abs(box.height - colors[0].height) < 1),
+      optionsAligned: colors.length === 0 && corners.length === 4
+        && Math.abs(choices.at(-1).right - rect(first.querySelector('.general-radius-options')).right) < 1,
       uniformGaps: groups.slice(1).every((group, i) => Math.abs(rect(group).top - rect(groups[i]).bottom - gap) < 1),
       equalChoices: choices.every(choice => Math.abs(choice.width - choices[0].width) < 1),
       insets, gap,
@@ -384,21 +383,8 @@ try {
   };
   result.generalLayout = await assertGeneralLayout();
 
-  const palette = group('外观').getByRole('radiogroup', { name: '强调色' });
-  assert.deepEqual(await palette.getByRole('radio').evaluateAll(radios => radios.map(radio => radio.value)), ['ocean', 'teal', 'jade', 'gold', 'amber', 'rose', 'berry', 'slate']);
-  assert.ok(await palette.getByRole('radio', { name: '电光蓝', exact: true }).isChecked());
-  await palette.screenshot({ path: path.join(output, 'accent-options-light.png'), animations: 'disabled' });
-  for (const [name, id] of [['电光蓝', 'ocean'], ['珊瑚红', 'amber'], ['极光紫', 'berry']]) {
-    await palette.getByText(name, { exact: true }).click();
-    await preference('palette', id);
-    assert.ok(await palette.locator(`input[value="${id}"]`).isChecked());
-    assert.equal(await page.locator('html').getAttribute('data-palette'), id);
-    const check = content.locator('.theme-choice[aria-pressed="true"] .theme-choice-check');
-    assert.ok(await check.evaluate(node => {
-      const style = getComputedStyle(node);
-      return style.backgroundColor === style.borderTopColor && style.backgroundColor !== style.color;
-    }), `the selected ${name} theme check stays distinct from its fill`);
-  }
+  assert.equal(await content.locator('[data-palette-choice]').count(), 0);
+  assert.equal(await page.locator('html').getAttribute('data-palette'), 'weave');
   const corners = group('外观').getByRole('group', { name: '圆角风格' });
   for (const [label, id] of [['柔和', 'soft'], ['圆润', 'rounded'], ['紧凑', 'compact'], ['标准', 'standard']]) {
     await corners.getByRole('button', { name: label, exact: true }).click();
@@ -598,7 +584,6 @@ try {
   await slider.waitFor();
   await cdp.send('Emulation.clearDeviceMetricsOverride');
   await resize(1440, 920);
-  await palette.getByText('电光蓝', { exact: true }).click();
   result.rangeLayoutWide = await assertRangeLayout(2);
   await slider.press('End');
   await preference('backgroundOpacity', 100);
@@ -749,7 +734,7 @@ try {
   assert.equal((await page.locator('.sidebar').boundingBox()).width, chosenWidth, 'sidebar width survives reload');
   await preference('theme', 'dark');
   await preference('fontSize', 16);
-  await preference('palette', 'ocean');
+  await preference('palette', 'weave');
   await page.locator('.sidebar-bottom button[aria-label="设置"]').click();
   await nav.getByRole('button', { name: '通用', exact: true }).click();
   await content.getByRole('heading', { name: '通用', exact: true }).waitFor();

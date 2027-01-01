@@ -4,6 +4,7 @@ import '../styles/error-boundary.css';
 
 type AppErrorBoundaryProps = {
   surface?: string;
+  onFallback?: () => void;
   children: React.ReactNode;
 };
 
@@ -26,6 +27,7 @@ export class AppErrorBoundary extends React.Component<AppErrorBoundaryProps, App
   }
 
   override componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    this.props.onFallback?.();
     getRendererLogReporter().reportError({
       level: 'error',
       event: 'renderer.react_error_boundary',

@@ -15,6 +15,7 @@ const {
   getMenuBarEnabled,
   getPalette,
   getPermissionPolicyStore,
+  getPermissionProfilesStore,
   getRadiusStyle,
   getRuntimePolicy,
   getSubagentConfig,
@@ -77,8 +78,8 @@ test('missing preferences use defaults without creating rows or rewriting valid 
   const db = getStudioDatabase();
   for (const key of Object.values(KEYS)) db.deleteSetting(key);
 
-  assert.equal(getTheme(), 'light');
-  assert.equal(getPalette(), 'ocean');
+  assert.equal(getTheme(), 'system');
+  assert.equal(getPalette(), 'weave');
   assert.equal(getRadiusStyle(), 'standard');
   assert.equal(getMenuBarEnabled(), true);
   assert.equal(getRuntimePolicy().toolExecution, 'parallel');
@@ -97,6 +98,73 @@ test('missing preferences use defaults without creating rows or rewriting valid 
   assert.deepEqual(readStoredSetting('studio.test.sentinel'), sentinel);
 });
 
+test('old built-in profile text is displayed using current defaults without rewriting valid settings', t => {
+  const { readToolProfilesStore, SETTING_VERSION, SETTING_VERSION_KEY, TOOL_PROFILES_KEY } =
+    require('../../electron/main/domains/tools/tool-profiles.cjs');
+  const db = getStudioDatabase();
+  const cwd = path.join(temporary, 'project');
+  t.after(() => {
+    for (const key of [SETTING_VERSION_KEY, TOOL_PROFILES_KEY, KEYS.harness, KEYS.permissionProfiles]) db.deleteSetting(key);
+  });
+  db.setSetting(SETTING_VERSION_KEY, SETTING_VERSION);
+  const check = (key, read, expected, oldText) => {
+    const saved = structuredClone(expected);
+    for (const [id, fields] of Object.entries(oldText)) Object.assign(saved.profiles[id], fields);
+    db.setSetting(key, saved);
+    const before = readStoredSetting(key);
+    assert.deepEqual(read(), expected);
+    assert.deepEqual(readStoredSetting(key), before);
+  };
+
+  const tools = readToolProfilesStore();
+  assert.equal(tools.profiles['main-default'].name, '项目空间默认工具');
+  assert.equal(tools.profiles['temporary-default'].name, '聊天空间默认工具');
+  check(TOOL_PROFILES_KEY, readToolProfilesStore, tools, {
+    'temporary-default': { description: '默认不启用任何工具（纯对话）；可按需勾选内置工具、安全扩展或指定 MCP 服务。' },
+  });
+  tools.profiles['main-default'].enabled = ['read'];
+  tools.profiles['temporary-default'].description = '自定义聊天工具说明';
+  tools.workspaceProfiles[cwd] = 'temporary-default';
+  for (const name of ['主对话默认工具', '项目线程默认工具']) {
+    check(TOOL_PROFILES_KEY, readToolProfilesStore, tools, {
+      'main-default': { name, description: '包含编码、文件系统、浏览器与已启用的扩展及 MCP 工具。' },
+      'temporary-default': { name: '临时对话默认工具' },
+    });
+  }
+
+  const harness = getHarnessStore();
+  assert.equal(harness.profiles['studio-coding'].name, '项目空间基线');
+  assert.equal(harness.profiles['studio-temporary'].name, '聊天空间基线');
+  harness.profiles['studio-coding'].customInstructions = '保留自定义指令';
+  harness.workspaceProfiles[cwd] = 'studio-temporary';
+  check(KEYS.harness, getHarnessStore, harness, {
+    'studio-coding': { name: 'Studio 编码基线' },
+    'studio-temporary': { name: '临时对话基线' },
+  });
+
+  const permissions = getPermissionProfilesStore();
+  assert.equal(permissions.profiles['smart-default'].name, '帮我批准');
+  assert.doesNotMatch(permissions.profiles['strict-ask'].description, /临时对话|临时会话/);
+  const oldAsk = '所有工具调用逐次确认，适合临时对话或高敏感操作。';
+  permissions.profiles['strict-ask'].name = '自定义确认';
+  permissions.profiles['strict-ask'].policy.tools = { read: 'allow' };
+  permissions.profiles.custom = {
+    ...permissions.profiles['strict-ask'], id: 'custom', builtin: false, name: '帮我批准（默认）', description: oldAsk,
+  };
+  permissions.workspaceProfiles[cwd] = 'strict-ask';
+  permissions.temporaryProfileId = 'custom';
+  check(KEYS.permissionProfiles, getPermissionProfilesStore, permissions, {
+    'smart-default': { name: '帮我批准（默认）', description: '只自动允许明确的只读工具；风险或未知工具仍会确认。' },
+    'strict-ask': { description: oldAsk },
+    'full-access': { description: '普通工具直接执行，仅拦截高危命令与显式规则。' },
+  });
+  permissions.profiles['smart-default'].name = '帮我批准（默认）副本';
+  permissions.profiles['smart-default'].description = oldAsk;
+  check(KEYS.permissionProfiles, getPermissionProfilesStore, permissions, {
+    'strict-ask': { description: '所有工具调用逐次确认，适合聊天空间或高敏感操作。' },
+  });
+});
+
 test('malformed and wrong appearance values are repaired idempotently', () => {
   const db = getStudioDatabase();
   writeRawSetting(KEYS.theme, '{not-json');
@@ -105,24 +173,25 @@ test('malformed and wrong appearance values are repaired idempotently', () => {
   db.setSetting(KEYS.menuBarEnabled, 'false');
   db.setSetting('studio.test.sentinel', { untouched: true });
 
-  assert.equal(getTheme(), 'light');
-  assert.equal(getPalette(), 'ocean');
+  assert.equal(getTheme(), 'system');
+  assert.equal(getPalette(), 'weave');
   assert.equal(getRadiusStyle(), 'standard');
   assert.equal(getMenuBarEnabled(), true);
-  assert.equal(readStoredSetting(KEYS.theme).value, 'light');
-  assert.equal(readStoredSetting(KEYS.palette).value, 'ocean');
+  assert.equal(readStoredSetting(KEYS.theme).value, 'system');
+  assert.equal(readStoredSetting(KEYS.palette).value, 'weave');
   assert.equal(readStoredSetting(KEYS.radiusStyle).value, 'standard');
   assert.equal(readStoredSetting(KEYS.menuBarEnabled).value, true);
   assert.deepEqual(readStoredSetting('studio.test.sentinel').value, { untouched: true });
 
   db.db.prepare('UPDATE weave_settings SET updated_at = 7 WHERE key = ?').run(KEYS.theme);
-  assert.equal(getTheme(), 'light');
+  assert.equal(getTheme(), 'system');
   assert.equal(readStoredSetting(KEYS.theme).updatedAt, 7);
 });
 
-test('retired teal is replaced in native storage and the remaining palettes round-trip', () => {
+test('stored accents migrate to the single Weave palette', () => {
   const db = getStudioDatabase();
-  for (const [saved, expected] of [['lime', 'ocean'], ['ocean', 'ocean'], ['amber', 'amber'], ['berry', 'berry']]) {
+  for (const saved of ['lime', 'ocean', 'amber', 'berry', 'jade', 'teal', 'gold', 'rose', 'slate', 'weave']) {
+    const expected = 'weave';
     db.setSetting(KEYS.palette, saved);
     assert.equal(getPalette(), expected);
     assert.equal(readStoredSetting(KEYS.palette).value, expected);
@@ -435,7 +504,7 @@ test('a failed repair still returns a safe preference value', () => {
     END
   `);
   try {
-    assert.equal(getTheme(), 'light');
+    assert.equal(getTheme(), 'system');
     assert.equal(
       db.db.prepare('SELECT value FROM weave_settings WHERE key = ?').get(KEYS.theme).value,
       '{broken',

@@ -2,6 +2,8 @@ import type { ExtensionHostItem, ExtensionSummarySlot, ExtensionUiItem, Extensio
 import type { ExtensionPlacement } from '../../shared/lib/preferences';
 import type { StatusPanel } from '../../shared/lib/extension-appearance';
 
+export const REPLY_METRICS_ID = 'builtin:studio-metrics/metrics-chip';
+
 const summaryPositions = {
   'session.header': 'header',
   'tool.widget': 'tools',
@@ -26,7 +28,12 @@ export function isSummarySlot(slot: ExtensionUiSlot): slot is ExtensionSummarySl
   return Object.hasOwn(summaryPositions, slot);
 }
 
-export function placementOptionsFor(slots: readonly ExtensionUiSlot[]) {
+export function placementOptionsFor(slots: readonly ExtensionUiSlot[], id?: string) {
+  // Retain the existing visible preference key for the built-in reply summary.
+  if (id === REPLY_METRICS_ID) return [
+    { value: 'header' as const, label: '回复旁' },
+    { value: 'hidden' as const, label: '隐藏摘要' },
+  ];
   const positions = new Set<ExtensionPlacement>(['hidden']);
   for (const slot of slots) {
     if (isSummarySlot(slot)) positions.add(summaryPositions[slot]);
@@ -62,7 +69,7 @@ export function placementFor(
   slots: readonly ExtensionUiSlot[],
 ): ExtensionPlacement {
   const stored = placements?.[id];
-  const options = placementOptionsFor(slots);
+  const options = placementOptionsFor(slots, id);
   if (stored && options.some(option => option.value === stored)) return stored;
   if (slots.includes('session.header')) {
     return 'header';
@@ -111,6 +118,7 @@ export function conversationExtensionPositions(
     header: [], above: [], below: [], tools: [],
   };
   for (const item of items) {
+    if (item.id === REPLY_METRICS_ID) continue;
     if (!(item.slots ?? [item.slot]).some(isSummarySlot)) continue;
     if (!sessionId && !isGlobalStatusSummary(item, items)) continue;
     if (item.visibility === 'while-active' && !turnActive) continue;

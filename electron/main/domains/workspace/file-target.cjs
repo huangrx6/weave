@@ -81,12 +81,16 @@ function isInside(directory, target) {
   return target === directory || target.startsWith(`${directory}${path.sep}`);
 }
 
-function assertNotProtected(target) {
+function assertNotProtected(target, { projectRoot } = {}) {
   for (const directory of PROTECTED_SYSTEM_DIRECTORIES) {
     if (isInside(directory, target)) throw new Error('这个位置的文件不在预览范围内');
   }
   for (const root of protectedDataRoots()) {
     if (isInside(root, target) || isInside(realpathOrSelf(root), target)) {
+      // Debug source mapping may access an opened, managed worktree under
+      // Studio's storage root. Do not grant general file previews this exception.
+      const project = projectRoot && realpathOrSelf(projectRoot);
+      if (project && isInside(project, realpathOrSelf(target)) && require('./project-root.cjs').isManagedRoot(project, undefined, true)) continue;
       throw new Error('这个位置的文件不在预览范围内');
     }
   }

@@ -43,7 +43,7 @@
 .plg-status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   height: 22px;
   padding: 0 var(--space-2);
   border: 1px solid var(--border);
@@ -55,11 +55,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.plg-status-pill[data-tone='success'] {
-  border-color: var(--divider);
-  background: var(--surface-raised);
-  color: var(--text-2);
-}
+.plg-status-pill[data-tone='success'] { border-color: var(--divider); }
 
 .plg-status-pill[data-tone='success'] .plg-status-dot {
   background: var(--success);
@@ -97,7 +93,7 @@
   min-width: 0;
 }
 
-.plg-workspace :is(.settings-sections, .settings-card, .settings-error) {
+.plg-workspace :is(.settings-sections, .settings-error) {
   width: 100%;
   max-width: none;
   margin-inline: 0;
@@ -108,36 +104,12 @@
   .plg-workspace .capability-header-description { display: none; }
 }
 
-/* Empty libraries own their illustration. With data, keep the connection print by MCP and the book by sources. */
-.plg-workspace[data-section='skills'] { --library-image: url('../assets/skills.webp'); }
-.plg-workspace[data-section='extensions'] { --library-image: url('../assets/extensions.webp'); }
-.plg-workspace[data-section='mcp'] { --library-image: url('../assets/mcp.webp'); }
-
-@container plugin-hub (min-width: 761px) {
-  .plg-workspace[data-section="skills"]:not(:has(.empty-state-stage)) .skill-hub-empty:not(.is-error)::before {
-    content: '';
-    width: 88px;
-    height: 56px;
-    background: var(--library-image) center / contain no-repeat;
-  }
-  .plg-workspace[data-section="mcp"]:not(:has(.empty-state-stage)) .capability-header {
-    padding-inline-start: 88px;
-    background: var(--library-image) no-repeat left center / 76px auto;
-  }
-}
-.plg-workspace .empty-state-stage .studio-artwork {
-  width: clamp(132px, 29cqi, 248px);
-  aspect-ratio: 3 / 2;
-  background: var(--library-image) center / contain no-repeat;
-}
-.plg-workspace:not([data-section='plugins']) .empty-state-stage .studio-artwork svg { display: none; }
 .plg-workspace .empty-state-stage {
   padding: var(--space-5) var(--space-6);
-  background: var(--library-wash);
-  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  box-shadow: none;
 }
 .plg-workspace .empty-state-copy { gap: var(--space-2); }
-.plg-workspace .empty-state-copy :is(h2,h3) { font: var(--font-title); }
 .plg-workspace :is(.resource-filters,.plugin-catalog-filters) {
   position: sticky;
   top: 0;
@@ -149,6 +121,26 @@
   padding-block: var(--space-2);
   background: var(--spatial-paper);
   border-bottom: 1px solid var(--divider);
+}
+/* Only diffuse the rows when they actually scroll behind the filter bar. */
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  .app.has-custom-background .plg-workspace .plg-status-pill[data-tone='success'] {
+    background: var(--wallpaper-card);
+  }
+  .app.has-custom-background .plg-workspace :is(.resource-filters, .plugin-catalog-filters) {
+    container-type: scroll-state;
+    @container scroll-state(stuck: top) {
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        background: var(--wallpaper-canvas);
+        backdrop-filter: blur(20px);
+      }
+    }
+  }
 }
 .plg-workspace :is(.resource-categories, .plugin-status-tabs) {
   display: flex;
@@ -172,39 +164,23 @@
   white-space: nowrap;
 }
 .plg-workspace :is(.resource-categories, .plugin-status-tabs) button:hover { color: var(--text); }
-.plg-workspace :is(.resource-categories, .plugin-status-tabs) :is([aria-pressed=true],[aria-selected=true]) {
+.plg-workspace :is(.resource-categories, .plugin-status-tabs) :is([aria-pressed=true],[aria-checked=true]) {
   color: var(--text);
   border-bottom-color: var(--control-accent);
 }
 .plg-workspace .resource-search {
-  position: relative;
   flex: 0 1 210px;
   min-width: 0;
-}
-.plg-workspace .resource-search input {
-  width: 100%;
-  padding-inline-start: calc(var(--space-5) + var(--icon-sm));
-}
-.plg-workspace .resource-search svg {
-  position: absolute;
-  inset-inline-start: var(--space-3);
-  top: 50%;
-  transform: translateY(-50%);
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  color: var(--muted);
-  pointer-events: none;
+  height: var(--settings-control-height);
 }
 .resource-no-results {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
+  display: grid;
+  justify-items: center;
   gap: var(--space-3);
-  padding-block: var(--space-8);
-  font: var(--font-body);
-  color: var(--muted);
+  padding: clamp(var(--space-6), 10vh, calc(var(--space-6) * 4)) var(--space-4);
+  text-align: center;
 }
+.resource-no-results strong { color: var(--text); font: var(--font-subtitle); }
 .plg-workspace .resource-item { scroll-margin-block-start: 120px; }
 @container plugin-hub (max-width: 640px) {
   .plg-workspace .resource-search { flex: 1 1 160px; }
@@ -215,16 +191,6 @@
 .plg-workspace .resource-categories button { flex: none; }
 .plg-workspace .resource-categories { max-width: 100%; }
 .plg-workspace .empty-state-copy p { font: var(--font-label); font-weight: var(--weight-regular); }
-@container plugin-hub (max-width: 510px) {
-  .plg-workspace .empty-state-stage:has(.studio-artwork) {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: center;
-    text-align: center;
-  }
-  .plg-workspace .empty-state-stage .studio-artwork { grid-row: 1; }
-  .plg-workspace .empty-state-copy { justify-items: center; }
-}
-
 /* In split view the window bar names the page. Use the space below for controls. */
 .spatial-stage:has(> .studio-panel-outlet > [data-mode="split"]) .plg-workspace {
   .capability-header { padding-inline-start: 0; background: none; }

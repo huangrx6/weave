@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { createRequire } = require('node:module');
 
-function loadResolver() {
+function loadResolver(project) {
   const calls = [];
   const filename = path.join(__dirname, '../../electron/main/domains/workspace/ipc.cjs');
   const loadDependency = createRequire(filename);
@@ -31,7 +31,7 @@ function loadResolver() {
           getStudioDatabase: () => ({
             upsertWorkspace: () => {},
             // Only this workspace is open; anything else must be refused as a root.
-            getWorkspace: (cwd) => (cwd === '/workspace' ? { cwd } : undefined),
+            getWorkspace: (cwd) => (cwd === (project || '/workspace') ? { cwd } : undefined),
           }),
         };
       }
@@ -52,6 +52,7 @@ function loadResolver() {
         return { readFilePreview: () => ({ kind: 'text', text: '' }), readFilePreviewAt: () => ({ kind: 'text', text: '' }) };
       }
       if (name === './file-target.cjs') {
+        if (project) return loadDependency(name);
         const external = (requested, { cwd } = {}) => {
           calls.push({ source: 'external', cwd, requested });
           return '/resolved/external';
@@ -148,6 +149,42 @@ test('path candidates are inspected in input order and reject oversized or malfo
   assert.throws(() => inspectPathCandidates({ paths: ['/x', 42] }), /无效的路径列表/);
   assert.throws(() => inspectPathCandidates({ paths: ['/x', ''] }), /无效的路径列表/);
   assert.throws(() => inspectPathCandidates({}), /无效的路径列表/);
+});
+
+test('Markdown resolves only unique path segments and never guesses between same-name files or directories', async t => {
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'weave-paths-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const cwd = path.join(root, 'project');
+  for (const file of [
+    'App.tsx', 'web/App.tsx', 'electron/preload/index.cjs', 'electron/other-preload/index.cjs',
+    'web/remote-hosts/ui.ts', 'electron/remote-hosts/ipc.cjs', 'lib/auth.json',
+    'node_modules/lib/dependency.ts', '.cache/cached.ts', 'src/only.ts',
+  ]) {
+    const target = path.join(cwd, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, '');
+  }
+  fs.writeFileSync(path.join(root, 'outside.ts'), '');
+  if (process.platform !== 'win32') fs.symlinkSync(root, path.join(cwd, 'link'));
+  const { inspectPathCandidates } = loadResolver(cwd);
+  const inspect = async payload => JSON.parse(JSON.stringify(await inspectPathCandidates(payload)));
+  const miss = { exists: false };
+  assert.deepEqual(await inspect({ cwd, paths: ['only.ts'] }), [miss]);
+  assert.deepEqual(await inspect({ cwd: root, paths: ['only.ts'], matchSuffix: true }), [miss]);
+  const paths = ['App.tsx', 'preload/index.cjs', 'remote-hosts/', 'only.ts', 'electron/preload/index.cjs'];
+  const found = await inspect({ cwd, paths, matchSuffix: true });
+  assert.deepEqual(found, [
+    { exists: true, kind: 'file' },
+    { exists: true, kind: 'file', matchedPath: 'electron/preload/index.cjs' },
+    miss,
+    { exists: true, kind: 'file', matchedPath: 'src/only.ts' },
+    { exists: true, kind: 'file' },
+  ]);
+  const invalid = ['index.cjs', 'load/index.cjs', './only.ts', '../only.ts', 'wrong/only.ts', 'only.ts/', 'auth.json',
+    'dependency.ts', 'cached.ts', 'outside.ts', 'missing.ts', path.join(cwd, 'only.ts')];
+  assert.deepEqual(await inspect({ cwd, paths: invalid, matchSuffix: true }), invalid.map(() => miss));
+  fs.unlinkSync(path.join(cwd, 'src/only.ts'));
+  assert.deepEqual(await inspect({ cwd, paths: ['only.ts'], matchSuffix: true }), [miss]);
 });
 
 test('installed skill directories inside Studio skill roots are allowed for read-only inspection', () => {

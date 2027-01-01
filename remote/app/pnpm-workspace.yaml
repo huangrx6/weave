@@ -1,2 +1,5 @@
-minimumReleaseAgeExclude:
-  - lucide-react-native@1.85.0
+# SDK 58 still requests minimatch 10 and css-select 5. Keep the fixes scoped
+# to the two consumers until their upstream ranges include patched versions.
+overrides:
+  '@expo/fingerprint>minimatch': ^11.0.8
+  'react-native-svg>css-select': 7.0.0

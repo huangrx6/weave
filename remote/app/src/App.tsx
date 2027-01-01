@@ -1,3 +1,4 @@
+import { applyModelChoice, unknownChoice, type ModelChoice, type PickerMode } from '../../client-ui/model-picker';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ConversationSubmissions } from '../../client-ui/submissions';
 import {
@@ -15,7 +16,7 @@ import {
   ApprovalSheet,
   HostSheet,
   NewConversationSheet,
-  OptionPickerSheet,
+  ModelPickerSheet,
   WorkSheet,
 } from './components/BottomSheets';
 import { ConversationListScreen } from './components/ConversationListScreen';
@@ -52,16 +53,6 @@ function resolveEventConvId(evt: RemoteConversationEvent): string {
   return '';
 }
 
-const THINKING_LABEL_MAP: Record<string, string> = {
-  auto: '自动（推荐）',
-  off: '关闭思考',
-  minimal: '极简思考',
-  low: '轻度思考',
-  medium: '标准思考',
-  high: '深度思考',
-  xhigh: '极限思考',
-};
-
 function RemoteAppRoot() {
   const storage = useMemo(() => createNativeRemoteStorage(), []);
   const [themePackId, setThemePackId] = useState<ThemePackId>('paper-pop');
@@ -83,8 +74,6 @@ function RemoteAppRoot() {
   const [newConvOpen, setNewConvOpen] = useState(false);
   const [workSheetOpen, setWorkSheetOpen] = useState(false);
   const [approvalsOpen, setApprovalsOpen] = useState(false);
-  const [modelPickerOpen, setModelPickerOpen] = useState(false);
-  const [thinkingPickerOpen, setThinkingPickerOpen] = useState(false);
 
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
@@ -102,8 +91,9 @@ function RemoteAppRoot() {
   const submission = useSyncExternalStore(submissions.subscribe, () => submissions.get(selectedConv?.id ?? ''));
   const [sendError, setSendError] = useState('');
   const [models, setModels] = useState<RemoteModelOption[]>([]);
-  const [selectedModelRef, setSelectedModelRef] = useState('');
-  const [selectedThinking, setSelectedThinking] = useState('auto');
+  const [picker, setPicker] = useState<PickerMode>();
+  const [choices, setChoices] = useState(new Map<string, ModelChoice>());
+  const currentChoice = choices.get(selectedConv?.id || '') ?? unknownChoice;
   const [approvals, setApprovals] = useState<RemoteApprovalItem[]>([]);
   const [todos, setTodos] = useState<RemoteTodoItem[]>([]);
   const [turnDiffs, setTurnDiffs] = useState<RemoteTurnDiff[]>([]);
@@ -165,11 +155,14 @@ function RemoteAppRoot() {
   useEffect(() => {
     setApprovals([]);
     setApprovalsOpen(false);
+    setChoices(new Map());
+    setModels([]);
   }, [activeHostId]);
 
   const activeScopes = status?.scopes || activeHost?.scopes || ['read'];
   const canWrite = activeScopes.includes('write');
   const canControl = activeScopes.includes('control');
+  useEffect(() => { setPicker(undefined); }, [selectedConv?.id, phase, canWrite, showPairing]);
 
   const refreshConversations = useCallback(async () => {
     const client = clientRef.current;
@@ -264,7 +257,7 @@ function RemoteAppRoot() {
       client.rpc<{ models?: RemoteModelOption[] }>('models.list', {}).catch(() => ({ models: [] })),
     ]);
     if (client === clientRef.current && Array.isArray(permRes.items)) setApprovals(permRes.items);
-    if (Array.isArray(modelRes.models)) setModels(modelRes.models);
+    if (client === clientRef.current && Array.isArray(modelRes.models)) setModels(modelRes.models);
   }, []);
 
   const handleConversationEvent = useCallback(
@@ -504,29 +497,13 @@ function RemoteAppRoot() {
     }
   }, []);
 
-  const handleSelectModel = useCallback(async (modelRef: string) => {
-    const conv = selectedConvRef.current;
+  async function applyChoice(draft: ModelChoice) {
     const client = clientRef.current;
-    if (!conv || !client) return;
-    setSelectedModelRef(modelRef);
-    try {
-      await client.rpc('conversation.setModel', { convId: conv.id, modelRef, cwd: conv.cwd });
-    } catch (err) {
-      setSendError(err instanceof Error ? err.message : '切换模型失败');
-    }
-  }, []);
-
-  const handleSelectThinking = useCallback(async (thinkingLevel: string) => {
-    const conv = selectedConvRef.current;
-    const client = clientRef.current;
-    if (!conv || !client) return;
-    setSelectedThinking(thinkingLevel);
-    try {
-      await client.rpc('conversation.setThinking', { convId: conv.id, thinkingLevel });
-    } catch (err) {
-      setSendError(err instanceof Error ? err.message : '切换思考强度失败');
-    }
-  }, []);
+    if (!selectedConv || !canWrite) throw new Error('当前会话无法切换模型。');
+    await applyModelChoice(client, selectedConv, currentChoice, draft,
+      () => client === clientRef.current && selectedConv === selectedConvRef.current,
+      next => setChoices(previous => new Map(previous).set(selectedConv.id, next)));
+  }
 
   const handleToggleKeepAwake = useCallback(async (enabled: boolean) => {
     const client = clientRef.current;
@@ -580,10 +557,6 @@ function RemoteAppRoot() {
   }
 
   const diffFileCount = turnDiffs.reduce((sum, t) => sum + (Array.isArray(t.files) ? t.files.length : 0), 0);
-  const activeModel = models.find((m) => m.ref === selectedModelRef);
-  const thinkingLevels = activeModel?.thinkingLevels?.length
-    ? activeModel.thinkingLevels
-    : ['auto', 'off', 'low', 'medium', 'high'];
 
   return (
     <View style={[styles.root, { backgroundColor: theme.canvas }]}>
@@ -627,8 +600,8 @@ function RemoteAppRoot() {
           onDismissSubmission={() => submissions.dismiss(selectedConv.id)}
           sendError={sendError}
           models={models}
-          selectedModelRef={selectedModelRef}
-          selectedThinking={selectedThinking}
+          selectedModelRef={currentChoice.modelRef}
+          selectedThinking={currentChoice.thinkingLevel}
           pendingApprovalCount={approvals.length}
           todoCount={todos.length}
           diffFileCount={diffFileCount}
@@ -638,8 +611,7 @@ function RemoteAppRoot() {
           onSend={handleSend}
           onInterrupt={handleInterrupt}
           onContinue={handleContinue}
-          onOpenModelPicker={() => setModelPickerOpen(true)}
-          onOpenThinkingPicker={() => setThinkingPickerOpen(true)}
+          onOpenPicker={setPicker}
           onOpenApprovals={() => setApprovalsOpen(true)}
           onOpenWorkSheet={() => {
             setWorkSheetOpen(true);
@@ -717,25 +689,10 @@ function RemoteAppRoot() {
         onClose={() => setApprovalsOpen(false)}
       />
 
-      <OptionPickerSheet
-        visible={modelPickerOpen}
-        title="切换模型"
-        theme={theme}
-        selectedValue={selectedModelRef}
-        options={models.map((m) => ({ value: m.ref, label: m.name, sub: m.provider }))}
-        onSelect={(val) => void handleSelectModel(val)}
-        onClose={() => setModelPickerOpen(false)}
-      />
-
-      <OptionPickerSheet
-        visible={thinkingPickerOpen}
-        title="思考强度"
-        theme={theme}
-        selectedValue={selectedThinking}
-        options={thinkingLevels.map((lvl) => ({ value: lvl, label: THINKING_LABEL_MAP[lvl] || lvl }))}
-        onSelect={(val) => void handleSelectThinking(val)}
-        onClose={() => setThinkingPickerOpen(false)}
-      />
+      {picker && selectedConv && !showPairing && canWrite && phase === 'online' && (
+        <ModelPickerSheet mode={picker} models={models} current={currentChoice} theme={theme}
+          onApply={applyChoice} onClose={() => setPicker(undefined)} />
+      )}
 
       <ThemeGallerySheet
         visible={themeGalleryOpen}

@@ -10,6 +10,7 @@
  * - hiding/reactivation keeps IPC available and the app exits cleanly.
  */
 import { openToolPanel } from './fixtures/tool-panel.mjs';
+import { WEAVE_PALETTE } from '../../web/src/shared/lib/preferences.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -242,16 +243,17 @@ async function seedOfflineConfiguration(page, workspace) {
     localStorage.setItem(key, JSON.stringify({
       ...current,
       theme: 'dark',
+      // Seed an old accent and verify normalization in the renderer and SQLite.
       palette: 'ocean',
       radiusStyle: 'compact',
     }));
   });
   await page.reload();
   await page.waitForURL(/\/dist\/renderer\/index\.html(?:[?#].*)?$/);
-  await page.waitForFunction(() => (
+  await page.waitForFunction(palette => (
     document.documentElement.dataset.theme === 'dark'
-    && document.documentElement.dataset.palette === 'ocean'
-  ));
+    && document.documentElement.dataset.palette === palette
+  ), WEAVE_PALETTE);
   await sleep(150);
 
   const created = await page.evaluate(async ({ workspace, title }) => {
@@ -376,7 +378,7 @@ async function assertRestoredProfile(page) {
   assert.ok(Number.isInteger(restored.pageMessages));
   assert.equal(restored.modelRef, 'offline-packaged-qa/offline-model');
   assert.equal(restored.theme, 'dark');
-  assert.equal(restored.palette, 'ocean');
+  assert.equal(restored.palette, WEAVE_PALETTE);
   return {
     id: restored.session.id,
     title: restored.session.title,
@@ -404,7 +406,7 @@ function assertPersistedDatabase(profile) {
     "SELECT key || '=' || value FROM weave_settings WHERE key IN ('studio.app.theme', 'studio.app.palette', 'studio.app.radiusStyle') ORDER BY key;",
   ], { encoding: 'utf8' }).trim();
   assert.match(appearance, /studio\.app\.theme="dark"/);
-  assert.match(appearance, /studio\.app\.palette="ocean"/);
+  assert.ok(appearance.split('\n').includes(`studio.app.palette="${WEAVE_PALETTE}"`));
   assert.match(appearance, /studio\.app\.radiusStyle="compact"/);
   return {
     quickCheck,

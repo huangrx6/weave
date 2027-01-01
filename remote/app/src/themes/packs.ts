@@ -11,7 +11,6 @@ export const STUDIO_LIGHT: AppTheme = {
   id: 'studio-light',
   name: '极简浅白',
   tagline: '纯净白纸画布，专注高频阅读',
-  swatches: ['#FFFFFF', '#F4F4F5', '#3B6ED3'],
 
   isDark: false,
   canvas: '#FFFFFF',
@@ -27,7 +26,6 @@ export const STUDIO_LIGHT: AppTheme = {
   accent: '#3B6ED3',
   accentSoft: 'rgba(59, 110, 211, 0.10)',
   accentBorder: 'rgba(59, 110, 211, 0.28)',
-  onAccent: '#FFFFFF',
   primaryBtn: '#202022',
   onPrimaryBtn: '#FFFFFF',
   ok: '#267044',
@@ -78,7 +76,6 @@ export const STUDIO_DARK: AppTheme = {
   id: 'studio-dark',
   name: '极简深邃',
   tagline: '柔和石墨暗黑，夜间舒适护眼',
-  swatches: ['#141414', '#262629', '#5B8EF0'],
 
   isDark: true,
   canvas: '#141414',
@@ -94,7 +91,6 @@ export const STUDIO_DARK: AppTheme = {
   accent: '#5B8EF0',
   accentSoft: 'rgba(91, 142, 240, 0.16)',
   accentBorder: 'rgba(91, 142, 240, 0.34)',
-  onAccent: '#FFFFFF',
   primaryBtn: '#EEEEEF',
   onPrimaryBtn: '#141414',
   ok: '#79D193',
@@ -134,7 +130,6 @@ export const PAPER_POP: AppTheme = {
   id: 'paper-pop',
   name: '暖纸漫画',
   tagline: '奶油米纸 + 墨黑硬描边 + 元气漫画伴侣',
-  swatches: ['#FAF6EA', '#F5B800', '#00875A'],
 
   isDark: false,
   canvas: '#FAF6EA',
@@ -150,7 +145,6 @@ export const PAPER_POP: AppTheme = {
   accent: '#00875A',
   accentSoft: '#DDF5EA',
   accentBorder: '#00875A',
-  onAccent: '#FFFFFF',
   primaryBtn: '#F5B800',
   onPrimaryBtn: '#18181B',
   ok: '#00875A',
@@ -201,7 +195,6 @@ export const AURA_GLASS: AppTheme = {
   id: 'aura-glass',
   name: '柔光流体',
   tagline: '珍珠极光渐变 + 半透明柔光玻璃 + 虹彩光球',
-  swatches: ['#F7F6FA', '#C4B5FD', '#99F6E4'],
 
   isDark: false,
   canvas: '#F7F6FA',
@@ -217,7 +210,6 @@ export const AURA_GLASS: AppTheme = {
   accent: '#7C6BF0',
   accentSoft: 'rgba(124, 107, 240, 0.12)',
   accentBorder: 'rgba(124, 107, 240, 0.28)',
-  onAccent: '#FFFFFF',
   primaryBtn: '#1E1B2E',
   onPrimaryBtn: '#FFFFFF',
   ok: '#0F9F7B',
@@ -268,7 +260,6 @@ export const BENTO_PULSE: AppTheme = {
   id: 'bento-pulse',
   name: '撞色看板',
   tagline: '冷灰画布 + 墨黑主卡 + 薄荷绿与薰衣草撞色',
-  swatches: ['#121214', '#A8E6CF', '#D9D2F8'],
 
   isDark: false,
   canvas: '#EEEEEB',
@@ -284,7 +275,6 @@ export const BENTO_PULSE: AppTheme = {
   accent: '#5B46D9',
   accentSoft: '#EAE6FD',
   accentBorder: 'rgba(91, 70, 217, 0.3)',
-  onAccent: '#FFFFFF',
   primaryBtn: '#121214',
   onPrimaryBtn: '#FFFFFF',
   ok: '#0E8F63',
@@ -335,7 +325,6 @@ export const EMERALD_NIGHT: AppTheme = {
   id: 'emerald-night',
   name: '翡翠暗夜',
   tagline: '深邃墨绿微光 + 荧光翡翠粒子 + 电影感斜体',
-  swatches: ['#09130D', '#163020', '#4ADE80'],
 
   isDark: true,
   canvas: '#09130D',
@@ -351,7 +340,6 @@ export const EMERALD_NIGHT: AppTheme = {
   accent: '#4ADE80',
   accentSoft: 'rgba(74, 222, 128, 0.15)',
   accentBorder: 'rgba(74, 222, 128, 0.36)',
-  onAccent: '#062012',
   primaryBtn: '#22C55E',
   onPrimaryBtn: '#041A0E',
   ok: '#4ADE80',
@@ -409,72 +397,58 @@ export interface ThemePackMeta {
   previewAccent: string;
 }
 
+function previewOf(theme: AppTheme) {
+  return { id: theme.id, name: theme.name, previewText: theme.text1, previewAccent: theme.heroCardAccent };
+}
+
 export const THEME_PACK_CATALOG: ThemePackMeta[] = [
   {
-    id: 'studio-light',
-    name: '极简浅白',
+    ...previewOf(STUDIO_LIGHT),
     tagline: '纯净白纸 · 清爽高效',
     swatches: ['#FFFFFF', '#F4F4F5', '#3B6ED3'],
     previewBg: '#FFFFFF',
     previewCard: '#F4F4F5',
     previewBorder: 'rgba(0,0,0,0.12)',
-    previewText: '#202022',
-    previewAccent: '#3B6ED3',
   },
   {
-    id: 'studio-dark',
-    name: '极简深邃',
+    ...previewOf(STUDIO_DARK),
     tagline: '石墨暗夜 · 专注护眼',
     swatches: ['#141414', '#242427', '#5B8EF0'],
     previewBg: '#141414',
     previewCard: '#222225',
     previewBorder: 'rgba(255,255,255,0.14)',
-    previewText: '#EEEEEF',
-    previewAccent: '#5B8EF0',
   },
   {
-    id: 'paper-pop',
-    name: '暖纸漫画',
+    ...previewOf(PAPER_POP),
     tagline: '奶油米纸 · 粗黑漫画风',
     swatches: ['#FAF6EA', '#F5B800', '#00875A'],
     previewBg: '#FAF6EA',
     previewCard: '#FFFDF7',
     previewBorder: '#18181B',
-    previewText: '#18181B',
-    previewAccent: '#F5B800',
   },
   {
-    id: 'aura-glass',
-    name: '柔光流体',
+    ...previewOf(AURA_GLASS),
     tagline: '珍珠极光 · 虹彩玻璃球',
     swatches: ['#F7F6FA', '#C4B5FD', '#99F6E4'],
     previewBg: '#F4F1FA',
     previewCard: '#FFFFFF',
     previewBorder: 'rgba(124,107,240,0.28)',
-    previewText: '#1E1B2E',
-    previewAccent: '#7C6BF0',
   },
   {
-    id: 'bento-pulse',
-    name: '撞色看板',
+    ...previewOf(BENTO_PULSE),
     tagline: '墨黑主卡 · 薄荷薰衣草',
     swatches: ['#121214', '#A8E6CF', '#D9D2F8'],
     previewBg: '#EEEEEB',
     previewCard: '#121214',
     previewBorder: 'rgba(18,18,20,0.12)',
-    previewText: '#121214',
-    previewAccent: '#A8E6CF',
   },
   {
-    id: 'emerald-night',
-    name: '翡翠暗夜',
+    ...previewOf(EMERALD_NIGHT),
     tagline: '深林微光 · 翡翠粒子球',
     swatches: ['#09130D', '#163020', '#4ADE80'],
     previewBg: '#09130D',
     previewCard: '#13261B',
     previewBorder: 'rgba(74,222,128,0.26)',
-    previewText: '#ECFDF5',
-    previewAccent: '#4ADE80',
   },
 ];
 

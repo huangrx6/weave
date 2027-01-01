@@ -175,7 +175,11 @@ export function useModelResourceActions(deps: AppSettingsDependencies, coord: Re
 
   /** 保存自定义模型，并刷新设置快照与模型目录。 */
   async function saveCustomModel(dismiss?: ModalDismiss) {
-    if (customModel.reasoning && customModel.thinkingLevels.length === 0) {
+    if (!Object.keys(customModel.capabilities).length) {
+      setEditorError('请至少选择一项模型能力。');
+      return;
+    }
+    if (customModel.capabilities.chat && customModel.reasoning && customModel.thinkingLevels.length === 0) {
       setEditorError('推理模型至少需要选择一个可用等级。');
       return;
     }
@@ -189,6 +193,7 @@ export function useModelResourceActions(deps: AppSettingsDependencies, coord: Re
         modelId: customModel.modelId, name: customModel.name || customModel.modelId,
         contextWindow: tokenInputAsInteger(String(customModel.contextWindow), tokenUnits.contextWindow),
         maxTokens: tokenInputAsInteger(String(customModel.maxTokens), tokenUnits.maxTokens),
+        capabilities: customModel.capabilities,
         supportsImages: customModel.supportsImages, reasoning: customModel.reasoning,
         thinkingSource: customModel.thinkingSource,
         thinkingLevels: customModel.reasoning ? customModel.thinkingLevels : [],
@@ -365,7 +370,7 @@ export function useModelResourceActions(deps: AppSettingsDependencies, coord: Re
   // Lock the authoritative scope across picker/settings entry points. A view
   // transition invalidates presentation, but must not launch concurrent writes.
   async function writeModelSelection(
-    change: { modelRef: string } | { thinkingLevel: ThinkingLevel },
+    change: { modelRef: string; thinkingLevel?: ThinkingLevel } | { thinkingLevel: ThinkingLevel },
     defaults = false,
   ) {
     const cwd = workspaceRef.current;
@@ -379,7 +384,7 @@ export function useModelResourceActions(deps: AppSettingsDependencies, coord: Re
       const result = id
         ? await window.piApi.conversationConfigure({ id, ...change })
         : 'modelRef' in change
-          ? await window.piApi.setDefaultModel(change.modelRef, cwd)
+          ? await window.piApi.setDefaultModel(change.modelRef, cwd, change.thinkingLevel)
           : await window.piApi.setDefaultThinkingLevel({ level: change.thinkingLevel, cwd });
       modelWriteResultsRef.current.set(scope, { revision: modelRevisionRef.current.get(scope) ?? 0, selection: result });
       if (cwd !== workspaceRef.current) return;
@@ -396,18 +401,17 @@ export function useModelResourceActions(deps: AppSettingsDependencies, coord: Re
     }
   }
 
-  /** Settings always writes this workspace's defaults, never the open session. */
-  async function saveDefaultSelection(change: { modelRef: string } | { thinkingLevel: ThinkingLevel }) {
-    if (modelWritesRef.current.has(`default:${workspaceRef.current}`)) return;
+  /** Settings always writes defaults, never the open session. A failed dialog stays open for retry. */
+  async function saveDefaultSelection(modelRef: string, thinkingLevel?: ThinkingLevel) {
     const cwd = workspaceRef.current;
     const request = settingsRequestRef.current;
     setDefaultModelBusy(true);
     setSettingsError(null);
     try {
-      await writeModelSelection(change, true);
+      await writeModelSelection({ modelRef, thinkingLevel }, true);
       if (cwd === workspaceRef.current && request === settingsRequestRef.current) showToast('默认模型设置已保存');
     } catch (error) {
-      if (cwd === workspaceRef.current && request === settingsRequestRef.current) showToast(errorText(error), 'error');
+      if (cwd === workspaceRef.current && request === settingsRequestRef.current) throw error;
     } finally {
       setDefaultModelBusy(modelWritesRef.current.has(`default:${workspaceRef.current}`));
     }
@@ -418,11 +422,10 @@ export function useModelResourceActions(deps: AppSettingsDependencies, coord: Re
   }
 
   async function selectDefaultModel(next: string) {
-    await saveDefaultSelection({ modelRef: next });
-  }
-
-  async function selectDefaultThinking(level: ThinkingLevel) {
-    await saveDefaultSelection({ thinkingLevel: level });
+    // The model list's direct "set as default" action has no dialog to show errors in.
+    if (modelWritesRef.current.has(`default:${workspaceRef.current}`)) return;
+    try { await saveDefaultSelection(next); }
+    catch (error) { showToast(errorText(error), 'error'); }
   }
 
   return {
@@ -443,6 +446,5 @@ export function useModelResourceActions(deps: AppSettingsDependencies, coord: Re
     writeModelSelection,
     saveDefaultSelection,
     selectDefaultModel,
-    selectDefaultThinking,
   };
 }

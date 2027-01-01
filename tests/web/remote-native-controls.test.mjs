@@ -6,6 +6,7 @@ import { runInNewContext } from 'node:vm';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
+import * as modelPicker from '../../remote/client-ui/model-picker.ts';
 
 // Exercise the actual screen branches and inspect the props handed to native
 // primitives. OS focus order and speech still require a device.
@@ -19,6 +20,7 @@ function renderControls(file, name, props) {
   const require = createRequire(import.meta.url);
   const modules = {
     react: React,
+    '../../../client-ui/model-picker': modelPicker,
     '../useReducedMotion': { useReducedMotion: () => true },
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-native': {
@@ -56,11 +58,27 @@ test('native composer distinguishes idle, sending and interrupt actions', () => 
   });
   const idle = screen({});
   idle('返回会话列表');
+  idle('切换思考强度');
+  const models = [{ ref: 'demo/one', name: 'A', provider: 'demo', reasoning: true, thinkingLevels: ['high'] }];
+  assert.equal(screen({ models, phase: 'reconnecting' })('切换模型').disabled, true);
   assert.equal(idle('发送消息').accessibilityState.disabled, true);
   const pending = screen({ submission: { status: 'sending', text: 'draft' } })('发送消息');
   assert.equal(pending.accessibilityState.busy, true);
   assert.equal(pending.disabled, true);
   screen({ running: true })('中断生成');
+});
+
+test('native model sheet opens on the acknowledged choice without applying it', () => {
+  const sheet = renderControls('BottomSheets', 'ModelPickerSheet', {
+    mode: 'model', current: { modelRef: 'demo/one', thinkingLevel: 'high' },
+    models: [{ ref: 'demo/one', name: 'A', provider: 'demo', reasoning: true, thinkingLevels: ['high'] }],
+    onApply: assert.fail,
+  });
+  assert.equal(sheet('A · demo/one').accessibilityState.selected, true);
+  assert.equal(sheet('高').accessibilityState.selected, true);
+  assert.equal(sheet('确定').disabled, true);
+  sheet('取消');
+  sheet('关闭切换模型');
 });
 
 test('native sheets name close controls and associate each decision with its request', () => {

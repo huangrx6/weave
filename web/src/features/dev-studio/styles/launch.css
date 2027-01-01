@@ -1,0 +1,79 @@
+.ds-launch-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2-5);
+  padding: var(--space-2) var(--space-2-5);
+  border-inline-start: 2px solid var(--accent-border);
+  background: var(--accent-soft);
+  border-radius: var(--radius-control);
+  line-height: var(--leading-body);
+}
+.ds-launch-note svg { margin-block-start: var(--space-half); }
+.ds-launch-note[data-kind=electron] {
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.ds-launch-note b { font-weight: var(--weight-semibold); }
+.ds-dialog .ds-preview .ds-launch-note > div { min-width: 0; }
+.ds-dialog .ds-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--font-code); user-select: text; }
+.ds-dialog .ds-fields input[type=url] { direction: ltr; }
+.ds-dialog .ds-launch-error { color: var(--warning); }
+
+.ds-dialog .ds-config-bar > .pi-select { flex: 1; max-width: 420px; margin-inline-end: var(--space-1); }
+.ds-dialog .ds-config-bar > button[aria-expanded=true] { color: var(--error); background: var(--error-soft); }
+.ds-config-delete {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  justify-content: space-between;
+  padding: var(--space-2) var(--dialog-field-gap);
+  border-radius: var(--radius-control);
+  background: var(--error-soft);
+}
+.ds-config-sections {
+  display: flex; align-items: center; gap: var(--space-1); overflow-x: auto; scrollbar-width: none;
+  padding-bottom: var(--dialog-field-gap); border-bottom: 1px solid var(--divider);
+}
+.ds-config-sections button {
+  flex: none; height: var(--space-7); padding: 0 var(--space-2-5); border: 0; border-radius: var(--radius-control);
+  font: var(--font-label); color: var(--muted); background: transparent;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+.ds-config-sections button:hover { color: var(--text); background: var(--nav-hover-bg); }
+.ds-config-sections button[aria-pressed=true] { color: var(--text); background: var(--surface-active); }
+.ds-dialog .ds-fields.ds-config-fields {
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  column-gap: var(--dialog-gutter);
+}
+.ds-dialog .ds-config-fields input.ds-config-name { font: var(--font-label); }
+.ds-dialog .ds-config-fields p { font: var(--font-description); margin: 0; line-height: var(--leading-body); }
+.ds-dialog .ds-config-fields .ds-spring-module { flex-direction: row; align-items: end; gap: var(--space-2); }
+.ds-spring-module .ds-path { flex: 1; }
+.ds-dialog .ds-spring-module .pi-select { flex: none; width: auto; max-width: 40%; }
+.ds-dialog .ds-config-fields .ds-path { display: flex; flex-direction: column; min-width: 0; gap: var(--settings-field-gap); }
+.ds-path-input {
+  display: flex; align-items: center; gap: var(--space-1);
+  padding-inline: var(--space-3) var(--space-1);
+}
+.ds-path-input input { text-overflow: ellipsis; }
+.ds-dialog .ds-config-fields .ds-offline { min-height: var(--dialog-field-height); align-self: end; align-items: center; }
+.ds-group { min-width: 0; }
+.ds-group header, .ds-dialog .ds-config-fields .ds-group label {
+  display: flex; flex-direction: row; align-items: center; gap: var(--space-2);
+}
+.ds-group header { min-height: var(--control); margin: var(--space-1) 0; }
+.ds-group header:not(:first-child) { border-top: 1px solid var(--divider); padding-top: var(--space-3); margin-top: var(--space-3); }
+.ds-group header .search-field { margin-inline-start: auto; width: min(220px, 45vw); }
+.ds-member { padding-inline: var(--space-2); border-radius: var(--radius-control); }
+.ds-member:hover { background: var(--nav-hover-bg); }
+.ds-member label { min-width: 0; flex: 1; min-height: var(--control); cursor: pointer; }
+.ds-member[data-checked=true] { background: var(--surface-subtle); }
+.ds-member[data-checked=true] + .ds-member { margin-top: var(--space-1); }
+.ds-member input { flex: none; margin: 0; }
+.ds-group small, .ds-member .ds-order { font: var(--font-description); color: var(--muted); font-variant-numeric: tabular-nums; }
+@container launch-form (max-width: 536px) {
+  .ds-dialog .ds-fields.ds-config-fields { grid-template-columns: minmax(0, 1fr); }
+  .ds-member small + small { display: none; }
+}

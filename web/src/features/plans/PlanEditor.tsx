@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CalendarClock, Clock3, FolderOpen, Plus, Shield, X } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Clock3, FolderOpen, Shield } from 'lucide-react';
 import { DatePicker } from '../../shared/ui/DatePicker';
 import { addPickerDays, todayIsoDay } from '../../shared/ui/date-picker';
 import { isComposingKey } from '../../shared/lib/keyboard-navigation';
@@ -11,7 +11,7 @@ import { compactWorkspaceParent, shortenHomePath } from '../../shared/lib/worksp
 import { TimePicker } from '../../shared/ui/TimePicker';
 import { SettingsDialog } from '../../shared/settings/SettingsDialog';
 import { useSettingsDraftGuard } from '../../shared/settings/SettingsDraftGuard';
-import type { ModelOption } from '../../types/model-types';
+import { ModelField } from '../models/ModelField';
 import type {
   PlanCapabilityAllowMap,
   PlanMisfirePolicy,
@@ -90,7 +90,6 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
   const [readRoots, setReadRoots] = useState<string[]>(Array.isArray(initial.readRoots) ? initial.readRoots : []);
   const [readRootDraft, setReadRootDraft] = useState('');
   const [modelRef, setModelRef] = useState(initial.modelRef ?? '');
-  const [models, setModels] = useState<ModelOption[]>([]);
   const [misfirePolicy, setMisfirePolicy] = useState<PlanMisfirePolicy>(initial.misfirePolicy ?? 'coalesce');
   const [permissionMode, setPermissionMode] = useState<PermissionMode>(initialMode);
   const [customAllow, setCustomAllow] = useState<PlanCapabilityAllowMap>(() => ({
@@ -110,8 +109,13 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
   const [allowUnmanagedReadWithShell, setAllowUnmanagedReadWithShell] = useState(
     initialPolicy?.allowUnmanagedReadWithShell === true,
   );
-  const [acknowledgeRisk, setAcknowledgeRisk] = useState(false);
+  // Only a deliberate checkbox change should grant or revoke a saved permission.
+  const [riskChoice, setRiskChoice] = useState<string | null>();
   const [riskPreview, setRiskPreview] = useState<PlanRiskPreview | null>(null);
+  const savedFingerprint = initial.riskAckFingerprint || null;
+  const acknowledgeRisk = !!riskPreview && riskPreview.fingerprint === (
+    riskChoice === undefined ? savedFingerprint : riskChoice
+  );
 
   const [cadence, setCadence] = useState<Cadence>(
     rule?.kind === 'weekly' && rule.days.join(',') === workingDays.join(',') ? 'workdays' : rule?.kind ?? 'daily',
@@ -150,22 +154,6 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
 
   useEffect(() => {
     let active = true;
-    if (typeof window.piApi.models !== 'function') return;
-    void window.piApi.models(projectCwd || undefined).then((catalog) => {
-      if (!active || !catalog?.models) return;
-      const enabledSet = catalog.enabled?.length ? new Set(catalog.enabled) : null;
-      const list = enabledSet
-        ? catalog.models.filter((item) => enabledSet.has(item.id))
-        : catalog.models;
-      setModels(list);
-    }).catch(() => {
-      if (active) setModels([]);
-    });
-    return () => { active = false; };
-  }, [projectCwd]);
-
-  useEffect(() => {
-    let active = true;
     setPreview('');
     void window.piApi.planPreview(schedule, initial.id).then((at) => {
       const label = initial.status === 'paused' ? '现在恢复，首次执行' : '下次执行';
@@ -180,7 +168,7 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
     const timer = window.setTimeout(() => {
       void window.piApi.planRiskPreview({
         projectCwd: projectCwd || null,
-        workdir: projectCwd || '',
+        workdir: projectCwd || (initial.id && !initial.projectCwd ? initial.workdir : '') || '',
         outputDir,
         readRoots,
         prompt,
@@ -189,12 +177,6 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
       }).then((result) => {
         if (!active) return;
         setRiskPreview(result);
-        // Auto-precheck only if the exact fingerprint was ALREADY acknowledged on this saved plan.
-        if (initial.riskAckFingerprint && initial.riskAckFingerprint === result.fingerprint) {
-          setAcknowledgeRisk(true);
-        } else {
-          setAcknowledgeRisk(false);
-        }
       }).catch(() => {
         if (active) setRiskPreview(null);
       });
@@ -203,7 +185,7 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
       active = false;
       window.clearTimeout(timer);
     };
-  }, [projectCwd, initial.riskAckFingerprint, outputDir, readRoots, prompt, modelRef, permissionPolicy]);
+  }, [projectCwd, initial.id, initial.projectCwd, initial.workdir, outputDir, readRoots, prompt, modelRef, permissionPolicy]);
 
   function addReadRoot(value: string) {
     const trimmed = value.trim();
@@ -249,7 +231,8 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
   if (initialSnapshotRef.current === null) {
     initialSnapshotRef.current = currentSnapshot;
   }
-  const dirty = currentSnapshot !== initialSnapshotRef.current;
+  const dirty = currentSnapshot !== initialSnapshotRef.current
+    || (riskChoice !== undefined && riskChoice !== savedFingerprint);
   useSettingsDraftGuard({ label: initial.id ? '编辑计划' : '新建计划', dirty, saving: busy });
 
   function handleCancelClose() {
@@ -272,9 +255,10 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
   return (
     <SettingsDialog
       className="plan-editor"
+      size="xl"
       layout={compact ? 'sheet' : 'page'}
       sheetAnchor=".plan-detail-drawer"
-      footerHint={compact && <button type="button" className="settings-outline" disabled={busy} onClick={() => setCompact(false)}>完整编辑</button>}
+      footerHint={compact && <button type="button" className="dialog-text-action" disabled={busy} onClick={() => setCompact(false)}>完整编辑</button>}
       title={initial.id ? '编辑计划' : '新建计划'}
       action={initial.id ? '保存更改' : '创建计划'}
       loading={false}
@@ -297,8 +281,10 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
             misfirePolicy,
             permissionPolicy,
             schedule,
-            acknowledgeRisk: acknowledgeRisk && Boolean(riskPreview?.requiresConfirmation),
-            ...(acknowledgeRisk && riskPreview?.fingerprint ? { riskAckFingerprint: riskPreview.fingerprint } : {}),
+            ...(riskChoice === null ? { acknowledgeRisk: false } : {}),
+            ...(riskChoice && acknowledgeRisk && riskPreview?.requiresConfirmation
+              ? { acknowledgeRisk: true, riskAckFingerprint: riskChoice }
+              : {}),
           });
           const resolvedId = savedId || initial.id;
           if (resolvedId) {
@@ -348,7 +334,7 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
                 />
                 <button
                   type="button"
-                  className="settings-outline"
+                  className="dialog-text-action"
                   aria-label="打开项目文件夹"
                   title="打开项目文件夹"
                   onClick={async () => {
@@ -356,7 +342,7 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
                     catch (cause) { setError(errorText(cause)); }
                   }}
                 >
-                  <FolderOpen size={16} />
+                  选择
                 </button>
               </div>
             </div>}
@@ -473,18 +459,9 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
           <div className="plan-form-pair">
             <div className="settings-field">
               <span>固定模型（可选）</span>
-              <Select
-                label="固定模型"
-                value={modelRef}
-                onChange={setModelRef}
-                options={[
-                  { value: '', label: '默认跟随应用/项目模型' },
-                  ...(modelRef && !models.some((m) => m.id === modelRef)
-                    ? [{ value: modelRef, label: modelRef, description: '当前已保存的模型' }]
-                    : []),
-                  ...models.map((m) => ({ value: m.id, label: m.name, description: `${m.providerName} · ${m.id}` })),
-                ]}
-              />
+              <ModelField label="固定模型" value={modelRef} cwd={projectCwd || undefined}
+                alternatives={[{ value: '', label: '跟随应用或项目模型', description: '每次执行时使用项目或应用的默认模型。' }]}
+                onChange={setModelRef} />
             </div>
             <div className="settings-field">
               <span><label htmlFor={outputDirId}>产出目录（留空使用按次托管目录）</label></span>
@@ -496,12 +473,12 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
                 />
                 <button
                   type="button"
-                  className="settings-outline"
+                  className="dialog-text-action"
                   aria-label="选择产出目录"
                   title="选择产出目录"
                   onClick={() => void pickDirectory('选择产出目录', setOutputDir)}
                 >
-                  <FolderOpen size={15} />
+                  选择
                 </button>
               </div>
             </div>
@@ -522,27 +499,25 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
                   }
                 }}
               />
-              <div className="plans-heading-actions">
-                <button
-                  type="button"
-                  className="settings-outline"
-                  aria-label="添加可读目录路径"
-                  title="添加路径"
-                  disabled={!readRootDraft.trim()}
-                  onClick={() => addReadRoot(readRootDraft)}
-                >
-                  <Plus size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="settings-outline"
-                  aria-label="浏览并添加可读目录"
-                  title="浏览目录"
-                  onClick={() => void pickDirectory('选择额外可读目录', addReadRoot)}
-                >
-                  <FolderOpen size={15} />
-                </button>
-              </div>
+              <button
+                type="button"
+                className="dialog-text-action"
+                aria-label="添加可读目录路径"
+                title="添加路径"
+                disabled={!readRootDraft.trim()}
+                onClick={() => addReadRoot(readRootDraft)}
+              >
+                添加
+              </button>
+              <button
+                type="button"
+                className="dialog-text-action"
+                aria-label="浏览并添加可读目录"
+                title="浏览目录"
+                onClick={() => void pickDirectory('选择额外可读目录', addReadRoot)}
+              >
+                选择
+              </button>
             </div>
             <p className="plan-field-hint">
               额外可读目录仅允许只读访问，且通过 realpath 校验拦截指向 ~/.ssh、.env、Keychain 等敏感目录的软链接。
@@ -550,14 +525,15 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
             {readRoots.length > 0 && (
               <ul className="plan-read-roots-list">
                 {readRoots.map((root) => (
-                  <li key={root} className="plan-read-root-chip">
-                    <span title={root}>{root}</span>
+                  <li key={root} className="plan-read-root-chip dialog-list-row" data-overflow-hint>
+                    <span className="dialog-row-title" data-hint-text>{root}</span>
                     <button
                       type="button"
+                      className="dialog-text-action is-danger-hover"
                       aria-label={`移除 ${root}`}
                       onClick={() => setReadRoots((current) => current.filter((item) => item !== root))}
                     >
-                      <X size={12} />
+                      移除
                     </button>
                   </li>
                 ))}
@@ -582,16 +558,14 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
           {permissionMode === 'custom' && (
             <div className="plan-capability-grid" role="group" aria-label="自定义能力白名单">
               {CUSTOM_CAPABILITIES.map((cap) => (
-                <label key={cap.key} className="plan-capability-toggle">
+                <label key={cap.key} className="plan-capability-toggle dialog-list-row">
                   <input
                     type="checkbox"
                     checked={Boolean(customAllow[cap.key])}
                     onChange={(e) => setCustomAllow((current) => ({ ...current, [cap.key]: e.target.checked }))}
                   />
-                  <span>
-                    {cap.label}
-                    <small>{cap.hint}</small>
-                  </span>
+                  <span>{cap.label}</span>
+                  <small>{cap.hint}</small>
                 </label>
               ))}
             </div>
@@ -657,7 +631,7 @@ export function PlanEditor({ initial, quick, workspaces, currentWorkspace, onCho
                 <input
                   type="checkbox"
                   checked={acknowledgeRisk}
-                  onChange={(e) => setAcknowledgeRisk(e.target.checked)}
+                  onChange={(e) => setRiskChoice(e.target.checked ? riskPreview.fingerprint : null)}
                 />
                 <span>我已了解上述无人值守风险，确认按当前指令、模型、目录与权限配置启用定时执行</span>
               </label>

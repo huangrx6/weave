@@ -23,6 +23,14 @@ function makeTempDir(prefix = 'pi-remote-p3-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
+async function waitForFile(file) {
+  const deadline = Date.now() + 15_000;
+  while (!fs.statSync(file, { throwIfNoEntry: false })?.size) {
+    if (Date.now() >= deadline) assert.fail('missing worker output: ' + path.basename(file));
+    await new Promise(resolve => setTimeout(resolve, 30));
+  }
+}
+
 function makeTestEnv(dir) {
   const studioDb = createStudioDatabase(path.join(dir, 'studio.db'));
   const encryptAsync = async (plaintext) => ({ mode: 'mock', v: plaintext });
@@ -189,14 +197,20 @@ test('Real POSIX execution: atomic slot + meta before exec + token stripping + f
     runsBaseDir: runsBase,
   });
 
-  // Launch a real short-lived subprocess that prints PI_AGENT_LAUNCH_TOKEN and sleeps 0.9s
+  // Keep the real worker alive until the OS identity and inbox checks complete.
   const envProbeFile = path.join(dir, 'token-check.txt');
+  const release = path.join(dir, 'release-worker');
   const launched = await homeA.launchPlacement({
     hostId: host.id,
     taskTitle: 'real-posix-worker',
     driver: 'custom',
     workdir: dir,
-    command: `printf "TOKEN=[%s]\\n" "\${PI_AGENT_LAUNCH_TOKEN:-STRIPPED}" > "${envProbeFile}"; sleep 0.9`,
+    command: `printf "TOKEN=[%s]\\n" "\${PI_AGENT_LAUNCH_TOKEN:-STRIPPED}" > "${envProbeFile}"
+      n=0
+      while [ -d "${dir}" ] && [ ! -f "${release}" ] && [ "$n" -lt 600 ]; do
+        sleep 0.1
+        n=$((n+1))
+      done`,
   });
   assert.equal(launched.ok, true, launched.message);
   assert.equal(launched.placement.state, 'accepted');
@@ -206,8 +220,7 @@ test('Real POSIX execution: atomic slot + meta before exec + token stripping + f
   assert.equal(fs.existsSync(path.join(runDir, 'slot')), true);
   assert.equal(fs.existsSync(path.join(runDir, 'meta.json')), true);
 
-  // Wait briefly for child to write envProbeFile -> verify PI_AGENT_LAUNCH_TOKEN was stripped!
-  await new Promise((r) => setTimeout(r, 150));
+  await waitForFile(envProbeFile);
   assert.equal(fs.readFileSync(envProbeFile, 'utf8').trim(), 'TOKEN=[STRIPPED]');
 
   // Forge a fake status.json claiming exitCode=0 while OS process is STILL ALIVE!
@@ -235,8 +248,10 @@ test('Real POSIX execution: atomic slot + meta before exec + token stripping + f
   assert.equal(delivered.delivered, true);
   assert.equal(fs.existsSync(path.join(runDir, 'inbox', '0001.json')), true);
 
-  // Wait for subprocess to finish naturally -> reconcile now sees OS dead -> exited!
-  await new Promise((r) => setTimeout(r, 1100));
+  // Discard the forgery and wait for the wrapper's own completion receipt.
+  fs.unlinkSync(path.join(runDir, 'status.json'));
+  fs.writeFileSync(release, 'done');
+  await waitForFile(path.join(runDir, 'status.json'));
   const afterExit = await homeA.reconcilePlacement(launched.placement.requestKey);
   assert.equal(afterExit.ok, true);
   assert.equal(afterExit.placement.state, 'exited');
@@ -388,7 +403,7 @@ test('Phase 3 logs reader, worktree stale-base > 20 guardrail with allowStaleBas
   });
   assert.equal(launched.ok, true);
 
-  await new Promise((r) => setTimeout(r, 250));
+  await waitForFile(path.join(runsBase, 'runs', launched.placement.requestKey, 'status.json'));
   const logs = await service.readPlacementLogs(launched.placement.requestKey);
   assert.equal(logs.ok, true);
   assert.equal(logs.source, 'log-files');

@@ -50,6 +50,8 @@ function normalizeReferencedFiles(raw, limit = MAX_REFERENCED_FILES) {
       path: rawPath,
       name: rawName.slice(0, 180),
       kind,
+      ...(kind === 'attachment' && !item.isDirectory && Number.isSafeInteger(item.bytes) && item.bytes >= 0
+        ? { bytes: item.bytes } : {}),
       ...(item.isDirectory ? { isDirectory: true } : {}),
     };
     if (kind === 'attachment' && typeof item.marker === 'string' && item.marker.trim()) {
@@ -198,6 +200,9 @@ function eventsForAnswerChain(threadId, answerIds) {
 function prepareThreadMessage(thread, input, active) {
   const text = typeof input.content === 'string' ? input.content.trim() : '';
   if (!text) throw new Error('请输入消息内容');
+  if (input.skipProjectMemory !== undefined && typeof input.skipProjectMemory !== 'boolean') {
+    throw new Error('无效的本次项目记忆设置');
+  }
   const from = input.from === undefined ? undefined : readAnchor(input.from);
   const quoted = input.quoted === undefined ? undefined : readAnchor(input.quoted);
   const contextAnswerIds = readContextAnswerIds(thread, input.contextAnswerIds);
@@ -221,6 +226,11 @@ function prepareThreadMessage(thread, input, active) {
   if (previous) {
     const data = previous.payload;
     if ((data.steeredIntoAnswerEventId || data.queuedAfterAnswerEventId) !== target
+        // An omitted mode lets a room manager propose work. Explicit direct is a different request.
+        || data.launchMode !== input.launchMode
+        || (data.roomChat === true) !== (input.roomChat === true)
+        || (data.rework === true) !== (input.rework === true)
+        || (data.skipProjectMemory === true) !== (input.skipProjectMemory === true)
         || previous.content !== text || data.focus !== focus || JSON.stringify(data.from) !== JSON.stringify(from)
         || JSON.stringify(data.quoted) !== JSON.stringify(quoted)
         || JSON.stringify(data.contextAnswerIds) !== JSON.stringify(contextAnswerIds)
@@ -234,7 +244,7 @@ function prepareThreadMessage(thread, input, active) {
   }
   if (from || quoted) checkedSource(thread, from || quoted);
   if (hasContextDirective) {
-    if (thread.kind === 'race_group' || thread.displayState === 'pending') {
+    if (thread.displayState === 'pending') {
       throw new Error('请等待当前队列开始执行后再引用历史回答');
     }
     const gate = getStudioDatabase().db.prepare(`
@@ -252,11 +262,15 @@ function prepareThreadMessage(thread, input, active) {
   const parentAnswerEventId = from?.answerEventId
     ?? (contextAnswerIds !== undefined
       ? (contextAnswerIds.length > 0 ? contextAnswerIds.at(-1) : null)
-      : (isReferenceableAnswer(last) ? last.id : last?.payload.parentAnswerEventId || null));
+      : last?.payload.cancelled ? null : (isReferenceableAnswer(last) ? last.id : last?.payload.parentAnswerEventId || null));
   const draft = {
     kind: 'user_message', content: text, resolved: true,
     payload: {
       parentAnswerEventId,
+      ...(input.launchMode && { launchMode: input.launchMode }),
+      ...(input.roomChat === true && { roomChat: true }),
+      ...(input.rework === true ? { rework: true } : {}),
+      ...(input.skipProjectMemory === true ? { skipProjectMemory: true } : {}),
       ...(target && !active.steer ? { queuedAfterAnswerEventId: target } : {}),
       requestId,
       from,
@@ -290,6 +304,7 @@ function executionTurn(thread, { userEventId, concurrent = false } = {}) {
     ? getStudioDatabase().db.prepare(`
         SELECT id FROM weave_team_thread_events WHERE thread_id = ? AND kind = 'user_message'
           AND json_extract(payload_json, '$.steeredIntoAnswerEventId') IS NULL
+          AND json_extract(payload_json, '$.cancelled') IS NOT 1
           AND turn_no > ? ORDER BY turn_no ASC
       `).all(thread.id, previous?.turnNo || 0).map(row => row.id)
     : retry ? previous?.payload.userEventIds : undefined;
@@ -300,6 +315,7 @@ function executionTurn(thread, { userEventId, concurrent = false } = {}) {
 
   let nativeBranch = false;
   let resetSession = false;
+  let detachedCliFollowup = false;
   let replayAnswerIds;
   let fork = false;
   let sourceAnswerId = newQuestion || retry ? parentAnswerEventId : previous?.id;
@@ -310,7 +326,9 @@ function executionTurn(thread, { userEventId, concurrent = false } = {}) {
     if (selectedIds.length === 0) {
       // Pure zero-history turn: isolate completely on every engine.
       resetSession = true;
-      replayAnswerIds = [];
+      // A room assignment already describes its scope and approved inputs.
+      // Don't append the private "answer only this question" instruction.
+      replayAnswerIds = data.roomAssignment ? undefined : [];
       contextMode = 'none';
       sourceAnswerId = null;
     } else {
@@ -360,10 +378,14 @@ function executionTurn(thread, { userEventId, concurrent = false } = {}) {
     replayAnswerIds = ancestorAnswerChain(thread.id, parentAnswerEventId);
     contextMode = replayAnswerIds.length ? 'branch' : 'none';
   } else if ((newQuestion || retry) && (
-    (!thread.durableConversationId && !thread.engineSessionId)
+    previous?.payload.cancelled || (!thread.durableConversationId && !thread.engineSessionId)
     || (parentSession && parentSession !== thread.durableConversationId)
     || (failed && !parentSession && parentAnswerEventId === previous.id && (previous.payload.resetSession || previous.payload.branch))
   )) {
+    // Stateless CLIs and a previous one-use reference require fresh transport,
+    // even for a normal continuation of the latest successful answer.
+    detachedCliFollowup = !isPiStudio && !failed && !previous?.payload.branch
+      && Boolean(parentAnswerEventId && parentAnswerEventId === previous?.id);
     // A detached head, an older parallel run that settled last, or a failed
     // independent attempt can leave the thread pointing at another session.
     if (parentAnswerEventId) {
@@ -406,13 +428,21 @@ function executionTurn(thread, { userEventId, concurrent = false } = {}) {
     ? replayAnswerIds
     : (hasExplicitContext ? data.contextAnswerIds : undefined);
 
+  // Recover queued inputs by id even when the history window was trimmed.
+  const questions = inputs?.length > 1
+    ? inputs.map(getThreadEvent).filter(e => e?.threadId === thread.id && e.kind === 'user_message')
+    : (newQuestion || retry) && question ? [question] : [];
   return {
     question,
+    questions,
     history,
+    codexUsageBaseline: !resetSession && previous?.resolved && thread.engineId === 'codex'
+      ? previous.payload.codexUsageBaseline : undefined,
     fork,
     nativeBranch,
     resetSession,
     isolateContext,
+    ...(detachedCliFollowup && { detachedCliFollowup }),
     replayAnswerIds,
     sourceAnswerId,
     includeInput: Boolean(newQuestion || retry),
@@ -584,17 +614,43 @@ function extractWorkspaceMentions(text, referencedFiles) {
   return out;
 }
 
-function turnNote(thread, turn, extraNote, skills) {
-  const question = turn.question;
-  if (!turn.includeInput || !question) return expandInlineSkill(extraNote, thread?.workspace, skills);
-  const { from, quoted, focus, referencedFiles } = question.payload;
-  const filesBlock = formatReferencedFilesBlock(referencedFiles);
-  const hasReplay = Array.isArray(turn.replayAnswerIds);
-  if (!turn.payload.branch && !quoted && !hasReplay) {
-    const base = expandInlineSkill(extraNote || question.content, thread?.workspace, skills);
-    if (!filesBlock) return base;
-    return `${readableRoleMentions(filesBlock)}\n\n${base}`;
+function assignmentText(task, requirements) {
+  const criteria = requirements?.trim();
+  return criteria && !task.endsWith(criteria) ? task + '\n\n验收要求\n' + criteria : task;
+}
+
+// User-facing transcripts never have to parse the formatted model prompt.
+function turnDisplayText(thread, turn, trigger) {
+  if (turn.questions.length) {
+    return turn.questions.map(event => assignmentText(event.content, event.payload.roomAssignment?.acceptanceCriteria)).join('\n\n');
   }
+  if (trigger === 'room_summary') return '汇总本批任务的结果';
+  if (trigger === 'child_receipt') return '处理成员回报';
+  if (trigger === 'continue_relay') return '继续推进';
+  if (trigger === 'blackboard_rerun') return '根据更新后的共享结果重新执行';
+  if (turn.isolateContext || turn.payload.branch || thread.roomId || turn.question) return '继续执行';
+  return assignmentText(thread.description || thread.title, thread.acceptanceCriteria);
+}
+
+function turnNote(thread, turn, extraNote, skills, managed = false) {
+  const question = turn.question;
+  // Only expand for a role after the caller has selected the managed path.
+  const cwd = thread?.botPresetId && thread.engineId !== 'pi-studio' && !managed ? undefined : thread?.workspace;
+  if (!turn.includeInput || !question) return expandInlineSkill(extraNote, cwd, skills);
+  const { from, quoted, focus } = question.payload;
+  const questions = turn.questions?.length && !from && !quoted ? turn.questions : [question];
+  const body = questions.map(input => {
+    const files = formatReferencedFilesBlock(input.payload.referencedFiles);
+    const text = expandInlineSkill(input.content, cwd, skills);
+    return [files && readableRoleMentions(files), text].filter(Boolean).join('\n\n');
+  }).join('\n\n');
+  const note = !from && !quoted && extraNote && extraNote !== question.content
+    ? [body, extraNote].filter(Boolean).join('\n\n') : body;
+  // The orchestrator adds the verified board items *after* resolving live
+  // mentions. Never replay a thread, a steering note or a sibling branch.
+  if (turn.boardItems) return body;
+  const hasReplay = Array.isArray(turn.replayAnswerIds);
+  if (!turn.payload.branch && !quoted && !hasReplay) return note;
   const parts = [];
   if (hasReplay) {
     parts.push(formatReplayContext(thread, turn.replayAnswerIds));
@@ -610,10 +666,7 @@ function turnNote(thread, turn, extraNote, skills) {
     }));
   }
   if (focus) parts.push('[选中的原文]', focus);
-  if (filesBlock) parts.push(filesBlock);
-  // An exact fork or quote targets its single user question; queued steering preserves extraNote.
-  const body = expandInlineSkill(from || quoted ? question.content : (extraNote || question.content), thread?.workspace, skills);
-  return [...parts.map(readableRoleMentions), hasReplay ? `[本轮新问题]\n${body}` : body].join('\n\n');
+  return [...parts.map(readableRoleMentions), hasReplay ? `[本轮新问题]\n${note}` : note].join('\n\n');
 }
 
 module.exports = {
@@ -625,4 +678,5 @@ module.exports = {
   normalizeReferencedFiles,
   prepareThreadMessage,
   turnNote,
+  turnDisplayText,
 };

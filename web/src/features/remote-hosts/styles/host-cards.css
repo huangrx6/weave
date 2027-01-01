@@ -50,7 +50,7 @@
   background: var(--surface-hover);
 }
 .rh-notch-grid .rh-notch-card[data-selected] {
-  border-color: var(--accent-border);
+  border-color: var(--selected-border);
   background: var(--accent-tint);
 }
 .rh-notch-hit {
@@ -72,6 +72,7 @@
   align-items: center;
   gap: var(--space-2);
 }
+.rh-host-cover > svg { width: var(--icon-lg); height: var(--icon-lg); color: var(--muted); }
 .rh-host-cover img {
   width: min(40%, 104px);
   height: 68px;
@@ -84,14 +85,17 @@
   object-position: center;
 }
 .rh-host-health {
-  display: grid;
-  justify-items: end;
-  gap: var(--space-2);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
 }
 .rh-host-status {
   display: flex;
+  white-space: nowrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   color: var(--muted);
   font: var(--font-description);
   font-variant-numeric: tabular-nums;
@@ -101,6 +105,14 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
+.rh-notch-hit:not(:has(.rh-host-cover img)) {
+  gap: var(--space-2);
+}
+.rh-notch-hit:not(:has(.rh-host-cover img)) .rh-host-cover > svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  flex: none;
+}
 .rh-notch-body :is(.remote-host-sub, .remote-host-error-line, .remote-tag-chip) {
   overflow-wrap: anywhere;
   max-width: 100%;
@@ -109,8 +121,14 @@
 /* ---- 主机编辑器内封面选择器与自定义上传 ---- */
 .rh-cover-picker {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: var(--space-2);
+}
+@container settings-form (width < 720px) {
+  .rh-cover-picker { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container settings-form (width < 380px) {
+  .rh-cover-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 .rh-cover-tile {
@@ -123,19 +141,36 @@
   text-align: center;
   overflow: hidden;
   cursor: pointer;
-  transition: border-color var(--transition-fast), background-color var(--transition-fast), box-shadow var(--transition-fast);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
 }
-.rh-cover-tile:hover {
-  border-color: var(--border-hover);
+.rh-cover-tile:not(.is-selected):hover {
+  border-color: var(--border-strong);
   background: var(--surface-hover);
 }
 .rh-cover-tile.is-selected {
-  border-color: var(--accent-border);
-  background: var(--accent-tint);
-  box-shadow: 0 0 0 1px var(--accent-soft-border);
+  border-color: var(--selected-border);
+  background: var(--surface);
+}
+.rh-cover-tile:focus-visible {
+  outline: 1px solid transparent;
+  border-color: var(--field-focus-border);
+  box-shadow: var(--field-focus-shadow);
+}
+.rh-cover-tile.is-upload {
+  grid-column: 1 / -1;
+  align-items: center;
 }
 .rh-cover-tile.is-upload:not(.is-selected) {
+  flex-direction: row;
+  justify-content: center;
+  min-height: var(--control);
   border-style: dashed;
+}
+.rh-cover-tile.is-upload:not(.is-selected) .rh-cover-thumb {
+  width: auto;
+  height: auto;
+  border: 0;
+  background: transparent;
 }
 
 .rh-cover-thumb {
@@ -157,6 +192,7 @@
   object-position: center;
   display: block;
 }
+.rh-cover-tile.is-upload .rh-cover-thumb-img { object-fit: contain; }
 .rh-cover-thumb-img:not(.is-custom-art) {
   object-fit: contain;
   padding: var(--space-1);

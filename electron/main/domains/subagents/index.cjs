@@ -21,7 +21,7 @@ module.exports = defineLazyFacade({ create, manifests }, [
     'conversationAvatar',
   ]],
   [() => require('./profiles.cjs'), [
-    'collectProfileMentions',
+    'resourceList', 'collectProfileMentions',
     'findSubagentProfile',
     'listSubagentProfiles',
     'removeSubagentProfile',
@@ -29,13 +29,16 @@ module.exports = defineLazyFacade({ create, manifests }, [
     'readableRoleMentions',
     'requestedProfile',
     'resolveProfileMentions',
+    'roleBindingIssue',
     'roleHarness',
+    'roleInstructions',
     'roleResources',
     'saveSubagentProfile',
   ]],
   [() => require('./execution-role.cjs'), [
     'executionRole',
     'executionThinking',
+    'fileAccessFilter',
     'setExecutionRole',
   ]],
   [() => require('./model-governance.cjs'), [
@@ -43,6 +46,8 @@ module.exports = defineLazyFacade({ create, manifests }, [
     'indexExistingChildren',
     'createGovernedModels',
     'createRequestPool',
+    'activeSubagentRequests',
+    'onSubagentRequestRelease',
   ]],
   [() => require('./protocol.cjs'), [
     'stopParentWork',
@@ -66,6 +71,7 @@ module.exports = defineLazyFacade({ create, manifests }, [
     'openChildConversation',
     'replySubagentSupervisor',
     'resolveSubagentStatus',
+    'subagentTraceReports',
     'subagentTranscript',
   ]],
   [() => require('./usage.cjs'), [
@@ -89,6 +95,7 @@ module.exports = defineLazyFacade({ create, manifests }, [
     'isGitRepository',
     'listManagedWorktrees',
     'managedRoot',
+    'safeWorktreePath',
     'markManagedWorktreeFailed',
     'reactivateManagedWorktree',
     'reconcileManagedWorktreesForChildren',

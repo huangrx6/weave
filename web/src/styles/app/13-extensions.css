@@ -1,6 +1,5 @@
 /* Split from the legacy app.css entry. Import order is part of the cascade. */
 
-
 /* Declarative extension slots. Extensions provide JSON content; all spacing,
  * typography, state colors and action behavior stay owned by Studio. */
 .extension-page { width: 100%; padding-bottom: var(--space-6); }
@@ -25,36 +24,36 @@
 .extension-page-head h2 > span { min-width: 0; }
 .extension-page-head p { max-width: 60ch; margin: 0; color: var(--text-2); font-size: var(--text-description); overflow-wrap: anywhere; }
 .extension-page-body { padding-block-start: var(--space-3); }
-.extension-page-body > .extension-content { gap: 14px; padding: 0; font-size: var(--text-body); }
+.extension-page-body > .extension-content { gap: var(--space-3); padding: 0; font-size: var(--text-body); }
 .extension-page-body > .extension-content > .extension-data-view > .extension-content { padding: 0; }
-.extension-page-body .extension-metric-grid { gap: 9px; }
+.extension-page-body .extension-metric-grid { gap: var(--space-2); }
 .extension-page-body .extension-metric {
   min-height: 84px;
-  padding: 12px 14px;
+  padding: var(--space-3) var(--space-3-5);
   border-color: var(--divider);
   background: var(--surface-soft);
 }
 .extension-page-body .extension-metric-label { font-size: var(--text-label); }
 .extension-page-body .extension-metric-value { font-size: var(--text-metric); letter-spacing: -.35px; }
-.extension-page-body .extension-metric-meta { margin-top: 2px; font-size: var(--text-caption); }
-.extension-page-body .extension-content dl > div { grid-template-columns: minmax(92px, .34fr) minmax(0, 1fr); padding: 7px 0; }
+.extension-page-body .extension-metric-meta { margin-top: var(--space-half); font-size: var(--text-caption); }
+.extension-page-body .extension-content dl > div { grid-template-columns: minmax(92px, .34fr) minmax(0, 1fr); padding: var(--space-2) 0; }
 .extension-page-body .extension-content dt { font-size: var(--text-label); }
 .extension-page-body .extension-content dd { font-size: var(--text-body); font-weight: var(--weight-medium); }
-.extension-page-body .extension-notice { padding: 11px 12px; }
+.extension-page-body .extension-notice { padding: var(--space-2-5) var(--space-3); }
 .extension-page-body .extension-table th,
-.extension-page-body .extension-table td { padding: 9px 11px; }
-.extension-page-body .extension-actions { justify-content: flex-end; padding-top: 2px; }
+.extension-page-body .extension-table td { padding: var(--space-2) var(--space-3); }
+.extension-page-body .extension-actions { justify-content: flex-end; padding-top: var(--space-half); }
 .extension-page-empty { display: grid; place-items: center; min-height: 260px; padding: var(--space-8); color: var(--faint); text-align: center; }
 .extension-page-empty > svg { width: var(--icon-lg); height: var(--icon-lg); margin-bottom: var(--space-3); }
 .extension-page-empty strong { color: var(--muted); font-size: var(--text-subtitle); font-weight: var(--weight-semibold); }
 .extension-page-empty span { margin-top: var(--space-1); font-size: var(--text-description); }
 
-.extension-compact-content { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; gap: 5px; overflow: hidden; font-size: var(--text-caption); line-height: 1; white-space: nowrap; }
+.extension-compact-content { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; gap: var(--space-1); overflow: hidden; font-size: var(--text-caption); line-height: 1; white-space: nowrap; }
 .extension-compact-content > .loading-state { color: inherit; font-size: inherit; line-height: inherit; }
 .extension-compact-content > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.extension-compact-content > span + span::before { margin-right: 5px; color: var(--border-strong); content: '·'; }
-.extension-compact-kv { display: inline-flex; gap: 8px; }
-.extension-compact-kv > span { display: inline-flex; gap: 3px; }
+.extension-compact-content > span + span::before { margin-right: var(--space-1-5); color: var(--border-strong); content: '·'; }
+.extension-compact-kv { display: inline-flex; gap: var(--space-2); }
+.extension-compact-kv > span { display: inline-flex; gap: var(--space-half); }
 .extension-compact-kv small { color: var(--faint); font-size: var(--text-caption); }
 .extension-compact-kv strong { color: var(--text); font-size: var(--text-label); font-weight: var(--weight-medium); }
 .extension-compact-notice { color: var(--muted); }
@@ -71,11 +70,6 @@
   overflow: auto hidden;
   overscroll-behavior-inline: contain;
   scrollbar-width: none;
-}
-
-.composer-dock > .extension-summaries {
-  width: min(var(--content), 100%);
-  margin-inline: auto;
 }
 .extension-summaries.is-composer-above { margin-block-end: var(--space-1); }
 .extension-summaries.is-composer-below { margin-block-start: var(--space-1); }

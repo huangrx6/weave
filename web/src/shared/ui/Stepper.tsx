@@ -89,7 +89,7 @@ export function Stepper({
   }
 
   const classes = [
-    'settings-stepper',
+    'field-frame settings-stepper',
     compact ? 'is-compact' : '',
     disabled ? 'is-disabled' : '',
     className,

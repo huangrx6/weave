@@ -26,14 +26,14 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-2);
+  gap: var(--action-gap);
   margin-inline-start: auto;
 }
 .skill-library-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: var(--button-icon-gap);
   box-sizing: border-box;
   height: var(--settings-control-height);
   min-height: var(--settings-control-height);

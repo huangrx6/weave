@@ -5,7 +5,11 @@ import { DatePicker } from '../../../web/src/shared/ui/DatePicker';
 import { ActionMenu } from '../../../web/src/shared/ui/ActionMenu';
 import { Accordion } from '../../../web/src/shared/ui/Accordion';
 import { Stepper } from '../../../web/src/shared/ui/Stepper';
+import { SettingsTabs } from '../../../web/src/shared/settings/SettingsTabs';
+import { ChoiceGroup } from '../../../web/src/shared/ui/ChoiceGroup';
 import { SettingsDialog } from '../../../web/src/shared/settings/SettingsDialog';
+import { ConversationActionPalette } from '../../../web/src/features/conversation/actions/ConversationActionPalette';
+import { TeamMergeConflictModal } from '../../../web/src/features/team/TeamMergeConflictModal';
 import { useActionConfirmation, ToolConfirmDialog } from '../../../web/src/shared/ui/ConfirmDialog';
 import { trackDismissFocus } from '../../../web/src/shared/lib/keyboard-navigation';
 import '../../../web/src/styles/tokens.css';
@@ -17,7 +21,10 @@ function Fixture() {
   const confirmation = useActionConfirmation();
   const [toolConfirm, setToolConfirm] = useState(false);
   const [outer, setOuter] = useState(false);
+  const [preview, setPreview] = useState<'actions' | 'merge'>();
   const [menu, setMenu] = useState(false);
+  const [section, setSection] = useState('summary');
+  const [filter, setFilter] = useState('全部');
   const [tick, setTick] = useState(0);
   const [selected, setSelected] = useState('disabled');
   const [date, setDate] = useState('2026-11-06');
@@ -54,6 +61,31 @@ function Fixture() {
       rememberScopes: ['session', 'workspace'],
     }} onRespond={() => setToolConfirm(false)} />}
     {confirmation.dialog}
+    <button onClick={() => setPreview('actions')}>快捷命令</button>
+    <button onClick={() => setPreview('merge')}>合并冲突</button>
+    {preview === 'actions' && <ConversationActionPalette loading={false} actions={[
+      { id: 'files', title: '浏览文件', description: '查看项目文件', group: 'workspace', keywords: [] },
+    ]} onClose={() => setPreview(undefined)} onExecute={async () => {}} />}
+    {preview === 'merge' && <TeamMergeConflictModal taskSeqNo={1} taskTitle="适配窄窗口中的操作栏"
+      report={{ threadId: 'sample', branchName: 'feature/layout', baseBranch: 'main', conflicts: [{
+        filePath: 'src/layout.ts', kind: 'both_modified', oursLabel: '当前分支', theirsLabel: '任务分支',
+        baseContent: '', oursContent: 'const width = 600;', theirsContent: 'const width = 720;',
+      }, {
+        filePath: '旧记录.txt', kind: 'deleted_by_them', oursLabel: '当前分支', theirsLabel: '任务分支',
+        baseContent: '旧记录', oursContent: '', theirsContent: '',
+      }] }} onClose={() => setPreview(undefined)} onApplyResolved={async files => {
+        if (files['旧记录.txt'] === null) throw new Error('变更已更新，请重新检查');
+        if (files['旧记录.txt'] === '') throw new Error('保留了空文件');
+        throw new Error('文件选择异常');
+      }} />}
+    <SettingsTabs panel id="sample" label="详情分区" value={section} onChange={setSection}
+      tabs={[{ value: 'summary', label: '概览' }, { value: 'events', label: <>事件 <span>3</span></> }]} />
+    <div role="tabpanel" id="sample-panel" aria-labelledby={'sample-' + section} tabIndex={0}>
+      <ChoiceGroup role="radiogroup" aria-label="状态筛选">
+        {['全部', '运行中', '已完成'].map(option => <button type="button" key={option} role="radio"
+          aria-checked={filter === option} disabled={option === '运行中'} onClick={() => setFilter(option)}>{option}</button>)}
+      </ChoiceGroup>
+    </div>
     <main className="main" style={{ height: 'calc(100vh - 150px)', justifyContent: 'center' }}>
       <Select label="新对话工作区" value="0" onChange={setResult} options={[
         ...Array.from({ length: 24 }, (_, index) => ({ value: String(index), label: `项目 ${index}` })),
